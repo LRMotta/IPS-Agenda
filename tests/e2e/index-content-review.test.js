@@ -65,11 +65,11 @@ for (const width of [1280, 390]) test('menu acessível por teclado em ' + width 
     if (width < 900) {
       assert.equal(await page.locator('#mobileMenuBtn').evaluate(el => document.activeElement === el), true);
       await page.keyboard.press('Enter');
-      await page.locator('#appNavDrawer button').filter({ hasText: 'Configurações' }).focus();
+      await page.locator('#appNavDrawer button').filter({ hasText: 'Transp. Amostras antigo' }).focus();
       await page.keyboard.press('Tab');
       assert.equal(await page.locator('#mobileMenuBtn').evaluate(el => document.activeElement === el), true);
       await page.keyboard.press('Shift+Tab');
-      assert.ok(await page.evaluate(() => document.activeElement.textContent.includes('Configurações')));
+      assert.ok(await page.evaluate(() => document.activeElement.textContent.includes('Transp. Amostras antigo')));
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('#appNavDrawer').getAttribute('inert'), '');
       assert.equal(await page.locator('#mobileMenuBtn').evaluate(el => document.activeElement === el), true);

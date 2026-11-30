@@ -71,5 +71,5 @@ function registrarRevalidacaoFarmacia(payload) {
     farmaciaAssertLedgerRowReplayable_(context, ledger, row);
     ledger.sheet.getRange(ledger.sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
     return { ok: true, id: record.id, repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }

@@ -39,8 +39,10 @@
     /* Fila: o bloco dos transportes ocupa a faixa entre o participante e o botão, com colunas próprias.
        Vale para todas as abas; sem ação da visita (ações por transporte), a última coluna some. O participante tem
        largura fixa para as colunas dos transportes ficarem alinhadas entre as seções da mesma aba. */
-    .tc-grade-fila { grid-template-columns: 132px 180px minmax(0, 1fr) 150px; }
-    .tc-grade-fila-sem { grid-template-columns: 132px 180px minmax(0, 1fr); }
+    /* Participante proporcional à largura da tabela (21%, entre 180 e 300px): nomes longos e "estudo · visita" cabem
+       numa linha sem tirar o alinhamento entre seções (as tabelas de uma aba têm a mesma largura). */
+    .tc-grade-fila { grid-template-columns: 120px clamp(180px, 21%, 300px) minmax(0, 1fr) 150px; }
+    .tc-grade-fila-sem { grid-template-columns: 120px clamp(180px, 21%, 300px) minmax(0, 1fr); }
 
     /* Data do envio em destaque */
     .tc-acomp-data { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -131,7 +133,7 @@
        (mínimo 110px). O fim da linha (caixa, AWB, ações) fica à direita e desce para a linha de baixo quando não cabe,
        em vez de espremer o destino ou ser cortado (ex.: Confirmadas em 1280px com o menu lateral). */
     .tc-tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-    .tc-tr > :nth-child(1) { flex: 0 0 210px; min-width: 0; display: flex; }
+    .tc-tr > :nth-child(1) { flex: 0 0 190px; min-width: 0; display: flex; }
     .tc-tr > :nth-child(2) { flex: 0 0 100px; }
     .tc-tr > :nth-child(3) { flex: 1 1 110px; min-width: 0; }
     .tc-tr-box { margin-top: 14px; display: grid; gap: 6px; padding: 8px 12px; background: #f7f9fd; border: 1px solid #eef2f8; border-radius: var(--r-sm); }
@@ -240,9 +242,9 @@
     @media (max-width: 900px) {
       .tc-conferir { grid-template-columns: minmax(0, 1fr); }
     }
-    @media (max-width: 1100px) {
+    @media (max-width: 1240px) {
       .tc-thead { display: none; }
-      .tc-grade-fila, .tc-grade-fila-sem { grid-template-columns: 132px minmax(0, 1fr); }
+      .tc-grade-fila, .tc-grade-fila-sem { grid-template-columns: 120px minmax(0, 1fr); }
       .tc-acomp .tc-trans-acoes, .tc-acomp .tc-vira, .tc-acomp .tc-fila-tarefa, .tc-acomp .tc-fila-chips { grid-column: 1 / -1; }
       .tc-acomp .tc-trans-acoes, .tc-fila-chips .tc-badges { justify-content: flex-start; }
       .tc-acomp .tc-vira { justify-self: start; }

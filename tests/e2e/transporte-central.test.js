@@ -529,3 +529,29 @@ test('Caixa especial no Para fazer e no Em breve: nome, prazo para pedir e alert
     }
   } finally { await browser.close(); }
 });
+
+test('"Pronto, enviei" sem o e-mail identificado: etiqueta com quem marcou e quando, e o botão diz Continuar', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const tarefa = (id, extra) => Object.assign({ agendaId: id, data: '02/12/2026', hora: '07:30', participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V4',
+    titulo: 'Conferir o envio do pedido de coleta', prazoLabel: '', parouNoPasso: 0,
+    transportes: [{ slot: '1', slotRotulo: 'Transporte I', courier: 'Marken', temperatura: 'Ambiente', destino: 'IQVIA (VALENCIA)', awb: '620X1', situacao: 'enviar_doc' }] }, extra);
+  const resposta = { ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, tarefas: [
+    tarefa('e1', { marcadoEnviadoEm: '2026-11-30T11:28:05.383Z', marcadoEnviadoPor: 'Ana' }),
+    tarefa('e2', { marcadoEnviadoEm: '2026-11-30T11:28:05.383Z', marcadoEnviadoPor: 'Ana' }),
+    tarefa('e3', { titulo: 'Enviar o pedido de coleta à courier' })] };
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => transpCentralCarregar(false));
+    await page.evaluate((r) => window.__pedidos[0].ok(r), resposta);
+    assert.equal(await page.locator('.tc-title').innerText(), 'Conferir o envio do pedido de coleta');
+    // Horário no fuso do negócio (11:28 UTC = 08:28 em São Paulo).
+    assert.match(await page.locator('.tc-next .tc-badges').innerText(), /Marcado como enviado em 30\/11 08:28 por Ana · e-mail não identificado/);
+    assert.match(await page.locator('.tc-next .btn-new').innerText(), /Continuar$/);
+    assert.match(await page.locator('.tc-list [data-tc-id="e2"] [data-tc-comecar]').innerText(), /Continuar$/);
+    assert.match(await page.locator('.tc-list [data-tc-id="e2"]').innerText(), /Marcado como enviado/);
+    // Sem a marca: continua "Começar" e sem a etiqueta.
+    assert.match(await page.locator('.tc-list [data-tc-id="e3"] [data-tc-comecar]').innerText(), /Começar$/);
+    assert.doesNotMatch(await page.locator('.tc-list [data-tc-id="e3"]').innerText(), /Marcado como enviado/);
+    assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});

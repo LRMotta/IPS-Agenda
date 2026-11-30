@@ -71,4 +71,11 @@ test('Transporte (piloto): admin no servidor e no cliente, includes na ordem e p
   assert.match(conteudo, /<button type="button" class="nav-item" id="navTransporteCentral" data-page="transporte-central" onclick="irPara\('transporte-central'\)">\s*<span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">flight_takeoff<\/span><\/span> Transp\. Amostras\s*<\/button>/);
   // O item antigo, que abre a janela, segue disponível para todos os perfis, com "antigo" no nome (cabe numa linha do menu).
   assert.match(conteudo, /<button type="button" class="nav-item" onclick="abrirTransporteModulo\(\)">\s*<span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">local_shipping<\/span><\/span> Transp\. Amostras antigo\s*<\/button>/);
+  // O novo fica em Principal; o antigo desce para Sistema, depois de Configurações.
+  const posNovo = conteudo.indexOf('id="navTransporteCentral"');
+  const posSistema = conteudo.indexOf('<div class="nav-section">Sistema</div>');
+  const posConfig = conteudo.indexOf('data-page="configuracoes"');
+  const posAntigo = conteudo.indexOf('onclick="abrirTransporteModulo()"');
+  assert.ok(posNovo > 0 && posNovo < conteudo.indexOf('<div class="nav-divider"></div>'), 'novo em Principal');
+  assert.ok(posSistema > 0 && posConfig > posSistema && posAntigo > posConfig, 'antigo em Sistema, depois de Configurações');
 });

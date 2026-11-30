@@ -4,6 +4,7 @@
 var CODEX_ACL_SHEET_NAME_ = 'Users';
 var CODEX_USER_ROLES_ = { admin: true, user: true, readonly: true };
 var CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ = 0;
+var CODEX_FARMACIA_LOCK_REENTRANT_DEPTH_ = 0;
 // Atualize versão, rótulo e data a cada entrega do WebApp.
 var CODEX_APP_VERSION_ = '2026.10.08-transporte-config-confirm-local';
 var CODEX_APP_BUILD_LABEL_ = 'Confirmação de alterações nas configurações de Transporte';
@@ -1236,6 +1237,11 @@ function codexGetCallerFunctionName_() {
 }
 
 function codexWithDocumentLock_(label, fn, performance) {
+  // A Farmácia grava somente nas próprias abas (ledgers e catálogo de locais) e não
+  // depende da Agenda: usa o lock de script, separado do lock do documento, para não
+  // esperar monitores e gravações dos demais módulos (30/11: monitor de courier
+  // segurou o lock do documento por mais de 70 s e o cadastro de produto falhou).
+  if (performance && performance.lockScope === 'farmacia') return codexWithFarmaciaLock_(label, fn, performance);
   // Cross-request concurrency is handled by LockService. This depth is only a
   // same-execution reentrancy guard for nested writes that already hold the lock.
   if (CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ > 0) return fn();
@@ -1262,6 +1268,28 @@ function codexWithDocumentLock_(label, fn, performance) {
     if (acquired) CODEX_AWB_CONTEXT_FOCO_ = null;
     if (acquired) CODEX_AGENDA_LINHAS_ESCOPO_ = null;
     if (acquired) CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ = Math.max(0, CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ - 1);
+    if (acquired) lock.releaseLock();
+  }
+}
+
+function codexWithFarmaciaLock_(label, fn, performance) {
+  if (CODEX_FARMACIA_LOCK_REENTRANT_DEPTH_ > 0) return fn();
+  // Sem lock de documento (script não vinculado), o lock de script já é o lock
+  // global: mantém o comportamento anterior em vez de criar dois nomes para o mesmo lock.
+  if (!LockService.getDocumentLock()) return codexWithDocumentLock_(label, fn, { operation: performance.operation, waitMs: performance.waitMs });
+  // Não incrementa a profundidade do lock do documento: a Farmácia não o detém, e os
+  // caches da Agenda condicionados a ele (AWB, escopo de linhas) não podem ser usados aqui.
+  var lock = LockService.getScriptLock();
+  var acquired = false;
+  try {
+    var lockStartedAt = Date.now();
+    acquired = lock.tryLock(performance.waitMs !== undefined ? performance.waitMs : 30000);
+    codexLogPerformance_(performance.operation || label, 'farmacia_lock', Date.now() - lockStartedAt, { rowCount: 0 }, acquired);
+    if (!acquired) throw new Error('Outra operação está gravando no sistema. Aguarde alguns segundos e tente novamente.');
+    CODEX_FARMACIA_LOCK_REENTRANT_DEPTH_++;
+    return fn();
+  } finally {
+    if (acquired) CODEX_FARMACIA_LOCK_REENTRANT_DEPTH_ = Math.max(0, CODEX_FARMACIA_LOCK_REENTRANT_DEPTH_ - 1);
     if (acquired) lock.releaseLock();
   }
 }

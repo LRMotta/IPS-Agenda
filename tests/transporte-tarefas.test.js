@@ -164,8 +164,8 @@ test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não 
   const resumo = plano(s.transporteRegistrosResumo_());
   assert.deepEqual(faixas, [[1, 1, 4, 10]], 'uma leitura só: cabeçalho e linhas juntos (eram quatro chamadas)');
   assert.deepEqual(resumo, {
-    'k1|1': { passo: '3', versao: 2, emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0 },
-    'k2|1': { passo: 'pinex_numeros', versao: 4, emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4 }
+    'k1|1': { passo: '3', versao: 2, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0 },
+    'k2|1': { passo: 'pinex_numeros', versao: 4, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4 }
   });
     s.transporteRegistrosSheetLeitura_ = () => null;
   assert.deepEqual(plano(s.transporteRegistrosResumo_()), {});
@@ -330,6 +330,35 @@ test('PINEX aguardando resposta: a tarefa respeita a janela de dias úteis e for
   const r = construir(s, [linha(s, 'q1', '06/10/2026', [{ nome: 'Pinex' }]), linha(s, 'q2', '30/11/2026', [{ nome: 'Pinex' }])], { preparos });
   assert.deepEqual(r.tarefas.map((x) => [x.agendaId, x.titulo, x.parouNoPasso]), [['q1', 'Informar os números da PINEX', 1]]);
   assert.deepEqual(r.maisAdiante.semanas.flatMap((w) => w.itens.map((i) => [i.agendaId, i.situacao])), [['q2', 'pinex_numeros']]);
+});
+
+test('"Pronto, enviei" sem o e-mail identificado: conferir o envio, com quem marcou e quando; sem marca segue "Enviar"', () => {
+  const s = servidor();
+  const operacao = (agendaId, slot) => ({ agendaId, slot, estado: 'ATIVA', pdfId: 'PDF', emailEnviadoEm: '', emailIdentificadoEm: '' });
+  const concluido = { passo: 'concluido', passoNumero: 0, versao: 5, atualizadoEm: '2026-10-02T11:28:05.383Z', atualizadoPor: 'ana@example.invalid', emPreparoPor: '', emPreparoDesde: '', fasePinex: '', gruPronta: false };
+  const r = construir(s, [
+    // m1: o caso real (Marken, AWB, Docs gerados, passo a passo concluído).
+    linha(s, 'm1', '06/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X1' }]),
+    // m2: documentos gerados, ainda no passo Enviar (não marcou): segue Enviar.
+    linha(s, 'm2', '06/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X2' }]),
+    // m3: dois transportes, só um marcado como enviado: título de enviar, marca só no transporte concluído.
+    linha(s, 'm3', '06/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X3' }, { nome: 'OCASA', status: 'Docs gerados', awb: 'PK3' }]),
+    // m4: concluído, mas a Agenda já está Agendado (monitor achou o e-mail): sem tarefa.
+    linha(s, 'm4', '06/10/2026', [{ nome: 'MARKEN', status: 'Agendado', awb: '620X4' }])
+  ], {
+    operacoes: [operacao('m1', '1'), operacao('m2', '1'), operacao('m3', '1'), operacao('m3', '2')],
+    preparos: { 'm1|1': concluido, 'm2|1': Object.assign({}, concluido, { passo: 'enviar', passoNumero: 3, passoTotal: 3 }), 'm3|1': concluido, 'm4|1': concluido },
+    nomes: { 'ana@example.invalid': 'Ana' }
+  });
+  const t = (id) => r.tarefas.find((x) => x.agendaId === id);
+  assert.deepEqual(r.tarefas.map((x) => x.agendaId).sort(), ['m1', 'm2', 'm3']);
+  assert.equal(t('m1').titulo, 'Conferir o envio do pedido de coleta');
+  assert.deepEqual([t('m1').marcadoEnviadoEm, t('m1').marcadoEnviadoPor], ['2026-10-02T11:28:05.383Z', 'Ana']);
+  assert.equal(t('m2').titulo, 'Enviar o pedido de coleta à courier');
+  assert.deepEqual([t('m2').marcadoEnviadoEm, t('m2').marcadoEnviadoPor, t('m2').parouNoPasso], ['', '', 3]);
+  assert.equal(t('m3').titulo, 'Enviar o pedido de coleta à courier');
+  assert.equal(t('m3').marcadoEnviadoPor, 'Ana');
+  assert.deepEqual(t('m3').transportes.map((x) => x.marcadoEnviadoPor), ['Ana', '']);
 });
 
 test('"Parou no passo N" vem do número gravado com o passo e some quando o passo não é numerável', () => {

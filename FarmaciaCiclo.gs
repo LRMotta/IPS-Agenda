@@ -414,7 +414,7 @@ function registrarCicloFarmacia(payload) {
     farmaciaAssertLedgerRowReplayable_(context, ledger, row);
     ledger.sheet.getRange(ledger.sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
     return { ok: true, id: record.id, repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }
 
 function farmaciaDispenseParticipantLabel_(context, participantId) {
@@ -498,7 +498,7 @@ function registrarDispensacaoFarmacia(payload) {
     farmaciaAssertLedgerRowsReplayable_(context, ledger, rows);
     ledger.sheet.getRange(ledger.sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
     return { ok: true, ids: rows.map(function(row) { return row[0]; }), repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }
 
 // Memorando de devolução ao patrocinador ou de destruição: dados comuns uma vez e um ou mais lotes / kits.
@@ -580,5 +580,5 @@ function registrarDestinacaoFarmacia(payload) {
     farmaciaAssertLedgerRowsReplayable_(context, ledger, rows);
     ledger.sheet.getRange(ledger.sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
     return { ok: true, ids: rows.map(function(row) { return row[0]; }), memoNumber: memoNumber, repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }

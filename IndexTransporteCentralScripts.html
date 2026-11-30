@@ -82,7 +82,7 @@
     var etapa = transpCentralEtapaFila(tarefa);
     return (etapa.titulo ? '<span class="chip chip-orange tc-chip tc-tr-etapa tc-tr-etapa-tarefa"><span class="material-symbols-outlined" aria-hidden="true">priority_high</span>' + esc(etapa.titulo) + '</span>' : '') +
       transportes.map(function(t) {
-        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? (TC_SITUACAO[t.situacao] || '') : '';
+        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? ((t.marcadoEnviadoEm || t.marcadoEnviadoPor) ? 'Envio não identificado' : (TC_SITUACAO[t.situacao] || '')) : '';
         // Card de cima: caixa especial e AWB no fim da linha (na lista, a caixa vai nas etiquetas da tarefa).
         return transpCentralHtmlTransporteFila(tarefa, t, varios, rotulo, comAwb ? transpCentralChipCaixa(t.caixa) + transpCentralAwbHtml(t) : '');
       }).join('');
@@ -98,8 +98,26 @@
     // Com nome e total: "Parou no passo Conferir · 1 de 4" (quanto falta). Sem total (registro antigo), só o nome.
     var deTotal = rotuloPasso && tarefa.parouNoPassoTotal ? ' · ' + tarefa.parouNoPasso + ' de ' + tarefa.parouNoPassoTotal : '';
     if (tarefa.parouNoPasso) etiquetas.push('<span class="chip chip-orange tc-chip"><span class="material-symbols-outlined" aria-hidden="true">bookmark</span>Parou no passo ' + esc((rotuloPasso || tarefa.parouNoPasso) + deTotal) + '</span>');
+    // "Pronto, enviei" no passo a passo, sem o e-mail identificado pelo monitor: o envio está em andamento, não por começar.
+    if (tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) {
+      var quando = transpCentralDataHora(tarefa.marcadoEnviadoEm);
+      etiquetas.push('<span class="chip chip-orange tc-chip" title="' + esc('O passo a passo foi concluído ("Pronto, enviei"), mas o e-mail enviado à courier ainda não foi encontrado. Confira no Gmail se o rascunho saiu, com os anexos.') + '">' +
+        '<span class="material-symbols-outlined" aria-hidden="true">mark_email_unread</span>Marcado como enviado' + esc((quando ? ' em ' + quando : '') + (tarefa.marcadoEnviadoPor ? ' por ' + tarefa.marcadoEnviadoPor : '')) +
+        ' · e-mail não identificado</span>');
+    }
     if (tarefa.comPessoa) etiquetas.push('<span class="chip chip-purple tc-chip"><span class="material-symbols-outlined" aria-hidden="true">person</span>Com ' + esc(tarefa.comPessoa) + ' agora</span>');
     return etiquetas.length ? '<div class="tc-badges">' + etiquetas.join('') + '</div>' : '';
+  }
+
+  // "30/11 08:28" no fuso do negócio; texto vazio se a data não vier ou não for válida.
+  function transpCentralDataHora(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    try {
+      return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+    } catch (e) {
+      return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
   }
 
   // Cabeçalho de seção no padrão do app (section-label: rótulo em caixa alta com linha), contagem e explicação.
@@ -123,7 +141,7 @@
     var proxima = tarefas[0];
     var multi = (proxima.transportes || []).length > 1;
     // Tarefa já iniciada ("Parou no passo …"): o botão diz Continuar, para não parecer que recomeça do zero.
-    var verbo = proxima.parouNoPasso ? 'Continuar' : 'Começar';
+    var verbo = proxima.parouNoPasso || proxima.marcadoEnviadoEm || proxima.marcadoEnviadoPor ? 'Continuar' : 'Começar';
     var html = transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a de prazo mais próximo. Você pode escolher outra na lista abaixo.') +
       '<article class="tc-next' + (proxima.prazoLabel ? ' urgent' : '') + '" data-tc-agenda="' + esc(proxima.agendaId) + '">' +
       '<div class="tc-next-top">' + transpCentralHtmlDataDestaque(proxima.dataOrdem, proxima.data, proxima.hora) +
@@ -147,7 +165,7 @@
         seguintes.map(function(t) {
           var urgente = !!t.prazoLabel;
           var varios = (t.transportes || []).length > 1;
-          var verboItem = t.parouNoPasso ? 'Continuar' : 'Começar';
+          var verboItem = t.parouNoPasso || t.marcadoEnviadoEm || t.marcadoEnviadoPor ? 'Continuar' : 'Começar';
           return '<div class="tc-acomp tc-grade-fila tc-item' + (urgente ? ' urgent' : '') + '" role="listitem" data-tc-id="' + esc(t.agendaId) + '">' +
             '<span class="tc-acomp-data">' + transpCentralHtmlDataDestaque(t.dataOrdem, t.data, t.hora) + '</span>' +
             '<span class="tc-trans-quem"><strong>' + esc(t.participante) + '</strong><span>' + esc([t.projeto, t.visita].filter(Boolean).join(' · ')) + '</span></span>' +

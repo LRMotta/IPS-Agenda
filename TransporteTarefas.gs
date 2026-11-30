@@ -34,6 +34,9 @@ function transporteRegistrosResumo_() {
     out[chave] = {
       passo: String(linha[4] || ''),
       versao: Number(linha[5]) || 0,
+      // Quando e por quem o passo foi gravado: no "concluido", e o "Pronto, enviei" do passo a passo.
+      atualizadoEm: linha[6] instanceof Date ? linha[6].toISOString() : String(linha[6] || ''),
+      atualizadoPor: String(linha[7] || '').trim().toLowerCase(),
       emPreparoPor: String(linha[8] || '').trim().toLowerCase(),
       emPreparoDesde: linha[9] instanceof Date ? linha[9].toISOString() : String(linha[9] || ''),
       fasePinex: (/"fasePinex":"(\w+)"/.exec(dados) || [])[1] || '',
@@ -293,12 +296,18 @@ function transporteTarefasConstruir_(ctx) {
       }
       var preparo = ctx.preparos[chaveEnvio] || null;
       var dono = preparo ? transporteRegistroDonoAtivo_({ emPreparoPor: preparo.emPreparoPor, emPreparoDesde: preparo.emPreparoDesde }, ctx.agora) : null;
+      // "Pronto, enviei" no passo a passo, mas o monitor ainda nao achou o e-mail enviado (a Agenda segue em "Docs gerados"):
+      // a tarefa nao e "enviar" do zero; e conferir se o e-mail saiu. Quem marcou e quando vem do registro.
+      var marcado = situacao === 'enviar_doc' && preparo && preparo.passo === 'concluido';
+      var marcadoPor = marcado ? String(preparo.atualizadoPor || '') : '';
       transportes.push({
         slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, situacao: situacao,
         passo: preparo ? preparo.passo : '', passoNumero: preparo ? preparo.passoNumero : 0, passoTotal: preparo ? (preparo.passoTotal || 0) : 0, gruPronta: !!(preparo && preparo.gruPronta),
         comPessoa: dono ? ((ctx.nomes && ctx.nomes[dono.por]) || dono.por) : '',
-        comEmail: dono ? dono.por : ''
+        comEmail: dono ? dono.por : '',
+        marcadoEnviadoEm: marcado ? String(preparo.atualizadoEm || '') : '',
+        marcadoEnviadoPor: marcadoPor ? ((ctx.nomes && ctx.nomes[marcadoPor]) || marcadoPor) : ''
       });
     });
     if (transportesAdiante) {
@@ -311,11 +320,17 @@ function transporteTarefasConstruir_(ctx) {
     var situacoes = transportes.map(function(t) { return t.situacao; });
     var comPessoa = transportes.filter(function(t) { return t.comPessoa; })[0];
     var parou = transportes.filter(function(t) { return t.passoNumero > 0; })[0];
+    var marcadoEnviado = transportes.filter(function(t) { return t.marcadoEnviadoEm || t.marcadoEnviadoPor; })[0];
+    // Todos os transportes da tarefa ja foram dados como enviados no app: o que falta e conferir o envio.
+    var todosMarcados = transportes.every(function(t) { return t.situacao === 'enviar_doc' && (t.marcadoEnviadoEm || t.marcadoEnviadoPor); });
     tarefas.push({
       agendaId: agendaId, data: String(r[i.data] || ''), hora: String(r[i.hora] || ''),
       dataOrdem: data.getTime(), prazoHoras: prazoHoras, prazoLabel: transporteTarefaPrazoLabel_(prazoHoras),
       participante: String(r[i.participante] || ''), projeto: String(r[i.projeto] || ''), visita: String(r[i.visita] || ''),
-      titulo: transporteTarefaTitulo_(situacoes, transportes.some(function(t) { return t.gruPronta; })), transportes: transportes,
+      titulo: todosMarcados ? 'Conferir o envio do pedido de coleta' : transporteTarefaTitulo_(situacoes, transportes.some(function(t) { return t.gruPronta; })), transportes: transportes,
+      // "Marcado como enviado em … por …; e-mail não identificado": a etiqueta mostra que o envio está em andamento.
+      marcadoEnviadoEm: marcadoEnviado ? marcadoEnviado.marcadoEnviadoEm : '',
+      marcadoEnviadoPor: marcadoEnviado ? marcadoEnviado.marcadoEnviadoPor : '',
       comPessoa: comPessoa ? comPessoa.comPessoa : '', comEmail: comPessoa ? comPessoa.comEmail : '',
       parouNoPasso: parou ? parou.passoNumero : 0,
       // Nome do passo (conferir, gerar, enviar...): a etiqueta diz onde parou, nao so o numero.

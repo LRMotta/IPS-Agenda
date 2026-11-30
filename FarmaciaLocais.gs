@@ -219,7 +219,7 @@ function farmaciaWriteLocation_(payload, type) {
     else sheet.getRange(lastRow + 1, 1, 1, row.length).setValues([row]);
     codexLogPerformance_(operation, 'persist', Date.now() - persistStartedAt, { rowCount: rowCount + 1 }, true);
     return { ok: true, id: id, repeated: false, catalog: snapshot };
-  }, { operation: operation });
+  }, { lockScope: 'farmacia', operation: operation });
   success = true;
   return result;
   } finally {
