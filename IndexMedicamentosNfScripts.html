@@ -106,12 +106,39 @@ function medNfBusca(ctx, nota) {
     (nota.itens || []).map(function(i) { return i.descricao + ' ' + medNfItemIdentificador(ctx, i) + ' ' + (i.estudo || ''); }).join(' ')].join(' ').toLowerCase();
 }
 
+// Quantidade com a unidade concordando, como farmaciaStockQuantity (este script também roda fora da Farmácia):
+// singular abaixo de 2 (1 caixa, 1,5 frasco), plural de 0 e a partir de 2; abreviaturas (mL, g) não variam.
+function medNfQuantidade(i) {
+  if (i.quantidade === '' || i.quantidade == null) return '';
+  var numero = typeof i.quantidade === 'number' ? i.quantidade : Number(String(i.quantidade).replace(',', '.'));
+  var texto = isFinite(numero) ? numero.toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : String(i.quantidade);
+  var nome = String(i.unidade || '').trim(), n = Math.abs(numero);
+  var plural = nome && isFinite(numero) && (n === 0 || n >= 2) && /[a-zà-ú]$/.test(nome) && !/^(mL|g|mg|kg|L|UI)$/.test(nome);
+  return texto + (nome ? ' ' + nome + (plural ? 's' : '') : '');
+}
+
 // Item recebido pela Farmácia: estudo e valor unitário informados no recebimento.
 function medNfItemTexto(ctx, i) {
   var identificador = medNfItemIdentificador(ctx, i);
   var valor = typeof i.valorUnitario === 'number' ? 'R$ ' + i.valorUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / un.' : '';
-  return [i.descricao || '—', i.quantidade !== '' && i.quantidade != null ? String(i.quantidade) + (i.unidade ? ' ' + i.unidade : '') : '',
+  return [i.descricao || '—', medNfQuantidade(i),
     identificador ? ctx.rotuloIdentificador + ' ' + identificador : '', i.estudo || '', valor].filter(Boolean).join(' · ');
+}
+
+// Item no modal do movimento RM: descrição em destaque e os dados que o RM pede em campos rotulados.
+function medNfItemHtml(ctx, i) {
+  var moeda = function(v) { return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var temQtd = i.quantidade !== '' && i.quantidade != null, identificador = medNfItemIdentificador(ctx, i);
+  var qtdNum = typeof i.quantidade === 'number' ? i.quantidade : Number(i.quantidade);
+  var dados = [
+    ['Quantidade', medNfQuantidade(i)],
+    [ctx.rotuloIdentificador.charAt(0).toUpperCase() + ctx.rotuloIdentificador.slice(1), identificador],
+    ['Estudo', i.estudo || ''],
+    ['Valor unitário', typeof i.valorUnitario === 'number' ? moeda(i.valorUnitario) : ''],
+    ['Valor total', typeof i.valorUnitario === 'number' && temQtd && isFinite(qtdNum) ? moeda(Math.round(i.valorUnitario * qtdNum * 100) / 100) : '']
+  ].filter(function(d) { return d[1]; });
+  return '<li class="med-nf-item"><div class="med-nf-item-nome">' + esc(i.descricao || '—') + '</div>' +
+    (dados.length ? '<dl class="med-nf-item-dados">' + dados.map(function(d) { return '<div><dt>' + esc(d[0]) + '</dt><dd>' + esc(d[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</li>';
 }
 
 function medNfVisiveis(ctx) {
@@ -213,9 +240,7 @@ function medNfAbrirMovimento(nota, tipo) {
   _medNfMovAtual = nota;
   _medNfMovCtx = ctx;
   document.getElementById('medNfMovSub').textContent = 'NF ' + nota.notaFiscal + ' · ' + (nota.remetente || 'sem remetente');
-  document.getElementById('medNfMovItens').innerHTML = (nota.itens || []).map(function(i) {
-    return '<li>' + esc(medNfItemTexto(ctx, i)) + '</li>';
-  }).join('');
+  document.getElementById('medNfMovItens').innerHTML = (nota.itens || []).map(function(i) { return medNfItemHtml(ctx, i); }).join('');
   document.getElementById('medNfMovAviso').textContent = nota.movimentosDivergentes
     ? 'Os itens têm movimentos diferentes (' + nota.movimentos.join(' / ') + '). O valor salvo substituirá todos.' : '';
   document.getElementById('medNfMovInput').value = nota.movimentoRm || (nota.movimentos.length === 1 ? nota.movimentos[0] : '');
