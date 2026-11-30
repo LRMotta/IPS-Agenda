@@ -122,7 +122,11 @@ e aparece no histórico como "Nota fiscal informada". Nota igual à atual é rec
 O mesmo vale para uma entrada de **inventário inicial** ainda não excluída
 ("Nota fiscal da entrada"), para recebimentos lançados por engano como inventário: a
 chave gravada continua `receiptId`, e a entrada só entra na lista de notas fiscais
-depois de ter a nota informada (data = data da contagem).
+depois de ter a nota informada (data = data da contagem). Como o inventário pode somar
+a nota a unidades que já estavam no centro, a nota do inventário inicial aceita uma
+**quantidade na nota** opcional (`invoice.quantity`, positiva e no máximo a contada);
+ela substitui a quantidade da entrada na lista de notas, no RM e no e-mail, sem mudar
+o estoque. Recebimentos recusam o campo, pois a quantidade recebida já é a da nota.
 A nota fica no ledger
 do estudo/classe: em estudo cego, o recebimento da classe restrita só é visto por
 quem tem a concessão restrita.

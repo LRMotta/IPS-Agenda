@@ -97,6 +97,16 @@ test('notas fiscais: filtros, movimento, seleção e rascunho do e-mail em deskt
       assert.match(await page.locator('#statusMedNfMov').innerText(), /mudou/);
       await page.locator('#modalMedNfMovimento .modal-close').click();
 
+      await page.getByRole('button', { name: 'Informar movimento RM da NF 666' }).click();
+      const item = page.locator('#medNfMovItens .med-nf-item');
+      assert.equal(await item.locator('.med-nf-item-nome').innerText(), 'Droga cega · Frasco');
+      assert.deepEqual(await item.locator('dt').allInnerTexts(), ['QUANTIDADE', 'LOTE', 'ESTUDO', 'VALOR UNITÁRIO', 'VALOR TOTAL']);
+      assert.deepEqual(await item.locator('dd').allInnerTexts(), ['3 frascos', 'LC1', 'Estudo cego', 'R$ 1.234,50', 'R$ 3.703,50']);
+      assert.deepEqual(await page.evaluate(() => [[1, 'caixa'], [9, 'caixa'], [1.5, 'frasco'], [2.5, 'mL'], [2, '']].map(([quantidade, unidade]) => window.medNfQuantidade({ quantidade, unidade }))),
+        ['1 caixa', '9 caixas', '1,5 frasco', '2,5 mL', '2']);
+      await page.locator('#modalMedNfMovimento .modal-box').screenshot({ animations: 'disabled', path: path.join(process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'), 'medicamentos-nf-movimento-' + width + '.png') });
+      await page.locator('#modalMedNfMovimento .modal-close').click();
+
       await page.locator('[data-med-nf-filtro="pronta"]').click();
       assert.equal(await page.locator('#bodyMedNotas tr').count(), 2);
       assert.equal(await page.locator('#btnMedNfPrepararEmail').isDisabled(), true);
@@ -168,7 +178,7 @@ test('notas fiscais de equipamentos: lista própria, série nos itens e tipo env
       assert.equal(await page.locator('#bodyMedNotas tr.empty-row').count(), 0, 'lista de medicamentos não é tocada');
 
       await page.getByRole('button', { name: 'Informar movimento RM da NF 901' }).click();
-      assert.match(await page.locator('#medNfMovItens').innerText(), /série SN-77/);
+      assert.match(await page.locator('#medNfMovItens').innerText(), /série\s+SN-77/i);
       await page.locator('#modalMedNfMovimento').getByLabel(/Movimento RM/).fill('951');
       await page.locator('#btnMedNfSalvarMov').click();
       const mov = await page.evaluate(() => window.pending.filter((p) => p.method === 'salvarMovimentoRmNotaFiscal').at(-1).args[0]);

@@ -629,7 +629,8 @@ function farmaciaOpenPosition(id) {
 
 function farmaciaInvoiceLabel(invoice) {
   if (!invoice || !invoice.number) return 'Nota fiscal não informada';
-  return 'NF ' + invoice.number + ' · ' + invoice.sender + (typeof invoice.unitValue === 'number' ? ' · R$ ' + invoice.unitValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / un.' : '');
+  return 'NF ' + invoice.number + ' · ' + invoice.sender + (typeof invoice.unitValue === 'number' ? ' · R$ ' + invoice.unitValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / un.' : '') +
+    (typeof invoice.quantity === 'number' ? ' · ' + invoice.quantity.toLocaleString('pt-BR') + ' na nota' : '');
 }
 
 // Nota do recebimento ou do inventário inicial (recebimento lançado como inventário): mostra a atual e permite
@@ -637,12 +638,18 @@ function farmaciaInvoiceLabel(invoice) {
 // valer na lista de notas fiscais.
 function farmaciaInvoiceSectionHtml(position, data) {
   var invoice = position.invoice || {}, informed = !!invoice.number;
+  var entry = (data.movements || []).find(function(record) { return record.id === position.id && record.type === 'INITIAL'; });
+  var initialPhysical = entry ? entry.data.physical : position.physical;
+  var product = (data.products || []).find(function(item) { return item.id === position.productId; }) || {};
+  var unit = product.unit || '', fractional = ['mL','g'].indexOf(unit) !== -1;
   var html = '<div class="form-section"><div class="section-label">' + (position.origin === 'initial' ? 'Nota fiscal da entrada' : 'Nota fiscal do recebimento') + '</div><p class="farmacia-invoice-current" id="farmaciaInvoiceCurrent">' + esc(farmaciaInvoiceLabel(invoice)) + '</p></div>';
   if (['operate', 'manage'].indexOf(data.farmaciaAccess) === -1) return html;
   return html + '<form id="farmaciaInvoiceForm" onsubmit="return salvarNotaRecebimentoFarmaciaApp(event)"><div class="form-section"><div class="section-label">' + (informed ? 'Corrigir nota fiscal' : 'Informar nota fiscal') + '</div><fieldset class="form-grid farmacia-invoice-fields">' +
     '<div class="field"><label class="field-label" for="farmaciaInvoiceNumber">Nº da nota fiscal</label><input class="f-input" id="farmaciaInvoiceNumber" maxlength="30" inputmode="numeric" required value="' + esc(invoice.number || '') + '"></div>' +
     '<div class="field"><label class="field-label" for="farmaciaInvoiceSender">Remetente</label><input class="f-input" id="farmaciaInvoiceSender" maxlength="120" list="farmaciaReceiptSenders" autocomplete="off" required value="' + esc(invoice.sender || '') + '"></div>' +
     '<div class="field"><label class="field-label" for="farmaciaInvoiceUnitValue">Valor unitário (R$)</label><input class="f-input" id="farmaciaInvoiceUnitValue" type="number" min="0" max="1000000000" step="0.01" required value="' + (typeof invoice.unitValue === 'number' ? esc(String(invoice.unitValue)) : '') + '"></div>' +
+    // Inventário inicial pode somar a nota a unidades que já estavam no centro: a quantidade da nota vai à lista de notas e ao RM.
+    (position.origin === 'initial' ? '<div class="field"><label class="field-label" for="farmaciaInvoiceQuantity">Quantidade na nota (opcional)</label><input class="f-input" id="farmaciaInvoiceQuantity" type="number" min="' + (fractional ? '0.001' : '1') + '" max="' + esc(String(initialPhysical)) + '" step="' + (fractional ? '0.001' : '1') + '" aria-describedby="farmaciaInvoiceQuantityHelp" value="' + (typeof invoice.quantity === 'number' ? esc(String(invoice.quantity)) : '') + '"><div class="field-help" id="farmaciaInvoiceQuantityHelp">Preencha se a nota trouxe só parte das ' + esc(farmaciaStockQuantity(initialPhysical, unit)) + ' do inventário. Em branco, vale o inventário inteiro. O estoque não muda.</div></div>' : '') +
     '<div class="field full"><label class="field-label" for="farmaciaInvoiceReason">Motivo (obrigatório)</label><input class="f-input" id="farmaciaInvoiceReason" maxlength="500" required placeholder="' + (informed ? 'Ex.: número digitado errado no recebimento' : 'Ex.: nota chegou depois da carga') + '"></div>' +
     '</fieldset></div><div class="farmacia-dialog-actions"><button class="btn-save" type="submit">' + (informed ? 'Salvar correção da nota' : 'Salvar nota fiscal') + '</button></div></form>';
 }
@@ -651,9 +658,10 @@ function salvarNotaRecebimentoFarmaciaApp(event) {
   event.preventDefault();
   var position = FARMACIA_STOCK.positionSnapshot;
   if (!position) return false;
-  var value = document.getElementById('farmaciaInvoiceUnitValue');
-  farmaciaStockSave('invoice', {receiptId:position.id, reason:document.getElementById('farmaciaInvoiceReason').value,
-    invoice:{number:document.getElementById('farmaciaInvoiceNumber').value, sender:document.getElementById('farmaciaInvoiceSender').value, unitValue:value.value === '' ? null : value.valueAsNumber}});
+  var value = document.getElementById('farmaciaInvoiceUnitValue'), quantity = document.getElementById('farmaciaInvoiceQuantity');
+  var invoice = {number:document.getElementById('farmaciaInvoiceNumber').value, sender:document.getElementById('farmaciaInvoiceSender').value, unitValue:value.value === '' ? null : value.valueAsNumber};
+  if (quantity && quantity.value !== '') invoice.quantity = quantity.valueAsNumber;
+  farmaciaStockSave('invoice', {receiptId:position.id, reason:document.getElementById('farmaciaInvoiceReason').value, invoice:invoice});
   return false;
 }
 
