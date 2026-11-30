@@ -1487,11 +1487,14 @@ test('recebimento lançado como inventário inicial permite informar a nota pelo
     await page.locator('#farmaciaInvoiceNumber').fill('42246');
     await page.locator('#farmaciaInvoiceSender').fill('Marken Ltda');
     await page.locator('#farmaciaInvoiceUnitValue').fill('604.33');
+    assert.match(await page.locator('#farmaciaInvoiceQuantityHelp').innerText(),/parte das .+ do inventário/);
+    await page.locator('#farmaciaInvoiceQuantity').fill('2');
     await page.locator('#farmaciaInvoiceReason').fill('Recebimento lançado como inventário');
     await page.getByRole('button',{name:'Salvar nota fiscal',exact:true}).click();
     const call=await page.evaluate(()=>({method:window.pending.at(-1).method,payload:window.pending.at(-1).args[0]}));
     assert.equal(call.method,'registrarNotaRecebimentoFarmacia');
     assert.equal(call.payload.data.receiptId,'IN1');
+    assert.deepEqual(call.payload.data.invoice,{number:'42246',sender:'Marken Ltda',unitValue:604.33,quantity:2});
     assert.deepEqual(errors,[]); await page.close();
   } finally {await browser.close();}
 });

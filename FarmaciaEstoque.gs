@@ -210,6 +210,13 @@ function farmaciaReceiptInvoiceEditData_(value) {
   value = value || {};
   var invoice = farmaciaReceiptInvoice_(value.invoice);
   if (!invoice.number) throw new Error('Informe o número da nota fiscal.');
+  // Quantidade da nota (opcional, só no inventário inicial): o inventário pode somar a nota a unidades que já
+  // estavam no centro (30/11/2026, SUNSCAPE-2: 9 caixas no inventário, 2 na NF 41931). Sem ela, vale a da entrada.
+  var quantity = (value.invoice || {}).quantity;
+  if (quantity !== undefined && quantity !== null && quantity !== '') {
+    invoice.quantity = farmaciaQuantity_(quantity, true);
+    if (!invoice.quantity) throw new Error('A quantidade na nota deve ser positiva.');
+  }
   return { receiptId: farmaciaText_(value.receiptId, 'o recebimento', 100), invoice: invoice,
     reason: farmaciaText_(value.reason, 'o motivo', 500) };
 }
@@ -223,8 +230,15 @@ function farmaciaInvoiceEntry_(ledger, entryId) {
   return { record: entry, position: position };
 }
 
+function farmaciaAssertInvoiceQuantity_(entry, invoice) {
+  if (invoice.quantity === undefined) return;
+  if (entry.type !== 'INITIAL') throw new Error('A quantidade na nota só pode ser informada em entradas de inventário inicial.');
+  if (invoice.quantity > entry.data.physical) throw new Error('A quantidade na nota não pode ser maior que a do inventário inicial.');
+}
+
 function farmaciaApplyReceiptInvoice_(ledger, record) {
   var entry = farmaciaInvoiceEntry_(ledger, record.data.receiptId);
+  farmaciaAssertInvoiceQuantity_(entry.record, record.data.invoice);
   if (entry.position) entry.position.invoice = record.data.invoice;
   ledger.movements.push(record);
 }
@@ -243,6 +257,7 @@ function registrarNotaRecebimentoFarmacia(payload) {
       return { ok: true, id: previous.id, repeated: true };
     }
     var entry = farmaciaInvoiceEntry_(ledger, data.receiptId);
+    farmaciaAssertInvoiceQuantity_(entry.record, data.invoice);
     var current = entry.position ? entry.position.invoice : entry.record.data.invoice;
     if (current && JSON.stringify(current) === JSON.stringify(data.invoice)) throw new Error('A nota fiscal informada é igual à atual.');
     var id = 'FNF-' + Utilities.getUuid();

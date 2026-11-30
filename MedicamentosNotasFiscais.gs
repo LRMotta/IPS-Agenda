@@ -260,7 +260,8 @@ function medNfItensFarmacia_(ss) {
       itens.push({ studyId: study.id, estudo: study.nome || study.codigo || study.id, restricted: r.restricted, receiptId: r.id,
         notaFiscal: medNfTexto_(nf.number), remetente: medNfTexto_(nf.sender),
         descricao: [produto.name, produto.presentation].filter(Boolean).join(' · ') || 'Produto da Farmácia',
-        quantidade: d.physical, unidade: produto.unit || '', lote: medNfTexto_(d.lot), valorUnitario: nf.unitValue,
+        // Inventário inicial pode trazer a quantidade da nota (menor que a contada); sem ela, vale a da entrada.
+        quantidade: typeof nf.quantity === 'number' ? nf.quantity : d.physical, unidade: produto.unit || '', lote: medNfTexto_(d.lot), valorUnitario: nf.unitValue,
         dataRecebimentoISO: medNfTexto_(d.receivedOn || d.countedOn) });
     });
   });

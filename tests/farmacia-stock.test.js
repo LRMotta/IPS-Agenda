@@ -1097,6 +1097,27 @@ test('recebimento lançado como inventário inicial recebe a nota depois, no his
   assert.equal(f.sheet().rows.find(row=>row[0]===initialId)[7],original);
 });
 
+test('nota do inventário inicial pode ter quantidade menor que a contada, sem mudar o estoque; recebimento não aceita',()=>{
+  const f=lifecycleFixture();
+  const initialId=f.server.registrarInventarioInicialFarmacia(f.initial(f.productId)).id;
+  const send=(requestId,quantity,receiptId=initialId)=>()=>f.server.registrarNotaRecebimentoFarmacia({studyId:'P1',restricted:false,requestId,data:{receiptId,invoice:{number:'41931',sender:'Marken',unitValue:616.33,quantity},reason:'Nota com parte do lote'}});
+  const writes=f.sheet().writes;
+  assert.throws(send('invoice-qty-0001',11),/maior que a do inventário/);
+  assert.throws(send('invoice-qty-0002',0),/positiva/);
+  assert.throws(send('invoice-qty-0003',-1),/Quantidade inválida/);
+  const receiptId=f.server.registrarRecebimentoFarmacia(f.receipt()).id;
+  const afterReceipt=f.sheet().writes;
+  assert.throws(send('invoice-qty-0004',1,receiptId),/só pode ser informada em entradas de inventário inicial/);
+  assert.equal(f.sheet().writes,afterReceipt);
+  assert.ok(afterReceipt>writes);
+  send('invoice-qty-0005',2)();
+  const position=f.stock().positions.find(p=>p.id===initialId);
+  assert.equal(JSON.stringify(position.invoice),JSON.stringify({number:'41931',sender:'Marken',unitValue:616.33,quantity:2}));
+  assert.equal(position.physical,10,'o estoque continua com a quantidade contada');
+  f.server.registrarNotaRecebimentoFarmacia({studyId:'P1',restricted:false,requestId:'invoice-qty-0006',data:{receiptId:initialId,invoice:{number:'41931',sender:'Marken',unitValue:616.33,quantity:''},reason:'Vale o inventário inteiro'}});
+  assert.equal(JSON.stringify(f.stock().positions.find(p=>p.id===initialId).invoice),JSON.stringify({number:'41931',sender:'Marken',unitValue:616.33}));
+});
+
 test('nota informada depois exige número, remetente, valor e motivo, e só vale para entradas do mesmo estoque',()=>{
   const f=lifecycleFixture();
   const receiptId=f.server.registrarRecebimentoFarmacia(f.receipt()).id;

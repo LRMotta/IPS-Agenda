@@ -394,6 +394,16 @@ test('farmácia: inventário inicial entra na lista só com nota informada depoi
   assert.deepEqual(notas.map((n) => n.chave), ['42246|MARKEN'], 'sem nota (FIN-2) e excluído (FIN-3) ficam de fora');
   assert.equal(notas[0].itens.length, 1);
   assert.equal(notas[0].itens[0].lote, 'LT-FIN-1');
+  assert.equal(notas[0].itens[0].quantidade, 4, 'sem quantidade na nota, vale a do inventário');
+});
+
+test('farmácia: quantidade informada na nota do inventário inicial substitui a contada na lista', () => {
+  const { server } = setupFarmacia([], [
+    ledgerRow('FIN-1', 'INITIAL', 'P1', false, { productId: 'FPR-1', lot: 'IP047984', expiry: '2027-04-30', location: 'A', kit: '', physical: 9,
+      blocked: 0, countedOn: '2026-11-17', confirmed: true, note: '', pending: 9 }),
+    ledgerRow('FNF-1', 'RECEIPT_INVOICE', 'P1', false, { receiptId: 'FIN-1', invoice: { number: '41931', sender: 'Marken', unitValue: 616.33, quantity: 2 }, reason: 'Nota com parte do lote' })]);
+  const notas = Array.from(server.getMedicamentosNotasFiscais().notas);
+  assert.equal(notas[0].itens[0].quantidade, 2);
 });
 
 test('farmácia: todos os ledgers são lidos numa única chamada em lote, com o mesmo resultado da leitura aba a aba', () => {
