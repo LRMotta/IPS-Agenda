@@ -52,6 +52,14 @@ function farmaciaLifecycleData_(value) {
       // O rótulo é resolvido do catálogo antes de gravar; a leitura histórica o preserva.
       result.location = farmaciaText_(value.location, 'a localização segregada', 200, true);
     }
+    // Medicamento dispensado e não administrado: volta ao estoque, sem adesão, com a reversão no IRT /
+    // autorização do patrocinador opcional. Registros anteriores não têm a chave.
+    if (value.returnKind !== undefined && value.returnKind !== '') {
+      if (value.returnKind !== 'not_administered' || result.returnTo !== 'stock' || value.adherence) throw new Error('Medicamento não administrado volta ao estoque, sem avaliação de adesão.');
+      result.returnKind = 'not_administered';
+      var reversal = farmaciaText_(value.reversalReference, 'a referência no IRT ou a autorização do patrocinador', 200, true);
+      if (reversal) result.reversalReference = reversal;
+    }
     if (value.adherence) result.adherence = farmaciaAdherenceData_(value.adherence);
   } else if (value.action === 'transport_departure') {
     result.dispenseId = farmaciaText_(value.dispenseId, 'a dispensação vinculada', 100, true);
@@ -259,11 +267,24 @@ function farmaciaApplyLifecycle_(ledger, record) {
     position.available = Math.round((position.available - quantity) * 1000) / 1000;
     position.physical = Math.round((position.physical - quantity) * 1000) / 1000;
   } else if (data.action === 'return') {
-    // Só material emprestado volta ao estoque; avariado ou incompleto segue a segregação de sempre.
+    // No estudo, voltam ao estoque o material emprestado e o medicamento dispensado e não administrado;
+    // o retorno do participante (kit utilizado) segue a segregação de sempre.
     // No Geral, a sobra conferida de qualquer item volta ao estoque.
-    if (data.returnTo === 'stock' && !common && !(material && product.data.materialUse === 'loan')) throw new Error('Só material emprestado volta ao estoque. Os demais retornos são segregados.');
+    var notAdministered = data.returnKind === 'not_administered';
+    if (notAdministered && (common || material)) throw new Error('O retorno de não administrado vale para medicamento do estudo.');
+    if (data.returnTo === 'stock' && !common && !notAdministered && !(material && product.data.materialUse === 'loan')) throw new Error('Só material emprestado ou medicamento não administrado volta ao estoque. Os demais retornos são segregados.');
     var dispense = farmaciaLifecycleRecord_(ledger, data.dispenseId, 'dispense');
     if (dispense.data.positionId !== position.id || data.occurredOn < dispense.data.occurredOn) throw new Error('Confira a dispensação e a data do retorno.');
+    if (notAdministered) {
+      // Excursão em qualquer transporte desta dispensação (na saída ou na chegada) impede a volta ao estoque.
+      var departures = {};
+      var excursion = ledger.movements.some(function(item) {
+        if (item.type !== 'LIFECYCLE') return false;
+        if (item.data.action === 'transport_departure' && item.data.dispenseId === dispense.id) { departures[item.id] = true; return item.excursion === true; }
+        return item.data.action === 'transport_arrival' && departures[item.data.departureId] === true && item.excursion === true;
+      });
+      if (excursion) throw new Error('Houve excursão de temperatura no transporte desta dispensação. Registre como retorno do participante, segregado para avaliação.');
+    }
     var totalReturned = ledger.movements.reduce(function(total, item) { return total + (item.type === 'LIFECYCLE' && item.data.action === 'return' && item.data.dispenseId === data.dispenseId ? item.data.quantity : 0); }, quantity);
     if (totalReturned > dispense.data.quantity + 0.000001) throw new Error('A quantidade retornada acumulada excede a dispensação vinculada.');
     if (quantity > farmaciaDispenseOutstanding_(ledger, data.dispenseId) + 0.000001) throw new Error('Conclua o transporte da dispensação antes de retornar a quantidade em trânsito.');
@@ -274,7 +295,7 @@ function farmaciaApplyLifecycle_(ledger, record) {
     }
     if (data.returnTo === 'stock') {
       // Volta ao disponível da posição de onde saiu, pronto para o próximo empréstimo.
-      if (farmaciaExpiredOn_(position.expiry, data.occurredOn)) throw new Error('Material vencido não volta ao estoque. Segregue para destinação.');
+      if (farmaciaExpiredOn_(position.expiry, data.occurredOn)) throw new Error((notAdministered ? 'Medicamento' : 'Material') + ' vencido não volta ao estoque. Segregue para destinação.');
       position.available = Math.round((position.available + quantity) * 1000) / 1000;
       position.physical = Math.round((position.physical + quantity) * 1000) / 1000;
     } else ledger.positions.push({ id: record.id, revision: record.id, productId: position.productId, lot: position.lot, kit: position.kit,
