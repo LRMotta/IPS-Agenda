@@ -17,9 +17,6 @@
   <button type="button" class="nav-item" data-page="requisicao" onclick="irPara('requisicao')">
     <span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">assignment</span></span> Req. de Exames
   </button>
-  <button type="button" class="nav-item" onclick="abrirTransporteModulo()">
-    <span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span></span> Transp. Amostras antigo
-  </button>
   <button type="button" class="nav-item" id="navTransporteCentral" data-page="transporte-central" onclick="irPara('transporte-central')">
     <span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">flight_takeoff</span></span> Transp. Amostras
   </button>
@@ -141,6 +138,10 @@
   </button>
   <button type="button" class="nav-item" data-page="configuracoes" onclick="irPara('configuracoes')">
     <span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">settings</span></span> Configurações
+  </button>
+  <!-- Módulo antigo de transporte (abre em outra janela): fica em Sistema, para consulta; o dia a dia é o Transp. Amostras. -->
+  <button type="button" class="nav-item" onclick="abrirTransporteModulo()">
+    <span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span></span> Transp. Amostras antigo
   </button>
 
 </div>
