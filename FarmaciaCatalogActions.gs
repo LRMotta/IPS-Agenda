@@ -44,7 +44,13 @@ function farmaciaApplyCatalogAction_(ledger, record) {
     // a exclusão continua restrita ao inventário inicial.
     var receipt = current.origin === 'receipt';
     if (current.origin !== 'initial' && !(receipt && !deleting)) throw new Error(receipt ? 'Recebimentos não podem ser excluídos. Corrija o lote, a validade ou a observação, ou use uma movimentação documentada.' : 'Entradas de retorno, transporte ou revalidação preservam seu histórico. Use uma movimentação documentada.');
-    if (ledger.movements.some(function(item) { return ['MOVEMENT', 'LIFECYCLE', 'ADJUSTMENT', 'REVALIDATION'].indexOf(item.type) !== -1 && item.data.positionId === current.id; })) throw new Error('Registros com movimentações preservam seu histórico. Este lote já tem liberação, bloqueio, transferência, dispensação, ajuste ou revalidação registrado; use uma movimentação documentada.');
+    var history = ledger.movements.filter(function(item) { return ['MOVEMENT', 'LIFECYCLE', 'ADJUSTMENT', 'REVALIDATION'].indexOf(item.type) !== -1 && item.data.positionId === current.id; });
+    // Inventário inicial com movimentações aceita corrigir só validade e observação (erro de digitação):
+    // as movimentações apontam para o ID da entrada, então lote, saldos e histórico permanecem.
+    // Revalidação já encerrou a entrada original e continua travando a correção.
+    var expiryOnly = current.origin === 'initial' && !deleting && data.data.lot === (current.lot || '') &&
+      !history.some(function(item) { return item.type === 'REVALIDATION'; });
+    if (history.length && !expiryOnly) throw new Error('Registros com movimentações preservam seu histórico. Este lote já tem liberação, bloqueio, transferência, dispensação, ajuste ou revalidação registrado; use uma movimentação documentada.' + (current.origin === 'initial' && !deleting ? ' A validade e a observação ainda podem ser corrigidas mantendo o lote.' : ''));
     if (!deleting) {
       var owner = ledger.products.find(function(item) { return item.id === current.productId; });
       if ((!data.data.lot || !data.data.expiry) && !farmaciaLotOptional_(owner)) throw new Error('Informe o lote e a validade. Só material pode ficar sem lote ou sem validade.');

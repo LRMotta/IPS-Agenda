@@ -234,6 +234,19 @@ test('correção/exclusão de inventário com ciclo preserva os registros origin
   assert.throws(()=>f.server.alterarRegistroFarmacia({studyId:'P1',restricted:false,type:'INITIAL_EDIT',requestId:'edit-request-0001',data:{entityId:p.id,revision:p.revision,reason:'Corrigir',data:{lot:'L2',expiry:'2027-08-31',note:''}}}),/preservam seu histórico/);
 });
 
+test('inventário inicial com movimentações corrige só a validade e a observação, mantendo o lote',()=>{
+  const f=fixture();f.write({quantity:5});const p=f.stock().positions[0];
+  const before={physical:p.physical,available:p.available,blocked:p.blocked,location:p.location};
+  const edit=(requestId,data,revision)=>f.server.alterarRegistroFarmacia({studyId:'P1',restricted:false,type:'INITIAL_EDIT',requestId,data:{entityId:p.id,revision,reason:'Ano da validade digitado errado',data}});
+  assert.throws(()=>edit('expiry-request-0001',{lot:p.lot+'X',expiry:p.expiry,note:''},p.revision),/A validade e a observação ainda podem ser corrigidas/);
+  const expiry='2026-12-31';
+  const saved=edit('expiry-request-0002',{lot:p.lot,expiry,note:'Validade corrigida'},p.revision);
+  const fixed=f.stock().positions.find(item=>item.id===p.id);
+  assert.equal(fixed.expiry,expiry);assert.equal(fixed.note,'Validade corrigida');assert.equal(fixed.lot,p.lot);assert.equal(fixed.revision,saved.id);
+  assert.deepEqual({physical:fixed.physical,available:fixed.available,blocked:fixed.blocked,location:fixed.location},before);
+  assert.throws(()=>f.server.alterarRegistroFarmacia({studyId:'P1',restricted:false,type:'INITIAL_DELETE',requestId:'delete-request-0002',data:{entityId:p.id,revision:fixed.revision,reason:'Excluir'}}),/preservam seu histórico/);
+});
+
 test('kits individualizados saem e retornam uma única unidade preservando o vínculo',()=>{
   const f=fixture({control:'kit',unit:'kit'});assert.throws(()=>f.write({quantity:2}),/quantidade 1/);
   const dispenseId=f.write({quantity:1}).id;assert.throws(()=>f.write({quantity:1}),/Saldo insuficiente/);
