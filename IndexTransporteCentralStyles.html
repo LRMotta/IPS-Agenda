@@ -39,8 +39,8 @@
     /* Fila: o bloco dos transportes ocupa a faixa entre o participante e o botão, com colunas próprias.
        Vale para todas as abas; sem ação da visita (ações por transporte), a última coluna some. O participante tem
        largura fixa para as colunas dos transportes ficarem alinhadas entre as seções da mesma aba. */
-    .tc-grade-fila { grid-template-columns: 132px 190px minmax(0, 1fr) 150px; }
-    .tc-grade-fila-sem { grid-template-columns: 132px 190px minmax(0, 1fr); }
+    .tc-grade-fila { grid-template-columns: 132px 180px minmax(0, 1fr) 150px; }
+    .tc-grade-fila-sem { grid-template-columns: 132px 180px minmax(0, 1fr); }
 
     /* Data do envio em destaque */
     .tc-acomp-data { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -115,6 +115,8 @@
     .tc-next .tc-transports { margin-top: 14px; }
     .tc-actions { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     .tc-fila-tarefa { display: grid; gap: 6px; min-width: 0; }
+    /* Vários transportes na visita: um traço leve separa cada um, para as ações (que podem descer de linha) ficarem com o seu. */
+    .tc-fila-tarefa > .tc-tr + .tc-tr { border-top: 1px dashed #e3e9f4; padding-top: 6px; }
     .tc-fila-transp { display: flex; flex-wrap: wrap; gap: 6px; }
     /* Atalho para começar só um transporte: pílula discreta, no contorno dos botões secundários. */
     .tc-acao.tc-pilula { min-height: 26px; padding: 0 9px; font-size: 12px; font-weight: 500; color: var(--text); }
@@ -125,9 +127,17 @@
        alinham temperatura e laboratório de uma visita à outra (e com o cabeçalho). */
     /* 4ª coluna: etapa diferente (situações misturadas), caixa e AWB no card. */
     /* Destino com largura mínima: com ações largas no fim (Confirmadas), os botões quebram linha antes de espremê-lo. */
-    .tc-tr { display: grid; grid-template-columns: 230px 104px minmax(110px, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
+    /* Linha flexível: transporte e temperatura com larguras fixas (alinhadas com o cabeçalho), destino ocupa o resto
+       (mínimo 110px). O fim da linha (caixa, AWB, ações) fica à direita e desce para a linha de baixo quando não cabe,
+       em vez de espremer o destino ou ser cortado (ex.: Confirmadas em 1280px com o menu lateral). */
+    .tc-tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+    .tc-tr > :nth-child(1) { flex: 0 0 210px; min-width: 0; display: flex; }
+    .tc-tr > :nth-child(2) { flex: 0 0 100px; }
+    .tc-tr > :nth-child(3) { flex: 1 1 110px; min-width: 0; }
     .tc-tr-box { margin-top: 14px; display: grid; gap: 6px; padding: 8px 12px; background: #f7f9fd; border: 1px solid #eef2f8; border-radius: var(--r-sm); }
-    .tc-tr-quem { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-width: 0; max-width: 100%; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+    /* Courier longo ("PINEX (Agendamento)", "WORLD COURIER") quebra linha dentro da coluna em vez de invadir a temperatura. */
+    .tc-tr-quem { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 12.5px; font-weight: 600; color: var(--text); text-align: left; }
+    .tc-tr-slot { white-space: nowrap; }
     span.tc-tr-quem > .material-symbols-outlined { font-size: 16px; color: var(--primary); margin: 0 2px 0 1px; }
     .tc-tr-slot { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .2px; color: #718096; margin-right: 2px; }
     /* Atalho de um transporte: discreto como etiqueta; ao passar o mouse fica claro que é clicável. */
@@ -138,7 +148,8 @@
     /* Laboratório: informação de apoio, no tamanho e no cinza do protocolo. */
     .tc-tr-lab { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; }
     .tc-tr-lab .material-symbols-outlined { font-size: 14px; }
-    .tc-tr-fim { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
+    .tc-tr-fim { display: inline-flex; flex: 0 1 auto; margin-left: auto; max-width: 100%; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
+    .tc-tr-fim .tc-chip { white-space: normal; }
     /* Detalhe do transporte no fim da linha (ex.: "Enviada há 3 dias"): apoio, no cinza do protocolo. */
     .tc-tr-detalhe { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
     .tc-tr-etapa-tarefa { justify-self: start; width: fit-content; }
@@ -250,10 +261,11 @@
     @media (max-width: 600px) {
       .tc-grade-fila, .tc-grade-fila-sem { grid-template-columns: minmax(0, 1fr); }
       /* Transporte e temperatura numa linha, laboratório (e AWB) embaixo. */
-      .tc-tr { grid-template-columns: minmax(0, 1fr) 96px; row-gap: 4px; }
-      .tc-tr-lab { grid-column: 1; padding-left: 4px; }
-      .tc-tr-fim { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; min-width: 0; }
-      .tc-tr-fim .tc-chip { white-space: normal; }
+      .tc-tr { row-gap: 4px; }
+      .tc-tr > :nth-child(1) { flex: 1 1 0; }
+      .tc-tr > :nth-child(2) { flex-basis: 96px; }
+      .tc-tr > :nth-child(3) { flex-basis: 100%; padding-left: 4px; }
+      .tc-tr-fim { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
       .tc-title { font-size: 17px; }
       .tc-next { padding: 16px; }
       .tc-next-top { flex-direction: column; gap: 10px; }

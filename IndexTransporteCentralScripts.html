@@ -54,12 +54,13 @@
   function transpCentralHtmlTransporteFila(tarefa, t, varios, etapa, fim) {
     var quem = '<span class="tc-tr-slot">' + esc(t.slotRotulo || 'Transporte') + '</span>' + esc(t.courier || '');
     var temp = t.temperatura ? '<span class="ag-temp tc-tr-temp ' + transpCentralTempClasse(t.temperatura) + '">' + esc(t.temperatura) + '</span>' : '<span></span>';
-    return '<div class="tc-tr">' +
+    // A 1ª coluna tem largura fixa (alinha com o cabeçalho); o atalho dentro dela fica do tamanho do texto.
+    return '<div class="tc-tr"><span class="tc-tr-col">' +
       (varios
         ? '<button type="button" class="tc-acao tc-pilula tc-tr-quem" data-tc-comecar="' + esc(tarefa.agendaId) + '" data-tc-slot="' + esc(t.slot) + '"' +
           ' aria-label="' + esc('Começar só o ' + (t.slotRotulo || 'transporte') + ' de ' + tarefa.participante) + '"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>' + quem + '</button>'
         : '<span class="tc-tr-quem"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span>' + quem + '</span>') +
-      temp +
+      '</span>' + temp +
       '<span class="tc-tr-lab">' + (t.destino ? '<span class="material-symbols-outlined" aria-hidden="true">science</span>' + esc(t.destino) : '') + '</span>' +
       (etapa || fim ? '<span class="tc-tr-fim">' + (etapa ? '<span class="chip chip-orange tc-chip tc-tr-etapa">' + esc(etapa) + '</span>' : '') + (fim || '') + '</span>' : '') +
       '</div>';
