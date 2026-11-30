@@ -56,6 +56,7 @@ function farmaciaDocumentHtml(id,lot) {
   if(!lot&&!record)return '';
   if(!lot&&record.data.action==='destination'&&record.data.memoId)return farmaciaDocumentMemoHtml(record,records);
   if(!lot&&record.data.action==='dispense'&&record.data.guideId)return farmaciaDocumentGuideHtml(record,records);
+  if(!lot&&record.data.action==='return')return farmaciaDocumentReturnHtml(record,records);
   var p=farmaciaCyclePosition(lot?id:record.data.positionId),product=farmaciaCycleProduct(p);
   if(!p||!product)return '';
   var group=farmaciaCycleLotPositions(p),ids=group.map(function(item){return item.id;}),selected=[],title;
@@ -122,6 +123,51 @@ function farmaciaDocumentGuideHtml(record,records) {
   body+='<p><strong>Total:</strong> '+esc(Object.keys(totals).map(function(unit){return farmaciaStockNumber(totals[unit])+' '+unit;}).join(' · '))+'</p>';
   body+='<section class="signatures"><h2>Assinaturas manuais</h2>'+['Responsável','Conferente (quando aplicável)'].map(function(label,index){return '<div class="signature"><strong>'+label+'</strong><p>Assinatura:<span class="signature-line"></span></p><p>Nome legível:<span class="signature-name">'+(index===0&&emitterName?esc(farmaciaDocumentSigner(emitterName)):'')+'</span></p><p>Data: ____ / ____ / ________</p></div>';}).join('')+'</section>';
   return farmaciaDocumentPage('Guia de dispensação',number,body,emitted,emitterName,'Guia de dispensação v2. As assinaturas são manuais. Produto e apresentação refletem o cadastro atual. Guarde o PDF ou o exemplar assinado para preservar esta emissão.');
+}
+// Ficha de retorno: como a guia de dispensação, mas cada kit / medicamento retornado é um registro próprio.
+// Reúne os retornos do mesmo participante na mesma data, mostra os dados comuns uma vez e os itens em tabela.
+// O acumulado de cada item vai só até o próprio registro, na ordem do ledger.
+function farmaciaDocumentReturnHtml(record,records) {
+  function dispenseOf(r){return records.find(function(x){return x.type==='LIFECYCLE'&&x.data.action==='dispense'&&x.id===r.data.dispenseId;});}
+  function key(r){var d=dispenseOf(r);return d?[d.data.participantId,d.data.participantStudyId||'',r.data.occurredOn].join('|'):'#'+r.id;}
+  var group=key(record),list=records.filter(function(r){return r.type==='LIFECYCLE'&&r.data.action==='return'&&key(r)===group;});
+  var origin=dispenseOf(record),o=origin?origin.data:{},number=farmaciaDocumentNumber(list[0].id);
+  var emitterName=typeof CURRENT_ACCESS!=='undefined'&&CURRENT_ACCESS.ok?String(CURRENT_ACCESS.name||'').trim():'';
+  var emitted=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(new Date());
+  var items=list.map(function(r){
+    var position=farmaciaCyclePosition(r.data.positionId),dispense=dispenseOf(r);
+    var previous=records.slice(0,records.indexOf(r)).filter(function(x){return x.type==='LIFECYCLE'&&x.data.action==='return'&&x.data.dispenseId===r.data.dispenseId;}).reduce(function(sum,x){return sum+x.data.quantity;},0);
+    return {r:r,e:r.data,position:position,product:farmaciaCycleProduct(position)||{},dispense:dispense?dispense.data:null,total:Math.round((previous+r.data.quantity)*1000)/1000};
+  });
+  var medicine=items.every(function(item){return item.product.category!=='material';});
+  var authors=list.map(function(r){return farmaciaDocumentPerson(r.author);}).filter(function(v,i,all){return all.indexOf(v)===i;});
+  var fields=[['Ficha nº',number],['Estudo',farmaciaCurrentStudyLabel()],['Participante',o.participantLabel||'Não localizado nesta consulta']];
+  if(o.participantStudyLabel)fields.push(['Estudo do participante',o.participantStudyLabel]);
+  fields.push(['Data do retorno',farmaciaDocumentDate(record.data.occurredOn)],['Registrado por',authors.join(' · ')],['Registro no sistema (Brasília)',farmaciaDocumentDate(list[0].registeredAt,true)],['Conferência registrada',list.every(function(r){return r.data.confirmed===true;})?'Sim':'Não informada em todos os itens']);
+  if(list.some(function(r){return r.retroactive;}))fields.push(['Lançamento retroativo','Sim — data anterior à última operação registrada para a entrada. Conferir o motivo informado.']);
+  var totals={};
+  function qty(value,unit){return value===undefined||value===null?'—':farmaciaStockNumber(value)+' '+unit;}
+  function destination(item){var e=item.e;return e.returnKind==='not_administered'?'Não administrado: volta ao estoque':e.returnTo==='stock'?'Devolvido ao estoque':'Kit utilizado: segregado'+(e.location?' em '+e.location:'');}
+  var rows=items.map(function(item,index){
+    var unit=item.product.unit||'',d=item.dispense;totals[unit]=Math.round(((totals[unit]||0)+item.e.quantity)*1000)/1000;
+    var lot=item.position?farmaciaLotLabel(item.position.lot)+(item.position.kit?' / '+item.position.kit:''):'—';
+    var cells=[String(index+1),[item.product.name,item.product.presentation].filter(Boolean).join(' · ')||'Produto histórico',lot,item.position&&!item.position.expiry?'Sem validade':farmaciaDocumentDate(item.position&&item.position.expiry),
+      d?farmaciaDocumentDate(d.occurredOn)+(d.visit?' · '+d.visit:''):'Não localizada nesta consulta',qty(d&&d.quantity,unit),qty(item.e.quantity,unit),qty(item.total,unit),destination(item)];
+    return '<tr>'+cells.map(function(v){return '<td>'+esc(v)+'</td>';}).join('')+'</tr>';
+  }).join('');
+  var body=farmaciaDocumentFields(fields);
+  body+='<h2>'+(medicine?'Medicamentos':'Itens')+' retornados ('+list.length+')</h2><table><colgroup>'+[4,20,12,9,13,9,9,9,15].map(function(w){return '<col style="width:'+w+'%">';}).join('')+'</colgroup><thead><tr>'+['#','Produto / apresentação','Lote / kit','Validade','Dispensação','Dispensado','Retornado','Total retornado','Tipo / destino'].map(function(v){return '<th>'+esc(v)+'</th>';}).join('')+'</tr></thead><tbody>'+rows+'</tbody></table>';
+  body+='<p><strong>Total retornado nesta ficha:</strong> '+esc(Object.keys(totals).map(function(unit){return farmaciaStockNumber(totals[unit])+' '+unit;}).join(' · '))+'</p>';
+  var adherence=items.filter(function(item){return item.e.adherence;});
+  if(adherence.length)body+='<h2>Adesão estimada</h2><table><thead><tr>'+['#','Dose diária','Primeira dose','Última dose','Dias de uso','Consumo estimado','Consumo esperado','Adesão'].map(function(v){return '<th>'+esc(v)+'</th>';}).join('')+'</tr></thead><tbody>'+adherence.map(function(item){var v=item.e.adherence,result=item.r.adherenceResult||{},unit=item.product.unit||'';return '<tr>'+[String(items.indexOf(item)+1),qty(v.dailyDose,unit),farmaciaDocumentDate(v.firstDose),farmaciaDocumentDate(v.lastDose),result.days===undefined?'—':String(result.days),qty(result.consumed,unit),qty(result.expected,unit),result.percent===undefined?'Não calculada':farmaciaStockNumber(result.percent)+'%'].map(function(x){return '<td>'+esc(x)+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table><p>Adesão = consumo estimado / consumo esperado × 100, com dose diária fixa, sem pausas ou alterações no período.</p>';
+  // Referências e observações por item, só quando preenchidas.
+  var notes=[];items.forEach(function(item,index){var e=item.e,parts=[];
+    if(e.returnKind==='not_administered')parts.push('Reversão no IRT / autorização: '+(e.reversalReference||'não informada'));
+    if(e.document)parts.push('Referência documental: '+e.document);if(e.reason)parts.push('Observação: '+e.reason);
+    if(parts.length)notes.push(['Item '+(index+1),parts.join(' · ')]);});
+  if(notes.length)body+='<h2>Referências e observações</h2>'+farmaciaDocumentFields(notes);
+  body+='<section class="signatures"><h2>Assinaturas manuais</h2>'+['Responsável','Conferente (quando aplicável)'].map(function(label,index){return '<div class="signature"><strong>'+label+'</strong><p>Assinatura:<span class="signature-line"></span></p><p>Nome legível:<span class="signature-name">'+(index===0&&emitterName?esc(farmaciaDocumentSigner(emitterName)):'')+'</span></p><p>Data: ____ / ____ / ________</p></div>';}).join('')+'</section>';
+  return farmaciaDocumentPage(medicine?'Ficha de retorno de medicação':'Ficha de retorno',number,body,emitted,emitterName,'Ficha de retorno v1. Reúne os retornos do participante registrados com a mesma data. As assinaturas são manuais. Produto e apresentação refletem o cadastro atual. Guarde o PDF ou o exemplar assinado para preservar esta emissão.');
 }
 // Memorando de devolução ao patrocinador / destruição: todos os itens gravados com o mesmo memorando.
 function farmaciaDocumentMemoHtml(record,records) {

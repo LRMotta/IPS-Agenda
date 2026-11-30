@@ -63,9 +63,11 @@ test('documentos vinculam transporte, destinação e adesão histórica sem incl
     data.movements.push(event('DEST1',{action:'destination',quantity:2,from:'blocked',destination:'disposal',authorization:'AUT-123',document:'CERT-456',reason:'Descarte documentado'}));
     await page.evaluate(d=>{FARMACIA_STOCK.data=d;},data);
     const retHtml=await page.evaluate(()=>farmaciaDocumentHtml('RET1',false));
-    await page.setContent(retHtml);assert.match(await page.locator('body').innerText(),/125%/);
-    assert.equal(await page.locator('dl>div').filter({has:page.locator('dt',{hasText:'Total retornado até este registro'})}).locator('dd').innerText(),'5 comprimido');
-    assert.match(await page.locator('body').innerText(),/Dispensação de origem\s*\d{2}\/\d{2}\/\d{4}/);assert.doesNotMatch(await page.locator('body').innerText(),/DISP1|Dispensação vinculada/);
+    await page.setContent(retHtml);assert.match(await page.title(),/^Ficha de retorno de medicação — RET1$/);assert.match(await page.locator('body').innerText(),/125%/);
+    // O retorno posterior (outra data) fica fora da ficha e do acumulado.
+    const cells=await page.locator('table').first().locator('tbody tr td').allInnerTexts();
+    assert.deepEqual(cells.slice(4),['15/10/2026','30 comprimido','5 comprimido','5 comprimido','Kit utilizado: segregado']);
+    assert.doesNotMatch(await page.locator('body').innerText(),/DISP1|RET-LATER|Dispensação vinculada|3 comprimido/);
     // Use another fixture: setContent deliberately removed the original app scripts.
     const next=await cycleFixture(browser);await next.page.evaluate(d=>{FARMACIA_STOCK.data=d;},data);
     const dep=await next.page.evaluate(()=>farmaciaDocumentHtml('DEP1',false));const arr=await next.page.evaluate(()=>farmaciaDocumentHtml('ARR1',false));
@@ -73,6 +75,37 @@ test('documentos vinculam transporte, destinação e adesão histórica sem incl
     await page.setContent(arr);assert.match(await page.locator('body').innerText(),/TERM1/);assert.doesNotMatch(await page.locator('body').innerText(),/Saída vinculada|ARR1/);assert.match(await page.title(),/— DEP1$/);assert.match(await page.locator('body').innerText(),/Responsável pelo recebimento/);
     await page.setContent(await next.page.evaluate(()=>farmaciaDocumentHtml('DEST1',false)));assert.match(await page.locator('body').innerText(),/AUT-123/);assert.match(await page.locator('body').innerText(),/CERT-456/);
     assert.deepEqual(errors,[]);assert.deepEqual(next.errors,[]);
+  }finally{await browser.close();}
+});
+
+test('ficha de retorno reúne os retornos do participante na mesma data e identifica o não administrado',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);const data=cycleData({farmaciaAccess:'read'});
+    const event=(id,detail,author='farm@example.invalid')=>({id,type:'LIFECYCLE',author,registeredAt:'2026-10-26T12:00:00.000Z',data:{positionId:'IN1',occurredOn:'2026-10-26',document:'',reason:'',confirmed:true,...detail}});
+    data.movements.push(event('DISP2',{action:'dispense',quantity:10,participantId:'CAD-014',participantLabel:'DEMO-014',visit:'C2D1',occurredOn:'2026-10-20'}));
+    data.movements.push(event('DISP3',{action:'dispense',quantity:4,participantId:'CAD-099',participantLabel:'DEMO-099',visit:'C1D1',occurredOn:'2026-10-20'}));
+    data.movements.push(event('RETA',{action:'return',dispenseId:'DISP1',quantity:6,location:'IPS AF-01 → Área segregada',document:'RET-DOC-A'}));
+    data.movements.push(event('RETB',{action:'return',dispenseId:'DISP2',quantity:10,returnTo:'stock',returnKind:'not_administered',reversalReference:'IRT-REV-7'},'outra@example.invalid'));
+    data.movements.push(event('RETC',{action:'return',dispenseId:'DISP3',quantity:1,location:'IPS AF-01 → Área segregada'}));
+    data.authors={'farm@example.invalid':{name:'Farmacêutica Demo',registration:'CRF-RS 12345'}};
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;window.CURRENT_ACCESS={ok:true,name:'Emissor Demo',registroProfissional:'CRF-RS 999'};},data);
+    const read=id=>page.evaluate(id=>{const doc=new DOMParser().parseFromString(farmaciaDocumentHtml(id,false),'text/html');return {title:doc.title,text:doc.body.innerText,rows:Array.from(doc.querySelectorAll('table')[0].querySelectorAll('tbody tr')).map(tr=>Array.from(tr.cells).map(td=>td.textContent))};},id);
+    // Imprimir qualquer um dos dois dá a mesma ficha; o outro participante fica de fora.
+    const a=await read('RETB'),b=await read('RETA');
+    assert.equal(a.title,'Ficha de retorno de medicação — RETA');assert.equal(b.title,a.title);assert.deepEqual(b.rows,a.rows);
+    assert.equal(a.rows.length,2);assert.match(a.text,/Medicamentos retornados \(2\)/);assert.match(a.text,/Total retornado nesta ficha:\s*16 comprimido/);
+    assert.deepEqual(a.rows[0].slice(5),['30 comprimido','6 comprimido','11 comprimido','Kit utilizado: segregado em IPS AF-01 → Área segregada']);
+    assert.deepEqual(a.rows[1].slice(4),['20/10/2026 · C2D1','10 comprimido','10 comprimido','10 comprimido','Não administrado: volta ao estoque']);
+    assert.equal(a.text.match(/DEMO-014/g).length,1);assert.doesNotMatch(a.text,/DEMO-099|RETC|DISP2|Adesão estimada|farm@example\.invalid/);
+    // Autor sem cadastro em Users aparece pelo e-mail, como nos demais documentos.
+    assert.match(a.text,/Registrado por\s*Farmacêutica Demo · CRF-RS 12345 · outra@example\.invalid/);
+    assert.match(a.text,/Item 1\s*Referência documental: RET-DOC-A/);assert.match(a.text,/Item 2\s*Reversão no IRT \/ autorização: IRT-REV-7/);
+    assert.match(a.text,/Nome legível:\s*Emissor Demo · CRF-RS 999/);
+    const c=await read('RETC');assert.equal(c.rows.length,1);assert.match(c.text,/DEMO-099/);assert.equal(c.title,'Ficha de retorno de medicação — RETC');
+    // A ficha do lote continua com o registro detalhado de cada retorno.
+    assert.match(await page.evaluate(()=>farmaciaDocumentHtml('IN1',true)),/Total retornado até este registro/);
+    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });
 
