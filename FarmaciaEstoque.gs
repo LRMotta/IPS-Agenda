@@ -251,7 +251,7 @@ function registrarNotaRecebimentoFarmacia(payload) {
     farmaciaAssertLedgerRowReplayable_(context, ledger, row);
     ledger.sheet.getRange(ledger.sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
     return { ok: true, id: id, repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }
 
 function farmaciaMovementData_(value) {
@@ -591,7 +591,7 @@ function farmaciaWrite_(payload, type) {
     else sheet.getRange(sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
     // Histórico no arquivo principal: autor, instante, estudo/classe e payload imutável.
     return { ok: true, id: id, repeated: false };
-  });
+  }, { lockScope: 'farmacia' });
 }
 
 function cadastrarProdutoFarmacia(payload) {

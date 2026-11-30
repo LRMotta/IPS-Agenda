@@ -1038,7 +1038,10 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
   // consultar o Gmail outra vez.
   var threads = [];
   var remetentes = Object.keys(referencias).length ? transporteMonitorRemetentes_() : {};
-  if (Object.keys(referencias).length) {
+  // 30/11: a execução levou 165 s e segurou o document lock por mais de 70 s; as etapas
+  // abaixo separam a busca no Gmail (fora do lock) da gravação (dentro do lock).
+  var MONITOR_OP = 'transporteMonitorarEnviosPorEmail';
+  if (Object.keys(referencias).length) transporteMeasurePerformance_(MONITOR_OP, 'gmail_busca', { rowCount: pendentes.length }, function() {
     // Lotes limitados evitam uma consulta por operação e expõem truncamento.
     for (var offset = 0; offset < 500; offset += 100) {
       var pagina = GmailApp.search('in:anywhere -in:drafts newer_than:' + TRANSPORTE_MONITOR_BUSCA_DIAS_ + 'd {"Ref. IPS:" "IPS-TRP" "IPS TRP"}', offset, 100);
@@ -1046,9 +1049,9 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
       if (pagina.length < 100) break;
       if (offset === 400) diagnostico.buscaLimitada = true;
     }
-  }
+  });
   diagnostico.threads = threads.length;
-  threads.forEach(function(thread) {
+  transporteMeasurePerformance_(MONITOR_OP, 'gmail_leitura', { rowCount: threads.length }, function() { threads.forEach(function(thread) {
     thread.getMessages().forEach(function(message) {
       if (message.isDraft && message.isDraft()) return;
       var from = message.getFrom ? String(message.getFrom() || '') : '';
@@ -1093,25 +1096,35 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
         }
       });
     });
-  });
+  }); });
   pendentes.forEach(function(item) {
     if (!encontrados[item.referencia.toUpperCase()]) diagnostico.recusas.push({ agendaId: item.agendaId, slot: item.slot, motivo: 'Referência não encontrada em mensagem elegível na conta executora (janela de ' + TRANSPORTE_MONITOR_BUSCA_DIAS_ + ' dias)' });
   });
   if (!Object.keys(encontrados).length) {
     return { ok: true, verificados: pendentes.length, enviados: 0, semAnexo: 0 };
   }
-  return codexWithDocumentLock_('transporteMonitorarEnviosPorEmail', function() {
+  return codexWithDocumentLock_(MONITOR_OP, function() {
+    return transporteMeasurePerformance_(MONITOR_OP, 'lock_total', { rowCount: Object.keys(encontrados).length }, function() {
     // Configuracao pode mudar durante a busca Gmail; revalida por fase.
     exigeAnexoCache = Object.create(null);
     if (typeof CODEX_AGENDA_COURIER_ROWS_CACHE_ !== 'undefined') CODEX_AGENDA_COURIER_ROWS_CACHE_ = null;
-    var remetentesAtuais = Object.keys(referencias).length ? transporteMonitorRemetentes_() : {};
-    var sh = transporteOperacoesSheet_(true);
-    // Uma leitura do log sob lock revalida todos os candidatos do lote.
+    var remetentesAtuais = transporteMeasurePerformance_(MONITOR_OP, 'lock_remetentes', { rowCount: 0 }, function() {
+      return Object.keys(referencias).length ? transporteMonitorRemetentes_() : {};
+    });
     var operacoesAtuais = {};
-    transporteOperacoesRows_().forEach(function(item) { operacoesAtuais[item.row] = item; });
-    var agenda = agendaPrecheck || getAgendaSheet_();
+    var sh = transporteMeasurePerformance_(MONITOR_OP, 'lock_operacoes', { rowCount: 0 }, function() {
+      var sheet = transporteOperacoesSheet_(true);
+      // Uma leitura do log sob lock revalida todos os candidatos do lote.
+      transporteOperacoesRows_().forEach(function(item) { operacoesAtuais[item.row] = item; });
+      return sheet;
+    });
+    var agenda = agendaPrecheck || transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_sheet', { rowCount: 0 }, function() { return getAgendaSheet_(); });
     // Recria sob lock: o índice anterior à busca Gmail pode ter ficado obsoleto.
     var snapshotAgenda = null;
+    function snapshotAgendaAtual() {
+      if (!snapshotAgenda) snapshotAgenda = transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_snapshot', { rowCount: 0 }, function() { return transporteAgendaSnapshotMonitor_(agenda); });
+      return snapshotAgenda;
+    }
     var statusCells = [];
     var audits = [];
     var evidenciaUpdates = [];
@@ -1132,7 +1145,7 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
         return;
       }
       var slotIdx = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[item.slot];
-      if (slotIdx && !snapshotAgenda) snapshotAgenda = transporteAgendaSnapshotMonitor_(agenda);
+      if (slotIdx) snapshotAgendaAtual();
       var slotLinha = slotIdx && item.agendaId ? (snapshotAgenda.ids[String(item.agendaId)] || 0) : 0;
       if (!slotLinha || !transporteSlotExiste_(snapshotAgenda.rows[slotLinha], slotIdx)) {
         naoPromovidos.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId, motivo: 'Transporte removido ou inexistente na Agenda' });
@@ -1155,7 +1168,7 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
       }
       var slotMap = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 };
       var idx = slotMap[item.slot];
-      if (idx && !snapshotAgenda) snapshotAgenda = transporteAgendaSnapshotMonitor_(agenda);
+      if (idx) snapshotAgendaAtual();
       var linha = idx && item.agendaId ? (snapshotAgenda.ids[String(item.agendaId)] || 0) : 0;
       if (!idx || !linha) {
         naoPromovidos.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId, motivo: !idx ? 'Slot inválido' : 'Agendamento não encontrado' });
@@ -1206,18 +1219,22 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
       enviados.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId, anexos: attachmentCount });
     });
     diagnostico.recusas = diagnostico.recusas.concat(naoPromovidos, semAnexo.map(function(item) { return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' }); }));
-    if (statusCells.length) {
+    if (statusCells.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_status', { rowCount: statusCells.length }, function() {
       agenda.getRangeList(statusCells).setValue('Agendado');
       if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
-    }
-    if (audits.length && typeof codexWriteAuditChangesBatch_ === 'function') codexWriteAuditChangesBatch_(audits);
-    else if (typeof codexWriteAuditChanges_ === 'function') audits.forEach(function(entry) {
-      codexWriteAuditChanges_(entry.moduleName, entry.action, entry.recordId, entry.changes, entry.note);
     });
-    transporteMonitorGravarEvidencias_(sh, evidenciaUpdates);
-    transporteMonitorGravarEvidencias_(sh, pendenciaUpdates, TRANSPORTE_OPERACOES_HEADERS_.indexOf('Pendencia_Envio') + 1);
+    if (audits.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_auditoria', { rowCount: audits.length }, function() {
+      if (typeof codexWriteAuditChangesBatch_ === 'function') codexWriteAuditChangesBatch_(audits);
+      else if (typeof codexWriteAuditChanges_ === 'function') audits.forEach(function(entry) {
+        codexWriteAuditChanges_(entry.moduleName, entry.action, entry.recordId, entry.changes, entry.note);
+      });
+    });
+    transporteMeasurePerformance_(MONITOR_OP, 'lock_evidencias', { rowCount: evidenciaUpdates.length + pendenciaUpdates.length }, function() {
+      transporteMonitorGravarEvidencias_(sh, evidenciaUpdates);
+      transporteMonitorGravarEvidencias_(sh, pendenciaUpdates, TRANSPORTE_OPERACOES_HEADERS_.indexOf('Pendencia_Envio') + 1);
+    });
     // Agenda e evidencias devem estar visiveis antes da proxima consulta.
-    if (statusCells.length || evidenciaUpdates.length) SpreadsheetApp.flush();
+    if (statusCells.length || evidenciaUpdates.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_flush', { rowCount: 0 }, function() { SpreadsheetApp.flush(); });
     return {
       ok: true,
       verificados: pendentes.length,
@@ -1228,7 +1245,8 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
       itensSemAnexo: semAnexo,
       itensNaoPromovidos: naoPromovidos
     };
-  });
+    });
+  }, { operation: MONITOR_OP });
 }
 
 
