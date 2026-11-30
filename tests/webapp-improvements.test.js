@@ -369,6 +369,45 @@ test('extração de AWB por referência mantém o slot, propaga ao vínculo de B
   assert.equal(f.server.monitorarConfirmacoesCourierAgendadas_().confirmados, 0);
 });
 
+test('referência por AWB de outro slot não reatribui a mesma AWB ao slot sem AWB', () => {
+  const f = automationFixture(1);
+  const row = f.agenda.rows[1];
+  row[f.idx.c2.nome] = 'DHL'; row[f.idx.c2.temp] = 'Congelado'; row[f.idx.c2.status] = 'Agendado';
+  f.server.getCourierConfirmationRules_ = () => ({ dhl: { courier: 'DHL', statusConfirmacao: 'Confirmado', extrairAwbPorReferencia: true } });
+  f.server.buscarConfirmacoesCourierNoGmail_ = () => [];
+  // E-mail da DHL do Transporte I: a única AWB é a do próprio Transporte I (âncora).
+  f.server.buscarConfirmacoesCourierPorReferenciaNoGmail_ = (_rule, pending) => Object.keys(pending).map(refKey => ({
+    refKey, messageId: 'MSG-T1', awbs: { ambiente: '1000000000', congelado: '', todos: ['1000000000'] }
+  }));
+  f.server.agendaSetAwbValue_ = () => { throw new Error('não deveria gravar AWB'); };
+  const result = f.server.monitorarConfirmacoesCourierAgendadas_();
+  assert.equal(result.confirmados, 0);
+  assert.equal(row[f.idx.c2.awb], '');
+  assert.equal(row[f.idx.c2.status], 'Agendado');
+});
+
+test('AWB recusada na reserva não interrompe as demais confirmações por referência', () => {
+  const f = automationFixture(2);
+  [1, 2].forEach((i) => { f.agenda.rows[i][f.idx.c1.awb] = ''; f.agenda.rows[i][f.idx.c1.temp] = 'Ambiente'; });
+  f.server.getCourierConfirmationRules_ = () => ({ dhl: { courier: 'DHL', statusConfirmacao: 'Confirmado', extrairAwbPorReferencia: true } });
+  f.server.buscarConfirmacoesCourierNoGmail_ = () => [];
+  f.server.buscarConfirmacoesCourierPorReferenciaNoGmail_ = (_rule, pending) => Object.keys(pending).map(refKey => ({
+    refKey, messageId: 'MSG-' + refKey, awbs: { ambiente: refKey === 'AGDAG0' ? '1108690494' : '2222222222', todos: [] }
+  }));
+  f.server.agendaSetAwbValue_ = (range, awb) => {
+    if (awb === '1108690494') throw new Error('A AWB "1108690494" já foi utilizada em outro envio');
+    range.setValue(awb);
+  };
+  const result = f.server.monitorarConfirmacoesCourierAgendadas_();
+  assert.equal(result.confirmados, 1);
+  assert.equal(result.recusados.length, 1);
+  assert.equal(result.recusados[0].agendaId, 'AG-0');
+  assert.match(result.recusados[0].motivo, /já foi utilizada/);
+  assert.equal(f.agenda.rows[1][f.idx.c1.status], 'Agendado');
+  assert.equal(f.agenda.rows[2][f.idx.c1.awb], '2222222222');
+  assert.equal(f.agenda.rows[2][f.idx.c1.status], 'Confirmado');
+});
+
 test('promoção diária só grava alvos elegíveis em RangeList e preserva terminais e futuros', () => {
   const f = automationFixture(20);
   f.agenda.rows[2][f.idx.status] = 'Cancelado';

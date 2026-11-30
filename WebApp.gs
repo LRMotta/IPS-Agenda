@@ -17353,9 +17353,11 @@ function monitorarConfirmacoesCourierAgendadas_() {
   if (!temConfirmacao) {
     return { ok: true, verificados: awbs.length + refs.length, confirmados: 0, itens: [], envios: envios };
   }
+  var recusados = [];
   var confirmados = codexWithDocumentLock_('monitorarConfirmacoesCourierAgendadas', function() {
     var agendaAtual = getAgendaSheet_();
     var atualizados = [];
+    var awbsGravadas = {};
     var snapshot = agendaAutomationSnapshot_(agendaAtual);
     var changes = [];
     var audits = [];
@@ -17407,10 +17409,21 @@ function monitorarConfirmacoesCourierAgendadas_() {
           if (getCourierConfirmationRuleKey_(regras, courierAtual) !== resultado.ruleKey ||
               normalizarAwbCourier_(awbAnterior) ||
               !AgendaServerRules_.courierCanReceiveConfirmation(statusAnterior)) return;
-          var awbExtraida = escolherAwbConfirmacaoCourier_(resultado.regra, item, match.awbs);
+          // A AWB de outro slot da mesma linha serve de âncora para achar o e-mail,
+          // mas nunca é a AWB deste slot: sem a exclusão, um e-mail com uma única AWB
+          // (a da âncora) a atribuía de novo e a reserva recusava por duplicidade.
+          var awbExtraida = escolherAwbConfirmacaoCourier_(resultado.regra, item,
+            awbsConfirmacaoSemUsadas_(match.awbs, awbsUsadasNaLinha_(snapshot, linhaAtual, awbsGravadas[linhaAtual])));
           if (!awbExtraida) return;
           var novoStatus = resultado.regra.statusConfirmacao || 'Confirmado';
-          agendaSetAwbValue_(awbRange, awbExtraida, item.courier);
+          try {
+            agendaSetAwbValue_(awbRange, awbExtraida, item.courier);
+          } catch (erroAwb) {
+            // Uma AWB em conflito não pode interromper as demais confirmações do lote.
+            recusados.push({ agendaId: item.agendaId, slot: item.slot, awb: awbExtraida, messageId: match.messageId, motivo: erroAwb.message || String(erroAwb) });
+            return;
+          }
+          (awbsGravadas[linhaAtual] = awbsGravadas[linhaAtual] || []).push(awbExtraida);
           if (/^Transporte (I|II|III)$/.test(String(item.slot || ''))) {
             agendaAtualizarBackupAwbVinculado_(agendaAtual, linhaAtual, awbExtraida, String(item.slot).replace('Transporte ', ''));
           }
@@ -17446,7 +17459,8 @@ function monitorarConfirmacoesCourierAgendadas_() {
     }
     return atualizados;
   });
-  return { ok: true, verificados: awbs.length + refs.length, confirmados: confirmados.length, itens: confirmados, envios: envios };
+  if (recusados.length) Logger.log('Monitor de confirmação: AWB recusada ' + JSON.stringify(recusados));
+  return { ok: true, verificados: awbs.length + refs.length, confirmados: confirmados.length, itens: confirmados, recusados: recusados, envios: envios };
 }
 
 /** Executa a promoção real somente deste AgendaId; não envia e-mail. Requer administrador. */
@@ -17772,6 +17786,32 @@ function extrairAwbsDhlConfirmacao_(texto) {
     if (out.todos.indexOf(m[1]) === -1) out.todos.push(m[1]);
   }
   return out;
+}
+
+function awbsUsadasNaLinha_(snapshot, linha, extras) {
+  var usadas = {};
+  var row = snapshot.values[linha - 2] || [];
+  var display = (snapshot.display && snapshot.display[linha - 2]) || [];
+  ['c1', 'c2', 'c3', 'c4'].forEach(function(key) {
+    var col = AGENDA_CFG.idx[key].awb;
+    var awbKey = normalizarAwbCourier_(display[col] || row[col]);
+    if (awbKey) usadas[awbKey] = true;
+  });
+  (extras || []).forEach(function(awb) {
+    var awbKey = normalizarAwbCourier_(awb);
+    if (awbKey) usadas[awbKey] = true;
+  });
+  return usadas;
+}
+
+function awbsConfirmacaoSemUsadas_(awbs, usadas) {
+  awbs = awbs || {};
+  var livre = function(awb) { return awb && !usadas[normalizarAwbCourier_(awb)] ? awb : ''; };
+  return {
+    ambiente: livre(awbs.ambiente),
+    congelado: livre(awbs.congelado),
+    todos: (awbs.todos || []).filter(function(awb) { return !!livre(awb); })
+  };
 }
 
 function escolherAwbConfirmacaoCourier_(regra, item, awbs) {
