@@ -541,6 +541,51 @@ test('volta ao estoque só vale para material emprestado e dentro da validade',(
   assert.throws(()=>f.write({action:'return',positionId:loan.id,revision:loan.id,dispenseId:loanDispense,quantity:1,occurredOn:'2026-11-02',returnTo:'stock'}),/vencido/);
 });
 
+test('medicamento dispensado e não administrado volta ao disponível, sem adesão e com referência opcional',()=>{
+  const f=fixture(),at=()=>f.stock().positions.find(p=>p.id===f.position);
+  const dispenseId=f.write({}).id;
+  assert.equal(at().available,110);
+  const back=f.payload({action:'return',dispenseId,quantity:10,returnTo:'stock',returnKind:'not_administered',reversalReference:' IRT-REV-1 '},'not-administered-request-01');
+  f.server.registrarCicloFarmacia(back);
+  assert.equal(at().available,120);assert.equal(at().physical,120);
+  assert.equal(f.stock().positions.filter(p=>p.returned).length,0);
+  const saved=f.stock().movements.at(-1).data;
+  assert.equal(saved.returnKind,'not_administered');assert.equal(saved.reversalReference,'IRT-REV-1');assert.equal(saved.locationRef,undefined);
+  const writes=f.sheet().writes;
+  assert.equal(f.server.registrarCicloFarmacia(back).repeated,true);assert.equal(f.sheet().writes,writes);
+  // Referência opcional; o restante volta ao estoque e o retorno do participante segue segregado.
+  f.write({action:'return',dispenseId,quantity:5,returnTo:'stock',returnKind:'not_administered'});
+  assert.equal(f.stock().movements.at(-1).data.reversalReference,undefined);
+  f.write({action:'return',dispenseId,quantity:5,locationRef:{unitId:'UNIT-1',position:'Quarentena'}});
+  assert.equal(at().available,125);assert.equal(f.stock().positions.filter(p=>p.returned).length,1);
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:11,returnTo:'stock',returnKind:'not_administered'}),/excede/);
+});
+
+test('não administrado exige volta ao estoque, sem adesão, medicamento do estudo, sem excursão e dentro da validade',()=>{
+  const f=fixture();
+  const dispenseId=f.write({}).id;
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,returnKind:'not_administered',locationRef:{unitId:'UNIT-1',position:'Quarentena'}}),/não administrado/);
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,returnTo:'stock',returnKind:'unused'}),/não administrado/);
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,returnTo:'stock',returnKind:'not_administered',adherence:{dailyDose:1,firstDose:'2026-10-26',lastDose:'2026-10-26',confirmedFixedDose:true}}),/sem avaliação de adesão/);
+  // Sem o tipo, o medicamento do estudo continua sem voltar ao estoque.
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,returnTo:'stock'}),/Só material emprestado ou medicamento não administrado/);
+  const loan=materialLot(f,'loan','emprestada');
+  const [loanDispense]=f.server.registrarDispensacaoFarmacia(guide(f,[[loan.id,1]])).ids;
+  assert.throws(()=>f.write({action:'return',positionId:loan.id,revision:loan.id,dispenseId:loanDispense,quantity:1,returnTo:'stock',returnKind:'not_administered'}),/medicamento do estudo/);
+  // Excursão na chegada do transporte para administração impede a volta ao estoque.
+  const departureId=f.write({action:'transport_departure',dispenseId,quantity:5,departureTime:'10:00',origin:'Farmácia',destination:'Sala de infusão',operation:'administration',thermometer:'TERM-1',min:15,max:25,departureTemperature:21}).id;
+  f.write({action:'transport_arrival',departureId,arrivalTime:'10:30',currentTemperature:22,minTemperature:14,maxTemperature:26,confirmed:true});
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,returnTo:'stock',returnKind:'not_administered'}),/excursão/);
+  f.write({action:'return',dispenseId,quantity:1,locationRef:{unitId:'UNIT-1',position:'Quarentena'}});
+  // Transporte sem excursão não impede; vencido não volta.
+  const clean=f.write({quantity:5,platformReference:'IRT-clean'}).id;
+  const cleanDeparture=f.write({action:'transport_departure',dispenseId:clean,quantity:5,departureTime:'11:00',origin:'Farmácia',destination:'Sala de infusão',operation:'administration',thermometer:'TERM-1',min:15,max:25,departureTemperature:21}).id;
+  f.write({action:'transport_arrival',departureId:cleanDeparture,arrivalTime:'11:20',currentTemperature:21,minTemperature:20,maxTemperature:22,confirmed:true});
+  f.write({action:'return',dispenseId:clean,quantity:2,returnTo:'stock',returnKind:'not_administered'});
+  f.state.today='2027-09-01';
+  assert.throws(()=>f.write({action:'return',dispenseId:clean,quantity:1,occurredOn:'2027-09-01',returnTo:'stock',returnKind:'not_administered'}),/Medicamento vencido/);
+});
+
 test('material antigo sem uso: fora do ciclo até a correção, que exige o uso e depois o preserva',()=>{
   const f=fixture(),legacy=materialLot(f,undefined,'antiga',{materialUse:'site'});
   // Simula o cadastro anterior à chave: reescreve o registro do produto sem materialUse.

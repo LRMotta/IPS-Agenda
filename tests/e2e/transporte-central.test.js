@@ -232,6 +232,17 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
       assert.equal(await page.locator('#tcPanelAcompanhar').isVisible(), false);
       const transito = await page.locator('#tcTransito').innerText();
       assert.match(transito, /Pessoa X[\s\S]*Enviada há 3 dias[\s\S]*Enviada há 1 dia/);
+      // Linhas no desenho do Para fazer: transporte · temperatura · destino, e AWB, detalhe e ações no fim da linha.
+      const linhaTransito = page.locator('#tcTransito [data-tc-id="t1"] .tc-tr');
+      assert.match(await linhaTransito.locator('.tc-tr-quem').innerText(), /TRANSPORTE II\s+DHL/);
+      assert.equal(await linhaTransito.locator('.tc-tr-temp').innerText(), 'CONGELADO');
+      assert.match(await linhaTransito.locator('.tc-tr-lab').innerText(), /LAB X$/);
+      assert.equal(await linhaTransito.locator('.tc-tr-fim [data-tc-entrega]').count(), 1);
+      assert.match(await linhaTransito.locator('.tc-tr-fim').innerText(), /222[\s\S]*Enviada há 3 dias/);
+      if (width >= 1280) {
+        const [cab, chip] = await Promise.all([page.locator('#tcTransito .tc-tr-cab > span').nth(1).boundingBox(), linhaTransito.locator('.tc-tr-temp').boundingBox()]);
+        assert.ok(Math.abs(cab.x - chip.x) < 2, 'temperatura alinhada com o cabeçalho');
+      }
       assert.equal(await page.locator('[data-tc-rastreio]').count(), 1, 'lupa só com rastreio');
       if (width >= 1280) {
         const lupa = await page.locator('#tcTransito [data-tc-rastreio]').boundingBox();
@@ -254,7 +265,10 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
       await page.evaluate(() => transpCentralAba('adiante'));
       assert.equal(await page.locator('.tc-semana-cab').first().getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('.tc-semana-cab').nth(1).getAttribute('aria-expanded'), 'false');
-      assert.match(await page.locator('#tcSemana0').innerText(), /16\/10\/2026[\s\S]*Pessoa X[\s\S]*Transporte I[\s\S]*OCASA · CONGELADO[\s\S]*LAB X[\s\S]*Entra em Para fazer em[\s\S]*09\/10\/2026/i);
+      assert.match(await page.locator('#tcSemana0').innerText(), /16\/10\/2026[\s\S]*Pessoa X[\s\S]*Transporte I[\s\S]*OCASA[\s\S]*CONGELADO[\s\S]*LAB X[\s\S]*Entra em Para fazer em[\s\S]*09\/10\/2026/i);
+      // Mesmo desenho do Para fazer: um transporte por linha, temperatura com a cor da Agenda e cabeçalho com as colunas.
+      assert.match(await page.locator('#tcSemana0 .tc-tr-temp').first().getAttribute('class'), /temp-congelado/);
+      if (width >= 1280) assert.equal(await page.locator('#tcSemana0 .tc-thead').innerText(), 'ENVIO\nPARTICIPANTE\nTRANSPORTE\nTEMPERATURA\nDESTINO\nENTRA EM PARA FAZER');
       assert.doesNotMatch(await page.locator('#tcSemana0').innerText(), /Preparar/, 'Em breve não mostra o rótulo da situação');
       // s1 e s2 são visitas diferentes no mesmo dia: duas linhas; a data em destaque vem de dataOrdem quando houver.
       assert.equal(await page.locator('#tcSemana0 .tc-breve-linha').count(), 2);

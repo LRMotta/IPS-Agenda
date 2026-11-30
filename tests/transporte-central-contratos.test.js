@@ -64,11 +64,11 @@ test('Transporte (piloto): admin no servidor e no cliente, includes na ordem e p
 
   const core = readProjectFile('IndexCoreScripts.html');
   assert.equal(core.includes("isModuleVisible(CURRENT_ACCESS, 'transporte-central')"), false, 'sem trava de admin no cliente');
-  assert.ok(core.includes("'transporte-central': { label:'Transporte', icon:'flight_takeoff' }"));
+  assert.ok(core.includes("'transporte-central': { label:'Transp. Amostras', icon:'flight_takeoff' }"));
   assert.ok(core.includes("if (pagina === 'transporte-central') carregarTransporteCentral();"));
   const conteudo = readProjectFile('IndexContent.html');
   // Disponível para todos os perfis, com o ícone de avião.
-  assert.match(conteudo, /<button type="button" class="nav-item" id="navTransporteCentral" data-page="transporte-central" onclick="irPara\('transporte-central'\)">\s*<span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">flight_takeoff<\/span><\/span> Transporte\s*<\/button>/);
-  // O item antigo, que abre a janela, segue disponível para todos os perfis.
-  assert.match(conteudo, /<button type="button" class="nav-item" onclick="abrirTransporteModulo\(\)">/);
+  assert.match(conteudo, /<button type="button" class="nav-item" id="navTransporteCentral" data-page="transporte-central" onclick="irPara\('transporte-central'\)">\s*<span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">flight_takeoff<\/span><\/span> Transp\. Amostras\s*<\/button>/);
+  // O item antigo, que abre a janela, segue disponível para todos os perfis, com "antigo" no nome (cabe numa linha do menu).
+  assert.match(conteudo, /<button type="button" class="nav-item" onclick="abrirTransporteModulo\(\)">\s*<span class="nav-icon"><span class="material-symbols-outlined" aria-hidden="true">local_shipping<\/span><\/span> Transp\. Amostras antigo\s*<\/button>/);
 });

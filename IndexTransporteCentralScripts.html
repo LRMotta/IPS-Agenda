@@ -34,17 +34,6 @@
       '<span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>' + esc(texto) + '</span>';
   }
 
-  // Um transporte em linha: tipo (chip), courier e temperatura em destaque, destino e AWB discretos.
-  // O tipo (Transporte I, Backup…) só aparece aqui; nunca no título da tarefa.
-  function transpCentralHtmlTransporteLinha(t, acoes, detalheExtra) {
-    return '<li><span class="chip chip-gray tc-slot">' + esc(t.slotRotulo || '') + '</span>' +
-      (t.situacao && TC_SITUACAO[t.situacao] ? '<span class="tc-situacao">' + esc(TC_SITUACAO[t.situacao]) + '</span>' : '') +
-      '<span class="tc-acomp-courier">' + esc([t.courier, t.temperatura].filter(Boolean).join(' · ')) + '</span>' +
-      '<span class="tc-acomp-detalhe">' + esc([t.destino, t.awb ? 'AWB ' + t.awb : '', detalheExtra || ''].filter(Boolean).join(' · ')) + '</span>' +
-      transpCentralChipCaixa(t.caixa) +
-      (acoes ? '<span class="tc-acomp-acao-transp">' + acoes + '</span>' : '') + '</li>';
-  }
-
   // Cor da temperatura igual à da Agenda (SharedAgendaRules); a regra local só vale se ela não estiver carregada.
   function transpCentralTempClasse(temp) {
     if (typeof AgendaRules !== 'undefined' && AgendaRules.temperatureClass) return AgendaRules.temperatureClass(temp);
@@ -65,12 +54,13 @@
   function transpCentralHtmlTransporteFila(tarefa, t, varios, etapa, fim) {
     var quem = '<span class="tc-tr-slot">' + esc(t.slotRotulo || 'Transporte') + '</span>' + esc(t.courier || '');
     var temp = t.temperatura ? '<span class="ag-temp tc-tr-temp ' + transpCentralTempClasse(t.temperatura) + '">' + esc(t.temperatura) + '</span>' : '<span></span>';
-    return '<div class="tc-tr">' +
+    // A 1ª coluna tem largura fixa (alinha com o cabeçalho); o atalho dentro dela fica do tamanho do texto.
+    return '<div class="tc-tr"><span class="tc-tr-col">' +
       (varios
         ? '<button type="button" class="tc-acao tc-pilula tc-tr-quem" data-tc-comecar="' + esc(tarefa.agendaId) + '" data-tc-slot="' + esc(t.slot) + '"' +
           ' aria-label="' + esc('Começar só o ' + (t.slotRotulo || 'transporte') + ' de ' + tarefa.participante) + '"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>' + quem + '</button>'
         : '<span class="tc-tr-quem"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span>' + quem + '</span>') +
-      temp +
+      '</span>' + temp +
       '<span class="tc-tr-lab">' + (t.destino ? '<span class="material-symbols-outlined" aria-hidden="true">science</span>' + esc(t.destino) : '') + '</span>' +
       (etapa || fim ? '<span class="tc-tr-fim">' + (etapa ? '<span class="chip chip-orange tc-chip tc-tr-etapa">' + esc(etapa) + '</span>' : '') + (fim || '') + '</span>' : '') +
       '</div>';
@@ -117,11 +107,6 @@
     return '<div class="tc-secao-cab"><h3 class="section-label tc-secao-tit"><span class="material-symbols-outlined" aria-hidden="true">' + icone + '</span>' +
       esc(titulo) + (total !== undefined && total !== null ? '<span class="chip chip-blue tc-count">' + esc(total) + '</span>' : '') + '</h3>' +
       (dica ? '<p class="tc-secao-dica">' + dica + '</p>' : '') + '</div>';
-  }
-
-  // Cabeçalho de colunas da tabela, como o .data-table do app. colunas: rótulos na ordem da grade.
-  function transpCentralHtmlThead(classe, colunas) {
-    return '<div class="tc-thead ' + classe + '" aria-hidden="true">' + colunas.map(function(c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>';
   }
 
   function transpCentralHtmlFazer(dados) {
@@ -203,21 +188,34 @@
     return grupos;
   }
 
+  // Transportes da visita no desenho do Para fazer: um por linha (transporte · temperatura · destino) e, no fim da
+  // linha, o que é daquele transporte: caixa especial, AWB (só quando há), detalhe (ex.: "Enviada há 3 dias") e ações.
   // acao(it): HTML das ações de um transporte (ou '' quando a ação é da visita inteira).
   function transpCentralHtmlTransportesVisita(grupo, acao) {
-    return '<ul class="tc-acomp-transp">' + grupo.itens.map(function(it) {
-      return transpCentralHtmlTransporteLinha(it, acao ? acao(it) : '', it.extraDetalhe);
-    }).join('') + '</ul>';
+    return '<span class="tc-fila-tarefa">' + grupo.itens.map(function(it) {
+      var fim = transpCentralChipCaixa(it.caixa) +
+        (it.awb ? transpCentralAwbHtml(it) : '') +
+        (it.extraDetalhe ? '<span class="tc-tr-detalhe">' + esc(it.extraDetalhe) + '</span>' : '') +
+        (acao ? acao(it) : '');
+      return transpCentralHtmlTransporteFila(grupo, it, false, '', fim);
+    }).join('') + '</span>';
   }
 
   // Linha de uma visita: data em destaque (e prazo), participante, transportes e, se houver, a ação da visita.
   function transpCentralHtmlLinhaVisita(grupo, acaoTransporte, acaoVisita, final) {
-    return '<div class="tc-acomp ' + (acaoVisita || final ? 'tc-grade-acao' : 'tc-grade-sem-acao') + (grupo.prazoLabel ? ' urgent' : '') + '" role="listitem" data-tc-id="' + esc(grupo.agendaId) + '">' +
+    return '<div class="tc-acomp ' + (acaoVisita || final ? 'tc-grade-fila' : 'tc-grade-fila-sem') + (grupo.prazoLabel ? ' urgent' : '') + '" role="listitem" data-tc-id="' + esc(grupo.agendaId) + '">' +
       '<span class="tc-acomp-data">' + transpCentralHtmlDataDestaque(grupo.dataOrdem, grupo.data, grupo.hora) +
       (grupo.prazoLabel ? '<span class="chip chip-red tc-chip"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>' + esc(grupo.prazoLabel) + '</span>' : '') + '</span>' +
       '<span class="tc-trans-quem"><strong>' + esc(grupo.participante) + '</strong><span>' + esc([grupo.projeto, grupo.visita].filter(Boolean).join(' · ')) + '</span></span>' +
       transpCentralHtmlTransportesVisita(grupo, acaoTransporte) +
       (acaoVisita ? '<span class="tc-trans-acoes">' + acaoVisita(grupo) + '</span>' : (final ? final(grupo) : '')) + '</div>';
+  }
+
+  // Cabeçalho de colunas no desenho do Para fazer: o bloco dos transportes tem as próprias colunas, nas mesmas larguras.
+  function transpCentralHtmlTheadFila(comAcao, colunaFinal) {
+    return '<div class="tc-thead ' + (comAcao ? 'tc-grade-fila' : 'tc-grade-fila-sem') + '" aria-hidden="true"><span>Envio</span><span>Participante</span>' +
+      '<span class="tc-tr tc-tr-cab"><span>Transporte</span><span>Temperatura</span><span>Destino</span></span>' +
+      (comAcao ? '<span>' + esc(colunaFinal || '') + '</span>' : '') + '</div>';
   }
 
   // Seção de lista no padrão do módulo: cabeçalho do app, cabeçalho de colunas e uma linha por visita.
@@ -227,10 +225,9 @@
     var visitas = grupos.length === 1 ? '1 visita' : grupos.length + ' visitas';
     var transportes = opcoes.itens.length === 1 ? '1 transporte' : opcoes.itens.length + ' transportes';
     var comAcao = !!(opcoes.acaoVisita || opcoes.final);
-    var colunas = ['Envio', 'Participante', 'Transportes'].concat(comAcao ? [opcoes.colunaFinal || ''] : []);
     return '<section class="tc-secao tc-secao-acomp" aria-label="' + esc(opcoes.titulo) + '">' +
       transpCentralHtmlCabecalho(opcoes.titulo, opcoes.icone, opcoes.itens.length, esc(opcoes.dica) + ' <span class="tc-dim">' + esc(transportes + ' em ' + visitas) + '.</span>') +
-      '<div class="tc-tabela" role="list">' + transpCentralHtmlThead(comAcao ? 'tc-grade-acao' : 'tc-grade-sem-acao', colunas) +
+      '<div class="tc-tabela" role="list">' + transpCentralHtmlTheadFila(comAcao, opcoes.colunaFinal) +
       grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, opcoes.acaoTransporte, opcoes.acaoVisita, opcoes.final); }).join('') + '</div></section>';
   }
 
@@ -551,7 +548,7 @@
         '<span class="tc-semana-tit"><span class="material-symbols-outlined" aria-hidden="true">' + (aberto ? 'expand_more' : 'chevron_right') + '</span>' + esc(s.rotulo) + '</span>' +
         '<span class="tc-semana-resumo">' + esc(resumo) + '</span></button></h3>' +
         '<div class="tc-tabela tc-breve" id="tcSemana' + n + '" role="region" aria-labelledby="tcSemanaBtn' + n + '"' + (aberto ? '' : ' hidden') + '>' +
-        transpCentralHtmlThead('tc-grade-acao', ['Envio', 'Participante', 'Transportes', 'Entra em Para fazer']) +
+        transpCentralHtmlTheadFila(true, 'Entra em Para fazer') +
         grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, null, null, vira).replace('class="tc-acomp ', 'class="tc-acomp tc-breve-linha '); }).join('') + '</div></section>';
     }).join('') + '</div>';
   }

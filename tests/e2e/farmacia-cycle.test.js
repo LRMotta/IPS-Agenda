@@ -67,6 +67,7 @@ test('retorno calcula adesão acumulada e envia posição segregada; transporte 
   try{
     const {page,errors}=await cycleFixture(browser);
     await page.locator('[data-pane="return"]').click();await page.getByRole('button',{name:'Registrar retorno',exact:true}).click();await page.locator('[name="dispenseId"]').selectOption('DISP1');
+    await page.locator('[name="returnTo"]').selectOption('quarantine');
     await page.locator('[name="quantity"]').fill('5');await page.locator('[name="unitId"]').selectOption('UNIT-1');await page.locator('[name="position"]').selectOption('Área segregada');
     await page.locator('[name="calculateAdherence"]').check();await page.locator('[name="dailyDose"]').fill('2');await page.locator('[name="firstDose"]').fill('2026-10-15');await page.locator('[name="lastDose"]').fill('2026-10-24');
     assert.match(await page.locator('#farmaciaCycleCalculation').textContent(),/100,0%/);await capture(page,'retorno',1536);
@@ -271,10 +272,30 @@ test('material emprestado: lista de emprestados em uso, devolução ao estoque s
     const loans=page.locator('.farmacia-cycle-loans');
     assert.match(await loans.textContent(),/Materiais emprestados em uso/);assert.match(await loans.textContent(),/DEMO-014.*Mochila térmica fictícia.*há 6 dias/);
     assert.doesNotMatch(await loans.textContent(),/Medicamento fictício/);
-    // Retorno de medicamento: o destino não aparece e a posição segregada continua exigida.
+    // Retorno de medicamento: o tipo separa o kit utilizado (segregado, com adesão) do não administrado (volta ao estoque).
     await page.getByRole('button',{name:'Registrar retorno',exact:true}).click();await page.locator('[name="dispenseId"]').selectOption('DISP1');
-    assert.equal(await page.locator('[name="returnTo"]').isVisible(),false);assert.equal(await page.locator('[name="unitId"]').isVisible(),true);
+    assert.equal(await page.locator('[name="returnTo"]').isVisible(),true);assert.equal(await page.locator('label[for="farmaciaCycle-returnTo"]').textContent(),'Tipo de retorno');
+    assert.equal(await page.locator('[name="returnTo"]').inputValue(),'');assert.equal(await page.locator('[name="reversalReference"]').isVisible(),false);
+    await page.locator('[name="returnTo"]').selectOption('quarantine');
+    assert.equal(await page.locator('[name="unitId"]').isVisible(),true);
     assert.equal(await page.locator('[name="dailyDose"]').isVisible(),true);assert.match(await page.locator('#farmaciaCycleNoticeText').textContent(),/segregada/);
+    await page.locator('[name="returnTo"]').selectOption('stock');
+    assert.equal(await page.locator('[name="unitId"]').isVisible(),false);assert.equal(await page.locator('[name="calculateAdherence"]').isVisible(),false);
+    assert.equal(await page.locator('[name="reversalReference"]').isVisible(),true);assert.equal(await page.locator('[name="reversalReference"]').getAttribute('required'),null);
+    assert.match(await page.locator('#farmaciaCycleReturnConfirm').textContent(),/não foi aberta/);assert.match(await page.locator('#farmaciaCycleNoticeText').textContent(),/excursão/);
+    await capture(page,'retorno-nao-administrado',1536);
+    await page.locator('[name="quantity"]').fill('2');await page.locator('[name="reversalReference"]').fill(' IRT-REV-9 ');await page.locator('[name="document"]').fill('RET-NA');await page.locator('[name="confirmed"]').check();
+    await page.locator('#farmaciaCycleForm [type="submit"]').click();
+    let medicine=await page.evaluate(()=>window.pending.at(-1).args[0]).then(p=>p.data);
+    assert.equal(medicine.returnTo,'stock');assert.equal(medicine.returnKind,'not_administered');assert.equal(medicine.reversalReference,'IRT-REV-9');assert.equal(medicine.locationRef,undefined);assert.equal(medicine.adherence,undefined);
+    await page.evaluate(()=>window.pending.at(-1).failure(new Error('Falha simulada')));
+    // Voltando ao kit utilizado, a referência some e não vai no envio.
+    await page.locator('[name="returnTo"]').selectOption('quarantine');await page.locator('[name="unitId"]').selectOption('UNIT-1');await page.locator('[name="position"]').selectOption('Área segregada');
+    assert.equal(await page.locator('[name="reversalReference"]').inputValue(),'');
+    await page.locator('#farmaciaCycleForm [type="submit"]').click();
+    medicine=await page.evaluate(()=>window.pending.at(-1).args[0]).then(p=>p.data);
+    assert.equal(medicine.returnKind,undefined);assert.equal(medicine.reversalReference,undefined);assert.equal(medicine.locationRef.position,'Área segregada');
+    await page.evaluate(()=>window.pending.at(-1).failure(new Error('Falha simulada')));
     await page.evaluate(()=>{FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;window.appClearUnsavedChanges('farmaciaCyclePane');farmaciaCycleNavigate('return');});
     await page.locator('.farmacia-cycle-loans').getByRole('button',{name:'Registrar devolução',exact:true}).click();
     assert.equal(await page.locator('[name="dispenseId"]').inputValue(),'DISP-LOAN');
