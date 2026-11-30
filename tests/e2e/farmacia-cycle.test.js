@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, FARMACIA_STOCK, FARMACIA_CYCLE, farmaciaEstoqueReset, farmaciaLifecycleRender, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaCycleDispenseOptions, farmaciaCycleOutstanding, appClearUnsavedChanges */
+/* global document, window, FARMACIA_STOCK, FARMACIA_CYCLE, farmaciaEstoqueReset, farmaciaLifecycleRender, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaCycleDispenseOptions, farmaciaCycleOutstanding, appClearUnsavedChanges, farmaciaAccountRows, farmaciaAccountPeriod, farmaciaAccountPrintHtml */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -356,6 +356,48 @@ test('material do patrocinador sem uso definido: aviso na guia, atalho para o ca
     const products=await page.evaluate(()=>document.getElementById('farmaciaProductsResults').innerHTML);
     assert.ok(products.includes('Bag de transporte fictícia</strong><span class="chip chip-green">Material / dispositivo</span> <span class="chip chip-orange">⚠ Defina o uso</span>'));
     assert.match(products,/Consumido no centro/);
+    assert.deepEqual(errors,[]);await page.close();
+  }finally{await browser.close();}
+});
+
+test('contabilidade do estudo: saldo por lote / kit no período, retornos por tipo, destinação, troca de lote, CSV e impressão',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);
+    const data=cycleData();
+    const event=(id,type,detail,date)=>({id,type,author:'farm@example.invalid',registeredAt:date+'T12:00:00.000Z',data:{positionId:'IN1',occurredOn:date,...detail}});
+    // Fixture: 140 contados em 12/10, 30 dispensados em 15/10, 5 retornados (kit utilizado) em 25/10.
+    data.movements.push(event('RET-NA','LIFECYCLE',{action:'return',dispenseId:'DISP1',quantity:3,returnTo:'stock',returnKind:'not_administered'},'2026-10-26'));
+    data.movements.push(event('DEST1','LIFECYCLE',{action:'destination',positionId:'RET1',quantity:2,from:'blocked',destination:'sponsor'},'2026-10-26'));
+    data.movements.push(event('FRV-1','REVALIDATION',{lot:'DEMO-002',expiry:'2028-02-29'},'2026-10-26'));
+    data.positions.push({id:'FRV-1',revision:'FRV-1',productId:'PR1',lot:'DEMO-002',expiry:'2028-02-29',physical:113,available:103,pending:0,blocked:10,origin:'revalidation',location:'IPS AF-01 → Gaveta 12'});
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
+    await page.locator('[data-pane="report"]').click();
+    assert.match(await page.locator('#farmaciaCyclePane h2').textContent(),/Contabilidade do estudo/);
+    assert.equal(await page.locator('#farmaciaAccountFrom').inputValue(),'2026-10-12');
+    const rows=()=>page.evaluate(()=>farmaciaAccountRows(farmaciaAccountPeriod()).map(r=>({lot:r.lot,initial:r.initial,received:r.received,dispensed:r.dispensed,used:r.returnedUsed,stock:r.returnedStock,sponsor:r.sponsor,relot:r.relot,final:r.final})));
+    // DEMO-001: 140 − 30 + 5 + 3 − 2 = 116; a revalidação leva ao DEMO-002 o saldo da entrada original (140 − 30 + 3 = 113).
+    assert.deepEqual(await rows(),[
+      {lot:'DEMO-001',initial:0,received:140,dispensed:30,used:5,stock:3,sponsor:2,relot:-113,final:3},
+      {lot:'DEMO-002',initial:0,received:0,dispensed:0,used:0,stock:0,sponsor:0,relot:113,final:113}]);
+    // Coluna de troca de lote aparece porque houve revalidação; ajustes não.
+    const headers=await page.locator('#farmaciaCyclePane thead th').allInnerTexts();
+    assert.ok(headers.some(h=>/Troca de lote/i.test(h)));assert.ok(!headers.some(h=>/^Ajustes$/i.test(h)));
+    await capture(page,'contabilidade',1536);
+    // Período a partir de 16/10: a dispensação vira saldo inicial; até 20/10: o retorno de 25/10 fica de fora.
+    await page.locator('#farmaciaAccountFrom').fill('2026-10-16');await page.locator('#farmaciaAccountFrom').dispatchEvent('change');
+    await page.locator('#farmaciaAccountTo').fill('2026-10-20');await page.locator('#farmaciaAccountTo').dispatchEvent('change');
+    assert.deepEqual((await rows())[0],{lot:'DEMO-001',initial:110,received:0,dispensed:0,used:0,stock:0,sponsor:0,relot:0,final:110});
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar planilha'}).click()]);
+    assert.equal(download.suggestedFilename(),'contabilidade-estudo-demonstrativo-a-2026-10-16-a-2026-10-20.csv');
+    const csv=fs.readFileSync(await download.path(),'utf8');
+    assert.equal(csv.charCodeAt(0),0xFEFF);assert.match(csv,/Contabilidade do produto do estudo · Estudo demonstrativo A/);
+    assert.match(csv,/Medicamento fictício · Comprimidos de demonstração;comprimido;DEMO-001;;31\/08\/2027;110;0;0;0;0;0;0;110;100;15/);
+    const html=await page.evaluate(()=>farmaciaAccountPrintHtml());
+    assert.match(html,/Monitor\(a\) do patrocinador \(CRA\)/);assert.match(html,/16\/10\/2026 a 20\/10\/2026/);
+    // Escape: nome de produto não injeta HTML na impressão.
+    await page.evaluate(()=>{FARMACIA_STOCK.data.products[0].name='<img src=x onerror="window.bad=1">';});
+    assert.doesNotMatch(await page.evaluate(()=>farmaciaAccountPrintHtml()),/<img src=x/);
     assert.deepEqual(errors,[]);await page.close();
   }finally{await browser.close();}
 });
