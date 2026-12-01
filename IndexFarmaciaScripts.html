@@ -160,6 +160,11 @@ function farmaciaStockQuantity(value, unit) {
   return farmaciaStockNumber(value) + (nome ? ' ' + nome + (plural ? 's' : '') : '');
 }
 
+// Só a unidade, concordando com a quantidade (cartões de saldo mostram número e unidade separados).
+function farmaciaUnitName(value, unit) {
+  return farmaciaStockQuantity(value, unit).slice(farmaciaStockNumber(value).length).trim();
+}
+
 // Material pode não ter lote nem validade: o vazio aparece como "Sem lote" / "Sem validade".
 function farmaciaLotLabel(lot) {
   return lot || 'Sem lote';

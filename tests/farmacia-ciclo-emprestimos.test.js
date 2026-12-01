@@ -35,6 +35,7 @@ function cliente({ operate = true, outstanding = {} } = {}) {
     farmaciaStockNumber: (n) => String(n),
     farmaciaTable: (headers, rows, label) => '<table aria-label="' + label + '"><tr>' + headers.map((h) => '<th>' + h + '</th>').join('') + '</tr>' + rows + '</table>'
   });
+  vm.runInContext(funcao('IndexFarmaciaScripts.html', 'farmaciaStockQuantity'), ctx);
   vm.runInContext(funcao('IndexFarmaciaCiclo.html', 'farmaciaCycleLoansHtml'), ctx);
   return ctx;
 }
@@ -47,6 +48,8 @@ test('materiais emprestados em uso: só empréstimos não devolvidos, o mais ant
   assert.ok(html.indexOf('076-001') < html.indexOf('076-004'), 'mais antigo primeiro');
   assert.match(html, /04\/11\/2026<small>há 22 dias/);
   assert.match(html, /25\/11\/2026<small>há 1 dia/);
+  assert.match(html, /<td>1 unidade<\/td>/);
+  assert.match(cliente({ outstanding: { 'D-BACK': 0, 'D-OLD': 2 } }).farmaciaCycleLoansHtml(), /<td>2 unidades<\/td>/, 'unidade concorda com a quantidade');
   assert.match(html, /data-reference="D-OLD" onclick="farmaciaCycleStart\('return',this.dataset.reference\)">Registrar devolução/);
 });
 
