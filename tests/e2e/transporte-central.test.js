@@ -195,7 +195,7 @@ const COMPLETA = {
     { chave: '12/10/2026', rotulo: 'Semana de 12/10 a 18/10', itens: [ITEM({ agendaId: 's1', data: '16/10/2026', viraTarefaEm: '09/10/2026' }), ITEM({ agendaId: 's2', data: '16/10/2026', viraTarefaEm: '09/10/2026' })] },
     { chave: '19/10/2026', rotulo: 'Semana de 19/10 a 25/10', itens: [ITEM({ agendaId: 's3', data: '19/10/2026', viraTarefaEm: '12/10/2026' })] }] },
   acompanhar: {
-    confirmacao: [ITEM({ agendaId: 'c1', prazoLabel: 'Em 3h' })],
+    confirmacao: [ITEM({ agendaId: 'c1', prazoLabel: 'Em 3h', envioSemVinculo: true })],
     pinex: [ITEM({ agendaId: 'p1', courier: 'PINEX (Agendamento)', awb: '' })],
     transito: [ITEM({ agendaId: 't1', slot: '2', slotRotulo: 'Transporte II', courier: 'DHL', awb: '222', trackingUrl: 'https://rastreio.example.invalid/222', diasDesdeEnvio: 3 }),
       ITEM({ agendaId: 't2', courier: 'MARKEN', awb: '333', trackingUrl: '', diasDesdeEnvio: 1 })] },
@@ -224,6 +224,9 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
       const acomp = await page.locator('#tcAcompanhar').innerText();
       assert.match(acomp, /Aguardando confirmação da courier[\s\S]*Em 3h[\s\S]*Aguardando resposta da PINEX/i);
       assert.doesNotMatch(acomp, /Em trânsito/i, 'os envios em trânsito ficam na aba própria');
+      // Sem o e-mail do pedido vinculado, a linha avisa que a cobrança é manual.
+      assert.match(acomp, /Envio não vinculado · cobrar à mão/);
+      assert.equal(await page.locator('#tcAcompanhar [data-tc-id="c1"] .chip-orange').count(), 1);
       await page.locator('#tcAcompanhar [data-tc-abrir="c1"]').click();
       assert.equal(await page.evaluate(() => window.__aberto), 'c1');
       // Em trânsito: aba própria, contagem de dias e ações lado a lado.

@@ -87,6 +87,19 @@ function transporteTarefaDocsPendentes_(operacoes) {
 }
 
 /**
+ * Envios com o e-mail de pedido de coleta vinculado (Gmail_Message_ID na operacao ativa). Sem vinculo, a cobranca
+ * automatica e o cancelamento pela conversa nao acham o e-mail: em 30/11 os documentos foram gerados de novo 2 min
+ * depois do envio, o monitor recusou o e-mail com o PDF anterior e a Marken nao foi cobrada, sem aviso na tela.
+ */
+function transporteTarefaEnviosVinculados_(operacoes) {
+  var porChave = {};
+  (operacoes || []).forEach(function(op) {
+    if (op.estado !== 'INATIVA' && op.gmailMessageId) porChave[op.agendaId + '|' + op.slot] = true;
+  });
+  return porChave;
+}
+
+/**
  * PINEX: o pedido de coleta (Formulario, courier "PINEX (Agendamento)") ja saiu quando uma operacao dele teve o
  * e-mail identificado ou enviado. Vale mesmo inativada: a Agenda guarda "Pinex" e a reconciliacao da Agenda inativa
  * a operacao do Formulario na edicao seguinte da linha (por exemplo, ao lancar a AWB recebida da PINEX).
@@ -156,7 +169,7 @@ function transporteTarefaSemana_(data) {
  * Backups nao agendados (qualquer data), transportes enviados e nao entregues (qualquer data) e
  * transportes agendados aguardando confirmacao (so de hoje em diante) e confirmados (qualquer data).
  */
-function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos) {
+function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVinculados) {
   var i = AGENDA_CFG.idx;
   var data = parseAgendaDateAny_(r[i.data]);
   if (data) data.setHours(0, 0, 0, 0);
@@ -214,6 +227,8 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos) {
     } else if (status === 'agendado' && !passada) {
       var aguardando = Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto });
+      // PINEX fica fora: o pedido dela e o Formulario, cobrado pelo proprio vinculo enquanto aguarda os numeros.
+      if (!familiaPinex && enviosVinculados && !enviosVinculados[chavePinex]) aguardando.envioSemVinculo = true;
       saida.confirmacao.push(aguardando);
     } else if (status === 'confirmado' && normText_(statusTexto).indexOf('colet') < 0) {
       // Retirada confirmada pela courier e ainda nao feita (qualquer data): aba "Confirmadas". "Coletado" fica fora.
@@ -235,6 +250,7 @@ function transporteTarefasConstruir_(ctx) {
   var hoje = new Date(ctx.hoje.getFullYear(), ctx.hoje.getMonth(), ctx.hoje.getDate());
   var docs = transporteTarefaDocsPendentes_(ctx.operacoes);
   var pinexPedidos = transporteTarefaPinexPedidos_(ctx.operacoes);
+  var enviosVinculados = transporteTarefaEnviosVinculados_(ctx.operacoes);
   var tarefas = [];
   var adiante = { transportes: 0, visitas: 0, primeiraData: '' };
   var primeiraAdiante = null;
@@ -244,7 +260,7 @@ function transporteTarefasConstruir_(ctx) {
     var agendaId = String(r[i.id] || '').trim();
     if (!agendaId) return;
     if (AgendaServerRules_.isCancelled(normText_(r[i.status]))) return;
-    transporteAcompanharLinha_(r, ctx, acompanhar, hoje, pinexPedidos);
+    transporteAcompanharLinha_(r, ctx, acompanhar, hoje, pinexPedidos, enviosVinculados);
     var data = parseAgendaDateAny_(r[i.data]);
     if (!data) return;
     data.setHours(0, 0, 0, 0);
