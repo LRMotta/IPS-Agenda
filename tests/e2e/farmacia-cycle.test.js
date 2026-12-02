@@ -23,8 +23,8 @@ test('ciclo visual filtra sem somar unidades e mostra contabilidade de origem e 
     await page.locator('[data-filter="all"]').click();await page.locator('#farmaciaSearch').fill('inexistente');assert.equal(await page.locator('#farmaciaSearchEmpty').isVisible(),true);
     await page.locator('#farmaciaSearch').fill('');await page.locator('[data-farmacia-position="IN1"] .farmacia-cycle-link').click();
     assert.equal(await page.locator('.farmacia-cycle-event').count(),4);assert.equal(await page.locator('#farmaciaLifecycleSummary').isVisible(),true);assert.equal(await page.locator('#farmaciaLifecycleSummary [aria-pressed="true"]').count(),0);assert.match(await page.locator('.farmacia-cycle-balances').textContent(),/115/);await capture(page,'historico',width);
-    await page.getByRole('tab',{name:'Contabilidade',exact:true}).click();assert.match(await page.locator('#farmaciaCyclePane tbody tr').last().textContent(),/115 comprimido/);
-    await page.locator('#farmaciaCyclePosition').selectOption('RET1');assert.match(await page.locator('#farmaciaCyclePane tbody tr').last().textContent(),/115 comprimido/);
+    await page.getByRole('tab',{name:'Contabilidade',exact:true}).click();assert.match(await page.locator('#farmaciaCyclePane tbody tr').last().textContent(),/115 comprimidos/);
+    await page.locator('#farmaciaCyclePosition').selectOption('RET1');assert.match(await page.locator('#farmaciaCyclePane tbody tr').last().textContent(),/115 comprimidos/);
     await page.getByRole('tab',{name:'Documentos',exact:true}).click();assert.match(await page.locator('#farmaciaCyclePane').textContent(),/RET-DEMO-01/);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
     assert.deepEqual(errors,[]);await page.close();
@@ -39,7 +39,7 @@ test('dispensação preserva formulário e requestId em falha e descarta respost
     assert.equal(await page.evaluate(()=>window.pending.at(-1).method),'getFarmaciaParticipantes');
     await page.evaluate(()=>window.pending.at(-1).success({participants:[{id:'CAD-014',label:'DEMO-014'}]}));
     await page.locator('[name="participantId"]').selectOption('CAD-014');await page.locator('[name="visit"]').fill('C2D1');
-    assert.match(await page.locator('[name="guidePosition"] option[value="IN1"]').textContent(),/100 comprimido disponíveis/);
+    assert.match(await page.locator('[name="guidePosition"] option[value="IN1"]').textContent(),/100 comprimidos disponíveis/);
     assert.equal(await page.locator('.farmacia-guide-remove').isVisible(),false);assert.equal(await page.locator('[name="platformReference"]').getAttribute('required'),null);
     await page.locator('[name="guidePosition"]').selectOption('IN1');await page.locator('[name="guideQuantity"]').fill('10');
     await page.getByRole('button',{name:'Adicionar item',exact:true}).click();assert.equal(await page.locator('.farmacia-guide-item').count(),2);
@@ -192,7 +192,7 @@ test('revalidação no histórico do lote envia nova validade, lote e documento 
     await page.locator('[data-farmacia-position="IN1"] [data-action="view"]').click();
     const form=page.locator('#farmaciaRevalidationForm');
     assert.equal(await form.isVisible(),true);
-    assert.match(await form.textContent(),/110 comprimido/);
+    assert.match(await form.textContent(),/110 comprimidos/);
     assert.equal(await page.locator('#farmaciaRevalidationLot').inputValue(),'DEMO-001');
     await page.locator('#farmaciaRevalidationExpiry').fill('2028-02-29');
     await page.locator('#farmaciaRevalidationReason').fill('Extensão de validade');
@@ -219,7 +219,7 @@ test('memorando de devolução / destruição: vários lotes, campos por destina
     await page.locator('[data-pane="destination"]').click();
     assert.match(await page.locator('#farmaciaCyclePane h2').first().textContent(),/Devolução e destruição/);
     await page.getByRole('button',{name:'Novo memorando',exact:true}).click();
-    assert.match(await page.locator('[name="guidePosition"] option[value="RET1"]').textContent(),/5 comprimido em quarentena · retornado/);
+    assert.match(await page.locator('[name="guidePosition"] option[value="RET1"]').textContent(),/5 comprimidos em quarentena · retornado/);
     assert.equal(await page.locator('#farmaciaCycleMemoSponsor').isVisible(),true);assert.equal(await page.locator('#farmaciaCycleMemoDisposal').isVisible(),false);
     await page.locator('[name="reasonCategory"]').selectOption('participant_return');await page.locator('[name="authorization"]').fill('E-mail CRA 20/11');await page.locator('[name="awb"]').fill('AWB-777');await page.locator('[name="document"]').fill('SOP-FARM-07');
     await page.locator('[name="guidePosition"]').selectOption('RET1');await page.locator('[name="guideQuantity"]').fill('5');await page.locator('[name="guideCondition"]').selectOption('mixed');
@@ -253,7 +253,7 @@ test('memorando impresso reúne os itens, o cadastro do estudo e as assinaturas'
     const ready=page.waitForEvent('popup');await page.getByRole('button',{name:'Imprimir memorando',exact:true}).click();const memo=await ready;
     const text=await memo.locator('body').innerText();
     assert.match(await memo.title(),/Memorando de destruição/);assert.equal(await memo.locator('tbody tr').count(),2);
-    for(const expected of [/MEM-2026-004/,/Patrocinador Fictício/,/PROT-001/,/Dra\. Fictícia/,/Retornado pelo participante DEMO-014/,/3 cheios, 2 vazios/,/Total:\s*15 comprimido/,/Empresa Licenciada Fictícia/,/preencher após a destruição/,/Farmacêutico\(a\) responsável/,/CRF:/,/Monitor\(a\) do patrocinador/,/Certificado de destruição \/ MTR emitido/]) assert.match(text,expected);
+    for(const expected of [/MEM-2026-004/,/Patrocinador Fictício/,/PROT-001/,/Dra\. Fictícia/,/Retornado pelo participante DEMO-014/,/3 cheios, 2 vazios/,/Total:\s*15 comprimidos/,/Empresa Licenciada Fictícia/,/preencher após a destruição/,/Farmacêutico\(a\) responsável/,/CRF:/,/Monitor\(a\) do patrocinador/,/Certificado de destruição \/ MTR emitido/]) assert.match(text,expected);
     await memo.screenshot({path:require('node:path').join(process.env.PLAYWRIGHT_ARTIFACTS_DIR||require('node:path').join(os.tmpdir(),'ips-agenda-playwright'),'farmacia-ciclo-memorando-impresso.png'),fullPage:true});
     await memo.close();assert.deepEqual(errors,[]);
   }finally{await browser.close();}

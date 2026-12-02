@@ -232,6 +232,23 @@ test('Acompanhar: confirmação da courier, PINEX e em trânsito, com as regras 
   assert.deepEqual([r.acompanhar.transito[0].prazoHoras, r.acompanhar.transito[0].prazoLabel], [null, '']);
 });
 
+test('Acompanhar: aguardando confirmação sem o e-mail do pedido vinculado vira aviso de cobrança manual', () => {
+  const s = servidor();
+  const r = construir(s, [
+    linha(s, 'v1', '06/10/2026', [{ nome: 'MARKEN', status: 'Agendado', awb: '111' }, { nome: 'OCASA', status: 'Agendado', awb: '222' }]),
+    linha(s, 'v2', '06/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '333' }]),
+    linha(s, 'v3', '06/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '444' }])
+  ], { operacoes: [
+    // v1 T1: documentos gerados de novo depois do envio; o e-mail com o PDF anterior não foi vinculado.
+    { agendaId: 'v1', slot: '1', courier: 'MARKEN', estado: 'ATIVA', pdfId: 'PDF', gmailMessageId: '', emailEnviadoEm: '' },
+    { agendaId: 'v1', slot: '2', courier: 'OCASA', estado: 'ATIVA', pdfId: 'PDF', gmailMessageId: 'msg-2', emailEnviadoEm: new Date() },
+    // v3: só a operação inativa tem o vínculo; a ativa não.
+    { agendaId: 'v3', slot: '1', courier: 'OCASA', estado: 'INATIVA', pdfId: 'PDF', gmailMessageId: 'msg-old', emailEnviadoEm: new Date() }
+  ] });
+  assert.deepEqual(r.acompanhar.confirmacao.map((i) => [i.agendaId, i.slot, !!i.envioSemVinculo]),
+    [['v1', '1', true], ['v1', '2', false], ['v2', '1', true], ['v3', '1', true]]);
+});
+
 test('Backups não agendados: Backup e Backup II, qualquer data, com prazo e sem virar tarefa', () => {
   const s = servidor();
   // Backup II persiste em uma coluna própria; aqui ela existe no fim da linha, como nos testes de Backup II.

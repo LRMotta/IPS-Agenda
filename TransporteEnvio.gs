@@ -140,7 +140,7 @@ function transporteEnvioPassos_(registro) {
 var TRANSPORTE_ENVIO_CAMPOS_LOCAIS_ = ['agendadoPor', 'pinexAgendadoPor', 'responsavelEntrega', 'horaEnvio', 'solicitarCaixa',
   'pinexColeta', 'pinexProtocolo', 'observacoes', 'fasePinex', 'passoNumero', 'passoTotal', 'peticionamentoEnviadoEm', 'peticionamentoEnviadoPor', 'gruPronta', 'gruProntaEm', 'gruProntaPor',
   'geracaoToken', 'rascunhoAssunto', 'rascunhoDestinatarios', 'rascunhoCe', 'rascunhoPeticao', 'pdfArquivoId', 'pdfArquivoNome', 'peticaoArquivoId', 'peticaoArquivoNome',
-  'envioDesatualizadoEm', 'envioDesatualizadoPasso'];
+  'invoiceAssinadaId', 'invoiceAssinadaNome', 'envioDesatualizadoEm', 'envioDesatualizadoPasso'];
 
 // A Agenda mudou depois do passo Enviar: o e-mail que talvez ja tenha ido a courier traz os documentos anteriores.
 // Fica no registro ate "Pronto, enviei" e nao entra no token da geracao (nao e dado do documento).
@@ -149,7 +149,7 @@ var TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_ = ['envioDesatualizadoEm', 'envioDesa
 // Dados da geracao em curso (token de recuperacao, rascunho e PDF criados). Valem para um conjunto de dados: quando a
 // Agenda muda e o preparo recomeca, sao descartados e a geracao seguinte nasce do zero.
 var TRANSPORTE_ENVIO_CAMPOS_GERACAO_ = ['geracaoToken', 'rascunhoAssunto', 'rascunhoDestinatarios', 'rascunhoCe', 'rascunhoPeticao', 'pdfArquivoId', 'pdfArquivoNome',
-  'peticaoArquivoId', 'peticaoArquivoNome'];
+  'peticaoArquivoId', 'peticaoArquivoNome', 'invoiceAssinadaId', 'invoiceAssinadaNome'];
 
 // Campos que o navegador pode gravar por salvarTransporteEnvio. Os de controle (fase da PINEX, numero do passo,
 // peticionamento, GRU) so mudam pelas rotas do servidor que os decidem.

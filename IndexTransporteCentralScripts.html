@@ -297,6 +297,12 @@
       (confirmacao.length ? transpCentralHtmlSecaoAcompanhar({
         titulo: 'Aguardando confirmação da courier', icone: 'mark_email_unread', itens: confirmacao,
         dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Não há nada a fazer, salvo se a data chegar sem resposta.',
+        // Sem o e-mail do pedido vinculado, o app não cobra a courier sozinho nem cancela pela conversa.
+        acaoTransporte: function(it) {
+          return it.envioSemVinculo ? '<span class="chip chip-orange tc-chip" title="' +
+            esc('O app não achou o e-mail do pedido de coleta com o documento atual (por exemplo, documentos gerados de novo depois do envio). A courier não será cobrada automaticamente: se a confirmação não chegar, cobre na própria conversa.') +
+            '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '';
+        },
         acaoVisita: function(g) {
           return transpCentralBotao('neutro', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
         }

@@ -19,6 +19,7 @@ function servidor() {
   const book = new FakeSpreadsheet({});
   const celulas = {};
   const enviados = [];
+  const arquivosDrive = {};
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs', 'TransporteTarefas.gs',
     'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransportePeticionamento.gs'], {
@@ -26,7 +27,10 @@ function servidor() {
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     LockService: { getDocumentLock: () => ({ tryLock: () => { ativo = true; return true; }, releaseLock() { ativo = false; } }) },
     MimeType: { PDF: 'application/pdf' },
-    Utilities: { formatDate: (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') },
+    Utilities: { formatDate: (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
+      base64Decode: (b) => Array.from(Buffer.from(b, 'base64')), newBlob: (bytes, tipo, nome) => ({ bytes, tipo, nome }) },
+    // Drive simulado: a pasta guarda os arquivos criados; getFileById devolve o blob com o nome.
+    DriveApp: { getFileById: (id) => { const f = arquivosDrive[id]; if (!f) throw new Error('arquivo inexistente'); return { getBlob: () => ({ setName: (nome) => ({ nome, tipo: f.tipo, bytes: f.bytes }) }) }; } },
     HtmlService: { createHtmlOutput: (html) => ({ getBlob: () => ({ getAs: () => ({ setName: (nome) => ({ nome, html }) }) }) }) },
     CodexExternalEffects_: { sendEmail: (mensagem) => { enviados.push(mensagem); } }
   });
@@ -60,6 +64,8 @@ function servidor() {
   s.ipsEmailLogoUrl_ = () => 'https://logo.example.invalid/x.png';
   s.escHtmlServer_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   s.gerarRodapeEmailAgenda_ = (label, u) => '<hr><p>' + label + ': ' + u.getEmail() + '</p>';
+  s.transportePdfDestinationFolder_ = () => ({ createFile: (blob) => { const id = 'f' + (Object.keys(arquivosDrive).length + 1); arquivosDrive[id] = blob; return { getId: () => id }; } });
+  s.arquivosDrive = arquivosDrive;
   s.enviados = enviados;
   s.status = () => celulas['7:' + (idx.c1.status + 1)];
   celulas['7:' + (idx.c1.status + 1)] = 'Docs gerados';
@@ -115,6 +121,10 @@ test('fluxo completo: bloqueios do cadastro, e-mail aos autorizados de Config_Ap
     linhaConfig('Autorizado a peticionar', LEO), linhaConfig('Autorizado a peticionar', ALINE),
     linhaConfig('Autorizado a peticionar', 'antigo@example.invalid', 'Não'), linhaConfig('Agendado por', 'Pessoa')
   ];
+  // Sem a Commercial Invoice assinada nada sai; anexada no passo ANVISA, ela segue no e-mail.
+  assert.throws(() => s.concluirAnvisaTransporteEnvio('ag72d761', '1', versao), /Anexe a Commercial Invoice assinada/);
+  assert.equal(s.enviados.length, 0);
+  versao = s.anexarInvoiceAssinadaTransporteEnvio('ag72d761', '1', versao, { nome: 'ci.pdf', tipo: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }).versao;
   const r = plano(s.concluirAnvisaTransporteEnvio('ag72d761', '1', versao));
   assert.equal(r.ok, true);
   // Config_App ordena por Ordem e depois pelo valor.
@@ -124,6 +134,7 @@ test('fluxo completo: bloqueios do cadastro, e-mail aos autorizados de Config_Ap
   assert.equal(email.to, ALINE + ',' + LEO);
   assert.equal(email.subject, '[PETICIONAMENTO] CLEOPATTRA (NN6019-4958) - AWB 120447 - Envio 30/11/2026');
   assert.match(email.attachments[0].nome, /^Peticao_Fiscalizacao_120447\.pdf$/);
+  assert.equal(email.attachments[1].nome, 'Commercial_Invoice_assinada_120447.pdf');
   assert.match(email.attachments[0].html, /CE 150\/2025/);
   assert.match(email.htmlBody, /Solicitado por: mlreis@example\.invalid/);
   assert.equal(s.status(), 'Aguardando peticionamento');
