@@ -364,11 +364,11 @@ function marcarGruExtratoProntosTransporte(agendaId, slot) {
     }
     return { ok: true, versao: gravado.versao, statusAnterior: troca.anterior, registro: registro };
   });
-  // Fora do lock, depois de gravar: avisa quem preparou (quem enviou o formulario ANVISA) que pode anexar e enviar.
-  // A marcacao so acontece uma vez (o status deixa de ser "Aguardando peticionamento"), entao o aviso nao se repete.
-  // Falha no e-mail nao desfaz a marcacao: a tela mostra o aviso e a tarefa segue no Para fazer.
+  // Fora do lock, depois de gravar: avisa no espaco do Google Chat (e-mail a quem preparou como reserva) que pode
+  // anexar e enviar. A marcacao so acontece uma vez (o status deixa de ser "Aguardando peticionamento"), entao o aviso
+  // nao se repete. Falha no aviso nao desfaz a marcacao: a tela mostra o aviso e a tarefa segue no Para fazer.
   var aviso = transportePeticionamentoAvisarPreparo_(resultado.registro, autorizado.email);
-  return { ok: true, versao: resultado.versao, statusAnterior: resultado.statusAnterior, avisado: aviso.avisado, aviso: aviso.aviso || '' };
+  return { ok: true, versao: resultado.versao, statusAnterior: resultado.statusAnterior, chat: !!aviso.chat, avisado: aviso.avisado, aviso: aviso.aviso || '' };
 }
 
 function transportePeticionamentoLinkTransporte_() {
@@ -398,9 +398,66 @@ function transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, link) {
     gerarRodapeEmailAgenda_('Marcado por', { getEmail: function() { return marcadoPor || ''; } }) + '</div>';
 }
 
-// Envia o aviso a quem preparou. Sem quem preparou registrado, ou quando foi a propria pessoa que marcou, nao envia.
+// URL do webhook do espaco do Google Chat (propriedade do script; e segredo, nao vai para a planilha nem ao cliente).
+var TRANSPORTE_GRU_CHAT_WEBHOOK_PROP_ = 'TRANSPORTE_GRU_CHAT_WEBHOOK_URL';
+
+function transportePeticionamentoChatWebhook_() {
+  var url;
+  try {
+    url = String(PropertiesService.getScriptProperties().getProperty(TRANSPORTE_GRU_CHAT_WEBHOOK_PROP_) || '').trim();
+  } catch (erro) {
+    return '';
+  }
+  return /^https:\/\/chat\.googleapis\.com\/v1\/spaces\/[^\s]+$/.test(url) ? url : '';
+}
+
+// Texto do Chat: os sinais < > | criam links e mencoes no Chat; nos valores viram espaco.
+function transportePeticionamentoChatValor_(valor) {
+  return String(valor === null || valor === undefined ? '' : valor).replace(/[<>|*_~`]/g, ' ').replace(/\s+/g, ' ').trim() || '-';
+}
+
+function transportePeticionamentoAvisoGruChatTexto_(registro, marcadoPor, link) {
+  var v = transportePeticionamentoChatValor_;
+  var preparadoPor = transportePeticionamentoEmailNorm_(registro && registro.peticionamentoEnviadoPor);
+  var linhas = [
+    '✅ *GRU e extrato prontos* · Envio de Amostras',
+    '*Envio:* ' + v(transportePeticionamentoDataBr_(registro.dataEnvio)) + ' · *Protocolo:* ' + v(registro.protocolo) + ' · *Participante:* ' + v(extrairIniciais_(registro.paciente)),
+    '*Courier:* ' + v(registro.courier) + ' · *AWB:* ' + v(registro.awb),
+    'Marcado por ' + v(marcadoPor) + (preparadoPor ? ' · preparado por ' + v(preparadoPor) : ''),
+    'Para concluir: em *Transp. Amostras → Para fazer*, clique em *Continuar* na tarefa "Anexar a GRU e o extrato e enviar à courier".'
+  ];
+  if (link) linhas.push('<' + link + '|Abrir o Transporte no app>');
+  return linhas.join('\n');
+}
+
+/**
+ * Aviso de GRU e extrato prontos. Com o webhook configurado, posta no espaco do Google Chat (sempre, mesmo quando
+ * quem marcou foi quem preparou: o espaco e o registro de todos). Sem webhook ou com falha no Chat, manda o e-mail
+ * [GRU PRONTA] a quem preparou, como reserva. O e-mail nao sai quando quem preparou e quem marcou sao a mesma pessoa.
+ * Retorno: { chat, avisado (e-mail), aviso (texto para a tela quando nada saiu) }.
+ */
 function transportePeticionamentoAvisarPreparo_(registro, marcadoPor, opcoes) {
   opcoes = opcoes || {};
+  var link = opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLinkTransporte_();
+  var webhook = transportePeticionamentoChatWebhook_();
+  var chatFalhou = false;
+  if (webhook) {
+    try {
+      CodexExternalEffects_.postChat(webhook, { text: transportePeticionamentoAvisoGruChatTexto_(registro || {}, marcadoPor, link) });
+      return { chat: true, avisado: '' };
+    } catch (erroChat) {
+      chatFalhou = true;
+      Logger.log('Aviso de GRU pronta nao saiu no Chat; tentando e-mail.');
+    }
+  }
+  var email = transportePeticionamentoAvisarPreparoEmail_(registro, marcadoPor, link);
+  if (chatFalhou && !email.avisado && !email.aviso) email.aviso = 'GRU e extrato marcados, mas o aviso no Chat não saiu. Avise quem vai anexar e enviar.';
+  email.chat = false;
+  return email;
+}
+
+// E-mail [GRU PRONTA] a quem preparou. Sem quem preparou registrado, ou quando foi a propria pessoa que marcou, nao envia.
+function transportePeticionamentoAvisarPreparoEmail_(registro, marcadoPor, link) {
   var destino = transportePeticionamentoEmailNorm_(registro && registro.peticionamentoEnviadoPor);
   if (!destino || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destino) || destino === transportePeticionamentoEmailNorm_(marcadoPor)) return { avisado: '' };
   try {
@@ -408,7 +465,7 @@ function transportePeticionamentoAvisarPreparo_(registro, marcadoPor, opcoes) {
       to: destino,
       subject: '[GRU PRONTA] ' + String(registro.protocolo || '').trim() + ' - AWB ' + String(registro.awb || '').trim() +
         ' - Envio ' + transportePeticionamentoDataBr_(registro.dataEnvio),
-      htmlBody: transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLinkTransporte_()),
+      htmlBody: transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, link),
       name: 'IPS | UCS'
     });
     return { avisado: destino };

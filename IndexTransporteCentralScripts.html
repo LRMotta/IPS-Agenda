@@ -332,7 +332,9 @@
           return;
         }
         transpCentralFecharGru();
-        snack(r && r.avisado ? 'GRU e extrato marcados. ' + r.avisado + ' foi avisado(a) por e-mail para anexar e enviar.' : 'GRU e extrato marcados. A tarefa de anexar e enviar voltou para o Para fazer.');
+        snack(r && r.chat ? 'GRU e extrato marcados. O aviso foi enviado no Chat.'
+          : r && r.avisado ? 'GRU e extrato marcados. ' + r.avisado + ' foi avisado(a) por e-mail para anexar e enviar.'
+          : 'GRU e extrato marcados. A tarefa de anexar e enviar voltou para o Para fazer.');
       })
       .withFailureHandler(function(erro) {
         TC_GRU.enviando = false;

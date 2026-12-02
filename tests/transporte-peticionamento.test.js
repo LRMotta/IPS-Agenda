@@ -374,6 +374,76 @@ test('"GRU e extrato prontos": falha no aviso não desfaz a marcação; quem pre
   assert.deepEqual([r2.ok, r2.avisado, r2.aviso, s2.enviados.length], [true, '', '', 1]);
 });
 
+// 02/12: o aviso de GRU pronta passa a sair no espaço do Google Chat (webhook); o e-mail [GRU PRONTA] fica de reserva.
+test('"GRU e extrato prontos": com webhook, avisa no Chat e não manda e-mail; Chat com falha cai no e-mail', () => {
+  const WEBHOOK = 'https://chat.googleapis.com/v1/spaces/ESPACO/messages?key=k&token=t';
+  const chat = (s, falha) => {
+    const postados = [];
+    s.transportePeticionamentoChatWebhook_ = () => WEBHOOK;
+    s.CodexExternalEffects_.postChat = (url, mensagem) => { if (falha) throw new Error('Google Chat respondeu HTTP 403.'); postados.push({ url, mensagem }); };
+    return postados;
+  };
+  // (a) Chat funcionando: uma mensagem no espaço, nenhum e-mail além do de peticionamento.
+  const s = servidor();
+  const v = preparar(s);
+  s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v);
+  const postados = chat(s);
+  s.usuario = ALINE;
+  const r = plano(s.marcarGruExtratoProntosTransporte('ab12cd34', '1'));
+  assert.deepEqual([r.ok, r.chat, r.avisado, r.aviso, s.enviados.length, postados.length], [true, true, '', '', 1, 1]);
+  assert.equal(postados[0].url, WEBHOOK);
+  const texto = postados[0].mensagem.text;
+  assert.match(texto, /GRU e extrato prontos/);
+  assert.match(texto, /\*Envio:\* 16\/11\/2026 · \*Protocolo:\* Estudo X · \*Participante:\* M\.S\./);
+  assert.match(texto, /\*AWB:\* PK2AAA000001/);
+  assert.match(texto, /Marcado por aline@example\.invalid · preparado por admin@example\.invalid/);
+  assert.match(texto, /Transp\. Amostras → Para fazer[\s\S]*Continuar/);
+  assert.doesNotMatch(texto, /Maria da Silva/, 'o aviso leva só as iniciais');
+  assert.doesNotMatch(texto, /<users\//, 'sem menção');
+
+  // (b) Chat com falha: o e-mail a quem preparou sai como reserva.
+  const s2 = servidor();
+  s2.concluirAnvisaTransporteEnvio('ab12cd34', '1', preparar(s2));
+  chat(s2, true);
+  s2.usuario = ALINE;
+  const r2 = plano(s2.marcarGruExtratoProntosTransporte('ab12cd34', '1'));
+  assert.deepEqual([r2.ok, r2.chat, r2.avisado, r2.aviso], [true, false, ADMIN, '']);
+  assert.match(s2.enviados[1].subject, /^\[GRU PRONTA\]/);
+
+  // (c) Quem preparou é quem marca: o Chat recebe mesmo assim (registro do espaço).
+  const s3 = servidor();
+  s3.usuario = ALINE;
+  s3.transporteEnvioReivindicar_('ab12cd34', '1', ALINE, { agora: new Date() });
+  const v3 = s3.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s3)), { versaoEsperada: 0, usuario: ALINE, passo: 'anvisa' }).versao;
+  s3.concluirAnvisaTransporteEnvio('ab12cd34', '1', v3);
+  const postados3 = chat(s3);
+  assert.equal(plano(s3.marcarGruExtratoProntosTransporte('ab12cd34', '1')).chat, true);
+  assert.equal(postados3.length, 1);
+
+  // (d) Mesma pessoa e Chat com falha: sem e-mail possível, a tela recebe o aviso.
+  const s4 = servidor();
+  s4.usuario = ALINE;
+  s4.transporteEnvioReivindicar_('ab12cd34', '1', ALINE, { agora: new Date() });
+  const v4 = s4.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s4)), { versaoEsperada: 0, usuario: ALINE, passo: 'anvisa' }).versao;
+  s4.concluirAnvisaTransporteEnvio('ab12cd34', '1', v4);
+  chat(s4, true);
+  const r4 = plano(s4.marcarGruExtratoProntosTransporte('ab12cd34', '1'));
+  assert.deepEqual([r4.ok, r4.chat, r4.avisado], [true, false, '']);
+  assert.match(r4.aviso, /aviso no Chat não saiu/);
+  assert.equal(s4.statusCelula(), 'Docs gerados');
+});
+
+test('webhook do Chat: só URL do Google Chat na propriedade do script; valores sem sinais de link ou menção', () => {
+  const s = servidor();
+  const prop = (valor) => { s.PropertiesService = { getScriptProperties: () => ({ getProperty: (k) => (k === 'TRANSPORTE_GRU_CHAT_WEBHOOK_URL' ? valor : null) }) }; return s.transportePeticionamentoChatWebhook_(); };
+  assert.equal(prop(' https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t '), 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t');
+  assert.equal(prop('https://exemplo.invalid/webhook'), '');
+  assert.equal(prop(''), '');
+  assert.equal(prop(null), '');
+  assert.equal(s.transportePeticionamentoChatValor_('<users/all> A|B *x*'), 'users/all A B x');
+  assert.equal(s.transportePeticionamentoChatValor_(''), '-');
+});
+
 test('"GRU e extrato prontos" exige que o peticionamento tenha sido disparado e revalida a lista no lock', () => {
   const s = servidor();
   preparar(s);

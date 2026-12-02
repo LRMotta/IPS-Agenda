@@ -371,6 +371,15 @@ test('Aguardando peticionamento: botão só para quem peticiona, com caixa de co
     assert.match(await page.locator('#tcGruStatus').innerText(), /não saiu\. Avise essa pessoa/);
     assert.equal(await page.locator('#tcGruConfirmar').isDisabled(), true);
     assert.equal(await page.locator('#tcGruVoltar').innerText(), 'Fechar');
+    // Aviso no espaço do Google Chat (02/12): fecha e diz que saiu no Chat.
+    await page.locator('#tcGruVoltar').click();
+    assert.equal(await aberta(), false);
+    await page.evaluate((d) => window.__pedidos[3].ok(d), dados(true));
+    await page.locator('[data-tc-gru]').click();
+    await page.locator('#tcGruConfirmar').click();
+    await page.evaluate(() => window.__rpcGru[3].ok({ ok: true, chat: true, avisado: '' }));
+    assert.equal(await aberta(), false);
+    assert.match(await page.evaluate(() => (window.__erros || []).join('|')), /O aviso foi enviado no Chat/);
     assert.deepEqual(erros, []);
   } finally { await browser.close(); }
 });
