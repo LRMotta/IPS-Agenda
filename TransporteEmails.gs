@@ -156,19 +156,21 @@ function transporteEmailDoRegistro_(registro, opcoes) {
     destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
     html = '<p>Prezados,</p><p>' + saudacao + ',</p><p>Seguem anexos os dados para agendamento de coleta (CNPJ : ' + transporteCodexEmailEsc_(transporteCnpjTexto_()) + ').</p>';
   } else if (courier === 'OCASA') {
-    destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
     var ssOcasa = transporteEmailPlanilhaMemoria_({ 'Email (OCASA)': transporteEmailAbaOcasa_(registro, dataEnvio, opcoes) });
-    html = transporteCodexEmailHtml_(ssOcasa, 'emailOcasa', 'OCASA', saudacao, undefined, transporteCaixaInstrucaoOcasa_(registro.caixaTransporte ? registro : null));
+    caixaPayload = registro.caixaTransporte ? registro : null;
+    destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
+    html = transporteCodexEmailHtml_(ssOcasa, 'emailOcasa', 'OCASA', saudacao, undefined, transporteCaixaInstrucaoEmail_(caixaPayload));
   } else if (courier === 'MARKEN') {
     caixaPayload = registro.caixaTransporte ? registro : null;
-    destinatarios = transporteCaixaCredoCube_(caixaPayload) ? ['protocolos.credo@marken.com']
-      : (transporteCaixaBioSystem_(caixaPayload) ? ['operacoes.cs@marken.com'] : transporteCourierEmailRecipients_(courier, temperatura));
+    destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
     var ssMarken = transporteEmailPlanilhaMemoria_({ 'Email (MARKEN)': transporteEmailAbaMarken_(registro, dataColeta) });
-    html = transporteCodexEmailHtml_(ssMarken, 'emailMarken', 'MARKEN', saudacao, temperaturaConfirmada, transporteCaixaRespostaEspecial_(caixaPayload));
+    html = transporteCodexEmailHtml_(ssMarken, 'emailMarken', 'MARKEN', saudacao, temperaturaConfirmada, transporteCaixaRespostaEspecial_(caixaPayload),
+      transporteCaixaInstrucaoEmail_(caixaPayload));
   } else if (transporteIsDhl_(courier)) {
-    destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
+    caixaPayload = registro.caixaTransporte ? registro : null;
+    destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
     html = transporteCodexEmailDhlHtml_(projeto, dataColeta, registro.horaEnvio, dataEnvio, registro.investigador, laboratorio, awb, temperatura,
-      transporteDefaultSolicitarCaixa_(courier), saudacao);
+      transporteCaixaRespostaEspecial_(caixaPayload) || transporteDefaultSolicitarCaixa_(courier), saudacao, transporteCaixaInstrucaoEmail_(caixaPayload));
   } else if (courier === 'PINEX') {
     return { courier: courier, semRascunho: true, ok: true, motivo: 'Rascunho nao criado para PINEX; anexe os documentos na thread original do agendamento.' };
   } else {

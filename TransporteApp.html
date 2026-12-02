@@ -1360,35 +1360,32 @@
           : 'Caixa confirmada neste envio. Alterar o projeto não muda o envio sozinho.');
     }
 
+    // Caixa do cadastro da courier (options.caixasEspeciais) que vale para a courier e a temperatura do envio.
+    function transportCaixaDef(payload, tipo) {
+      if (!tipo) return null;
+      var caixas = ((state.options || {}).caixasEspeciais || {})[payload.courier] || [];
+      var caixa = caixas.filter(function(item) { return item.codigo === tipo; })[0];
+      return caixa && caixa.temperaturas.indexOf(payload.temperatura) >= 0 ? caixa : null;
+    }
+
     function renderTransportCaixa(payload) {
-      var caixa = transportCaixaPreview(payload);
-      var tipo = caixa && caixa.tipoCaixa;
-      var bio = tipo === 'BIOSYSTEM' && payload.courier === 'MARKEN' && payload.temperatura === 'AMBIENTE';
-      var sep = tipo === 'SEPIO' && payload.courier === 'OCASA' && payload.temperatura === 'AMBIENTE';
-      var credo = tipo === 'CREDO_CUBE' && payload.courier === 'MARKEN' && ['AMBIENTE', 'REFRIGERADO', 'CONGELADO'].indexOf(payload.temperatura) >= 0;
-      var extreme = tipo === 'EXTREME_AMBIENT' && payload.courier === 'MARKEN' && payload.temperatura === 'AMBIENTE';
-      document.getElementById('caixaEspecialField').classList.toggle('hidden', !bio && !sep && !credo && !extreme);
-      document.getElementById('caixaEspecial').value = bio ? 'BioSystem' : (sep ? 'Sepio' : (credo ? 'Crēdo Cube' : (extreme ? 'Extreme Ambient' : '')));
-      document.getElementById('caixaEspecialResumo').textContent = bio
-        ? 'E-mail: operacoes.cs@marken.com · Invoice: 2 kg · Fornecer caixa: Sim, BioSystem.'
-        : (sep ? 'Caixa Sepio. Mantidos o e-mail e o preenchimento dos documentos da Ocasa.'
-          : (credo ? 'E-mail: protocolos.credo@marken.com · Invoice: 5 kg · Fornecer caixa: Sim, Crēdo Cube · Sem gelo seco.'
-            : (extreme ? 'E-mail: destinatários padrão da Marken · Invoice: 2 kg · Fornecer caixa: Sim, Extreme Ambient.' : '')));
+      var preview = transportCaixaPreview(payload);
+      var caixa = transportCaixaDef(payload, preview && preview.tipoCaixa);
+      document.getElementById('caixaEspecialField').classList.toggle('hidden', !caixa);
+      document.getElementById('caixaEspecial').value = caixa ? caixa.nome : '';
+      document.getElementById('caixaEspecialResumo').textContent = caixa ? caixa.resumo : '';
       var input = document.getElementById('solicitarCaixa');
       var markenAmbiente = payload.courier === 'MARKEN' && payload.temperatura === 'AMBIENTE';
-      if (credo) {
-        input.value = 'Sim, Crēdo Cube';
-      } else if (extreme) {
-        input.value = 'Sim, Extreme Ambient';
-      } else if (bio) {
-        input.value = 'Sim, BioSystem';
+      var campoCaixa = caixa && (payload.courier === 'MARKEN' || payload.courier === 'DHL') ? caixa.campoCaixa : '';
+      if (campoCaixa) {
+        input.value = campoCaixa;
       } else if (markenAmbiente) {
         input.value = 'Não';
       } else if (input.disabled || /^Sim, /.test(input.value)) {
         input.value = courierUsesTransportBox(payload.courier)
           ? defaultSolicitarCaixa(payload.courier) : '';
       }
-      input.disabled = markenAmbiente || credo;
+      input.disabled = markenAmbiente || !!campoCaixa;
       payload.solicitarCaixa = input.value;
       renderTransportCaixaReavaliar(payload);
     }
@@ -2169,15 +2166,14 @@
       if (state.awbIssue && String(state.awbIssue.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === String(p.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '')) {
         issues.push({ type:'warn', field:'awb', text:state.awbIssue.text });
       }
-      var caixaPrazo = transportCaixaPreview(p);
-      var prazoCaixa = caixaPrazo && p.courier === 'MARKEN' && ({ CREDO_CUBE: 2, EXTREME_AMBIENT: p.temperatura === 'AMBIENTE' ? 3 : 0 })[caixaPrazo.tipoCaixa];
+      var caixaPreview = transportCaixaPreview(p);
+      var caixaPrazo = transportCaixaDef(p, caixaPreview && caixaPreview.tipoCaixa);
+      var prazoCaixa = caixaPrazo && caixaPrazo.prazoDiasUteis;
       if (p.dataEnvio && prazoCaixa) {
         var hoje = new Date();
         var hojeIso = [hoje.getFullYear(), ('0' + (hoje.getMonth() + 1)).slice(-2), ('0' + hoje.getDate()).slice(-2)].join('-');
         if (transportDiasUteisAte(hojeIso, p.dataEnvio, (state.options || {}).feriadosCredoCube || {}, prazoCaixa) < prazoCaixa) {
-          issues.push({ type:'warn', text: caixaPrazo.tipoCaixa === 'CREDO_CUBE'
-            ? 'Crēdo Cube: solicite com pelo menos 2 dias úteis de antecedência da coleta, pois as caixas saem de São Paulo.'
-            : 'Extreme Ambient: solicite com pelo menos 3 dias úteis de antecedência da coleta.' });
+          issues.push({ type:'warn', text: caixaPrazo.nome + ': solicite com pelo menos ' + prazoCaixa + ' dias úteis de antecedência da coleta.' });
         }
       }
       if ((p.courier === 'MARKEN' || p.courier === 'OCASA' || p.courier === 'PINEX') && !String(p.awb || '').trim()) {
@@ -2414,15 +2410,18 @@
       closeTransportModal('confirmCaixaReavaliarModal');
     }
 
-    function transportCaixaRotulo(tipo) {
-      return { BIOSYSTEM: 'BioSystem', SEPIO: 'Sepio', CREDO_CUBE: 'Crēdo Cube', EXTREME_AMBIENT: 'Extreme Ambient' }[tipo] || 'caixa normal';
+    function transportCaixaRotulo(tipo, courier) {
+      if (!tipo) return 'caixa normal';
+      var caixa = (((state.options || {}).caixasEspeciais || {})[courier] || []).filter(function(item) { return item.codigo === tipo; })[0];
+      return caixa ? caixa.nome : tipo;
     }
 
     function transportCaixaReavaliadaMensagem(res) {
       var caixa = res && res.registro && res.registro.caixaTransporte || {};
-      var atual = transportCaixaRotulo(caixa.tipoCaixa), sync = agendaSyncMessage(res, '');
+      var courier = res && res.registro && res.registro.courier;
+      var atual = transportCaixaRotulo(caixa.tipoCaixa, courier), sync = agendaSyncMessage(res, '');
       if (caixa.tipoCaixa === caixa.tipoCaixaAnterior) return 'Caixa reavaliada: a regra atual mantém ' + atual + '.' + (sync ? ' ' + sync : '');
-      return 'Caixa reavaliada: ' + transportCaixaRotulo(caixa.tipoCaixaAnterior) + ' → ' + atual + '. Gere PDF e rascunho novamente e descarte os anteriores.' + (sync ? ' ' + sync : '');
+      return 'Caixa reavaliada: ' + transportCaixaRotulo(caixa.tipoCaixaAnterior, courier) + ' → ' + atual + '. Gere PDF e rascunho novamente e descarte os anteriores.' + (sync ? ' ' + sync : '');
     }
 
     function confirmCaixaReavaliar() {

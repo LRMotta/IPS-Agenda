@@ -19,7 +19,9 @@ const functions = contentAccessibilitySource([
   'prestadorEmailsNormalizados', 'renderPrestadorEmails', 'adicionarEmailPrestador',
   'prepararEditorEmailsPrestador', 'courierEditorHtml', 'courierEditorPastePlain',
   'appExtraModalSnapshot_', 'appFinishExtraModalSave_', 'appBeginExtraModalSave_', 'appEndExtraModalSave_',
-  'prepararEditorCourier_', 'courierEditorSyncToolbar_', 'courierEditorCommand'
+  'prepararEditorCourier_', 'courierEditorSyncToolbar_', 'courierEditorCommand',
+  'esc', 'courierNormNome', 'courierCaixasTipo_', 'renderCourierCaixas_', 'adicionarCourierCaixa', 'removerCourierCaixa',
+  'alterarCourierCaixa', 'alterarCourierCaixaTemperatura', 'validarCourierCaixas_'
 ]);
 const core = readProjectFile('IndexCoreScripts.html');
 const dirtyListeners = core.slice(core.indexOf('function appEditableDirtyScope('), core.indexOf("window.addEventListener('beforeunload'"));
@@ -48,6 +50,8 @@ for (const width of [1280, 390]) {
         var APP_UNSAVED_SCOPES = {}, APP_UNSAVED_ON_CANCEL = null;
         var requests = [];
         var COURIER_EDITOR_RANGE = null;
+        var _courierCaixas = [];
+        var COURIER_CAIXA_TEMPERATURAS = [['AMBIENTE', 'Ambiente'], ['REFRIGERADO', 'Refrigerado'], ['CONGELADO', 'Congelado']];
         function appServerRun(options) { requests.push(options); }
         function appSetStatus(id, text) { (typeof id === 'string' ? document.getElementById(id) : id).textContent = text; }
         function snackErro() {} function carregarPrestadores() {}
@@ -130,8 +134,20 @@ for (const width of [1280, 390]) {
       assert.equal(await page.evaluate(() => window.appHasUnsavedChanges('modalPrestador')), false);
       assert.equal(await page.locator('#confirmUnsaved').evaluate(el => el.classList.contains('open')), false);
 
-      await page.evaluate(() => document.getElementById('modalCourier').classList.add('open'));
-      await page.locator('#modalCourier summary').filter({ hasText: 'Declaração de transporte' }).click();
+      await page.evaluate(() => { document.getElementById('modalCourier').classList.add('open'); window.renderCourierCaixas_(); });
+      // Caixa especial: incluir marca o cadastro como alterado; campos de documentos só para a Marken.
+      await page.locator('#courierNome').fill('DHL Express');
+      await page.getByRole('button', { name: 'Adicionar caixa' }).click();
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'courierCaixaNome0');
+      await page.keyboard.type('Caixa térmica');
+      await page.locator('#courierCaixaTempREFRIGERADO0').check();
+      assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window._courierCaixas[0]))).then(c => [c.nome, c.temperaturas]), ['Caixa térmica', ['AMBIENTE', 'REFRIGERADO']]);
+      assert.ok(await page.getByLabel('Campo “Solicitar Caixa de Transporte”').count());
+      assert.equal(await page.locator('#courierCaixaPeso0').count(), 0);
+      await page.locator('#courierNome').fill('Marken');
+      assert.equal(await page.locator('#courierCaixaPeso0').count(), 1);
+      assert.equal(await page.locator('#courierCaixaNome0').inputValue(), 'Caixa térmica');
+      assert.equal(await page.locator('#modalCourier .courier-caixa').evaluate(el => el.scrollWidth > el.clientWidth), false);
       const editor = page.getByRole('textbox', { name: 'Conteúdo da Declaração de Transporte', exact: true });
       await editor.focus();
       await editor.evaluate(el => {

@@ -6594,12 +6594,10 @@ function normalizarProjetoCaixasTransporte_(value) {
     var temperatura = String(regra.temperatura || '').trim().toUpperCase();
     var courier = couriers[courierId];
     if (!courier || courier.disponivelProjetos === false) throw new Error('Selecione uma courier disponível para a caixa especial.');
-    var nome = normText_(courier.nome || courier.courier || '');
-    var caixaAmbiente = temperatura === 'AMBIENTE' && ((['BIOSYSTEM', 'EXTREME_AMBIENT'].indexOf(tipoCaixa) >= 0 && nome === 'marken') || (tipoCaixa === 'SEPIO' && nome === 'ocasa'));
-    var caixaCredoCube = tipoCaixa === 'CREDO_CUBE' && nome === 'marken' && ['AMBIENTE', 'REFRIGERADO', 'CONGELADO'].indexOf(temperatura) >= 0;
-    if (!caixaAmbiente && !caixaCredoCube) {
-      throw new Error('Use BioSystem (Ambiente), Extreme Ambient (Ambiente) ou Crēdo Cube (Ambiente, Refrigerado ou Congelado) para Marken, ou Sepio (Ambiente) para Ocasa.');
-    }
+    // A caixa vem do cadastro da courier e precisa aceitar a temperatura escolhida.
+    var caixa = transporteCaixasEfetivas_(courier.nome || courier.courier, courier.caixasEspeciais).filter(function(item) { return item.codigo === tipoCaixa; })[0];
+    if (!caixa) throw new Error('Selecione uma caixa cadastrada na courier ' + (courier.nome || '') + '.');
+    if (caixa.temperaturas.indexOf(temperatura) < 0) throw new Error('A caixa ' + caixa.nome + ' não está cadastrada para essa temperatura.');
     if (!labs[laboratorioId]) throw new Error('Selecione um laboratório cadastrado para a caixa especial.');
     var key = courierId + '|' + temperatura + '|' + laboratorioId;
     if (usadas[key]) throw new Error('Já existe uma regra de caixa especial para essa courier, temperatura e laboratório.');
@@ -13619,6 +13617,9 @@ function getAgendaCourierRows_() {
       restricaoSegunda: headerValue(r, ['Restrição às segundas-feiras', 'Restricao as segundas-feiras', 'Restrição segunda-feira']),
       restricaoAposFeriado: headerValue(r, ['Restrição após feriado', 'Restricao apos feriado']),
       observacaoOperacional: headerValue(r, ['Observação operacional', 'Observacao operacional']),
+      // Lista efetiva (cadastrada ou, sem cadastro, as caixas de antes da Marken e da OCASA); ver TransporteCodexConfig.gs.
+      caixasEspeciais: typeof transporteCaixasEfetivas_ === 'function'
+        ? transporteCaixasEfetivas_(courier, headerValue(r, ['Caixas especiais (JSON)'])) : headerValue(r, ['Caixas especiais (JSON)']),
       disponivelProjetos: courierDisponivelParaProjeto_({ nome: courier, disponivelProjetos: disponivelProjetosInformado })
     });
   });
@@ -21699,7 +21700,8 @@ var COURIER_OPERATIONAL_FIELDS_ = [
   { key: 'forneceGeloColeta', header: 'Fornece gelo para coleta', aliases: ['Fornece gelo'] },
   { key: 'restricaoSegunda', header: 'Restrição às segundas-feiras', aliases: ['Restricao as segundas-feiras', 'Restrição segunda-feira'] },
   { key: 'restricaoAposFeriado', header: 'Restrição após feriado', aliases: ['Restricao apos feriado'] },
-  { key: 'observacaoOperacional', header: 'Observação operacional', aliases: ['Observacao operacional'] }
+  { key: 'observacaoOperacional', header: 'Observação operacional', aliases: ['Observacao operacional'] },
+  { key: 'caixasEspeciais', header: 'Caixas especiais (JSON)' }
 ];
 
 function courierExigeAnexoEnvio_(courier) {
@@ -21853,6 +21855,7 @@ function courierOperationalPayloadPresente_(dados) {
 }
 
 function courierOperationalValue_(field, value) {
+  if (field.key === 'caixasEspeciais') return JSON.stringify(transporteCaixasNormalizar_(value, true));
   var raw = String(value || '').trim();
   if (field.key.indexOf('lembrete') === 0) {
     if (!raw) return '';
@@ -21904,6 +21907,30 @@ function gravarCourierOperationalFields_(sh, rowNumber, dados) {
   });
 }
 
+// Caixa removida (ou temperatura desmarcada) que um projeto ainda usa: bloqueia antes de gravar.
+function courierCaixasEmUsoValidar_(courierId, caixas) {
+  if (!courierId) return;
+  var novas = transporteCaixasNormalizar_(caixas, true);
+  var atual = getAgendaCourierRows_().filter(function(c) { return String(c.id) === courierId; })[0] || {};
+  var antigas = transporteCaixasEfetivas_(atual.nome, atual.caixasEspeciais);
+  var rows = getCodexSheetDataByName_('Projetos') || [];
+  var col = (rows[0] || []).map(normText_).indexOf(normText_('Caixas especiais transporte (JSON)'));
+  if (col < 0) return;
+  rows.slice(1).forEach(function(row) {
+    var regras;
+    try { regras = JSON.parse(String(row[col] || '').trim() || '[]'); } catch { return; }
+    (Array.isArray(regras) ? regras : []).forEach(function(regra) {
+      if (!regra || String(regra.courierId || '') !== courierId) return;
+      var codigo = String(regra.tipoCaixa || '').toUpperCase();
+      var mantida = novas.some(function(c) { return c.codigo === codigo && c.temperaturas.indexOf(regra.temperatura) >= 0; });
+      if (mantida) return;
+      var antiga = antigas.filter(function(c) { return c.codigo === codigo; })[0];
+      throw new Error('O projeto ' + (row[1] || row[0]) + ' usa a caixa ' + (antiga ? antiga.nome : codigo) + ' em ' +
+        String(regra.temperatura || '').toLowerCase() + '. Ajuste a regra no cadastro do projeto antes de remover a caixa ou a temperatura.');
+    });
+  });
+}
+
 function salvarCourier(dados) {
   codexAssertCanWrite_('salvarCourier', 'Sistema', dados && dados.id);
   return codexWithDocumentLock_('salvarCourier', function() {
@@ -21911,6 +21938,7 @@ function salvarCourier(dados) {
   var nome = String(dados.nome || dados.courier || '').trim();
   if (!nome) throw new Error('Informe o nome da courier.');
   validarCourierOperationalFields_(dados);
+  if (Object.prototype.hasOwnProperty.call(dados, 'caixasEspeciais')) courierCaixasEmUsoValidar_(String(dados.id || '').trim(), dados.caixasEspeciais);
   var defaults = courierConfirmationDefaults_(nome);
   var monitorConfirmacao = String(dados.monitorConfirmacao || defaults.monitorConfirmacao || '').trim();
   var sh = getCourierSheet_();

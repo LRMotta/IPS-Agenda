@@ -375,9 +375,6 @@ function transporteTarefasConstruir_(ctx) {
   return { tarefas: tarefas, maisAdiante: adiante, acompanhar: { peticionamento: acompanhar.peticionamento, confirmacao: acompanhar.confirmacao, pinex: acompanhar.pinex, transito: acompanhar.transito, confirmadas: acompanhar.confirmadas }, backups: acompanhar.backups };
 }
 
-// Antecedencia para pedir a caixa a courier, em dias uteis ate a coleta (a coleta conta). As demais caixas nao tem prazo.
-var TRANSPORTE_CAIXA_PRAZO_DIAS_UTEIS_ = { CREDO_CUBE: 2, EXTREME_AMBIENT: 3 };
-
 // Ultimo dia util em que ainda ha `dias` dias uteis depois dele ate a coleta (mesma conta de diasUteisAtePendencia_).
 function transporteCaixaPedirAte_(coleta, dias, feriados) {
   function anterior(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1); }
@@ -405,9 +402,10 @@ function transporteTarefasAnotarCaixas_(resultado, regras, feriados, hoje) {
   // Devolve o prazo para pedir a caixa (Date) quando a regra tem prazo; null sem caixa ou sem prazo.
   function anotar(t, projeto, dataOrdem) {
     var regra = transporteCaixaRegraPara_(regras, { projeto: projeto, courier: t.courier, temperatura: t.temperatura, destino: t.destino });
-    if (!regra || !TRANSPORTE_CAIXA_ROTULOS_[regra.tipoCaixa]) return null;
-    var caixa = { tipo: regra.tipoCaixa, rotulo: TRANSPORTE_CAIXA_ROTULOS_[regra.tipoCaixa], pedirAte: '', atrasado: false };
-    var dias = TRANSPORTE_CAIXA_PRAZO_DIAS_UTEIS_[regra.tipoCaixa];
+    if (!regra || !regra.nome) return null;
+    var caixa = { tipo: regra.tipoCaixa, rotulo: regra.nome, pedirAte: '', atrasado: false };
+    // Antecedencia cadastrada na caixa da courier, em dias uteis ate a coleta (a coleta conta); 0 = sem prazo.
+    var dias = regra.prazoDiasUteis;
     var prazo = null;
     if (dias && typeof dataOrdem === 'number' && isFinite(dataOrdem)) {
       var coleta = new Date(dataOrdem);

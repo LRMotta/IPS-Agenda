@@ -24,7 +24,7 @@
 
   var TC_SITUACAO = { preparar: 'Preparar', pinex_pedir: 'Pedir a coleta', pinex_numeros: 'Informar os números', enviar_doc: 'Enviar pedido de coleta' };
 
-  // Caixa especial pela regra do projeto: o nome e, na Crēdo Cube e na Extreme Ambient, até quando pedir à courier.
+  // Caixa especial pela regra do projeto: o nome e, quando a caixa tem antecedência cadastrada, até quando pedir à courier.
   // Lembra de conferir se a caixa está disponível antes do envio.
   function transpCentralChipCaixa(caixa) {
     if (!caixa || !caixa.rotulo) return '';

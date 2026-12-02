@@ -61,7 +61,7 @@ test('Transporte aplica BioSystem, remove efeito ao trocar combinação e conser
     assert.equal(await page.locator('#caixaEspecial').inputValue(), 'Extreme Ambient');
     assert.equal(await page.locator('#solicitarCaixa').inputValue(), 'Sim, Extreme Ambient');
     assert.equal(await page.locator('#solicitarCaixa').isDisabled(), true);
-    assert.match(await page.locator('#caixaEspecialResumo').innerText(), /padrão da Marken.*2 kg.*Sim, Extreme Ambient/);
+    assert.match(await page.locator('#caixaEspecialResumo').innerText(), /padrão da courier.*Sim, Extreme Ambient.*2 kg/);
     const prazoExtreme = /Extreme Ambient: solicite com pelo menos 3 dias úteis/;
     await page.evaluate(() => { document.getElementById('dataEnvio').value = new Date().toLocaleDateString('en-CA'); window.renderDerived(); });
     assert.match(await page.locator('body').innerText(), prazoExtreme);
@@ -72,7 +72,7 @@ test('Transporte aplica BioSystem, remove efeito ao trocar combinação e conser
     assert.equal(await page.locator('#solicitarCaixa').inputValue(), 'Sim');
     await page.evaluate(() => window.selectCourier('OCASA'));
     assert.equal(await page.locator('#caixaEspecial').inputValue(), 'Sepio');
-    assert.match(await page.locator('#caixaEspecialResumo').innerText(), /Mantidos o e-mail e o preenchimento/);
+    assert.match(await page.locator('#caixaEspecialResumo').innerText(), /Instruções especiais: CAIXA SEPIO/);
     assert.equal(await page.locator('#solicitarCaixaField').isVisible(), false);
     assert.equal(await page.locator('#solicitarCaixa').isDisabled(), false);
     await page.evaluate(() => { document.getElementById('destino').value = ''; window.renderDerived(); });

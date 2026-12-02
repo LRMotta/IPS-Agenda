@@ -16,14 +16,14 @@ async function projectModalBrowserFixture(page) {
     'appAccessibleDialogKeydown', 'appInitContentAccessibility', 'abrirOverlay', 'fecharOverlay', 'fecharModalSeClicouFora',
     'appHasUnsavedChanges', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'appConfirmNavigationIfDirty',
     'appClearUnsavedChanges', 'appMarkUnsavedChanges', 'appSetButtonBusy', 'appRequiredFeedback', 'limparErro',
-    'carregarProjetoCaixasTransporte_', 'renderProjetoCaixasTransporte_', 'adicionarProjetoCaixaTransporte',
+    'projetoCaixasDaCourier_', 'projetoCaixaResumo_', 'carregarProjetoCaixasTransporte_', 'renderProjetoCaixasTransporte_', 'adicionarProjetoCaixaTransporte',
     'removerProjetoCaixaTransporte', 'alterarProjetoCaixaTransporte', 'validarProjetoCaixasTransporte_',
     'abrirSoAVisitaForm', 'salvarSoAVisitaApp', 'soaSelectedBracos_', 'soaReferenciaAlternativaChange_'
   ]);
   await page.addScriptTag({ content: `
     var APP_ACCESSIBLE_DIALOGS = [], APP_CONTENT_ACCESSIBILITY_READY = false;
     var APP_UNSAVED_SCOPES = {}, APP_UNSAVED_ON_CANCEL = null;
-    var COURIERS_PROJ = [{id:'M1',nome:'Marken'}, {id:'O1',nome:'Ocasa'}];
+    var COURIERS_PROJ = [{id:'M1',nome:'Marken',caixasEspeciais:[{codigo:'BIOSYSTEM',nome:'BioSystem',temperaturas:['AMBIENTE'],prazoDiasUteis:0,campoCaixa:'Sim, BioSystem',instrucaoEmail:'',destinatarios:'operacoes.cs@marken.com',semCopia:'',pesoInvoiceKg:2,semGeloSeco:false}]}, {id:'O1',nome:'Ocasa',caixasEspeciais:[{codigo:'SEPIO',nome:'Sepio',temperaturas:['AMBIENTE'],prazoDiasUteis:0,campoCaixa:'',instrucaoEmail:'CAIXA SEPIO',destinatarios:'',semCopia:'',pesoInvoiceKg:'',semGeloSeco:false}]}];
     var LABORATORIOS_TRANSPORTE_PROJ = [{id:'L1',nome:'Laboratório exemplo'}];
     var _projetoCaixasTransporte = [], _projetoCaixasTransporteErro = '', _projetoCaixasTransporteSalvas = [];
     var _soaProjetoAtual = {nomeAbreviado:'PROJETO EXEMPLO'}, testRequests = [];

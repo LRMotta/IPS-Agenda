@@ -19,12 +19,17 @@ test('projeto configura BioSystem e Sepio, preserva múltiplas regras e permite 
     const end = html.indexOf('<div class="form-section soa-project-section">', start);
     await page.setContent('<html lang="pt-BR"><head>' + readProjectFile('IndexStyles.html') + '</head><body><select id="pSituacaoEnvioAmostras"><option>Sim</option><option>Não</option></select>' + html.slice(start, end) + '</body></html>');
     await page.addScriptTag({ content: `
-      var COURIERS_PROJ = [{id:'M1',nome:'Marken'}, {id:'O1',nome:'Ocasa'}];
+      var CAIXAS_MARKEN = [
+        {codigo:'BIOSYSTEM',nome:'BioSystem',temperaturas:['AMBIENTE'],prazoDiasUteis:0,campoCaixa:'Sim, BioSystem',instrucaoEmail:'',destinatarios:'operacoes.cs@marken.com',semCopia:'',pesoInvoiceKg:2,semGeloSeco:false},
+        {codigo:'EXTREME_AMBIENT',nome:'Extreme Ambient',temperaturas:['AMBIENTE'],prazoDiasUteis:3,campoCaixa:'Sim, Extreme Ambient',instrucaoEmail:'',destinatarios:'',semCopia:'',pesoInvoiceKg:2,semGeloSeco:false},
+        {codigo:'CREDO_CUBE',nome:'Crēdo Cube',temperaturas:['AMBIENTE','REFRIGERADO','CONGELADO'],prazoDiasUteis:2,campoCaixa:'Sim, Crēdo Cube',instrucaoEmail:'',destinatarios:'protocolos.credo@marken.com',semCopia:'expobrasil@marken.com',pesoInvoiceKg:5,semGeloSeco:true}];
+      var CAIXAS_OCASA = [{codigo:'SEPIO',nome:'Sepio',temperaturas:['AMBIENTE'],prazoDiasUteis:0,campoCaixa:'',instrucaoEmail:'CAIXA SEPIO',destinatarios:'',semCopia:'',pesoInvoiceKg:'',semGeloSeco:false}];
+      var COURIERS_PROJ = [{id:'M1',nome:'Marken',caixasEspeciais:CAIXAS_MARKEN}, {id:'O1',nome:'Ocasa',caixasEspeciais:CAIXAS_OCASA}, {id:'D1',nome:'DHL',caixasEspeciais:[]}];
       var LABORATORIOS_TRANSPORTE_PROJ = [{id:'L1',nome:'Lab Um'}, {id:'L2',nome:'Lab Dois'}];
       var _projetoCaixasTransporte = [], _projetoCaixasTransporteErro = '', _projetoCaixasTransporteSalvas = [];
       function esc(v) { return String(v || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
       function normSelectValue(v) { return String(v || '').toLowerCase(); }
-      ${contentAccessibilitySource(['carregarProjetoCaixasTransporte_', 'renderProjetoCaixasTransporte_', 'adicionarProjetoCaixaTransporte', 'removerProjetoCaixaTransporte', 'alterarProjetoCaixaTransporte', 'validarProjetoCaixasTransporte_'])}
+      ${contentAccessibilitySource(['projetoCaixasDaCourier_', 'projetoCaixaResumo_', 'carregarProjetoCaixasTransporte_', 'renderProjetoCaixasTransporte_', 'adicionarProjetoCaixaTransporte', 'removerProjetoCaixaTransporte', 'alterarProjetoCaixaTransporte', 'validarProjetoCaixasTransporte_'])}
       carregarProjetoCaixasTransporte_('');
     ` });
     await page.getByRole('button', { name: 'Adicionar regra de caixa' }).click();
@@ -51,20 +56,23 @@ test('projeto configura BioSystem e Sepio, preserva múltiplas regras e permite 
     assert.equal(await page.locator('#pCaixaLab1').inputValue(), 'L2');
     assert.match(await page.locator('#pCaixasTransporteList').innerText(), /BioSystem/);
     assert.match(await page.locator('#pCaixasTransporteList').innerText(), /Sepio/);
-    assert.equal(await page.locator('#pCaixaTipo1').count(), 0);
+    // A OCASA só tem a Sepio; a DHL, sem caixa cadastrada, não aparece na lista de couriers da regra.
+    assert.equal(await page.locator('#pCaixaTipo1').inputValue(), 'SEPIO');
+    assert.match(await page.locator('#pCaixasTransporteList').innerText(), /Instruções especiais: CAIXA SEPIO/);
+    assert.equal(await page.locator('#pCaixaCourier0 option[value="D1"]').count(), 0);
     await page.locator('#pCaixaTipo0').selectOption('CREDO_CUBE');
     await page.locator('#pCaixaTemp0').selectOption('CONGELADO');
     assert.match(await page.locator('#pCaixasTransporteList').innerText(), /Crēdo Cube/);
-    assert.match(await page.locator('#pCaixasTransporteList').innerText(), /protocolos\.credo@marken\.com.*5 kg.*Sim, Crēdo Cube.*Sem gelo seco/);
+    assert.match(await page.locator('#pCaixasTransporteList').innerText(), /protocolos\.credo@marken\.com.*Sim, Crēdo Cube.*5 kg.*Sem gelo seco/);
     assert.equal(await page.evaluate(() => window.validarProjetoCaixasTransporte_()), true);
     assert.deepEqual(await page.evaluate(() => [window._projetoCaixasTransporte[0].tipoCaixa, window._projetoCaixasTransporte[0].temperatura]), ['CREDO_CUBE', 'CONGELADO']);
     await page.locator('#pCaixaTipo0').selectOption('EXTREME_AMBIENT');
-    assert.equal(await page.locator('#pCaixaTemp0').inputValue(), 'Ambiente');
-    assert.match(await page.locator('#pCaixasTransporteList').innerText(), /padrão da Marken.*2 kg.*Sim, Extreme Ambient.*3 dias úteis/);
+    assert.equal(await page.locator('#pCaixaTemp0').inputValue(), 'AMBIENTE');
+    assert.match(await page.locator('#pCaixasTransporteList').innerText(), /padrão da courier.*Sim, Extreme Ambient.*2 kg.*3 dias úteis/);
     assert.deepEqual(await page.evaluate(() => [window._projetoCaixasTransporte[0].tipoCaixa, window._projetoCaixasTransporte[0].temperatura]), ['EXTREME_AMBIENT', 'AMBIENTE']);
     assert.equal(await page.evaluate(() => window.validarProjetoCaixasTransporte_()), true);
     await page.locator('#pCaixaTipo0').selectOption('BIOSYSTEM');
-    assert.equal(await page.locator('#pCaixaTemp0').inputValue(), 'Ambiente');
+    assert.equal(await page.locator('#pCaixaTemp0').inputValue(), 'AMBIENTE');
     assert.equal(await page.evaluate(() => window._projetoCaixasTransporte[0].temperatura), 'AMBIENTE');
     await page.getByRole('button', { name: 'Remover regra' }).first().click();
     assert.equal(await page.locator('#pCaixaCourier0').inputValue(), 'O1');

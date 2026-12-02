@@ -216,10 +216,9 @@
   function transpCentralHtmlConferir(registro) {
     var materiais = transpCentralMateriaisAtivos(registro);
     var pinexAg = registro.courier === 'PINEX (Agendamento)';
-    // Nome e prazo como no Para fazer (TRANSPORTE_CAIXA_PRAZO_DIAS_UTEIS_): só Crēdo Cube e Extreme Ambient têm prazo.
-    var tipoCaixa = registro.caixaTransporte && registro.caixaTransporte.tipoCaixa;
-    var nomeCaixa = { BIOSYSTEM: 'BioSystem', SEPIO: 'Sepio', CREDO_CUBE: 'Crēdo Cube', EXTREME_AMBIENT: 'Extreme Ambient' }[tipoCaixa] || '';
-    var prazoCaixa = { CREDO_CUBE: 2, EXTREME_AMBIENT: 3 }[tipoCaixa];
+    // Nome e prazo como no Para fazer: vêm da caixa cadastrada na courier (caixaInfo, montado na abertura do envio).
+    var nomeCaixa = (registro.caixaInfo && registro.caixaInfo.nome) || '';
+    var prazoCaixa = registro.caixaInfo && registro.caixaInfo.prazoDiasUteis;
     var caixa = nomeCaixa ? '<p class="tc-aviso" role="note">Caixa especial: ' + esc(nomeCaixa) + '. Confira se ela está disponível' +
       (prazoCaixa ? ' e peça à courier com ' + prazoCaixa + ' dias úteis de antecedência' : '') + '.</p>' : '';
     var avisos = ((TC_ENVIO.dados && TC_ENVIO.dados.avisos) || []).map(function(a) { return '<p class="tc-aviso" role="note">' + esc(a) + '</p>'; }).join('');

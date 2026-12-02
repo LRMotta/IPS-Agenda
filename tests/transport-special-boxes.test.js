@@ -216,7 +216,7 @@ test('Invoice ambiente BioSystem usa 2 kg; padrão, congelado e Sepio preservam 
   folha.getRange('C6').setValue('CONGELADO');
   s.atualizarMarkenVolumes_({}, { ...special, temperatura: 'CONGELADO' });
   assert.equal(invoice.getRange('T41').getValue(), '5 Kg');
-  assert.equal(s.transporteCaixaBioSystem_({ ...special, courier: 'OCASA', caixaTransporte: { tipoCaixa: 'SEPIO' } }), false);
+  assert.equal(s.transporteCaixaPesoInvoice_({ ...special, courier: 'OCASA', caixaTransporte: { tipoCaixa: 'SEPIO' } }), '');
 });
 
 test('JSON inválido alheio não bloqueia o envio, mas o projeto afetado e ambiguidades exigem revisão', () => {
@@ -295,8 +295,8 @@ test('Crēdo Cube vale nas três temperaturas com resposta própria, 5 kg e sem 
 test('Crēdo Cube não se aplica a outra courier nem a temperatura mista; resposta antiga não persiste', () => {
   const { s, payload, projects, rule } = fixture();
   const caixaTransporte = { tipoCaixa: 'CREDO_CUBE' };
-  assert.equal(s.transporteCaixaCredoCube_({ ...payload, courier: 'OCASA', caixaTransporte }), false);
-  assert.equal(s.transporteCaixaCredoCube_({ ...payload, temperatura: 'AMBIENTE + CONGELADO', caixaTransporte }), false);
+  assert.equal(s.transporteCaixaDef_({ ...payload, courier: 'OCASA', caixaTransporte }), null);
+  assert.equal(s.transporteCaixaDef_({ ...payload, temperatura: 'AMBIENTE + CONGELADO', caixaTransporte }), null);
   projects[1][3] = JSON.stringify([{ ...rule, courierId: 'O1', tipoCaixa: 'CREDO_CUBE' }]);
   assert.throws(() => s.transporteCaixaResolver_({}, { ...payload, courier: 'OCASA' }), /Revise/);
   const convencional = { ...payload, temperatura: 'REFRIGERADO', caixaTransporte: { tipoCaixa: '' } };
@@ -321,7 +321,7 @@ test('Extreme Ambient: Marken em Ambiente, resposta própria, 2 kg e destinatár
   assert.doesNotThrow(() => s.transporteCaixaNoteRead_('[IPS_CAIXA_V1]{"versao":1,"contexto":[],"tipoCaixa":"EXTREME_AMBIENT"}[/IPS_CAIXA_V1]'));
   const caixaTransporte = { tipoCaixa: 'EXTREME_AMBIENT' };
   for (const fora of [{ courier: 'OCASA' }, { temperatura: 'REFRIGERADO' }, { temperatura: 'AMBIENTE + CONGELADO' }]) {
-    assert.equal(s.transporteCaixaExtremeAmbient_({ ...payload, ...fora, caixaTransporte }), false);
+    assert.equal(s.transporteCaixaDef_({ ...payload, ...fora, caixaTransporte }), null);
   }
   const convencional = { ...payload, temperatura: 'REFRIGERADO', caixaTransporte: { tipoCaixa: '' } };
   assert.equal(s.transporteSolicitarCaixaMarken_(convencional, 'Sim, Extreme Ambient'), 'Não');
@@ -331,20 +331,20 @@ test('Extreme Ambient: Marken em Ambiente, resposta própria, 2 kg e destinatár
   }
 });
 
-test('feriados do prazo da Crēdo Cube só são lidos quando alguma regra usa a caixa', () => {
+test('feriados do prazo da caixa só são lidos quando alguma regra tem antecedência', () => {
   const s = runFile('TransporteCodexConfig.gs', { Logger: { log() {} } });
   let leituras = 0;
   s.getAgendaFeriadosPendenciasMap_ = () => { leituras++; return { '2026-11-12': true }; };
-  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'BIOSYSTEM' }]), null);
+  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'BIOSYSTEM', prazoDiasUteis: 0 }]), null);
   assert.equal(s.transporteCaixasFeriados_(undefined), null);
   assert.equal(leituras, 0);
-  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'CREDO_CUBE' }])['2026-11-12'], true);
-  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'EXTREME_AMBIENT' }])['2026-11-12'], true);
+  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'CREDO_CUBE', prazoDiasUteis: 2 }])['2026-11-12'], true);
+  assert.equal(s.transporteCaixasFeriados_([{ tipoCaixa: 'EXTREME_AMBIENT', prazoDiasUteis: 3 }])['2026-11-12'], true);
 });
 
 test('Pendências citam a caixa especial só quando uma regra combina com o transporte', () => {
   const s = runFile('TransporteCodexConfig.gs', { Logger: { log() {} } });
-  const regra = { nomeAbreviado: 'Estudo', codigo: 'ABC-1', courier: 'MARKEN', temperatura: 'REFRIGERADO', destino: 'Lab A', tipoCaixa: 'CREDO_CUBE' };
+  const regra = { nomeAbreviado: 'Estudo', codigo: 'ABC-1', courier: 'MARKEN', temperatura: 'REFRIGERADO', destino: 'Lab A', tipoCaixa: 'CREDO_CUBE', nome: 'Crēdo Cube', prazoDiasUteis: 2 };
   s.transporteCaixasRegras_ = () => [regra, { nomeAbreviado: 'Outro', erro: 'Revise' }];
   const item = extra => ({ projeto: 'Estudo (ABC-1)', courier: 'Marken', temperatura: 'Refrigerado', destino: 'Lab A', ...extra });
   const pendencias = {

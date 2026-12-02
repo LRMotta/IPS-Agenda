@@ -209,6 +209,9 @@ function transporteEnvioMontarRegistro_(agendaId, slot) {
   // Mesma aba e linha da leitura acima: a celula do transporte so e lida (nota da caixa).
   payload.caixaTransporte = transporteCaixaResolver_(transporteEnvioSsVazio_(), payload, false, contexto.agendaLeitura);
   lap('m_caixa');
+  var caixaDef = transporteCaixaDef_(payload);
+  // Nome e prazo da caixa para o aviso do Conferir (fora do snapshot gravado).
+  payload.caixaInfo = caixaDef ? { nome: caixaDef.nome, prazoDiasUteis: caixaDef.prazoDiasUteis } : null;
   if (transporteNormalizeCourierFromCodex_(payload.courier) === 'MARKEN') {
     payload.solicitarCaixa = transporteSolicitarCaixaMarken_(payload, payload.solicitarCaixa);
     lap('m_caixa_marken');
