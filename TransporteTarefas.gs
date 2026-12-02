@@ -3,7 +3,8 @@
  *
  * Unidade da tarefa: a visita (agendaId). Uma visita com varios transportes e uma tarefa, com a
  * lista de transportes. Um transporte entra na lista "Para fazer" ate 7 dias uteis antes da data (TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_)
- * (depois fica em "Mais adiante"); documentos ja gerados e ainda nao enviados aparecem sempre.
+ * (depois fica em "Mais adiante"); com caixa especial que tem prazo, a janela conta ate o "pedir ate" da caixa.
+ * Documentos ja gerados e ainda nao enviados aparecem sempre.
  * Backup nao gera tarefa. Somente leitura: nao cria aba, nao adquire lock e nao escreve.
  */
 var TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_ = 7;
@@ -243,7 +244,8 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
 
 /**
  * Nucleo puro (testavel): linhas da Agenda + operacoes + resumo dos preparos -> tarefas.
- * ctx: { hoje: Date, feriados: map, linhas: [], operacoes: [], preparos: {}, agora: Date, nomes: { email: nome } }.
+ * ctx: { hoje: Date, feriados: map, linhas: [], operacoes: [], preparos: {}, agora: Date, nomes: { email: nome },
+ *        caixasRegras: [] opcional (transporteCaixasRegras_; caixa com prazo antecipa a entrada no Para fazer) }.
  */
 function transporteTarefasConstruir_(ctx) {
   var i = AGENDA_CFG.idx;
@@ -302,12 +304,19 @@ function transporteTarefasConstruir_(ctx) {
         situacao = transporteEnvioFamiliaPinex_(nome) && fasePinex !== 'documentos' ? 'pinex_pedir' : 'preparar';
       }
       if (!situacao) return;
-      if (!dentro && situacao !== 'enviar_doc') {
+      // Caixa especial com prazo: a janela conta ate o "pedir ate", nao ate o envio (a caixa vai no pedido de coleta,
+      // que precisa sair ate esse dia). O transporte entra antes no Para fazer, com a mesma folga de um envio comum.
+      var pedirCaixaAte = dentro ? null : transporteTarefaCaixaPedirAte_(ctx.caixasRegras, {
+        projeto: String(r[i.projeto] || ''), courier: nome, temperatura: String(r[cfg.temp] || '').trim(), destino: String(r[cfg.destino] || '').trim()
+      }, data, ctx.feriados);
+      var dentroSlot = dentro || (!!pedirCaixaAte &&
+        diasUteisAtePendencia_(hoje, pedirCaixaAte, ctx.feriados, TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_) <= TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_);
+      if (!dentroSlot && situacao !== 'enviar_doc') {
         transportesAdiante++;
         adianteItens.push({ agendaId: agendaId, data: String(r[i.data] || ''), hora: String(r[i.hora] || ''), dataOrdem: data.getTime(),
           participante: String(r[i.participante] || ''), projeto: String(r[i.projeto] || ''), visita: String(r[i.visita] || ''),
           slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(), destino: String(r[cfg.destino] || '').trim(),
-          situacao: situacao, viraTarefaEm: transporteTarefaFmtData_(transporteTarefaDataVira_(data, ctx.feriados)) });
+          situacao: situacao, viraTarefaEm: transporteTarefaFmtData_(transporteTarefaDataVira_(pedirCaixaAte || data, ctx.feriados)) });
         return;
       }
       var preparo = ctx.preparos[chaveEnvio] || null;
@@ -373,6 +382,15 @@ function transporteTarefasConstruir_(ctx) {
   });
   ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas', 'backups'].forEach(function(chave) { ordenarPendenciasAgendaPorUrgencia_(acompanhar[chave]); });
   return { tarefas: tarefas, maisAdiante: adiante, acompanhar: { peticionamento: acompanhar.peticionamento, confirmacao: acompanhar.confirmacao, pinex: acompanhar.pinex, transito: acompanhar.transito, confirmadas: acompanhar.confirmadas }, backups: acompanhar.backups };
+}
+
+// Prazo para pedir a caixa especial do transporte (Date) pela regra do projeto; null sem regras, sem caixa ou sem prazo.
+function transporteTarefaCaixaPedirAte_(regras, item, coleta, feriados) {
+  regras = (regras || []).filter(function(regra) { return regra && !regra.erro; });
+  if (!regras.length || typeof transporteCaixaRegraPara_ !== 'function') return null;
+  var regra = transporteCaixaRegraPara_(regras, item);
+  var dias = regra && regra.nome ? Number(regra.prazoDiasUteis) || 0 : 0;
+  return dias > 0 ? transporteCaixaPedirAte_(coleta, dias, feriados) : null;
 }
 
 // Ultimo dia util em que ainda ha `dias` dias uteis depois dele ate a coleta (mesma conta de diasUteisAtePendencia_).
@@ -468,17 +486,28 @@ function getTransporteTarefas(request) {
     var operacoes = medir('operacoes', 0, function() { return transporteOperacoesRows_(); });
     var preparos = medir('registros', 0, function() { return transporteRegistrosResumo_(); });
     var agora = new Date();
+    // Regras de caixa (Projetos, couriers e laboratorios) so quando ha linhas na Agenda: antecipam a entrada no Para
+    // fazer e anotam a caixa. Informacao auxiliar: falha na leitura nao derruba a lista.
+    var caixasRegras = null;
+    if (linhas.length) {
+      caixasRegras = medir('caixas_regras', 0, function() {
+        try {
+          return transporteCaixasRegras_();
+        } catch (erroRegras) {
+          Logger.log('Regras de caixas especiais nao lidas nas tarefas de Transporte: ' + erroRegras.message);
+          return null;
+        }
+      });
+    }
     var resultado = medir('classify', linhas.length, function() {
       return transporteTarefasConstruir_({ hoje: agora, agora: agora, feriados: feriados, linhas: linhas, operacoes: operacoes,
-        preparos: preparos, nomes: transporteTarefasNomes_() });
+        preparos: preparos, nomes: transporteTarefasNomes_(), caixasRegras: caixasRegras });
     });
-    // Regras de caixa (Projetos, couriers e laboratorios) so quando ha transporte a anotar. Informacao auxiliar:
-    // falha na leitura nao derruba a lista.
     var comItens = resultado.tarefas.length || (resultado.maisAdiante.semanas || []).length;
-    if (comItens) {
+    if (comItens && caixasRegras) {
       medir('caixas', 0, function() {
         try {
-          transporteTarefasAnotarCaixas_(resultado, transporteCaixasRegras_(), feriados, agora);
+          transporteTarefasAnotarCaixas_(resultado, caixasRegras, feriados, agora);
         } catch (erroCaixas) {
           Logger.log('Caixas especiais nao anotadas nas tarefas de Transporte: ' + erroCaixas.message);
         }
