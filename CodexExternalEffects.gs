@@ -7,8 +7,22 @@ var CodexExternalEffects_ = (function() {
     return MailApp.sendEmail(message);
   }
 
+  // Mensagem num espaco do Google Chat por webhook de entrada. Resposta fora de 2xx vira erro.
+  function postChat(url, mensagem) {
+    var resposta = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json; charset=UTF-8',
+      payload: JSON.stringify(mensagem),
+      muteHttpExceptions: true
+    });
+    var codigo = resposta.getResponseCode();
+    if (codigo < 200 || codigo >= 300) throw new Error('Google Chat respondeu HTTP ' + codigo + '.');
+    return codigo;
+  }
+
   return Object.freeze({
     sendEmail: sendEmail,
+    postChat: postChat,
     replyCourierReminder: function(message, body, options) {
       return message.replyAll(body, options || {});
     },

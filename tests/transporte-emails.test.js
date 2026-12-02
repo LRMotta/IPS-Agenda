@@ -162,5 +162,5 @@ test('OCASA com caixa Sepio: e-mail ganha "Instruções especiais: CAIXA SEPIO" 
   for (const extra of [{ temperatura: 'AMBIENTE' }, { temperatura: 'CONGELADO', caixaTransporte: sepio }, { temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'BIOSYSTEM' } }]) {
     assert.doesNotMatch(s.transporteEmailDoRegistro_(registro(extra)).html, /Instruções especiais|CAIXA SEPIO/);
   }
-  assert.equal(s.transporteCaixaInstrucaoOcasa_({ courier: 'MARKEN', temperatura: 'AMBIENTE', caixaTransporte: sepio }), '');
+  assert.equal(s.transporteCaixaInstrucaoEmail_({ courier: 'MARKEN', temperatura: 'AMBIENTE', caixaTransporte: sepio }), '');
 });

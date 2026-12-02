@@ -114,7 +114,7 @@ test('erros, rodapés, status e dicas dos modais extras têm referências válid
   for (const tag of html.match(/<(?:input|select)[^>]+aria-describedby="[^"]+"[^>]*>/g)) {
     for (const id of tag.match(/aria-describedby="([^"]+)"/)[1].split(' ')) assert.ok(html.includes('id="' + id + '"'), id);
   }
-  assert.equal((html.match(/class="courier-modal-actions extra-modal-actions"/g) || []).length, 3);
+  assert.equal((html.match(/class="courier-modal-actions extra-modal-actions"/g) || []).length, 4);
   for (const tag of html.match(/<div class="status-msg"[^>]+>/g)) {
     assert.match(tag, /role="status"/);
     assert.match(tag, /aria-live="polite"/);

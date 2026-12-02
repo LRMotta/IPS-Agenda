@@ -6535,45 +6535,58 @@ function carregarProjetoCaixasTransporte_(value) {
   renderProjetoCaixasTransporte_();
 }
 
+// Caixas cadastradas na courier (cadastro de Couriers); sem lista, a courier nao oferece caixa especial.
+function projetoCaixasDaCourier_(courier) {
+  return courier && Array.isArray(courier.caixasEspeciais) ? courier.caixasEspeciais : [];
+}
+
+// Mesmo texto de transporteCaixaResumo_ (servidor), para mostrar no projeto o que muda no envio.
+function projetoCaixaResumo_(caixa, courierNome) {
+  var nome = normSelectValue(courierNome);
+  var marken = nome === 'marken', dhl = nome.indexOf('dhl') >= 0;
+  var partes = ['E-mail: ' + (caixa.destinatarios || 'destinatários padrão da courier')];
+  if (caixa.semCopia) partes.push('sem cópia para ' + caixa.semCopia);
+  if (marken || dhl) partes.push((marken ? 'Fornecer caixa: ' : 'Solicitar caixa: ') + (caixa.campoCaixa || 'Sim, ' + caixa.nome));
+  if (caixa.instrucaoEmail) partes.push('Instruções especiais: ' + caixa.instrucaoEmail);
+  if (marken && caixa.pesoInvoiceKg) partes.push('Invoice: ' + String(caixa.pesoInvoiceKg).replace('.', ',') + ' kg');
+  if (marken && caixa.semGeloSeco) partes.push('Sem gelo seco');
+  if (caixa.prazoDiasUteis) partes.push('Solicite com ' + caixa.prazoDiasUteis + ' dias úteis');
+  return partes.join(' · ') + '.';
+}
+
 function renderProjetoCaixasTransporte_() {
-  var temperaturasCredo = { AMBIENTE: 'Ambiente', REFRIGERADO: 'Refrigerado', CONGELADO: 'Congelado' };
+  var rotulosTemperatura = { AMBIENTE: 'Ambiente', REFRIGERADO: 'Refrigerado', CONGELADO: 'Congelado' };
   var list = document.getElementById('pCaixasTransporteList');
   if (!list) return;
   var focusedId = list.contains(document.activeElement) ? document.activeElement.id : '';
   function ruleKey(regra) { return [regra.courierId, regra.temperatura, regra.laboratorioId, regra.tipoCaixa].join('|'); }
-  function options(items, selected, label) {
-    var html = '<option value="">— Selecione —</option>' + items.map(function(item) { return '<option value="' + esc(item.id) + '"' + (item.id === selected ? ' selected' : '') + '>' + esc(item[label]) + '</option>'; }).join('');
-    if (selected && !items.some(function(item) { return item.id === selected; })) html += '<option value="' + esc(selected) + '" selected>Cadastro indisponível (' + esc(selected) + ')</option>';
+  function options(items, selected, label, value) {
+    value = value || 'id';
+    var html = '<option value="">— Selecione —</option>' + items.map(function(item) { return '<option value="' + esc(item[value]) + '"' + (item[value] === selected ? ' selected' : '') + '>' + esc(item[label]) + '</option>'; }).join('');
+    if (selected && !items.some(function(item) { return item[value] === selected; })) html += '<option value="' + esc(selected) + '" selected>Cadastro indisponível (' + esc(selected) + ')</option>';
     return html;
   }
-  var couriers = COURIERS_PROJ.filter(function(c) { return c.disponivelProjetos !== false && ['marken', 'ocasa'].indexOf(normSelectValue(c.nome)) >= 0; });
+  var couriers = COURIERS_PROJ.filter(function(c) { return c.disponivelProjetos !== false && projetoCaixasDaCourier_(c).length; });
   var occurrences = Object.create(null);
   list.innerHTML = _projetoCaixasTransporte.map(function(regra, index) {
     var courier = couriers.filter(function(c) { return c.id === regra.courierId; })[0];
-    var marken = !!courier && normSelectValue(courier.nome) === 'marken';
-    var credo = marken && regra.tipoCaixa === 'CREDO_CUBE';
-    var extreme = marken && regra.tipoCaixa === 'EXTREME_AMBIENT';
-    var tipo = courier ? (credo ? 'Crēdo Cube' : (extreme ? 'Extreme Ambient' : (marken ? 'BioSystem' : 'Sepio'))) : 'Selecione a courier';
-    var temperaturaValida = credo ? !!temperaturasCredo[regra.temperatura] : regra.temperatura === 'AMBIENTE';
-    var complete = courier && temperaturaValida && (credo || extreme || regra.tipoCaixa === (marken ? 'BIOSYSTEM' : 'SEPIO')) && LABORATORIOS_TRANSPORTE_PROJ.some(function(lab) { return lab.id === regra.laboratorioId; });
+    var caixas = projetoCaixasDaCourier_(courier);
+    var caixa = caixas.filter(function(item) { return item.codigo === regra.tipoCaixa; })[0];
+    var temperaturas = caixa ? caixa.temperaturas : [];
+    var complete = !!caixa && temperaturas.indexOf(regra.temperatura) >= 0 && LABORATORIOS_TRANSPORTE_PROJ.some(function(lab) { return lab.id === regra.laboratorioId; });
     var key = ruleKey(regra);
     occurrences[key] = (occurrences[key] || 0) + 1;
     var saved = complete && occurrences[key] <= _projetoCaixasTransporteSalvas.filter(function(item) { return ruleKey(item) === key; }).length;
     var status = saved ? 'Regra ativa · salva' : (complete ? 'Alterações pendentes' : 'Complete a regra');
-    var effects = !courier ? 'Selecione a courier e o laboratório para definir a caixa.' : (credo
-      ? 'E-mail: protocolos.credo@marken.com · Invoice: 5 kg · Fornecer caixa: Sim, Crēdo Cube · Sem gelo seco.'
-      : (extreme
-        ? 'E-mail: destinatários padrão da Marken · Invoice: 2 kg · Fornecer caixa: Sim, Extreme Ambient · Solicite com 3 dias úteis.'
-        : (regra.tipoCaixa === 'BIOSYSTEM'
-          ? 'E-mail: operacoes.cs@marken.com · Invoice: 2 kg · Fornecer caixa: Sim, BioSystem.'
-          : 'Caixa Sepio. Mantidos o e-mail e o preenchimento dos documentos da Ocasa.')));
-    var temperaturaCampo = credo
-      ? '<select id="pCaixaTemp' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'temperatura\',this.value)">' + Object.keys(temperaturasCredo).map(function(valor) { return '<option value="' + valor + '"' + (valor === regra.temperatura ? ' selected' : '') + '>' + temperaturasCredo[valor] + '</option>'; }).join('') + '</select>'
-      : '<input id="pCaixaTemp' + index + '" class="f-input" value="Ambiente" readonly>';
-    var caixaCampo = marken
-      ? '<div style="grid-column:1/-1"><label class="field-label" for="pCaixaTipo' + index + '">Caixa</label><select id="pCaixaTipo' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'tipoCaixa\',this.value)"><option value="BIOSYSTEM"' + (credo || extreme ? '' : ' selected') + '>BioSystem</option><option value="EXTREME_AMBIENT"' + (extreme ? ' selected' : '') + '>Extreme Ambient</option><option value="CREDO_CUBE"' + (credo ? ' selected' : '') + '>Crēdo Cube</option></select></div>'
+    var effects = !courier ? 'Selecione a courier e o laboratório para definir a caixa.'
+      : (caixa ? projetoCaixaResumo_(caixa, courier.nome) : 'Selecione a caixa cadastrada na courier.');
+    var temperaturaCampo = '<select id="pCaixaTemp' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'temperatura\',this.value)"' + (temperaturas.length > 1 ? '' : ' disabled') + '>' +
+      (temperaturas.length ? '' : '<option value="">—</option>') +
+      temperaturas.map(function(valor) { return '<option value="' + esc(valor) + '"' + (valor === regra.temperatura ? ' selected' : '') + '>' + esc(rotulosTemperatura[valor] || valor) + '</option>'; }).join('') + '</select>';
+    var caixaCampo = courier
+      ? '<div style="grid-column:1/-1"><label class="field-label" for="pCaixaTipo' + index + '">Caixa</label><select id="pCaixaTipo' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'tipoCaixa\',this.value)">' + options(caixas, regra.tipoCaixa, 'nome', 'codigo') + '</select></div>'
       : '';
-    return '<div class="project-box-rule"><div class="project-box-rule-header"><strong>' + esc(tipo) + '</strong><span class="project-box-rule-status ' + (saved ? 'is-saved' : 'is-pending') + '">' + status + '</span></div>' +
+    return '<div class="project-box-rule"><div class="project-box-rule-header"><strong>' + esc(caixa ? caixa.nome : (courier ? 'Selecione a caixa' : 'Selecione a courier')) + '</strong><span class="project-box-rule-status ' + (saved ? 'is-saved' : 'is-pending') + '">' + status + '</span></div>' +
       '<div class="field-row cols-2"><div><label class="field-label" for="pCaixaCourier' + index + '">Courier</label><select id="pCaixaCourier' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'courierId\',this.value)">' + options(couriers, regra.courierId, 'nome') + '</select></div>' +
       '<div><label class="field-label" for="pCaixaTemp' + index + '">Temperatura</label>' + temperaturaCampo + '</div>' + caixaCampo +
       '<div style="grid-column:1/-1"><label class="field-label" for="pCaixaLab' + index + '">Laboratório</label><select id="pCaixaLab' + index + '" class="f-input f-select" onchange="alterarProjetoCaixaTransporte(' + index + ',\'laboratorioId\',this.value)">' + options(LABORATORIOS_TRANSPORTE_PROJ, regra.laboratorioId, 'nome') + '</select></div></div>' +
@@ -6589,7 +6602,7 @@ function renderProjetoCaixasTransporte_() {
 }
 
 function adicionarProjetoCaixaTransporte() {
-  _projetoCaixasTransporte.push({ courierId: '', temperatura: 'AMBIENTE', laboratorioId: '', tipoCaixa: '' });
+  _projetoCaixasTransporte.push({ courierId: '', temperatura: '', laboratorioId: '', tipoCaixa: '' });
   renderProjetoCaixasTransporte_();
 }
 
@@ -6598,16 +6611,19 @@ function removerProjetoCaixaTransporte(index) {
   renderProjetoCaixasTransporte_();
 }
 
+// Trocar a courier escolhe a primeira caixa dela; trocar a caixa mantem a temperatura quando a caixa aceita.
 function alterarProjetoCaixaTransporte(index, field, value) {
   var regra = _projetoCaixasTransporte[index];
   if (!regra) return;
   regra[field] = value;
-  if (field === 'courierId') {
-    var courier = COURIERS_PROJ.filter(function(c) { return c.id === value; })[0];
-    regra.tipoCaixa = courier ? (normSelectValue(courier.nome) === 'marken' ? 'BIOSYSTEM' : 'SEPIO') : '';
-    regra.temperatura = 'AMBIENTE';
+  if (field === 'courierId' || field === 'tipoCaixa') {
+    var courier = COURIERS_PROJ.filter(function(c) { return c.id === regra.courierId; })[0];
+    var caixas = projetoCaixasDaCourier_(courier);
+    if (field === 'courierId') regra.tipoCaixa = caixas.length ? caixas[0].codigo : '';
+    var caixa = caixas.filter(function(item) { return item.codigo === regra.tipoCaixa; })[0];
+    var temperaturas = caixa ? caixa.temperaturas : [];
+    if (temperaturas.indexOf(regra.temperatura) < 0) regra.temperatura = temperaturas[0] || '';
   }
-  if (field === 'tipoCaixa' && value !== 'CREDO_CUBE') regra.temperatura = 'AMBIENTE';
   renderProjetoCaixasTransporte_();
 }
 
@@ -6616,7 +6632,7 @@ function validarProjetoCaixasTransporte_() {
   var erro = _projetoCaixasTransporteErro;
   _projetoCaixasTransporte.forEach(function(regra) {
     var key = regra.courierId + '|' + regra.temperatura + '|' + regra.laboratorioId;
-    if (!regra.courierId || !regra.laboratorioId || !regra.tipoCaixa) erro = 'Selecione courier e laboratório em cada regra de caixa.';
+    if (!regra.courierId || !regra.laboratorioId || !regra.tipoCaixa || !regra.temperatura) erro = 'Selecione courier, caixa, temperatura e laboratório em cada regra de caixa.';
     if (usadas[key]) erro = 'Use apenas uma regra para cada combinação de courier, temperatura e laboratório.';
     usadas[key] = true;
   });
@@ -10698,6 +10714,96 @@ function configurarMonitorLembretesCourierFront(ativo) {
   });
 }
 
+// Caixas especiais da courier em edicao. Os codigos ja salvos ficam no item: projetos e envios apontam para eles.
+var _courierCaixas = [];
+var COURIER_CAIXA_TEMPERATURAS = [['AMBIENTE', 'Ambiente'], ['REFRIGERADO', 'Refrigerado'], ['CONGELADO', 'Congelado']];
+
+function courierCaixasTipo_() {
+  var nome = courierNormNome((document.getElementById('courierNome') || {}).value);
+  return { marken: nome === 'marken', dhl: nome.indexOf('dhl') >= 0 };
+}
+
+function renderCourierCaixas_() {
+  var list = document.getElementById('courierCaixasList');
+  if (!list) return;
+  var tipo = courierCaixasTipo_();
+  var focusedId = list.contains(document.activeElement) ? document.activeElement.id : '';
+  list.innerHTML = _courierCaixas.map(function(caixa, i) {
+    function campo(id, rotulo, valor, extra) {
+      return '<div class="field' + ((extra && extra.full) ? ' full' : '') + '"><label class="field-label" for="' + id + i + '">' + rotulo + '</label>' +
+        '<input id="' + id + i + '" class="f-input" value="' + esc(valor === undefined || valor === null ? '' : valor) + '"' + ((extra && extra.attrs) || '') +
+        ' oninput="alterarCourierCaixa(' + i + ',\'' + extra.key + '\',this.value)">' + (extra.help ? '<div class="field-help">' + extra.help + '</div>' : '') + '</div>';
+    }
+    var temps = COURIER_CAIXA_TEMPERATURAS.map(function(t) {
+      var marcada = (caixa.temperaturas || []).indexOf(t[0]) >= 0;
+      return '<label class="soa-arm-option"><input type="checkbox" id="courierCaixaTemp' + t[0] + i + '"' + (marcada ? ' checked' : '') +
+        ' onchange="alterarCourierCaixaTemperatura(' + i + ',\'' + t[0] + '\',this.checked)"> ' + t[1] + '</label>';
+    }).join('');
+    var campoCaixa = tipo.marken || tipo.dhl
+      ? campo('courierCaixaCampo', tipo.marken ? 'Campo “Fornecer caixa”' : 'Campo “Solicitar Caixa de Transporte”', caixa.campoCaixa,
+        { key: 'campoCaixa', attrs: ' maxlength="100" placeholder="Sim, ' + esc(caixa.nome || 'nome da caixa') + '"', help: 'Vazio: “Sim, ' + esc(caixa.nome || 'nome da caixa') + '”.' })
+      : '';
+    var documentos = tipo.marken
+      ? '<div class="courier-caixa-sub">Documentos</div><div class="form-grid">' +
+        campo('courierCaixaPeso', 'Peso na Invoice (kg)', caixa.pesoInvoiceKg, { key: 'pesoInvoiceKg', attrs: ' inputmode="decimal" placeholder="Peso padrão da Marken"' }) +
+        '<div class="field"><span class="field-label">Gelo seco</span><label class="courier-caixa-check"><input type="checkbox" id="courierCaixaSemGelo' + i + '"' + (caixa.semGeloSeco ? ' checked' : '') +
+        ' onchange="alterarCourierCaixa(' + i + ',\'semGeloSeco\',this.checked)"> Sem gelo seco na Declaração</label></div></div>'
+      : '';
+    return '<div class="courier-caixa" role="group" aria-label="Caixa ' + esc(caixa.nome || (i + 1)) + '">' +
+      '<div class="courier-caixa-header"><span>' + esc(caixa.nome || 'Nova caixa') + '</span>' + (caixa.codigo ? '<span class="courier-caixa-code">Código ' + esc(caixa.codigo) + '</span>' : '') + '</div>' +
+      '<div class="form-grid">' +
+        campo('courierCaixaNome', 'Nome da caixa <span class="required-star">*</span>', caixa.nome, { key: 'nome', attrs: ' maxlength="60" aria-required="true" onchange="renderCourierCaixas_()"' }) +
+        campo('courierCaixaPrazo', 'Pedir com antecedência (dias úteis)', caixa.prazoDiasUteis || '', { key: 'prazoDiasUteis', attrs: ' type="number" min="0" max="30" step="1" inputmode="numeric" placeholder="Sem prazo"', help: 'Aparece no Para fazer como “pedir até”.' }) +
+        '<div class="field full"><span class="field-label">Temperaturas <span class="required-star">*</span></span><div class="courier-caixa-temps">' + temps + '</div></div>' +
+      '</div>' +
+      '<div class="courier-caixa-sub">Pedido de coleta</div><div class="form-grid">' +
+        campo('courierCaixaDest', 'Destinatários', caixa.destinatarios, { key: 'destinatarios', attrs: ' placeholder="Os mesmos da courier"', help: 'Preenchido, substitui os e-mails da courier.' }) +
+        campo('courierCaixaSemCopia', 'Retirar da cópia', caixa.semCopia, { key: 'semCopia', attrs: ' placeholder="email@dominio.com"' }) +
+        campoCaixa +
+        campo('courierCaixaInstrucao', 'Instruções especiais', caixa.instrucaoEmail, { key: 'instrucaoEmail', attrs: ' maxlength="200" placeholder="Ex: CAIXA SEPIO"', help: 'Linha em vermelho no fim da tabela do e-mail.' }) +
+      '</div>' + documentos +
+      '<button type="button" class="btn-txt courier-caixa-remove" onclick="removerCourierCaixa(' + i + ')"><span class="material-symbols-outlined" aria-hidden="true">delete_outline</span> Remover caixa</button></div>';
+  }).join('') || '<div class="field-help courier-caixas-empty">Nenhuma caixa especial cadastrada.</div>';
+  if (focusedId && document.getElementById(focusedId)) document.getElementById(focusedId).focus();
+}
+
+function adicionarCourierCaixa() {
+  _courierCaixas.push({ codigo: '', nome: '', temperaturas: ['AMBIENTE'], prazoDiasUteis: 0, campoCaixa: '', instrucaoEmail: '',
+    destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false });
+  appMarkUnsavedChanges('modalCourier');
+  renderCourierCaixas_();
+  var nome = document.getElementById('courierCaixaNome' + (_courierCaixas.length - 1));
+  if (nome) nome.focus();
+}
+
+function removerCourierCaixa(i) {
+  _courierCaixas.splice(i, 1);
+  appMarkUnsavedChanges('modalCourier');
+  renderCourierCaixas_();
+}
+
+function alterarCourierCaixa(i, campo, valor) {
+  if (_courierCaixas[i]) _courierCaixas[i][campo] = valor;
+}
+
+function alterarCourierCaixaTemperatura(i, temperatura, marcada) {
+  var caixa = _courierCaixas[i];
+  if (!caixa) return;
+  var lista = (caixa.temperaturas || []).filter(function(t) { return t !== temperatura; });
+  if (marcada) lista.push(temperatura);
+  caixa.temperaturas = COURIER_CAIXA_TEMPERATURAS.map(function(t) { return t[0]; }).filter(function(t) { return lista.indexOf(t) >= 0; });
+}
+
+// O servidor valida de novo; aqui so o que impede salvar, com a mensagem perto do botao.
+function validarCourierCaixas_() {
+  for (var i = 0; i < _courierCaixas.length; i++) {
+    var caixa = _courierCaixas[i];
+    if (!String(caixa.nome || '').trim()) return 'Informe o nome de cada caixa especial.';
+    if (!(caixa.temperaturas || []).length) return 'Marque ao menos uma temperatura na caixa ' + caixa.nome + '.';
+  }
+  return '';
+}
+
 function abrirFormCourier(id) {
   prepararEditorCourier_();
   appClearUnsavedChanges('modalCourier');
@@ -10714,6 +10820,7 @@ function abrirFormCourier(id) {
     'courierExigeAnexoEnvio','courierDisponivelProjetos','courierForneceGeloColeta','courierRestricaoSegunda','courierRestricaoAposFeriado','courierObservacaoOperacional'
   ].forEach(function(fId) { document.getElementById(fId).value = ''; });
   document.getElementById('courierDisponivelProjetos').value = 'Sim';
+  _courierCaixas = [];
   courierEditorSetHtml('');
   document.getElementById('statusCourier').textContent = '';
   document.getElementById('errCourierNome').classList.remove('visible');
@@ -10748,10 +10855,12 @@ function abrirFormCourier(id) {
       document.getElementById('courierRestricaoSegunda').value = c.restricaoSegunda || '';
       document.getElementById('courierRestricaoAposFeriado').value = c.restricaoAposFeriado || '';
       document.getElementById('courierObservacaoOperacional').value = c.observacaoOperacional || '';
+      _courierCaixas = JSON.parse(JSON.stringify(Array.isArray(c.caixasEspeciais) ? c.caixasEspeciais : []));
       statusConfirmacaoAtual = c.statusConfirmacao || '';
     }
   }
   renderCourierStatusConfirmacaoOptions(statusConfirmacaoAtual);
+  renderCourierCaixas_();
   aplicarDefaultsCourierConfirmacao(false);
   renderCourierStatusConfirmacaoOptions(document.getElementById('courierStatusConfirmacao').value);
   document.getElementById('modalCourier').classList.add('open');
@@ -10871,6 +10980,8 @@ function salvarCourierApp() {
   if (!appRequiredFeedback([
     { input: 'courierNome', error: 'errCourierNome', label: 'Nome', value: nome }
   ], { status: 'statusCourier' })) return;
+  var erroCaixas = validarCourierCaixas_();
+  if (erroCaixas) { appSetStatus('statusCourier', '✗ ' + erroCaixas, '#e53935'); return; }
   var btn = document.getElementById('btnSalvarCourier');
   var payload = {
     id: document.getElementById('editCourierId').value,
@@ -10899,7 +11010,8 @@ function salvarCourierApp() {
     forneceGeloColeta: document.getElementById('courierForneceGeloColeta').value,
     restricaoSegunda: document.getElementById('courierRestricaoSegunda').value,
     restricaoAposFeriado: document.getElementById('courierRestricaoAposFeriado').value,
-    observacaoOperacional: document.getElementById('courierObservacaoOperacional').value.trim()
+    observacaoOperacional: document.getElementById('courierObservacaoOperacional').value.trim(),
+    caixasEspeciais: JSON.parse(JSON.stringify(_courierCaixas))
   };
   if (!appBeginExtraModalSave_('modalCourier')) return;
   appSetButtonBusy(btn, true);

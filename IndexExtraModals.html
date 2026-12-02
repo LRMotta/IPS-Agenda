@@ -181,7 +181,7 @@
 
 <!-- MODAL COURIER -->
 <div class="modal-overlay" id="modalCourier" data-accessible-dialog data-extra-dialog inert onclick="fecharModalSeClicouFora(event,'modalCourier')">
-  <div class="modal-box" style="max-width:860px">
+  <div class="modal-box courier-modal-box" style="max-width:860px">
     <div class="modal-header">
       <div class="modal-header-icon"><span class="material-symbols-outlined">local_shipping</span></div>
       <div>
@@ -194,69 +194,72 @@
     </div>
     <div class="modal-body">
       <input type="hidden" id="editCourierId">
-      <details class="courier-form-panel" open>
-        <summary><span class="material-symbols-outlined">badge</span><span>Identificação</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
-        <div class="field">
-          <label class="field-label" for="courierNome">Courier <span class="required-star">*</span></label>
-          <input type="text" id="courierNome" class="f-input large" placeholder="Ex: MARKEN" oninput="limparErro('courierNome','errCourierNome'); aplicarDefaultsCourierConfirmacao(false)" aria-describedby="errCourierNome" aria-invalid="false" aria-required="true">
-          <div class="field-error" id="errCourierNome">Campo obrigatório.</div>
-        </div>
-        <div class="field" style="margin-top:14px">
-          <label class="field-label" for="courierDisponivelProjetos">Disponível para projetos</label>
-          <select id="courierDisponivelProjetos" class="f-input">
-            <option value="Sim">Sim</option>
-            <option value="Não">Não</option>
-          </select>
-          <div class="field-hint">Use “Não” para etapas operacionais que não representam a transportadora vinculada ao projeto.</div>
-        </div>
-        </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">apartment</span><span>Remessa express / courier 1</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">badge</span> Identificação</div>
         <div class="form-grid">
-          <div class="field" style="grid-column:1/-1">
-            <label class="field-label" for="courierEmpresa1">Empresa de Remessa Express/Courier (1)</label>
-            <input type="text" id="courierEmpresa1" class="f-input">
+          <div class="field">
+            <label class="field-label" for="courierNome">Courier <span class="required-star">*</span></label>
+            <input type="text" id="courierNome" class="f-input" placeholder="Ex: MARKEN" oninput="limparErro('courierNome','errCourierNome'); aplicarDefaultsCourierConfirmacao(false); renderCourierCaixas_()" aria-describedby="errCourierNome" aria-invalid="false" aria-required="true">
+            <div class="field-error" id="errCourierNome">Campo obrigatório.</div>
           </div>
-          <div class="field"><label class="field-label" for="courierCnpj1">CNPJ (1)</label><input type="text" id="courierCnpj1" class="f-input"></div>
-          <div class="field"><label class="field-label" for="courierTelefone1">Telefone (1)</label><input type="text" id="courierTelefone1" class="f-input"></div>
-          <div class="field"><label class="field-label" for="courierFax1">Fax(1)</label><input type="text" id="courierFax1" class="f-input"></div>
-        </div>
-        </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">apartment</span><span>Remessa express / courier 2</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
-        <div class="form-grid">
-          <div class="field" style="grid-column:1/-1">
-            <label class="field-label" for="courierEmpresa2">Empresa de Remessa Express/Courier (2)</label>
-            <input type="text" id="courierEmpresa2" class="f-input">
+          <div class="field">
+            <label class="field-label" for="courierDisponivelProjetos">Disponível para projetos</label>
+            <select id="courierDisponivelProjetos" class="f-input f-select" aria-describedby="courierDisponivelProjetosHelp">
+              <option value="Sim">Sim</option>
+              <option value="Não">Não</option>
+            </select>
+            <div class="field-help" id="courierDisponivelProjetosHelp">Use “Não” para etapas operacionais que não representam a transportadora vinculada ao projeto.</div>
           </div>
-          <div class="field"><label class="field-label" for="courierCnpj2">CNPJ (2)</label><input type="text" id="courierCnpj2" class="f-input"></div>
-          <div class="field"><label class="field-label" for="courierTelefone2">Telefone (2)</label><input type="text" id="courierTelefone2" class="f-input"></div>
-          <div class="field"><label class="field-label" for="courierFax2">Fax (2)</label><input type="text" id="courierFax2" class="f-input"></div>
         </div>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">apartment</span> Empresas de remessa express</div>
+        <div class="courier-company">
+          <div class="courier-company-title">Courier 1</div>
+          <div class="form-grid cols-3">
+            <div class="field full">
+              <label class="field-label" for="courierEmpresa1">Empresa</label>
+              <input type="text" id="courierEmpresa1" class="f-input">
+            </div>
+            <div class="field"><label class="field-label" for="courierCnpj1">CNPJ</label><input type="text" id="courierCnpj1" class="f-input"></div>
+            <div class="field"><label class="field-label" for="courierTelefone1">Telefone</label><input type="text" id="courierTelefone1" class="f-input" inputmode="tel"></div>
+            <div class="field"><label class="field-label" for="courierFax1">Fax</label><input type="text" id="courierFax1" class="f-input" inputmode="tel"></div>
+          </div>
         </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">alternate_email</span><span>E-mails de rascunho</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
-        <div class="form-grid">
-          <div class="field"><label class="field-label" for="courierEmail">E-mail padrão</label><input type="text" id="courierEmail" class="f-input" placeholder="email@dominio.com; outro@dominio.com"></div>
-          <div class="field"><label class="field-label" for="courierEmailAmbiente">E-mail ambiente</label><input type="text" id="courierEmailAmbiente" class="f-input"></div>
-          <div class="field"><label class="field-label" for="courierEmailCongelado">E-mail congelado</label><input type="text" id="courierEmailCongelado" class="f-input"></div>
+        <div class="courier-company">
+          <div class="courier-company-title">Courier 2</div>
+          <div class="form-grid cols-3">
+            <div class="field full">
+              <label class="field-label" for="courierEmpresa2">Empresa</label>
+              <input type="text" id="courierEmpresa2" class="f-input">
+            </div>
+            <div class="field"><label class="field-label" for="courierCnpj2">CNPJ</label><input type="text" id="courierCnpj2" class="f-input"></div>
+            <div class="field"><label class="field-label" for="courierTelefone2">Telefone</label><input type="text" id="courierTelefone2" class="f-input" inputmode="tel"></div>
+            <div class="field"><label class="field-label" for="courierFax2">Fax</label><input type="text" id="courierFax2" class="f-input" inputmode="tel"></div>
+          </div>
         </div>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">alternate_email</span> E-mails do pedido de coleta</div>
+        <div class="form-grid cols-3">
+          <div class="field"><label class="field-label" for="courierEmail">Padrão</label><input type="text" id="courierEmail" class="f-input" placeholder="email@dominio.com; outro@dominio.com"></div>
+          <div class="field"><label class="field-label" for="courierEmailAmbiente">Ambiente</label><input type="text" id="courierEmailAmbiente" class="f-input"></div>
+          <div class="field"><label class="field-label" for="courierEmailCongelado">Congelado</label><input type="text" id="courierEmailCongelado" class="f-input"></div>
         </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">mark_email_read</span><span>Confirmação e cobrança</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
+        <div class="field-help courier-section-help">Separe os endereços por ponto e vírgula. Sem e-mail da temperatura, vale o padrão.</div>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Caixas especiais</div>
+        <div class="field-help courier-section-help courier-section-help-top">Caixas que a courier fornece para alguns projetos. A caixa é escolhida no cadastro do projeto e muda o pedido de coleta e os documentos do envio.</div>
+        <div id="courierCaixasList"></div>
+        <button type="button" class="btn-txt courier-caixa-add" onclick="adicionarCourierCaixa()"><span class="material-symbols-outlined" aria-hidden="true">add</span> Adicionar caixa</button>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span> Confirmação do agendamento</div>
         <div class="form-grid">
           <div class="field">
             <label class="field-label" for="courierMonitorConfirmacao">Monitorar confirmação</label>
-            <select id="courierMonitorConfirmacao" class="f-input">
+            <select id="courierMonitorConfirmacao" class="f-input f-select">
               <option value=""></option>
               <option value="Sim">Sim</option>
               <option value="Não">Não</option>
@@ -268,61 +271,62 @@
           </div>
           <div class="field">
             <label class="field-label" for="courierStatusConfirmacao">Status ao confirmar</label>
-            <select id="courierStatusConfirmacao" class="f-input"></select>
+            <select id="courierStatusConfirmacao" class="f-input f-select"></select>
           </div>
           <div class="field">
             <label class="field-label" for="courierExigeAnexoEnvio">Exigir anexo para confirmar o envio</label>
-            <select id="courierExigeAnexoEnvio" class="f-input">
+            <select id="courierExigeAnexoEnvio" class="f-input f-select" aria-describedby="courierExigeAnexoEnvioHelp">
               <option value="">Padrão automático</option>
               <option value="Sim">Sim</option>
               <option value="Não">Não</option>
             </select>
-            <div class="field-hint">O padrão automático é “Não” para DHL e “Sim” para as demais couriers.</div>
+            <div class="field-help" id="courierExigeAnexoEnvioHelp">O padrão automático é “Não” para DHL e “Sim” para as demais couriers.</div>
           </div>
-          <div class="field" style="grid-column:1/-1">
+          <div class="field full">
             <label class="field-label" for="courierTextoConfirmacao">Texto de confirmação</label>
             <textarea id="courierTextoConfirmacao" class="f-input" rows="3" placeholder="Confirmamos o agendamento da retirada conforme informações abaixo."></textarea>
           </div>
-          <div id="courierConfirmacaoDefaultInfo" class="field-hint" style="grid-column:1/-1;display:none;color:var(--primary);font-weight:600"></div>
-          <div class="field"><label class="field-label" for="courierLembreteModo">Cobrança de confirmação</label><select id="courierLembreteModo" class="f-input"><option value="">Desativada</option><option>Simulação</option><option>Automático</option></select></div>
+          <div id="courierConfirmacaoDefaultInfo" class="field-help courier-default-info full" style="display:none"></div>
+        </div>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">notifications_active</span> Cobrança de confirmação</div>
+        <div class="form-grid">
+          <div class="field"><label class="field-label" for="courierLembreteModo">Cobrança</label><select id="courierLembreteModo" class="f-input f-select"><option value="">Desativada</option><option>Simulação</option><option>Automático</option></select></div>
           <div class="field"><label class="field-label" for="courierLembreteLimite">Enviar no dia útil anterior às</label><input id="courierLembreteLimite" class="f-input" type="time" min="08:00" max="17:59"></div>
-          <div class="field" style="grid-column:1/-1"><label class="field-label" for="courierLembreteTexto">Texto da cobrança (opcional)</label><textarea id="courierLembreteTexto" class="f-input" rows="5" maxlength="4000" placeholder="Deixe vazio para usar o modelo padrão. Campos disponíveis: {data}, {transporte}, {referencia}, {awb}."></textarea></div>
-          <div class="courier-reminder-guidance" style="grid-column:1/-1">Uma cobrança por transporte, na conversa original, com o e-mail anterior completo e seus anexos. O horário informado é o único gatilho: a cobrança será enviada na próxima verificação a partir desse horário no dia útil anterior à coleta. Horário local: segunda a sexta, 08h–18h, exceto feriados operacionais do módulo Feriados (São Paulo). Sem horário D-1, o envio fica desativado. Apenas documentos gerados após esta atualização, sem alterações posteriores e com conversa identificada. Simulação não envia e-mails.</div>
-          <div class="courier-reminder-actions" style="grid-column:1/-1">
-            <button type="button" class="ag-tb-btn primary" onclick="configurarMonitorLembretesCourierFront(true)"><span class="material-symbols-outlined">notifications_active</span>Ativar monitor nesta conta</button>
-            <button type="button" class="ag-tb-btn" onclick="configurarMonitorLembretesCourierFront(false)"><span class="material-symbols-outlined">pause_circle</span>Pausar todas as cobranças</button>
+          <div class="field full"><label class="field-label" for="courierLembreteTexto">Texto da cobrança (opcional)</label><textarea id="courierLembreteTexto" class="f-input" rows="5" maxlength="4000" placeholder="Deixe vazio para usar o modelo padrão. Campos disponíveis: {data}, {transporte}, {referencia}, {awb}."></textarea></div>
+          <div class="field-help courier-reminder-guidance full">Uma cobrança por transporte, na conversa original, com o e-mail anterior completo e seus anexos. O horário informado é o único gatilho: a cobrança será enviada na próxima verificação a partir desse horário no dia útil anterior à coleta. Horário local: segunda a sexta, 08h–18h, exceto feriados operacionais do módulo Feriados (São Paulo). Sem horário D-1, o envio fica desativado. Apenas documentos gerados após esta atualização, sem alterações posteriores e com conversa identificada. Simulação não envia e-mails.</div>
+          <div class="courier-reminder-actions full">
+            <button type="button" class="btn-new" onclick="configurarMonitorLembretesCourierFront(true)"><span class="material-symbols-outlined" aria-hidden="true">notifications_active</span> Ativar monitor nesta conta</button>
+            <button type="button" class="btn-txt" onclick="configurarMonitorLembretesCourierFront(false)"><span class="material-symbols-outlined" aria-hidden="true">pause_circle</span> Pausar todas as cobranças</button>
             <span id="courierLembreteMonitorStatus" role="status"></span>
           </div>
         </div>
-        </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">ac_unit</span><span>Regras operacionais de gelo</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
-        <div class="field-hint" style="margin-bottom:14px">Campos opcionais usados para orientar o planejamento de coletas.</div>
-        <div class="form-grid">
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">ac_unit</span> Regras operacionais de gelo</div>
+        <div class="form-grid cols-3">
           <div class="field">
             <label class="field-label" for="courierForneceGeloColeta">Fornece gelo para coleta</label>
-            <select id="courierForneceGeloColeta" class="f-input"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
+            <select id="courierForneceGeloColeta" class="f-input f-select"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
           </div>
           <div class="field">
             <label class="field-label" for="courierRestricaoSegunda">Restrição às segundas-feiras</label>
-            <select id="courierRestricaoSegunda" class="f-input"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
+            <select id="courierRestricaoSegunda" class="f-input f-select"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
           </div>
           <div class="field">
             <label class="field-label" for="courierRestricaoAposFeriado">Restrição após feriado</label>
-            <select id="courierRestricaoAposFeriado" class="f-input"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
+            <select id="courierRestricaoAposFeriado" class="f-input f-select"><option value=""></option><option value="Sim">Sim</option><option value="Não">Não</option></select>
           </div>
-          <div class="field" style="grid-column:1/-1">
+          <div class="field full">
             <label class="field-label" for="courierObservacaoOperacional">Observação operacional</label>
             <textarea id="courierObservacaoOperacional" class="f-input" rows="3" placeholder="Ex: confirmar disponibilidade de gelo com antecedência."></textarea>
           </div>
         </div>
-        </div>
-      </details>
-      <details class="courier-form-panel">
-        <summary><span class="material-symbols-outlined">description</span><span>Declaração de transporte</span><span class="material-symbols-outlined courier-panel-chevron">expand_more</span></summary>
-        <div class="courier-form-panel-content">
+        <div class="field-help courier-section-help">Campos opcionais usados para orientar o planejamento de coletas.</div>
+      </div>
+      <div class="form-section">
+        <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">description</span> Declaração de transporte</div>
         <div class="field">
           <label class="field-label" id="courierConteudoLabel" for="courierConteudoEditor">Conteúdo da Declaração de Transporte</label>
           <div class="rich-toolbar" aria-label="Formatação do texto">
@@ -333,12 +337,11 @@
           <div id="courierConteudoEditor" class="f-input rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="courierConteudoLabel" data-placeholder="Digite o texto da declaração" oninput="document.getElementById('courierConteudo').value = courierEditorHtml()" onpaste="courierEditorPastePlain(event)"></div>
           <input type="hidden" id="courierConteudo">
         </div>
-        </div>
-      </details>
+      </div>
       <div class="status-msg" id="statusCourier" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div class="courier-modal-actions">
+      <div class="courier-modal-actions extra-modal-actions">
         <button type="button" class="btn-txt" onclick="fecharOverlay('modalCourier')">Cancelar</button>
-        <button class="btn-save" id="btnSalvarCourier" onclick="salvarCourierApp()"><span class="material-symbols-outlined">save</span> Salvar cadastro</button>
+        <button class="btn-save" id="btnSalvarCourier" onclick="salvarCourierApp()"><span class="material-symbols-outlined">save</span> SALVAR CADASTRO</button>
       </div>
     </div>
   </div>

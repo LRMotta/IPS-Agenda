@@ -1,12 +1,22 @@
 'use strict';
 /* global window */
 
-const { readProjectFile } = require('./load-app-script');
+const { readProjectFile, runFile } = require('./load-app-script');
 
 const participants = [
   { id: 'CAD-A', nome: 'Pessoa A', projeto: 'Estudo A', idParticipante: '123', investigador: 'Investigador A' },
   { id: 'CAD-B', nome: 'Pessoa B', projeto: 'Estudo B', idParticipante: '456', investigador: 'Investigador B' }
 ];
+
+// Catálogo como getTransporteReferencias devolve sem caixas cadastradas: as caixas de antes da Marken e da OCASA.
+function caixasEspeciaisPadrao() {
+  const s = runFile('TransporteCodexConfig.gs', { Logger: { log() {} } });
+  const out = {};
+  for (const courier of ['MARKEN', 'OCASA', 'DHL']) {
+    out[courier] = s.transporteCaixasEfetivas_(courier, '').map((caixa) => ({ ...caixa, campoCaixa: s.transporteCaixaCampoTexto_(caixa), resumo: s.transporteCaixaResumo_(caixa, courier) }));
+  }
+  return JSON.parse(JSON.stringify(out));
+}
 
 async function transportBrowserFixture(page, options = {}) {
   const errors = [];
@@ -39,7 +49,7 @@ async function transportBrowserFixture(page, options = {}) {
   </script>`;
   html = html.replace('<body>', '<body>' + mock);
   await page.setContent(html);
-  await page.evaluate(({ participants, partialParticipants, fromAgenda }) => {
+  await page.evaluate(({ participants, partialParticipants, fromAgenda, caixasEspeciais }) => {
     const bootstrap = window.calls.find(call => call.method === 'getTransporteBootstrap');
     const referencias = window.calls.find(call => call.method === 'getTransporteReferencias');
     bootstrap.success({
@@ -50,8 +60,9 @@ async function transportBrowserFixture(page, options = {}) {
     });
     referencias.success({ participantes: fromAgenda ? [] : participants, participantesLoaded: !partialParticipants && !fromAgenda, temperaturas: ['AMBIENTE', 'CONGELADO'],
         couriers: ['MARKEN', 'DHL', 'OCASA'], destinos: [{ nome: 'Lab A' }], janelasEnvio: ['08:00 - 12:00'], agendadores: ['Equipe'],
-        projetos: [{ nomeAbreviado: 'Estudo A' }, { nomeAbreviado: 'Estudo B' }] });
-  }, { participants: options.participants || participants, partialParticipants: !!options.partialParticipants, fromAgenda: !!options.fromAgenda });
+        projetos: [{ nomeAbreviado: 'Estudo A' }, { nomeAbreviado: 'Estudo B' }], caixasEspeciais });
+  }, { participants: options.participants || participants, partialParticipants: !!options.partialParticipants, fromAgenda: !!options.fromAgenda,
+    caixasEspeciais: options.caixasEspeciais || caixasEspeciaisPadrao() });
   return errors;
 }
 

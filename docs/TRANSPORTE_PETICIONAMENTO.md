@@ -16,10 +16,15 @@ Vale para OCASA com laboratório fora do Brasil e para PINEX (fase de documentos
 3. Um autorizado salva a GRU e o extrato na pasta do envio, no servidor (o app não acessa o servidor), e marca
    **GRU e extrato prontos** em Acompanhar. O status volta a "Docs gerados" e a tarefa vira
    "Anexar a GRU e o extrato e enviar à courier".
-4. Logo depois, sai um e-mail `[GRU PRONTA]` para quem concluiu o passo ANVISA (`peticionamentoEnviadoPor`). Ele traz
-   os dados do envio, com o participante só por iniciais, e explica como continuar: Transp. Amostras, Para fazer, Continuar.
-   Não sai se a mesma pessoa preparou e marcou. Se o e-mail falhar, a marcação vale do mesmo jeito e a tela avisa
-   quem marcou que precisa avisar a pessoa de outro jeito. A marcação só acontece uma vez, então o aviso não se repete.
+4. Logo depois, sai um aviso no espaço do Google Chat, pelo webhook da propriedade do script
+   `TRANSPORTE_GRU_CHAT_WEBHOOK_URL` (só URL `https://chat.googleapis.com/v1/spaces/...`; é segredo, não vai para a
+   planilha). O aviso traz data do envio, protocolo, participante só por iniciais, courier, AWB, quem marcou e quem
+   preparou, e como continuar: Transp. Amostras, Para fazer, Continuar. Sai sempre, mesmo quando a mesma pessoa preparou
+   e marcou, e sem menção. Sem a propriedade, ou se o Chat falhar, sai como reserva o e-mail `[GRU PRONTA]` para quem
+   concluiu o passo ANVISA (`peticionamentoEnviadoPor`); esse e-mail não sai se a mesma pessoa preparou e marcou.
+   Se nada sair, a marcação vale do mesmo jeito e a tela avisa quem marcou que precisa avisar a pessoa de outro jeito.
+   A marcação só acontece uma vez, então o aviso não se repete. Para trocar o espaço ou revogar a URL, crie outro
+   webhook e troque o valor da propriedade.
 
 ## Autorização
 

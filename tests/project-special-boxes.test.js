@@ -9,7 +9,7 @@ function setup() {
   const projects = new FakeSheet('Projetos', [['ID', 'Nome'], ['P1', 'Projeto']]);
   const labs = new FakeSheet('LabCentral', [['ID', 'Nome'], ['L1', 'Lab Um'], ['L2', 'Lab Dois']]);
   const ss = new FakeSpreadsheet({ Projetos: projects, LabCentral: labs });
-  const server = runFiles(['CadastroRules.gs', 'WebApp.gs'], { SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} } });
+  const server = runFiles(['CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs'], { SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} } });
   server.codexAssertCanWrite_ = () => {};
   server.codexWithDocumentLock_ = (_name, callback) => callback();
   server.clearTransporteOptionsCache_ = () => {};
@@ -22,7 +22,7 @@ test('salvar projeto rejeita regras inválidas antes de gravar dados ou criar ca
   const { server, projects } = setup();
   const before = JSON.stringify(projects.rows);
   const payload = { id: 'P1', nomeAbreviado: 'Projeto', fase: 'III', status: 'Ativo', especialidade: 'Oncologia', investigador: 'IP', caixasTransporteJson: JSON.stringify([{ courierId: 'M1', laboratorioId: 'L1', temperatura: 'Congelado', tipoCaixa: 'BIOSYSTEM' }]) };
-  assert.throws(() => server.salvarDadosProjeto(payload), /Sepio .*para Ocasa/);
+  assert.throws(() => server.salvarDadosProjeto(payload), /BioSystem não está cadastrada para essa temperatura/);
   assert.equal(JSON.stringify(projects.rows), before);
   payload.caixasTransporteJson = JSON.stringify([{ courierId: 'M1', laboratorioId: 'L1', temperatura: 'Ambiente', tipoCaixa: 'BIOSYSTEM' }]);
   server.salvarDadosProjeto(payload);
@@ -56,7 +56,7 @@ test('regras de caixas usam IDs, limitam courier/temperatura e rejeitam conflito
   const extreme = { ...bio, tipoCaixa: 'extreme_ambient' };
   assert.equal(JSON.parse(server.normalizarProjetoCaixasTransporte_([extreme]))[0].tipoCaixa, 'EXTREME_AMBIENT');
   for (const change of [{ temperatura: 'Refrigerado' }, { temperatura: 'Congelado' }, { courierId: 'O1' }]) {
-    assert.throws(() => server.normalizarProjetoCaixasTransporte_([{ ...extreme, ...change }]), /Extreme Ambient \(Ambiente\)/);
+    assert.throws(() => server.normalizarProjetoCaixasTransporte_([{ ...extreme, ...change }]), /Extreme Ambient não está cadastrada|caixa cadastrada na courier Ocasa/);
   }
   assert.throws(() => server.normalizarProjetoCaixasTransporte_([bio, extreme]), /Já existe/);
   assert.throws(() => server.normalizarProjetoCaixasTransporte_('{'), /inválidas/);

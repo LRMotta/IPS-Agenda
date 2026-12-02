@@ -3387,6 +3387,7 @@ function transporteReferencias_() {
   options.feriadosCredoCube = transporteMeasurePerformance_('getTransporteBootstrap', 'caixas_feriados', { rowCount: 0 }, function() {
     return transporteCaixasFeriados_(options.caixasTransporteRegras);
   });
+  options.caixasEspeciais = transporteCaixasCatalogo_();
   return options;
 }
 
@@ -5687,7 +5688,7 @@ function verificarEAtualizarG33Declaracao_(ss, payload) {
       valor = (courier === 'PINEX' || courier === 'PINEX (Agendamento)')
         ? transporteConfigNumber_('Gelo PINEX (kg)', 2) : transporteConfigNumber_('Gelo padrão (kg)', 4);
     }
-    if (transporteCaixaCredoCube_(payload || transporteCaixaDoModelo_(ss))) valor = '---';
+    if (transporteCaixaSemGeloSeco_(payload || transporteCaixaDoModelo_(ss))) valor = '---';
     declaracao.getRange('G33').setValue(valor);
   } catch (error) {
     transporteRegistrarAviso_('verificarEAtualizarG33Declaracao_');
@@ -5710,8 +5711,7 @@ function atualizarMarkenVolumes_(ss, payload) {
     if (temperatura === 'AMBIENTE') peso = transporteConfigNumber_('Peso MARKEN ambiente (kg)', 1) + ' Kg';
     else if (temperatura === 'CONGELADO' || temperatura === 'REFRIGERADO') peso = transporteConfigNumber_('Peso MARKEN refrigerado/congelado (kg)', 5) + ' Kg';
     else if (temperatura === 'AMBIENTE + CONGELADO' || temperatura === 'AMBIENTE + REFRIGERADO') peso = transporteConfigNumber_('Peso MARKEN misto (kg)', 6) + ' Kg';
-    if (temperatura === 'AMBIENTE' && (transporteCaixaBioSystem_(payload) || transporteCaixaExtremeAmbient_(payload))) peso = '2 Kg';
-    if (transporteCaixaCredoCube_(payload)) peso = '5 Kg';
+    peso = transporteCaixaPesoInvoice_(payload) || peso;
     invoice.getRange('O12').setValue(volumes);
     invoice.getRange('T39').setValue(volumes);
     invoice.getRange('T41').setValue(peso);
@@ -6237,20 +6237,24 @@ function criarRascunhoEmail_(options) {
       : projeto + ' - ' + awb + ' - ' + transporteCodexFormatDateTitle_(dataEnvio) + ' - ' + laboratorio + ' - AGENDAMENTO DE COLETA';
     var destinatarios = [];
     var html = '';
+    var caixaPayload = null;
     if (courier === 'PINEX (Agendamento)') {
       destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
       html = '<p>Prezados,</p><p>' + saudacao + ',</p><p>Seguem anexos os dados para agendamento de coleta (CNPJ : ' + transporteCodexEmailEsc_(transporteCnpjTexto_()) + ').</p>';
     } else if (courier === 'OCASA') {
-      destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
-      html = transporteCodexEmailHtml_(ss, 'emailOcasa', 'OCASA', saudacao, undefined, transporteCaixaInstrucaoOcasa_(transporteCaixaDoModelo_(ss)));
+      caixaPayload = transporteCaixaDoModelo_(ss);
+      destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
+      html = transporteCodexEmailHtml_(ss, 'emailOcasa', 'OCASA', saudacao, undefined, transporteCaixaInstrucaoEmail_(caixaPayload));
     } else if (courier === 'MARKEN') {
-      var caixaPayload = transporteCaixaDoModelo_(ss);
-      destinatarios = transporteCaixaCredoCube_(caixaPayload) ? ['protocolos.credo@marken.com']
-        : (transporteCaixaBioSystem_(caixaPayload) ? ['operacoes.cs@marken.com'] : transporteCourierEmailRecipients_(courier, temperatura));
-      html = transporteCodexEmailHtml_(ss, 'emailMarken', 'MARKEN', saudacao, temperaturaConfirmada, transporteCaixaRespostaEspecial_(caixaPayload));
+      caixaPayload = transporteCaixaDoModelo_(ss);
+      destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
+      html = transporteCodexEmailHtml_(ss, 'emailMarken', 'MARKEN', saudacao, temperaturaConfirmada, transporteCaixaRespostaEspecial_(caixaPayload),
+        transporteCaixaInstrucaoEmail_(caixaPayload));
     } else if (transporteIsDhl_(courier)) {
-      destinatarios = transporteCourierEmailRecipients_(courier, temperatura);
-      html = transporteCodexEmailDhlHtml_(projeto, dataColeta, janelaEnvio, dataEnvio, investigador, laboratorio, awb, temperatura, transporteReadSolicitarCaixa_(ss, courier, temperatura), saudacao);
+      caixaPayload = transporteCaixaDoModelo_(ss);
+      destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
+      html = transporteCodexEmailDhlHtml_(projeto, dataColeta, janelaEnvio, dataEnvio, investigador, laboratorio, awb, temperatura,
+        transporteCaixaRespostaEspecial_(caixaPayload) || transporteReadSolicitarCaixa_(ss, courier, temperatura), saudacao, transporteCaixaInstrucaoEmail_(caixaPayload));
     } else if (courier === 'PINEX') {
       return {
         ok: true,
@@ -6695,7 +6699,8 @@ function transporteValidarTemperaturaGeracao_(esperada, atual) {
   return temperatura;
 }
 
-function transporteCodexEmailHtml_(ss, sheetKey, tipo, saudacao, temperaturaGeracao, caixaEmail) {
+// caixaEmail: na OCASA, a instrucao especial da caixa; na MARKEN, o valor do campo de caixa (instrucaoEmail e a instrucao).
+function transporteCodexEmailHtml_(ss, sheetKey, tipo, saudacao, temperaturaGeracao, caixaEmail, instrucaoEmail) {
   var sheet = transporteCodexGetSheet_(ss, sheetKey, false);
   if (!sheet) {
     if (tipo === 'MARKEN') throw transporteErroTemperatura_('Modelo do e-mail MARKEN não encontrado. O rascunho não foi criado.');
@@ -6756,17 +6761,19 @@ function transporteCodexEmailHtml_(ss, sheetKey, tipo, saudacao, temperaturaGera
     });
     html += '</tr>';
   });
-  // OCASA com caixa especial: linha "Instrucoes especiais" do Welcome Pack, em vermelho, depois do modelo.
-  if (tipo === 'OCASA' && caixaEmail) {
-    var instrucaoStyle = 'border:1px solid #000;padding:3px;background:#ffffff;color:#ff0000;font-weight:bold;text-align:left;line-height:1.45';
-    html += '<tr><td style="' + instrucaoStyle + '">Instruções especiais:</td><td style="' + instrucaoStyle + '">' +
-      transporteCodexEmailEsc_(caixaEmail) + '</td></tr>';
-  }
+  // Caixa especial com instrucao: linha "Instrucoes especiais" (Welcome Pack da OCASA), em vermelho, depois do modelo.
+  html += transporteCodexEmailInstrucaoHtml_(tipo === 'OCASA' ? caixaEmail : instrucaoEmail);
   return html + '</table><p style="margin:22px 0 22px 0;line-height:1.75;">Os documentos necess\u00e1rios para o agendamento est\u00e3o anexados a este e-mail.</p>';
 }
 
 // A referencia interna (AGD-...) vai apenas no rodape "Ref. IPS", nao na tabela.
-function transporteCodexEmailDhlHtml_(projeto, dataColeta, janelaEnvio, dataEnvio, investigador, laboratorio, awb, temperatura, solicitarCaixa, saudacao) {
+function transporteCodexEmailInstrucaoHtml_(instrucao) {
+  if (!instrucao) return '';
+  var estilo = 'border:1px solid #000;padding:3px;background:#ffffff;color:#ff0000;font-weight:bold;text-align:left;line-height:1.45';
+  return '<tr><td style="' + estilo + '">Instruções especiais:</td><td style="' + estilo + '">' + transporteCodexEmailEsc_(instrucao) + '</td></tr>';
+}
+
+function transporteCodexEmailDhlHtml_(projeto, dataColeta, janelaEnvio, dataEnvio, investigador, laboratorio, awb, temperatura, solicitarCaixa, saudacao, instrucaoEmail) {
   var rows = [
     ['Projeto', projeto || '-'],
     ['Janela de Envio', janelaEnvio || '-'],
@@ -6781,7 +6788,7 @@ function transporteCodexEmailDhlHtml_(projeto, dataColeta, janelaEnvio, dataEnvi
   rows.forEach(function(row) {
     html += '<tr><td style="border:1px solid #000;padding:3px;font-weight:bold;line-height:1.45;">' + transporteCodexEmailEsc_(row[0]) + '</td><td style="border:1px solid #000;padding:3px;line-height:1.45;">' + transporteCodexEmailEsc_(row[1]) + '</td></tr>';
   });
-  return html + '</table>';
+  return html + transporteCodexEmailInstrucaoHtml_(instrucaoEmail) + '</table>';
 }
 
 function transportePdfOcultarMetadadosInternos_(ss) {
@@ -7470,7 +7477,7 @@ function transporteCaixaNoteRead_(note) {
   if (!match) return null;
   var snapshot;
   try { snapshot = JSON.parse(match[1]); } catch { throw new Error('Registro da caixa de transporte inválido. Revise o transporte antes de gerar documentos.'); }
-  if (!snapshot || snapshot.versao !== 1 || !Array.isArray(snapshot.contexto) || ['','BIOSYSTEM','SEPIO','CREDO_CUBE','EXTREME_AMBIENT'].indexOf(snapshot.tipoCaixa) < 0) {
+  if (!snapshot || snapshot.versao !== 1 || !Array.isArray(snapshot.contexto) || !/^[A-Z0-9_]{0,40}$/.test(String(snapshot.tipoCaixa))) {
     throw new Error('Registro da caixa de transporte inválido. Revise o transporte antes de gerar documentos.');
   }
   return snapshot;
@@ -7559,13 +7566,16 @@ function transporteCaixasRegras_(chaveProjeto) {
       if (courier.length !== 1 || lab.length !== 1) { invalidRule(); return; }
       var tipo = String(rule.tipoCaixa || '').toUpperCase();
       var nomeCourier = transporteNormalizeCourierFromCodex_(courier[0].nome);
-      var caixaAmbiente = rule.temperatura === 'AMBIENTE' && ((['BIOSYSTEM', 'EXTREME_AMBIENT'].indexOf(tipo) >= 0 && nomeCourier === 'MARKEN') || (tipo === 'SEPIO' && nomeCourier === 'OCASA'));
-      var caixaCredoCube = tipo === 'CREDO_CUBE' && nomeCourier === 'MARKEN' && TRANSPORTE_CAIXA_CREDO_CUBE_TEMPERATURAS_.indexOf(rule.temperatura) >= 0;
-      if (!caixaAmbiente && !caixaCredoCube) { invalidRule(); return; }
+      // A caixa precisa existir no cadastro da courier e aceitar a temperatura da regra.
+      var caixa = transporteCaixasEfetivas_(courier[0].nome, courier[0].caixasEspeciais).filter(function(item) {
+        return item.codigo === tipo && item.temperaturas.indexOf(rule.temperatura) >= 0;
+      })[0];
+      if (!caixa) { invalidRule(); return; }
       result.push({ projetoId: String(row[0]), nomeAbreviado: String(row[1] || ''), codigo: String(row[2] || ''),
         courierId: String(rule.courierId), courier: nomeCourier, temperatura: rule.temperatura,
         laboratorioId: String(rule.laboratorioId), destino: lab[0].nomeAbreviado || lab[0].nome || lab[0].nomeCompleto || '',
-        tipoCaixa: tipo });
+        tipoCaixa: tipo, nome: caixa.nome, prazoDiasUteis: caixa.prazoDiasUteis, campoCaixa: transporteCaixaCampoTexto_(caixa),
+        resumo: transporteCaixaResumo_(caixa, nomeCourier) });
     });
   });
   return result;
@@ -7592,7 +7602,6 @@ function transporteCaixaRegraPara_(regras, item) {
 
 // Pendencias citam a caixa especial pela regra do projeto; sem regra unica, nada e inferido.
 function transporteCaixasAnotarPendencias_(pendencias) {
-  var rotulos = TRANSPORTE_CAIXA_ROTULOS_;
   var itens = ['courierNaoAgendada', 'courierNaoConfirmada', 'awbEnviadaNaoEntregue', 'transporteBackupNaoAgendado', 'documentacaoTransporteSemEnvio']
     .reduce(function(lista, chave) { return lista.concat(pendencias[chave] || []); }, []);
   if (!itens.length) return;
@@ -7601,7 +7610,7 @@ function transporteCaixasAnotarPendencias_(pendencias) {
     if (!regras.length) return;
     itens.forEach(function(item) {
       var regra = transporteCaixaRegraPara_(regras, item);
-      if (regra) item.caixa = rotulos[regra.tipoCaixa] || '';
+      if (regra) item.caixa = regra.nome || '';
     });
   } catch (error) {
     // A informacao e auxiliar: falha ao ler regras nao derruba as Pendencias.
@@ -7665,8 +7674,8 @@ function transporteCaixaAuditarReavaliacao_(registro) {
   var caixa = registro.caixaTransporte || {};
   codexWriteAuditChanges_('Agenda', 'reavaliarCaixaTransporte', idAgenda, [{
     field: (slot === 'backup2' ? 'Backup II' : 'Transporte ' + slot) + ' - Caixa especial',
-    oldValue: TRANSPORTE_CAIXA_ROTULOS_[caixa.tipoCaixaAnterior] || 'Caixa normal',
-    newValue: TRANSPORTE_CAIXA_ROTULOS_[caixa.tipoCaixa] || 'Caixa normal'
+    oldValue: transporteCaixaRotulo_(registro.courier, caixa.tipoCaixaAnterior) || 'Caixa normal',
+    newValue: transporteCaixaRotulo_(registro.courier, caixa.tipoCaixa) || 'Caixa normal'
   }], 'Caixa reavaliada pela regra atual do projeto na tela de Transporte');
 }
 
@@ -7679,34 +7688,183 @@ function transporteCaixaPersistirAgenda_(payload) {
   if (before !== after) range.setNote(after);
 }
 
+// Caixas especiais: cadastradas em cada courier (coluna "Caixas especiais (JSON)" do Courier). Sem cadastro, valem as
+// caixas que existiam no codigo, com os mesmos codigos, para que projetos e envios ja registrados continuem valendo.
+// O snapshot do envio guarda so o codigo; os efeitos (e-mail, Invoice, gelo, prazo) vem do cadastro atual da courier.
+var TRANSPORTE_CAIXAS_TEMPERATURAS_ = ['AMBIENTE', 'REFRIGERADO', 'CONGELADO'];
+var TRANSPORTE_CAIXAS_PADRAO_ = {
+  MARKEN: [
+    { codigo: 'BIOSYSTEM', nome: 'BioSystem', temperaturas: ['AMBIENTE'], prazoDiasUteis: 0, campoCaixa: 'Sim, BioSystem',
+      instrucaoEmail: '', destinatarios: 'operacoes.cs@marken.com', semCopia: '', pesoInvoiceKg: 2, semGeloSeco: false },
+    { codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], prazoDiasUteis: 3, campoCaixa: 'Sim, Extreme Ambient',
+      instrucaoEmail: '', destinatarios: '', semCopia: '', pesoInvoiceKg: 2, semGeloSeco: false },
+    { codigo: 'CREDO_CUBE', nome: 'Crēdo Cube', temperaturas: ['AMBIENTE', 'REFRIGERADO', 'CONGELADO'], prazoDiasUteis: 2,
+      campoCaixa: 'Sim, Crēdo Cube', instrucaoEmail: '', destinatarios: 'protocolos.credo@marken.com', semCopia: 'expobrasil@marken.com',
+      pesoInvoiceKg: 5, semGeloSeco: true }
+  ],
+  OCASA: [
+    { codigo: 'SEPIO', nome: 'Sepio', temperaturas: ['AMBIENTE'], prazoDiasUteis: 0, campoCaixa: '', instrucaoEmail: 'CAIXA SEPIO',
+      destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false }
+  ]
+};
+// Rotulos de caixas que ja nao estejam no cadastro (historico e auditoria).
 var TRANSPORTE_CAIXA_ROTULOS_ = { BIOSYSTEM: 'BioSystem', SEPIO: 'Sepio', CREDO_CUBE: 'Crēdo Cube', EXTREME_AMBIENT: 'Extreme Ambient' };
-var TRANSPORTE_CAIXA_BIOSYSTEM_RESPOSTA_ = 'Sim, BioSystem';
-var TRANSPORTE_CAIXA_EXTREME_AMBIENT_RESPOSTA_ = 'Sim, Extreme Ambient';
-var TRANSPORTE_CAIXA_CREDO_CUBE_RESPOSTA_ = 'Sim, Crēdo Cube';
-var TRANSPORTE_CAIXA_CREDO_CUBE_TEMPERATURAS_ = ['AMBIENTE', 'REFRIGERADO', 'CONGELADO'];
 
-function transporteCaixaCredoCube_(payload) {
-  return !!(payload && payload.caixaTransporte && payload.caixaTransporte.tipoCaixa === 'CREDO_CUBE' &&
-    transporteNormalizeCourierFromCodex_(payload.courier) === 'MARKEN' &&
-    TRANSPORTE_CAIXA_CREDO_CUBE_TEMPERATURAS_.indexOf(transporteNormalizeTemperaturaFromCodex_(payload.temperatura)) >= 0);
+function transporteCaixaCodigoDoNome_(nome) {
+  return String(nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
 }
 
-// Credo Cube vai so para protocolos.credo: expobrasil sai da copia, a equipe permanece.
+function transporteCaixaEmails_(value) {
+  return String(value || '').split(/[;,\s]+/).map(function(email) { return email.trim(); }).filter(Boolean);
+}
+
+/**
+ * Lista de caixas de uma courier, normalizada. estrito (salvar): lanca erro em dado invalido; sem estrito (leitura),
+ * ignora a caixa invalida. Os codigos ja existentes sao mantidos; caixa nova recebe codigo a partir do nome.
+ */
+function transporteCaixasNormalizar_(lista, estrito) {
+  function falha(mensagem) { if (estrito) throw new Error(mensagem); return null; }
+  if (!Array.isArray(lista)) return falha('As caixas especiais da courier são inválidas.') || [];
+  if (lista.length > 30) return falha('Cadastre no máximo 30 caixas especiais por courier.') || [];
+  var codigos = Object.create(null), nomes = Object.create(null);
+  var informados = lista.map(function(item) { return item && typeof item === 'object' ? String(item.codigo || '').trim().toUpperCase() : ''; });
+  var emailValido = /^[^\s@;,<>"']+@[^\s@;,<>"']+\.[^\s@;,<>"']+$/;
+  var out = [];
+  lista.forEach(function(item, posicao) {
+    item = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
+    var nome = String(item.nome || '').replace(/\s+/g, ' ').trim();
+    if (!nome || nome.length > 60) { falha('Informe o nome de cada caixa especial (até 60 caracteres).'); return; }
+    var chaveNome = transporteNorm_(nome);
+    if (nomes[chaveNome]) { falha('Há duas caixas especiais chamadas ' + nome + '.'); return; }
+    var codigo = informados[posicao];
+    if (codigo && !/^[A-Z0-9_]{1,40}$/.test(codigo)) { falha('Código inválido na caixa ' + nome + '.'); return; }
+    if (!codigo) {
+      var base = transporteCaixaCodigoDoNome_(nome) || 'CAIXA';
+      codigo = base;
+      for (var n = 2; codigos[codigo] || informados.indexOf(codigo) >= 0; n++) codigo = base.slice(0, 36) + '_' + n;
+    }
+    if (codigos[codigo]) { falha('Há duas caixas especiais com o código ' + codigo + '.'); return; }
+    var temperaturas = TRANSPORTE_CAIXAS_TEMPERATURAS_.filter(function(t) { return (Array.isArray(item.temperaturas) ? item.temperaturas : []).indexOf(t) >= 0; });
+    if (!temperaturas.length) { falha('Marque ao menos uma temperatura na caixa ' + nome + '.'); return; }
+    var prazo = item.prazoDiasUteis === '' || item.prazoDiasUteis === undefined || item.prazoDiasUteis === null ? 0 : Number(item.prazoDiasUteis);
+    if (!(prazo >= 0 && prazo <= 30 && Math.floor(prazo) === prazo)) { falha('A antecedência da caixa ' + nome + ' deve ser de 0 a 30 dias úteis.'); return; }
+    var peso = String(item.pesoInvoiceKg === undefined || item.pesoInvoiceKg === null ? '' : item.pesoInvoiceKg).trim().replace(',', '.');
+    if (peso !== '' && !(Number(peso) > 0 && Number(peso) <= 100)) { falha('O peso da Invoice na caixa ' + nome + ' deve ser maior que 0 e até 100 kg.'); return; }
+    var destinatarios = transporteCaixaEmails_(item.destinatarios), semCopia = transporteCaixaEmails_(item.semCopia);
+    if (destinatarios.concat(semCopia).some(function(email) { return !emailValido.test(email); })) { falha('Revise os e-mails da caixa ' + nome + '.'); return; }
+    var campoCaixa = String(item.campoCaixa || '').trim(), instrucaoEmail = String(item.instrucaoEmail || '').trim();
+    if (campoCaixa.length > 100 || instrucaoEmail.length > 200) { falha('Textos longos demais na caixa ' + nome + '.'); return; }
+    codigos[codigo] = true;
+    nomes[chaveNome] = true;
+    out.push({ codigo: codigo, nome: nome, temperaturas: temperaturas, prazoDiasUteis: prazo, campoCaixa: campoCaixa,
+      instrucaoEmail: instrucaoEmail, destinatarios: destinatarios.join('; '), semCopia: semCopia.join('; '),
+      pesoInvoiceKg: peso === '' ? '' : Number(peso), semGeloSeco: item.semGeloSeco === true });
+  });
+  return out;
+}
+
+// Caixas efetivas de uma courier: as cadastradas (JSON da coluna ou lista ja lida) ou, sem cadastro, as de antes.
+function transporteCaixasEfetivas_(nomeCourier, cadastradas) {
+  if (Array.isArray(cadastradas)) return cadastradas;
+  var raw = String(cadastradas || '').trim();
+  if (raw) {
+    try { return transporteCaixasNormalizar_(JSON.parse(raw), false); } catch (error) {
+      Logger.log('Caixas especiais da courier ilegiveis: ' + error.message);
+      return [];
+    }
+  }
+  return (TRANSPORTE_CAIXAS_PADRAO_[transporteNormalizeCourierFromCodex_(nomeCourier)] || []).map(function(caixa) {
+    return JSON.parse(JSON.stringify(caixa));
+  });
+}
+
+function transporteCaixasDaCourier_(courier) {
+  var cfg = transporteCourierConfig_(courier);
+  return transporteCaixasEfetivas_(cfg.nome || courier, cfg.caixasEspeciais);
+}
+
+// Caixas de cada courier (chave: nome normalizado), com o texto do campo e o resumo, para a tela de Transporte.
+function transporteCaixasCatalogo_() {
+  var out = {};
+  (typeof getAgendaCourierRows_ === 'function' ? getAgendaCourierRows_() : []).forEach(function(row) {
+    var courier = transporteNormalizeCourierFromCodex_(row.nome);
+    out[courier] = transporteCaixasEfetivas_(row.nome, row.caixasEspeciais).map(function(caixa) {
+      return Object.assign({}, caixa, { campoCaixa: transporteCaixaCampoTexto_(caixa), resumo: transporteCaixaResumo_(caixa, courier) });
+    });
+  });
+  return out;
+}
+
+function transporteCaixaRotulo_(courier, codigo) {
+  if (!codigo) return '';
+  var caixa = transporteCaixasDaCourier_(courier).filter(function(item) { return item.codigo === codigo; })[0];
+  return caixa ? caixa.nome : (TRANSPORTE_CAIXA_ROTULOS_[codigo] || codigo);
+}
+
+// Caixa confirmada no envio, com os efeitos do cadastro atual; null sem caixa ou fora das temperaturas da caixa.
+function transporteCaixaDef_(payload) {
+  var codigo = payload && payload.caixaTransporte && payload.caixaTransporte.tipoCaixa;
+  if (!codigo) return null;
+  var temperatura = transporteNormalizeTemperaturaFromCodex_(payload.temperatura);
+  var caixa = transporteCaixasDaCourier_(payload.courier).filter(function(item) { return item.codigo === codigo; })[0];
+  return caixa && caixa.temperaturas.indexOf(temperatura) >= 0 ? caixa : null;
+}
+
+// Texto do campo de caixa do e-mail (Marken: "Fornecer caixa"; DHL: "Solicitar Caixa de Transporte").
+function transporteCaixaCampoTexto_(caixa) {
+  return caixa ? (caixa.campoCaixa || 'Sim, ' + caixa.nome) : '';
+}
+
+// Resumo dos efeitos para as telas de transporte; o cadastro do projeto monta o mesmo texto no cliente.
+function transporteCaixaResumo_(caixa, courier) {
+  if (!caixa) return '';
+  var nome = transporteNormalizeCourierFromCodex_(courier);
+  var partes = ['E-mail: ' + (caixa.destinatarios || 'destinatários padrão da courier')];
+  if (caixa.semCopia) partes.push('sem cópia para ' + caixa.semCopia);
+  if (nome === 'MARKEN' || nome === 'DHL') partes.push((nome === 'MARKEN' ? 'Fornecer caixa: ' : 'Solicitar caixa: ') + transporteCaixaCampoTexto_(caixa));
+  if (caixa.instrucaoEmail) partes.push('Instruções especiais: ' + caixa.instrucaoEmail);
+  if (nome === 'MARKEN' && caixa.pesoInvoiceKg) partes.push('Invoice: ' + String(caixa.pesoInvoiceKg).replace('.', ',') + ' kg');
+  if (nome === 'MARKEN' && caixa.semGeloSeco) partes.push('Sem gelo seco');
+  if (caixa.prazoDiasUteis) partes.push('Solicite com ' + caixa.prazoDiasUteis + ' dias úteis');
+  return partes.join(' · ') + '.';
+}
+
+// Destinatarios do pedido de coleta: os da caixa, quando cadastrados; senao, os da courier.
+function transporteCaixaDestinatarios_(payload, courier, temperatura) {
+  var caixa = transporteCaixaDef_(payload);
+  return caixa && caixa.destinatarios ? transporteCaixaEmails_(caixa.destinatarios) : transporteCourierEmailRecipients_(courier, temperatura);
+}
+
+// Copias que a caixa dispensa (ex.: Crēdo Cube vai so para protocolos.credo; expobrasil sai da copia).
 function transporteCaixaCopias_(cc, payload) {
-  if (!transporteCaixaCredoCube_(payload)) return cc;
-  return cc.filter(function(email) { return transporteNormalizeEmail_(email) !== 'expobrasil@marken.com'; });
+  var caixa = transporteCaixaDef_(payload);
+  if (!caixa || !caixa.semCopia) return cc;
+  var fora = transporteCaixaEmails_(caixa.semCopia).map(transporteNormalizeEmail_);
+  return cc.filter(function(email) { return fora.indexOf(transporteNormalizeEmail_(email)) < 0; });
 }
 
-// Prazo da Credo Cube e da Extreme Ambient na tela: feriados so entram na abertura quando alguma regra usa uma delas.
+function transporteCaixaPesoInvoice_(payload) {
+  var caixa = transporteCaixaDef_(payload);
+  return caixa && caixa.pesoInvoiceKg ? String(caixa.pesoInvoiceKg).replace('.', ',') + ' Kg' : '';
+}
+
+function transporteCaixaSemGeloSeco_(payload) {
+  var caixa = transporteCaixaDef_(payload);
+  return !!(caixa && caixa.semGeloSeco);
+}
+
+// Feriados so entram na abertura quando alguma regra tem prazo para pedir a caixa.
 function transporteCaixasFeriados_(regras) {
-  var usaPrazo = (regras || []).some(function(regra) { return regra.tipoCaixa === 'CREDO_CUBE' || regra.tipoCaixa === 'EXTREME_AMBIENT'; });
+  var usaPrazo = (regras || []).some(function(regra) { return regra.prazoDiasUteis > 0; });
   return usaPrazo ? getAgendaFeriadosPendenciasMap_() : null;
 }
 
+// Valor do campo de caixa na Marken e na DHL com caixa especial; false sem caixa especial.
 function transporteCaixaRespostaEspecial_(payload) {
-  if (transporteCaixaCredoCube_(payload)) return TRANSPORTE_CAIXA_CREDO_CUBE_RESPOSTA_;
-  if (transporteCaixaExtremeAmbient_(payload)) return TRANSPORTE_CAIXA_EXTREME_AMBIENT_RESPOSTA_;
-  return transporteCaixaBioSystem_(payload) ? TRANSPORTE_CAIXA_BIOSYSTEM_RESPOSTA_ : false;
+  var courier = transporteNormalizeCourierFromCodex_(payload && payload.courier);
+  if (courier !== 'MARKEN' && courier !== 'DHL') return false;
+  return transporteCaixaCampoTexto_(transporteCaixaDef_(payload)) || false;
 }
 
 // Resposta do campo de caixa MARKEN; o valor do cliente so vale fora de Ambiente e sem caixa especial.
@@ -7714,26 +7872,12 @@ function transporteSolicitarCaixaMarken_(payload, atual) {
   var especial = transporteCaixaRespostaEspecial_(payload);
   if (especial) return especial;
   if (transporteNormalizeTemperaturaFromCodex_(payload.temperatura) === 'AMBIENTE') return 'Não';
-  return [TRANSPORTE_CAIXA_BIOSYSTEM_RESPOSTA_, TRANSPORTE_CAIXA_CREDO_CUBE_RESPOSTA_, TRANSPORTE_CAIXA_EXTREME_AMBIENT_RESPOSTA_].indexOf(atual) >= 0 ? 'Não' : atual;
+  var respostas = transporteCaixasDaCourier_('MARKEN').concat(TRANSPORTE_CAIXAS_PADRAO_.MARKEN).map(transporteCaixaCampoTexto_);
+  return respostas.indexOf(atual) >= 0 ? 'Não' : atual;
 }
 
-// Extreme Ambient: Marken em Ambiente, destinatarios padrao da Marken e Invoice com 2 kg.
-function transporteCaixaExtremeAmbient_(payload) {
-  return !!(payload && payload.caixaTransporte && payload.caixaTransporte.tipoCaixa === 'EXTREME_AMBIENT' &&
-    transporteNormalizeCourierFromCodex_(payload.courier) === 'MARKEN' && transporteNormalizeTemperaturaFromCodex_(payload.temperatura) === 'AMBIENTE');
-}
-
-// Sepio: OCASA em Ambiente. O e-mail ganha "Instrucoes especiais: CAIXA SEPIO", como pede o Welcome Pack da OCASA.
-function transporteCaixaSepio_(payload) {
-  return !!(payload && payload.caixaTransporte && payload.caixaTransporte.tipoCaixa === 'SEPIO' &&
-    transporteNormalizeCourierFromCodex_(payload.courier) === 'OCASA' && transporteNormalizeTemperaturaFromCodex_(payload.temperatura) === 'AMBIENTE');
-}
-
-function transporteCaixaInstrucaoOcasa_(payload) {
-  return transporteCaixaSepio_(payload) ? 'CAIXA SEPIO' : '';
-}
-
-function transporteCaixaBioSystem_(payload) {
-  return !!(payload && payload.caixaTransporte && payload.caixaTransporte.tipoCaixa === 'BIOSYSTEM' &&
-    transporteNormalizeCourierFromCodex_(payload.courier) === 'MARKEN' && transporteNormalizeTemperaturaFromCodex_(payload.temperatura) === 'AMBIENTE');
+// Linha "Instrucoes especiais" do pedido de coleta (ex.: CAIXA SEPIO, como pede o Welcome Pack da OCASA).
+function transporteCaixaInstrucaoEmail_(payload) {
+  var caixa = transporteCaixaDef_(payload);
+  return caixa ? caixa.instrucaoEmail : '';
 }
