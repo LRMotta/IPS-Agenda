@@ -618,7 +618,7 @@
     if (!semanas.some(function(s) { return s.chave === aberta; })) aberta = semanas[0].chave;
     TRANSP_CENTRAL_STATE.semanaAberta = aberta;
     var cabecalho = transpCentralHtmlCabecalho('Em breve', 'event_upcoming', (dados.maisAdiante && dados.maisAdiante.transportes) || 0,
-      'Envios dos próximos dias, só para consulta. Cada um entra em Para fazer ' + esc(dados.janelaDiasUteis || 7) + ' dias úteis antes da data do envio; até lá, não há nada a preparar.');
+      'Envios dos próximos dias, só para consulta. Cada um entra em Para fazer ' + esc(dados.janelaDiasUteis || 7) + ' dias úteis antes da data do envio (com caixa especial, antes do prazo para pedir a caixa); até lá, não há nada a preparar.');
     var vira = function(g) {
       return '<span class="tc-vira"><span class="material-symbols-outlined" aria-hidden="true">event_upcoming</span><span>Entra em Para fazer em<strong>' + esc(g.viraTarefaEm || '') + '</strong></span></span>';
     };

@@ -500,3 +500,28 @@ test('RPC: regras de caixa lidas uma vez e só com transportes na lista; falha n
   const semCaixa = plano(s.getTransporteTarefas({}));
   assert.deepEqual([semCaixa.ok, semCaixa.tarefas.length, semCaixa.tarefas[0].transportes[0].caixa], [true, 1, undefined]);
 });
+
+test('caixa especial com prazo antecipa a entrada no Para fazer: a janela conta até o "pedir até"', () => {
+  const s = servidor();
+  const regras = [{ nomeAbreviado: 'Estudo X', codigo: '', courier: 'MARKEN', temperatura: 'AMBIENTE', destino: 'LAB X', tipoCaixa: 'EXTREME_AMBIENT',
+    nome: 'Extreme Ambient', prazoDiasUteis: 5 }, { nomeAbreviado: 'Outro', erro: 'Revise as caixas especiais no cadastro do projeto.' }];
+  const linhas = () => [
+    // Hoje: sexta 02/10; segunda 05/10 é feriado. Envio na terça 20/10: 11 dias úteis adiante, fora da janela de 7.
+    linha(s, 'c1', '20/10/2026', [{ nome: 'MARKEN', temp: 'AMBIENTE' }, { nome: 'MARKEN', temp: 'CONGELADO' }]),
+    linha(s, 'c2', '27/10/2026', [{ nome: 'MARKEN', temp: 'AMBIENTE' }])
+  ];
+  const sem = construir(s, linhas());
+  assert.deepEqual(sem.tarefas.map((t) => t.agendaId), []);
+  assert.deepEqual(sem.maisAdiante.semanas.flatMap((w) => w.itens.map((x) => [x.agendaId, x.slotRotulo, x.viraTarefaEm])),
+    [['c1', 'Transporte I', '09/10/2026'], ['c1', 'Transporte II', '09/10/2026'], ['c2', 'Transporte I', '16/10/2026']]);
+  const r = construir(s, linhas(), { caixasRegras: regras });
+  // c1: Extreme Ambient com 5 dias úteis -> pedir até terça 13/10, a 6 dias úteis de hoje: o Transporte I já é tarefa.
+  // O Transporte II (congelado, sem caixa) segue a data do envio e fica no Em breve.
+  assert.deepEqual(r.tarefas.map((t) => [t.agendaId, t.transportes.map((x) => x.slotRotulo)]), [['c1', ['Transporte I']]]);
+  // c2: pedir até terça 20/10; entra no Para fazer em 09/10 (7 dias úteis antes do prazo da caixa), não em 16/10.
+  assert.deepEqual(r.maisAdiante.semanas.flatMap((w) => w.itens.map((x) => [x.agendaId, x.slotRotulo, x.viraTarefaEm])),
+    [['c1', 'Transporte II', '09/10/2026'], ['c2', 'Transporte I', '09/10/2026']]);
+  // Caixa sem prazo não muda nada.
+  const semPrazo = construir(s, linhas(), { caixasRegras: [Object.assign({}, regras[0], { prazoDiasUteis: 0 })] });
+  assert.deepEqual(semPrazo.tarefas.map((t) => t.agendaId), []);
+});
