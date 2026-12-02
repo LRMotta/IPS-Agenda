@@ -1,7 +1,7 @@
 /**
  * Petição de Fiscalização e Liberação Sanitária - Exportação (formulário ANVISA), em HTML.
  *
- * Porta de docs/PETICAO_FISCALIZACAO_REFERENCIA.js.txt (layout aprovado como fiel ao .doc, medidas em pt).
+ * Porta de docs/PETICAO_FISCALIZACAO_REFERENCIA.js.txt (medidas em pt do .doc, posições conferidas no .doc renderizado).
  * Gerada a partir do registro do envio, sem a planilha de Transporte. NAO entra na lista de PDFs enviados à
  * courier e não altera a Petição de Anuência. Aparece no passo ANVISA, para conferir e imprimir.
  *
@@ -103,7 +103,7 @@ function transportePeticaoNumeroCE_(protocolo) {
   return '';
 }
 
-// 9 caixas do CEP: 5 dígitos, hífen e 3 dígitos.
+// 9 caixas do CEP: 5 dígitos, hífen e 3 dígitos. Como no .doc, só laterais e base.
 function transportePeticaoCelulasCep_(cep) {
   var c = String(cep || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().split('');
   var larguras = [19.15, 19.2, 19.25, 19.2, 19.25, 19.2, 19.25, 19.2, 19.25];
@@ -112,69 +112,108 @@ function transportePeticaoCelulasCep_(cep) {
   }).join('');
 }
 
-function transportePeticaoLinha_(colunas) {
-  return colunas.map(function(c) { return '<td class="' + (c[2] || '') + '" style="width:' + c[0] + 'pt">' + c[1] + '</td>'; }).join('');
+// colunas: [largura, conteúdo, classe]; altura (pt) opcional, aplicada a todas as células da linha.
+function transportePeticaoLinha_(colunas, altura) {
+  return colunas.map(function(c) {
+    return '<td class="' + (c[2] || '') + '" style="width:' + c[0] + 'pt' + (altura ? ';height:' + altura + 'pt' : '') + '">' + c[1] + '</td>';
+  }).join('');
 }
 
 function transportePeticaoTabela_(largura, conteudo) {
   return '<table style="width:' + largura + 'pt"><tr>' + conteudo + '</tr></table>';
 }
 
-/** HTML do formulário (3 páginas A4). dados: resultado de transportePeticaoDados_ sem erros. */
+// Espaço vertical entre os blocos, medido no .doc (pt).
+function transportePeticaoEsp_(altura) {
+  return '<div style="height:' + altura + 'pt"></div>';
+}
+
+// Cinzas do .doc (#cccccc nas caixas numeradas, #e0e0e0 no cabeçalho do item 08) como GIF de 1 pixel esticado
+// sob o texto: o conversor do HtmlService não imprime background-color (mesma técnica de transporteFolhaHtmlTipos_).
+var TRANSPORTE_PETICAO_CINZA_NUM_ = 'data:image/gif;base64,R0lGODlhAQABAIAAAMzMzAAAACwAAAAAAQABAAACAkQBADs=';
+var TRANSPORTE_PETICAO_CINZA_CABEC_ = 'data:image/gif;base64,R0lGODlhAQABAIAAAODg4AAAACwAAAAAAQABAAACAkQBADs=';
+
+// Medidas em pt; a imagem recebe px (1pt = 4/3 px), como na folha de transporte.
+function transportePeticaoFundo_(src, largura, altura) {
+  return '<div class="fundo"><img src="' + src + '" alt="" style="width:' + (largura * 4 / 3).toFixed(1) + 'px;height:' + (altura * 4 / 3).toFixed(1) + 'px"></div>';
+}
+
+// Caixa numerada cinza (01 a 08) da altura da linha, com o número centralizado sobre o fundo.
+function transportePeticaoNum_(numero, largura, altura) {
+  return '<td class="num" style="width:' + largura + 'pt;height:' + altura + 'pt">' + transportePeticaoFundo_(TRANSPORTE_PETICAO_CINZA_NUM_, largura - 2, altura - 1) +
+    '<div class="sobre" style="line-height:' + (altura - 1) + 'pt">' + numero + '</div></td>';
+}
+
+// Linha "NN Título:" dos itens numerados de uma coluna (01, 06, 07 e 08).
+function transportePeticaoItem_(numero, titulo) {
+  return transportePeticaoTabela_(489.5, transportePeticaoNum_(numero, 22, 12.5) + '<td class="tit" style="width:467.5pt;height:12.5pt">' + titulo + '</td>');
+}
+
+// Célula do cabeçalho do item 08: fundo cinza e texto centralizado na altura.
+function transportePeticaoCabec_(largura, texto) {
+  return '<td class="cabec" style="width:' + largura + 'pt">' + transportePeticaoFundo_(TRANSPORTE_PETICAO_CINZA_CABEC_, largura - 2, 59) +
+    '<table class="sobre" style="width:' + largura + 'pt"><tr><td style="height:59pt;text-align:center">' + texto + '</td></tr></table></td>';
+}
+
+/**
+ * HTML do formulário (3 páginas A4) com as posições do .doc: página 1 até o "Rua/Avenida" do destinatário,
+ * página 2 até o item 8 das instruções. O conversor não tem Calibri: o texto em Calibri 11 do .doc sai em
+ * Arial 10 (largura equivalente), para não quebrar linhas que cabem no original.
+ * dados: resultado de transportePeticaoDados_ sem erros.
+ */
 function transportePeticaoHtml_(dados) {
   var e = TRANSPORTE_PETICAO_EXPORTADOR_;
   var lab = dados.lab;
   var L = 'rot', B = 'val neg', V = 'val';
   var linha = transportePeticaoLinha_, tab = transportePeticaoTabela_, esc = transportePeticaoEsc_, val = transportePeticaoVal_;
+  var esp = transportePeticaoEsp_, item = transportePeticaoItem_, num = transportePeticaoNum_, cabec = transportePeticaoCabec_;
   var itens = [0, 1, 2, 3, 4, 5].map(function(i) {
-    return '<tr><td class="val item" colspan="4">' + esc(dados.linhas[i] || ('0' + (i + 1) + '.')) + '</td></tr>';
+    return '<tr><td class="val" colspan="3" style="height:23pt">' + esc(dados.linhas[i] || ('0' + (i + 1) + '.')) + '</td></tr>';
   }).join('');
   var estilo = '@page { size: A4; margin: 0; }\nhtml, body { margin: 0; background: #fff; }\n' +
-    '.pag { width: 595.3pt; height: 841.9pt; box-sizing: border-box; padding: 36pt 28pt 36pt 72pt; overflow: hidden; page-break-after: always; font: 11pt/1.07 Calibri, Carlito, Arial, sans-serif; color: #000; }\n' +
+    '.pag { width: 595.3pt; height: 841.9pt; box-sizing: border-box; padding: 72pt 28pt 36pt 68.5pt; overflow: hidden; page-break-after: always; font: 10pt/1.15 Arial, sans-serif; color: #000; }\n' +
     '.pag:last-child { page-break-after: auto; }\n@media screen { body { background: #d9d9d9; } .pag { background: #fff; margin: 12pt auto; } }\n' +
-    'table { border-collapse: collapse; table-layout: fixed; }\ntd { padding: 0 3.5pt; vertical-align: top; height: 22.7pt; box-sizing: border-box; overflow: hidden; }\n' +
-    '.rot, .val, .cepc { border: 1pt solid #000; }\n.rot { font-family: "Times New Roman", serif; }\n.cal { font-family: Calibri, Carlito, Arial, sans-serif; }\n.neg { font-weight: 700; }\n.negT { font-family: "Times New Roman", serif; font-weight: 700; }\n' +
-    '.cepc { text-align: center; padding: 0; }\n.esp { height: 22.7pt; } .esp6 { height: 20.7pt; } .esp2 { height: 8pt; }\n.titulo { text-align: center; height: 22.7pt; }\n' +
-    '.sec { font-family: "Times New Roman", serif; font-weight: 700; height: 15pt; padding-left: 3.5pt; }\n' +
-    '.num { border: 1pt solid #000; background: #ccc; text-align: center; font-weight: 700; height: 21pt; padding: 0; }\n.tit { font-family: "Times New Roman", serif; font-weight: 700; }\n' +
-    '.lin { border: 0; border-bottom: 1pt solid #000; border-left: 1pt solid #000; border-right: 1pt solid #000; }\n' +
-    '.cabec { background: #e0e0e0; text-align: center; vertical-align: middle; height: 42pt; border: 0; border-left: 1pt solid #000; border-right: 1pt solid #000; }\n' +
-    '.item { height: 22.7pt; }\n.vermelho { color: #f00; }\n.inst { font: 11pt/1.07 Arial, sans-serif; }\n.inst p { margin: .35pt 0 8pt; }\n.inst .tt { font-weight: 700; margin-bottom: 4pt; }\n' +
+    'table { border-collapse: collapse; table-layout: fixed; }\ntd { padding: 0 3pt; vertical-align: middle; box-sizing: border-box; overflow: hidden; }\n' +
+    '.rot, .val, .cx, .cabec { border: 1pt solid #000; }\n.rot { font: 11pt/1.07 "Times New Roman", serif; }\n.neg { font-weight: 700; }\n.topo { vertical-align: top; }\n.dir { text-align: right; }\n' +
+    '.cepc { border: 1pt solid #000; border-top: 0; text-align: center; padding: 0; }\n.titulo { text-align: center; height: 13pt; line-height: 13pt; }\n' +
+    '.sec { font: 700 11pt/13pt "Times New Roman", serif; height: 13pt; padding-left: 3pt; }\n' +
+    '.num { border: 1pt solid #000; padding: 0; vertical-align: top; text-align: center; font-weight: 700; }\n' +
+    '.fundo { position: relative; height: 0; } .fundo img { position: absolute; left: 0; top: 0; }\n.sobre { position: relative; }\n' +
+    '.tit { font: 700 11pt/1.07 "Times New Roman", serif; padding-left: 4pt; }\n.cabec { padding: 0; vertical-align: top; }\n' +
+    '.vermelho { color: #f00; }\n.inst { font: 11pt/1.07 Arial, sans-serif; }\n.inst p { margin: .35pt 0 8pt; }\n.inst .tt { font-weight: 700; margin-bottom: 4pt; }\n' +
     '.inst ol { margin: 0 0 22pt; padding: 0 0 0 18pt; } .inst li { margin: .35pt 0 0; }';
-  var pagina1 = '<div class="pag">\n  <div class="titulo">PETIÇÃO DE FISCALIZAÇÃO E LIBERAÇÃO SANITÁRIA - EXPORTAÇÃO</div>\n' +
-    tab(489.5, linha([[77.75, 'Exportador', L + ' neg'], [411.75, esc(e.nome), B]])) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[77.75, 'CPF ou CNPJ', L + ' neg'], [411.75, esc(e.cnpj), B]])) + '\n  <div class="sec" style="margin-top:8pt">Endereço do Exportador</div>\n' +
-    tab(489.5, linha([[69, 'Rua/Avenida', L], [215.45, esc(e.rua), V], [20.1, 'Nº', V], [39.25, esc(e.numero), V], [69.35, 'Complemento', L], [76.35, esc(e.complemento), V]])) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[59, 'Bairro', L], [232, esc(e.bairro), V], [25.55, 'CEP', L]]) + transportePeticaoCelulasCep_(e.cep)) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[59.1, 'Município', L], [232.4, esc(e.municipio), V], [25, 'UF', L], [173, esc(e.uf), V]])) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[30.85, 'DDD', L], [31.5, esc(e.ddd), V], [51.75, 'Telefone', L], [89.85, esc(e.telefone), V], [30.85, 'DDD', L], [43.55, esc(e.dddFax), V], [29.05, 'FAX', L], [182.1, esc(e.fax), V]])) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[129.5, 'Endereço eletrônico (e-mail)', V], [360, esc(e.email), V]])) + '\n  <div class="esp"></div>\n' +
-    tab(489.5, linha([[127.35, 'Razão Social da Empresa Remessa Expressa', V + ' neg'], [216.35, esc(dados.courier.empresa), B], [35.45, 'CNPJ', V + ' neg'], [110.35, esc(dados.courier.cnpj), B]])) + '\n  <div class="esp6"></div>\n' +
-    tab(489.5, '<td class="num">01</td><td class="tit" style="width:467.5pt">Modalidade de Exportação: <span style="font-weight:400">Remessa Expressa</span></td>') + '\n  <div class="esp2"></div>\n' +
-    '  <table style="width:489.5pt"><colgroup><col style="width:22pt"><col style="width:24pt"><col style="width:60pt"><col style="width:44pt"><col style="width:100pt"><col style="width:19.5pt"><col style="width:22pt"><col style="width:198pt"></colgroup>\n' +
-    '    <tr><td class="num">02</td><td class="tit" colspan="4">Registro de Exportação:</td><td></td><td class="num" style="height:15pt">03</td><td class="tit" style="height:15pt;font-family:Calibri,Carlito,Arial,sans-serif">N° do CE ou CEE (expediente)</td></tr>\n' +
-    '    <tr><td colspan="2" style="height:16pt">MAWB</td><td class="lin" style="height:16pt">Nº <b>-</b></td><td style="height:16pt;text-align:right">HAWB</td><td class="lin" style="height:16pt">Nº <b>' + esc(dados.awb) + '</b></td><td style="height:16pt"></td><td colspan="2" style="height:16pt">CE ' + esc(dados.numeroCE) + '</td></tr>\n  </table>\n  <div class="esp"></div>\n' +
-    '  <table style="width:489.5pt"><colgroup><col style="width:22pt"><col style="width:2.8pt"><col style="width:177.15pt"><col style="width:78pt"><col style="width:28.35pt"><col style="width:181.2pt"></colgroup>\n' +
-    '    <tr><td class="num">04</td><td class="tit" colspan="3">Finalidade da Exportação:</td><td class="num">05</td><td class="tit">Classe do Produto:</td></tr>\n' +
-    '    <tr><td style="height:22.65pt"></td><td style="height:22.65pt"></td><td class="lin" style="height:22.65pt">3 - PESQUISA CLÍNICA</td><td colspan="2" style="height:22.65pt"></td><td class="val" style="height:22.65pt">2 - MATERIAL BIOLÓGICO HUMANO</td></tr>\n  </table>\n  <div class="esp"></div>\n' +
-    '  <table style="width:489.5pt"><colgroup><col style="width:22pt"><col style="width:2.8pt"><col style="width:453.6pt"><col style="width:11.1pt"></colgroup>\n' +
-    '    <tr><td class="num">06</td><td class="tit" colspan="3">Nome do Destinatário:</td></tr>\n' +
-    '    <tr><td style="height:22.25pt"></td><td style="height:22.25pt"></td><td class="lin" style="height:22.25pt">' + esc(val(lab.nomeCompleto)) + '</td><td style="height:22.25pt"></td></tr>\n  </table>\n  <div class="esp2"></div>\n' +
-    tab(489.5, '<td class="num">07</td><td class="tit" style="width:467.5pt">Endereço do Destinatário:</td>') + '\n</div>\n';
-  var pagina2 = '<div class="pag">\n  ' +
-    tab(489.5, linha([[70.5, 'Rua/Avenida', L], [213.95, esc(val(lab.endereco)), V], [24.55, 'Nº', V], [34.8, '-', V], [69.35, 'Complemento', L], [76.35, '-', V]])) + '\n  <div class="esp"></div>\n  ' +
-    tab(489.5, linha([[59, 'Bairro', L], [232, '-', V], [25.55, 'CEP', L]]) + transportePeticaoCelulasCep_(dados.cep)) + '\n  <div class="esp"></div>\n  ' +
-    tab(489.5, linha([[59.1, 'Município', L], [232.4, esc(val(dados.cidade.municipio)), V], [25, 'UF', L], [173, esc(val(dados.cidade.uf)), V]])) + '\n  <div class="esp"></div>\n  ' +
-    tab(489.5, linha([[30.85, 'DDD', L], [31.5, esc(dados.tel.ddd), V], [51, 'Telefone', L], [90.6, esc(dados.tel.numero), V], [30.85, 'DDD', L], [43.55, esc(dados.tel.ddd), V], [33.75, 'FAX', L], [177.4, esc(dados.tel.numero), V]])) + '\n  <div class="esp"></div>\n  ' +
-    tab(489.5, linha([[138, 'Endereço eletrônico (e-mail)', V], [351.5, '-', V]])) + '\n  <div class="esp"></div><div class="esp2"></div>\n' +
-    '  <table style="width:489.5pt"><colgroup><col style="width:22pt"><col style="width:151.95pt"><col style="width:227.4pt"><col style="width:88.15pt"></colgroup>\n' +
-    '    <tr><td class="num">08</td><td class="tit" colspan="3">Descrição das Mercadorias Exportadas (<span class="vermelho">Quando possível preencher com todas as informações</span>)</td></tr>\n' +
-    '    <tr><td class="cabec" colspan="2">Nome Produto ou matéria–prima</td><td class="cabec">Natureza da mercadoria /Estágio de Fabricação</td><td class="cabec">QUANTIDADE EXPORTADA</td></tr>\n    ' + itens + '\n  </table>\n  <div class="esp"></div>\n' +
+  var pagina1 = '<div class="pag">\n  <div class="titulo">PETIÇÃO DE FISCALIZAÇÃO E LIBERAÇÃO SANITÁRIA - EXPORTAÇÃO</div>\n  ' + esp(38.5) + '\n  ' +
+    tab(489.5, linha([[77.75, 'Exportador', L + ' neg'], [411.75, esc(e.nome), B]], 18)) + '\n  ' + esp(33) + '\n  ' +
+    tab(489.5, linha([[77.75, 'CPF ou CNPJ', L + ' neg'], [411.75, esc(e.cnpj), B]], 15.5)) + '\n  ' + esp(23.5) + '\n  <div class="sec">Endereço do Exportador</div>\n  ' +
+    tab(489.5, linha([[69, 'Rua/Avenida', L], [215.45, esc(e.rua), V], [20.1, 'Nº', V + ' topo'], [39.25, esc(e.numero), V], [69.35, 'Complemento', L], [76.35, esc(e.complemento), V]], 23)) + '\n  ' + esp(23) + '\n  ' +
+    tab(489.5, linha([[59, 'Bairro', L], [232, esc(e.bairro), V], [25.55, 'CEP', L]], 22.5) + transportePeticaoCelulasCep_(e.cep)) + '\n  ' + esp(23) + '\n  ' +
+    tab(489.5, linha([[59.1, 'Município', L], [232.4, esc(e.municipio), V], [25, 'UF', L], [173, esc(e.uf), V]], 22.5)) + '\n  ' + esp(23) + '\n  ' +
+    tab(489.5, linha([[30.85, 'DDD', L], [31.5, esc(e.ddd), V], [51.75, 'Telefone', L], [89.85, esc(e.telefone), V], [30.85, 'DDD', L], [43.55, esc(e.dddFax), V], [29.05, 'FAX', L], [182.1, esc(e.fax), V]], 23)) + '\n  ' + esp(22.5) + '\n  ' +
+    tab(489.5, linha([[129.5, 'Endereço eletrônico (e-mail)', V + ' topo'], [360, esc(e.email), V]], 37.5)) + '\n  ' + esp(13) + '\n  ' +
+    tab(489.5, linha([[127.35, 'Razão Social da Empresa Remessa Expressa', L + ' neg'], [216.35, esc(dados.courier.empresa), B], [35.45, 'CNPJ', L + ' neg'], [110.35, esc(dados.courier.cnpj), B]], 25)) + '\n  ' + esp(21) + '\n  ' +
+    item('01', 'Modalidade de Exportação: <span style="font-weight:400">Remessa Expressa</span>') + '\n  ' + esp(12.5) + '\n  ' +
+    tab(489.5, num('02', 22, 22) + '<td class="tit" style="width:264pt;height:22pt">Registro de Exportação:</td><td class="topo" style="width:203.5pt;padding:0">' +
+      tab(203.5, num('03', 17.5, 14) + '<td class="tit" style="width:186pt;height:14pt;font-family:Arial,sans-serif;font-size:10pt">N° do CE ou CEE (expediente)</td>') + '</td>') + '\n  ' +
+    tab(489.5, linha([[45.5, 'MAWB', ''], [78.5, 'Nº <b>-</b>', 'cx'], [56, 'HAWB', 'dir'], [106.5, 'Nº <b>' + esc(dados.awb) + '</b>', 'cx'], [20, '', ''], [153.5, 'CE ' + esc(dados.numeroCE), 'cx'], [29.5, '', '']], 13)) + '\n  ' + esp(23) + '\n  ' +
+    tab(489.5, num('04', 22, 12.5) + '<td class="tit" style="width:258pt;height:12.5pt">Finalidade da Exportação:</td>' + num('05', 28, 12.5) + '<td class="tit" style="width:181.5pt;height:12.5pt">Classe do Produto:</td>') + '\n  ' +
+    tab(489.5, linha([[24.5, '', ''], [177.5, '3 - PESQUISA CLÍNICA', V], [106, '', ''], [181.5, '2 - MATERIAL BIOLÓGICO HUMANO', V]], 22.5)) + '\n  ' + esp(23.5) + '\n  ' +
+    item('06', 'Nome do Destinatário:') + '\n  ' +
+    tab(489.5, linha([[24.5, '', ''], [454, esc(val(lab.nomeCompleto)), V], [11, '', '']], 22)) + '\n  ' + esp(23.5) + '\n  ' +
+    item('07', 'Endereço do Destinatário:') + '\n  ' + esp(22.5) + '\n  ' +
+    tab(489.5, linha([[70.5, 'Rua/Avenida', L], [213.95, esc(val(lab.endereco)), V], [24.55, 'Nº', V + ' topo'], [34.8, '-', V], [69.35, 'Complemento', L], [76.35, '-', V]], 22.5)) + '\n</div>\n';
+  var pagina2 = '<div class="pag">\n  ' + esp(23) + '\n  ' +
+    tab(489.5, linha([[59, 'Bairro', L], [232, '-', V], [25.55, 'CEP', L]], 22.5) + transportePeticaoCelulasCep_(dados.cep)) + '\n  ' + esp(19.5) + '\n  ' +
+    tab(489.5, linha([[59.1, 'Município', L], [232.4, esc(val(dados.cidade.municipio)), V], [25, 'UF', L], [173, esc(val(dados.cidade.uf)), V]], 22.5)) + '\n  ' + esp(26.5) + '\n  ' +
+    tab(489.5, linha([[30.85, 'DDD', L], [31.5, esc(dados.tel.ddd), V], [51, 'Telefone', L], [90.6, esc(dados.tel.numero), V], [30.85, 'DDD', L], [43.55, esc(dados.tel.ddd), V], [33.75, 'FAX', L], [177.4, esc(dados.tel.numero), V]], 23)) + '\n  ' + esp(24) + '\n  ' +
+    tab(489.5, linha([[138, 'Endereço eletrônico (e-mail)', V], [351.5, '-', V]], 22.5)) + '\n  ' + esp(40.5) + '\n  ' +
+    item('08', 'Descrição das Mercadorias Exportadas (<span class="vermelho">Quando possível preencher com todas as informações</span>)') + '\n' +
+    '  <table style="width:489.5pt"><colgroup><col style="width:173.95pt"><col style="width:227.4pt"><col style="width:88.15pt"></colgroup>\n    <tr>' +
+    cabec(173.95, 'Nome Produto ou matéria–prima') + cabec(227.4, 'Natureza da mercadoria /Estágio de Fabricação') + cabec(88.15, 'QUANTIDADE EXPORTADA') + '</tr>\n    ' + itens + '\n  </table>\n  ' + esp(25.5) + '\n' +
     '  <div class="inst">\n    <p class="tt">Forma de preenchimento</p>\n    <p>Item 2 – Preencha como número do conhecimento de carga (MAWB ou HAWB);</p>\n' +
     '    <p>Item 3 – Preencha com o número do Comunicado especial (CE) ou do Comunicado especial específico (CEE) emitido pela ANVISA;</p>\n    <p>Item 4 – Preencha com a finalidade de importação;</p>\n' +
-    '    <p>Item 5 – Preencha com a classe do produto;</p>\n    <p>Item 6 – Identificar com o nome completo do destinatário da carga/encomenda no exterior;</p>\n    <p>Item 7 – Preencher com o endereço completo do destinatário no exterior;</p>\n  </div>\n</div>\n';
-  var pagina3 = '<div class="pag">\n  <div class="inst">\n' +
-    '    <p>Item 8 – Descrever livremente da melhor forma possível cada item solicitado da característica do produto importado, separando-os por hífen; O estágio de fabricação encontra-se delimitado abaixo de Natureza do produto.</p>\n    <p>&nbsp;</p>\n' +
+    '    <p>Item 5 – Preencha com a classe do produto;</p>\n    <p>Item 6 – Identificar com o nome completo do destinatário da carga/encomenda no exterior;</p>\n    <p>Item 7 – Preencher com o endereço completo do destinatário no exterior;</p>\n' +
+    '    <p>Item 8 – Descrever livremente da melhor forma possível cada item solicitado da característica do produto importado, separando-os por hífen; O estágio de fabricação encontra-se delimitado abaixo de Natureza do produto.</p>\n  </div>\n</div>\n';
+  var pagina3 = '<div class="pag">\n  ' + esp(21) + '\n  <div class="inst">\n' +
     '    <p class="tt">Classes de Produtos</p>\n    <ol><li>Células e tecidos;</li><li>Material biológico humano;</li><li>Produto de terapia avançada investigacional.</li></ol>\n' +
     '    <p class="tt">Finalidades de Exportação</p>\n    <ol><li>Diagnóstico laboratorial;</li><li>Pesquisa científica;</li><li>Pesquisa clínica;</li><li>Terapia avançada investigacional;</li></ol>\n' +
     '    <p class="tt">Natureza da mercadoria/Estágio de Fabricação</p>\n    <ol><li>Produto acabado;</li><li>Amostras.</li></ol>\n  </div>\n</div>\n';
