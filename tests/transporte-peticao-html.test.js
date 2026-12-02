@@ -61,13 +61,37 @@ test('conteúdo do formulário: materiais em maiúsculas com 2 casas, CE, HAWB, 
   assert.match(html, /02\. MATERIAL BIOLÓGICO HUMANO\. PLASMA\. QUANTIDADE: 2,50 mL/);
   assert.match(html, /03\.<\/td>/, 'linhas vazias numeradas');
   assert.match(html, /CE 101\/2023/);
-  assert.match(html, /HAWB<\/td><td class="lin"[^>]*>Nº <b>PK2AAA000001<\/b>/);
+  assert.match(html, /HAWB<\/td><td class="cx"[^>]*>Nº <b>PK2AAA000001<\/b>/);
   assert.match(html, /Modalidade de Exportação: <span[^>]*>Remessa Expressa<\/span>/);
   assert.match(html, /3 - PESQUISA CLÍNICA/);
   assert.match(html, /2 - MATERIAL BIOLÓGICO HUMANO/);
   assert.equal((html.match(/class="cepc"/g) || []).length, 18, 'CEP do exportador e do destinatário: 9 caixas cada');
   assert.match(html, /<td class="cepc" style="width:19\.2pt">-<\/td>/);
-  assert.match(html, /Endereço eletrônico \(e-mail\)<\/td><td class="val" style="width:360pt">ips@ucs\.br/);
+  assert.match(html, /Endereço eletrônico \(e-mail\)<\/td><td class="val" style="width:360pt;height:37\.5pt">ips@ucs\.br/);
+});
+
+// PDF real PK2VA5319397 (02/12): caixas numeradas brancas (background-color não sai no conversor), MAWB/HAWB, 04 e 06
+// abertos em cima, CE fora de caixa e paginação diferente do .doc.
+test('layout como o .doc: cinza por GIF, caixas fechadas e mesma quebra de página', () => {
+  const s = servidor();
+  const { html } = plano(s.transportePeticaoGerar_(registro(), { lab: COV, courier: OCASA, numeroCE: '101/2023' }));
+  assert.doesNotMatch(html, /background(-color)?:\s*#(ccc|e0e0e0)/, 'o conversor não imprime background-color');
+  assert.doesNotMatch(html, /class="lin"/, 'caixas abertas em cima');
+  const numeros = [...html.matchAll(/<td class="num"[^>]*><div class="fundo"><img src="data:image\/gif;base64,R0lGODlhAQABAIAAAMzMzA[^"]*"[^>]*><\/div><div class="sobre"[^>]*>(\d\d)<\/div><\/td>/g)].map((m) => m[1]);
+  assert.deepEqual(numeros, ['01', '02', '03', '04', '05', '06', '07', '08']);
+  assert.equal((html.match(/<td class="cabec"[^>]*><div class="fundo"><img src="data:image\/gif;base64,R0lGODlhAQABAIAAAODg4A/g) || []).length, 3);
+  assert.match(html, /<td class="cx"[^>]*>CE 101\/2023<\/td>/, 'N° do CE dentro da caixa do item 03');
+  assert.match(html, /MAWB<\/td><td class="cx"[^>]*>Nº <b>-<\/b>/);
+  assert.match(html, /<td class="val"[^>]*>3 - PESQUISA CLÍNICA<\/td>/);
+  assert.match(html, /<td class="val"[^>]*>PPD Global Central Lab Specimen Processing<\/td>/);
+  assert.match(html, /class="rot neg"[^>]*>Razão Social da Empresa Remessa Expressa/, 'rótulo em Times, como no .doc');
+  assert.doesNotMatch(html, /Calibri/, 'o conversor não tem Calibri');
+  const paginas = html.split('<div class="pag">').slice(1);
+  assert.equal(paginas.length, 3);
+  assert.match(paginas[0], /Endereço do Destinatário:[\s\S]*Rua\/Avenida<\/td><td class="val"[^>]*>155 West 38th Street/);
+  assert.match(paginas[1], /^\s*<div style="height:23pt"><\/div>\s*<table[^>]*><tr><td class="rot"[^>]*>Bairro/);
+  assert.match(paginas[1], /Item 8 – Descrever livremente/);
+  assert.match(paginas[2], /^\s*<div[^>]*><\/div>\s*<div class="inst">\s*<p class="tt">Classes de Produtos/);
 });
 
 test('telefone, cidade e CEP do laboratório', () => {
