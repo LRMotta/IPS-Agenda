@@ -460,6 +460,27 @@
   </div>
 </div>
 
+<!-- GRU E EXTRATO PRONTOS (tela de Transporte, aba Acompanhar; só quem está na lista de peticionamento) -->
+<div class="modal-overlay" id="modalGruTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharGru" onclick="if(event.target.id==='modalGruTransporteCentral') transpCentralFecharGru()">
+  <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcGruTitulo" aria-describedby="tcGruAviso">
+    <div class="pendencia-entrega-icon"><span class="material-symbols-outlined" aria-hidden="true">gavel</span></div>
+    <h3 id="tcGruTitulo">GRU e extrato prontos?</h3>
+    <p id="tcGruAviso">Confirme que a GRU e o extrato <strong>deste transporte</strong> já estão salvos na pasta do envio, no servidor. Ao confirmar, ele volta para o <strong>Para fazer</strong> e quem preparou recebe um e-mail para anexar os dois e enviar à courier.</p>
+    <div class="pendencia-entrega-grid">
+      <div><span>Participante</span><strong id="tcGruParticipante">—</strong></div>
+      <div><span>Transporte</span><strong id="tcGruTransporte">—</strong></div>
+      <div><span>Courier / temperatura</span><strong id="tcGruCourier">—</strong></div>
+      <div><span>AWB</span><strong id="tcGruAwb">—</strong></div>
+      <div><span>Data e hora</span><strong id="tcGruDataHora">—</strong></div>
+    </div>
+    <p class="tc-canc-status" id="tcGruStatus" role="status" aria-live="polite"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-txt" id="tcGruVoltar" onclick="transpCentralFecharGru()">Voltar</button>
+      <button type="button" class="btn-save pendencia-entrega-submit" id="tcGruConfirmar" onclick="transpCentralExecutarGru()"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Sim, GRU e extrato prontos</button>
+    </div>
+  </div>
+</div>
+
 <!-- CANCELAR TRANSPORTE CONFIRMADO (tela de Transporte, aba Confirmadas) -->
 <div class="modal-overlay" id="modalCancelarTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharCancelamento" onclick="if(event.target.id==='modalCancelarTransporteCentral') transpCentralFecharCancelamento()">
   <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcCancTitulo" aria-describedby="tcCancAviso">

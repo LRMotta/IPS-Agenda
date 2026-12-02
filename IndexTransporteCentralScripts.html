@@ -142,7 +142,7 @@
     var multi = (proxima.transportes || []).length > 1;
     // Tarefa já iniciada ("Parou no passo …"): o botão diz Continuar, para não parecer que recomeça do zero.
     var verbo = proxima.parouNoPasso || proxima.marcadoEnviadoEm || proxima.marcadoEnviadoPor ? 'Continuar' : 'Começar';
-    var html = transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a de prazo mais próximo. Você pode escolher outra na lista abaixo.') +
+    var html = transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
       '<article class="tc-next' + (proxima.prazoLabel ? ' urgent' : '') + '" data-tc-agenda="' + esc(proxima.agendaId) + '">' +
       '<div class="tc-next-top">' + transpCentralHtmlDataDestaque(proxima.dataOrdem, proxima.data, proxima.hora) +
       '<div class="tc-next-texto"><h2 class="tc-title">' + esc(proxima.titulo) + '</h2>' +
@@ -254,7 +254,7 @@
       '<span class="material-symbols-outlined" aria-hidden="true">' + icone + '</span>' + esc(texto) + '</button>';
   }
 
-  // GRU e extrato pendentes: o botão só aparece para quem está na lista de peticionamento; confirma em dois cliques.
+  // GRU e extrato pendentes: o botão só aparece para quem está na lista de peticionamento; confirma numa caixa.
   function transpCentralHtmlPeticionamento(itens, pode) {
     if (!itens.length) return '';
     return transpCentralHtmlSecaoAcompanhar({
@@ -267,24 +267,79 @@
     });
   }
 
+  // "GRU e extrato prontos" abre uma caixa de confirmação com os dados do transporte. Antes, o botão pedia dois
+  // cliques e o primeiro só trocava o texto, o que parecia já marcado (02/12: marcação dada como feita e não gravada).
+  var TC_GRU = { item: null, enviando: false, feito: false };
+
+  function transpCentralItemPeticionamento(agendaId, slot) {
+    return (((TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).peticionamento || []).filter(function(t) { return t.agendaId === agendaId && String(t.slot) === String(slot); })[0];
+  }
+
+  function transpCentralGruBotao(texto) {
+    var botao = document.getElementById('tcGruConfirmar');
+    if (!botao) return;
+    botao.disabled = !!texto;
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'task_alt') + '</span>' + esc(texto || 'Sim, GRU e extrato prontos');
+  }
+
+  function transpCentralGruStatus(texto, erro) {
+    var status = document.getElementById('tcGruStatus');
+    if (!status) return;
+    status.textContent = texto || '';
+    status.classList.toggle('tc-canc-erro', !!erro);
+  }
+
   function transpCentralMarcarGru(alvo) {
-    // Primeiro clique arma a confirmação; o segundo executa.
-    if (!alvo.hasAttribute('data-tc-armado')) {
-      alvo.setAttribute('data-tc-armado', '1');
-      alvo.textContent = 'Confirmar: GRU e extrato prontos?';
-      return;
-    }
     var partes = alvo.getAttribute('data-tc-gru').split('|');
-    alvo.disabled = true;
+    var item = transpCentralItemPeticionamento(partes[0], partes[1]);
+    if (!item) { snackErro('Transporte não encontrado. Atualize a lista.'); return; }
+    TC_GRU.item = item;
+    TC_GRU.enviando = false;
+    TC_GRU.feito = false;
+    transpCentralCancTexto('tcGruParticipante', [item.participante, item.projeto, item.visita].filter(Boolean).join(' · ') || 'Não informado');
+    transpCentralCancTexto('tcGruTransporte', item.slotRotulo || 'Não informado');
+    transpCentralCancTexto('tcGruCourier', [item.courier, item.temperatura].filter(Boolean).join(' · ') || 'Não informado');
+    transpCentralCancTexto('tcGruAwb', item.awb ? 'AWB ' + item.awb : 'Não informada');
+    transpCentralCancTexto('tcGruDataHora', [item.data, item.hora].filter(Boolean).join(' · ') || 'Não informado');
+    transpCentralCancTexto('tcGruVoltar', 'Voltar');
+    transpCentralGruStatus('', false);
+    transpCentralGruBotao('');
+    abrirOverlay('modalGruTransporteCentral');
+  }
+
+  function transpCentralFecharGru() {
+    if (TC_GRU.enviando) return;
+    TC_GRU.item = null;
+    fecharOverlay('modalGruTransporteCentral');
+  }
+
+  function transpCentralExecutarGru() {
+    var item = TC_GRU.item;
+    if (!item || TC_GRU.enviando || TC_GRU.feito) return;
+    TC_GRU.enviando = true;
+    transpCentralGruBotao('Marcando…');
+    transpCentralGruStatus('', false);
     google.script.run
       .withSuccessHandler(function(r) {
-        // Falha só no e-mail de aviso: a marcação valeu, mas quem prepara precisa ser avisado de outro jeito.
-        if (r && r.aviso) snackErro(r.aviso);
-        else snack(r && r.avisado ? 'Marcado. ' + r.avisado + ' foi avisado(a) por e-mail para anexar e enviar.' : 'Marcado. A tarefa de anexar e enviar voltou para quem prepara.');
+        TC_GRU.enviando = false;
+        TC_GRU.feito = true;
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
+        // Falha só no e-mail de aviso: a marcação valeu, mas a caixa fica aberta com o aviso, para não passar despercebido.
+        if (r && r.aviso) {
+          transpCentralGruStatus(r.aviso, true);
+          transpCentralGruBotao('Marcado');
+          transpCentralCancTexto('tcGruVoltar', 'Fechar');
+          return;
+        }
+        transpCentralFecharGru();
+        snack(r && r.avisado ? 'GRU e extrato marcados. ' + r.avisado + ' foi avisado(a) por e-mail para anexar e enviar.' : 'GRU e extrato marcados. A tarefa de anexar e enviar voltou para o Para fazer.');
       })
-      .withFailureHandler(function(erro) { alvo.disabled = false; alvo.removeAttribute('data-tc-armado'); alvo.textContent = 'GRU e extrato prontos'; snackErro(erro); })
-      .marcarGruExtratoProntosTransporte(partes[0], partes[1]);
+      .withFailureHandler(function(erro) {
+        TC_GRU.enviando = false;
+        transpCentralGruStatus('Não foi marcado: ' + appErrorMessage(erro), true);
+        transpCentralGruBotao('');
+      })
+      .marcarGruExtratoProntosTransporte(item.agendaId, item.slot);
   }
 
   function transpCentralHtmlAcompanhar(dados) {

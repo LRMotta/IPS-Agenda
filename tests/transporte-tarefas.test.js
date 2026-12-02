@@ -438,6 +438,27 @@ test('caixa especial pela regra do projeto no Para fazer e no Em breve, com o pr
   assert.deepEqual(plano(r.maisAdiante.semanas[0].itens[0].caixa), { tipo: 'SEPIO', rotulo: 'Sepio', pedirAte: '', atrasado: false });
 });
 
+test('caixa especial com prazo: a tarefa sobe no Para fazer quando o prazo vence antes de outros envios', () => {
+  const s = servidor();
+  const regras = [{ nomeAbreviado: 'Estudo X', codigo: '', courier: 'MARKEN', temperatura: 'AMBIENTE', destino: 'LAB X', tipoCaixa: 'EXTREME_AMBIENT' }];
+  // Hoje: sexta 02/10. b1 sai na quinta 08/10, mas a Extreme Ambient precisa ser pedida até segunda 05/10: vem antes de a1 (06/10) e a2.
+  const linhas = () => [
+    linha(s, 'a1', '06/10/2026', [{ nome: 'DHL', temp: 'AMBIENTE' }]),
+    linha(s, 'a2', '07/10/2026', [{ nome: 'DHL', temp: 'CONGELADO' }]),
+    linha(s, 'b1', '08/10/2026', [{ nome: 'MARKEN', temp: 'CONGELADO' }, { nome: 'MARKEN', temp: 'AMBIENTE' }])
+  ];
+  const r = construir(s, linhas());
+  assert.deepEqual(r.tarefas.map((t) => t.agendaId), ['a1', 'a2', 'b1'], 'antes das caixas, pela data do envio');
+  s.transporteTarefasAnotarCaixas_(r, regras, {}, new FakeDate());
+  assert.deepEqual(plano(r.tarefas.map((t) => t.agendaId)), ['b1', 'a1', 'a2']);
+  assert.equal(r.tarefas[0].transportes[1].caixa.pedirAte, '05/10/2026');
+  assert.equal(Object.keys(r.tarefas[0]).some((k) => k.startsWith('_')), false, 'campos auxiliares não vão para a tela');
+  // Caixa sem prazo (Sepio) ou sem regra: a ordem continua a do envio.
+  const sem = construir(s, linhas());
+  s.transporteTarefasAnotarCaixas_(sem, [Object.assign({}, regras[0], { courier: 'OCASA', tipoCaixa: 'SEPIO' })], {}, new FakeDate());
+  assert.deepEqual(plano(sem.tarefas.map((t) => t.agendaId)), ['a1', 'a2', 'b1']);
+});
+
 test('caixa especial: regra duplicada não é resolvida por palpite e sem regras nada muda', () => {
   const s = servidor();
   const r = construir(s, [linha(s, 'y1', '08/10/2026', [{ nome: 'MARKEN', temp: 'AMBIENTE' }])]);

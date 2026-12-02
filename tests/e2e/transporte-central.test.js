@@ -82,7 +82,7 @@ test('Transporte (piloto): próxima tarefa, lista, etiquetas e em breve', async 
       assert.match(await page.locator('.tc-list .tc-item [data-tc-comecar]').innerText(), /Começar/);
       assert.equal(await page.locator('.tc-list .tc-item [data-tc-comecar]').count(), 1);
       assert.doesNotMatch(await page.locator('.tc-list').innerText(), /SITUAÇÃO|Situação/);
-      assert.match(await page.locator('#tcFazer').innerText(), /Sugerida pelo sistema: a de prazo mais próximo/);
+      assert.match(await page.locator('#tcFazer').innerText(), /Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial/);
       assert.doesNotMatch(await page.locator('#page-transporte-central .tc-head').innerText(), /Sugerida pelo sistema/, 'a frase não fica mais no topo de todas as abas');
       const titulo = await page.locator('.tc-title').innerText();
       assert.doesNotMatch(titulo, /Backup|Transporte I/, 'o tipo do transporte não vai no título');
@@ -306,11 +306,17 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
   } finally { await browser.close(); }
 });
 
-test('Aguardando peticionamento: botão só para quem peticiona, em dois cliques', async () => {
+test('Aguardando peticionamento: botão só para quem peticiona, com caixa de confirmação', async () => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const modais = readProjectFile('IndexExtraModals.html');
+  const inicio = modais.indexOf('<!-- GRU E EXTRATO PRONTOS');
+  const modal = modais.slice(inicio, modais.indexOf('<!-- CANCELAR TRANSPORTE CONFIRMADO', inicio));
   try {
     const { page, erros } = await abrir(browser, 1280);
-    await page.evaluate(() => {
+    await page.evaluate((html) => {
+      document.body.insertAdjacentHTML('beforeend', html);
+      window.abrirOverlay = (id) => { const el = document.getElementById(id); el.classList.add('open'); el.removeAttribute('inert'); };
+      window.fecharOverlay = (id) => { const el = document.getElementById(id); el.classList.remove('open'); el.setAttribute('inert', ''); };
       window.__rpcGru = [];
       const run = window.google.script.run;
       window.google.script.run = { withSuccessHandler: (ok) => ({ withFailureHandler: (falha) => ({
@@ -318,7 +324,7 @@ test('Aguardando peticionamento: botão só para quem peticiona, em dois cliques
         marcarGruExtratoProntosTransporte(...args) { window.__rpcGru.push({ args, ok, falha }); }
       }) }) };
       void run;
-    });
+    }, modal);
     const dados = (pode) => ({ ok: true, janelaDiasUteis: 7, tarefas: [], maisAdiante: { transportes: 0, semanas: [] }, backups: [], podePeticionar: pode,
       acompanhar: { confirmacao: [], pinex: [], transito: [], peticionamento: [ITEM({ agendaId: 'g1', slot: '2', slotRotulo: 'Transporte II', participante: 'M.S.' })] } });
     await page.evaluate(() => transpCentralCarregar(false));
@@ -329,14 +335,42 @@ test('Aguardando peticionamento: botão só para quem peticiona, em dois cliques
     assert.equal(await page.locator('#tcTabAcompanhar').innerText(), 'Acompanhar (1)');
     await page.evaluate(() => transpCentralCarregar(true));
     await page.evaluate((d) => window.__pedidos[1].ok(d), dados(true));
+    const aberta = () => page.locator('#modalGruTransporteCentral').evaluate((el) => el.classList.contains('open'));
+    // O botão abre a caixa com os dados do transporte; nada é gravado até confirmar.
     await page.locator('[data-tc-gru]').click();
-    assert.equal(await page.evaluate(() => window.__rpcGru.length), 0, 'o primeiro clique só arma a confirmação');
-    assert.match(await page.locator('[data-tc-gru]').innerText(), /Confirmar: GRU e extrato prontos\?/);
+    assert.equal(await aberta(), true);
+    assert.equal(await page.evaluate(() => window.__rpcGru.length), 0, 'abrir a caixa não marca');
+    assert.equal(await page.locator('#tcGruTitulo').innerText(), 'GRU e extrato prontos?');
+    assert.equal(await page.locator('#tcGruTransporte').innerText(), 'Transporte II');
+    assert.match(await page.locator('#tcGruAviso').innerText(), /Para fazer/);
+    // Voltar fecha sem marcar.
+    await page.locator('#tcGruVoltar').click();
+    assert.equal(await aberta(), false);
+    assert.equal(await page.evaluate(() => window.__rpcGru.length), 0);
+    // Erro do servidor: a caixa fica aberta e diz que não foi marcado.
     await page.locator('[data-tc-gru]').click();
+    await page.locator('#tcGruConfirmar').click();
     assert.deepEqual(await page.evaluate(() => window.__rpcGru[0].args), ['g1', '2']);
-    await page.evaluate(() => window.__rpcGru[0].ok({ ok: true }));
-    assert.match(await page.evaluate(() => (window.__erros || []).join('|')), /tarefa de anexar e enviar voltou/);
+    assert.match(await page.locator('#tcGruConfirmar').textContent(), /Marcando/);
+    await page.evaluate(() => window.__rpcGru[0].falha(new Error('Este envio não está aguardando peticionamento.')));
+    assert.equal(await aberta(), true);
+    assert.match(await page.locator('#tcGruStatus').innerText(), /Não foi marcado: Este envio não está aguardando/);
+    assert.equal(await page.locator('#tcGruConfirmar').isDisabled(), false);
+    // Sucesso: fecha, diz quem foi avisado e relê a lista.
+    await page.locator('#tcGruConfirmar').click();
+    await page.evaluate(() => window.__rpcGru[1].ok({ ok: true, avisado: 'prepara@example.invalid' }));
+    assert.equal(await aberta(), false);
+    assert.match(await page.evaluate(() => (window.__erros || []).join('|')), /prepara@example\.invalid foi avisado/);
     assert.equal(await page.evaluate(() => window.__pedidos.length), 3, 'a lista é relida');
+    // Marcado, mas o e-mail de aviso falhou: a caixa fica aberta com o aviso e não permite marcar de novo.
+    await page.evaluate((d) => window.__pedidos[2].ok(d), dados(true));
+    await page.locator('[data-tc-gru]').click();
+    await page.locator('#tcGruConfirmar').click();
+    await page.evaluate(() => window.__rpcGru[2].ok({ ok: true, avisado: '', aviso: 'GRU e extrato marcados, mas o e-mail de aviso a x@example.invalid não saiu. Avise essa pessoa.' }));
+    assert.equal(await aberta(), true);
+    assert.match(await page.locator('#tcGruStatus').innerText(), /não saiu\. Avise essa pessoa/);
+    assert.equal(await page.locator('#tcGruConfirmar').isDisabled(), true);
+    assert.equal(await page.locator('#tcGruVoltar').innerText(), 'Fechar');
     assert.deepEqual(erros, []);
   } finally { await browser.close(); }
 });

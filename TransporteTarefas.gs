@@ -396,26 +396,44 @@ function transporteCaixaPedirAte_(coleta, dias, feriados) {
 /**
  * Caixa especial de cada transporte do Para fazer e do Em breve, pela regra do projeto (como nas Pendencias):
  * { tipo, rotulo, pedirAte, atrasado }. Serve para conferir a disponibilidade antes do envio; nao le a nota da Agenda.
+ * Reordena o Para fazer: a tarefa cujo prazo da caixa vence antes de outros envios sobe na fila.
  */
 function transporteTarefasAnotarCaixas_(resultado, regras, feriados, hoje) {
   regras = (regras || []).filter(function(regra) { return !regra.erro; });
   if (!regras.length) return;
   var inicio = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  // Devolve o prazo para pedir a caixa (Date) quando a regra tem prazo; null sem caixa ou sem prazo.
   function anotar(t, projeto, dataOrdem) {
     var regra = transporteCaixaRegraPara_(regras, { projeto: projeto, courier: t.courier, temperatura: t.temperatura, destino: t.destino });
-    if (!regra || !TRANSPORTE_CAIXA_ROTULOS_[regra.tipoCaixa]) return;
+    if (!regra || !TRANSPORTE_CAIXA_ROTULOS_[regra.tipoCaixa]) return null;
     var caixa = { tipo: regra.tipoCaixa, rotulo: TRANSPORTE_CAIXA_ROTULOS_[regra.tipoCaixa], pedirAte: '', atrasado: false };
     var dias = TRANSPORTE_CAIXA_PRAZO_DIAS_UTEIS_[regra.tipoCaixa];
+    var prazo = null;
     if (dias && typeof dataOrdem === 'number' && isFinite(dataOrdem)) {
       var coleta = new Date(dataOrdem);
-      caixa.pedirAte = transporteTarefaFmtData_(transporteCaixaPedirAte_(coleta, dias, feriados));
+      prazo = transporteCaixaPedirAte_(coleta, dias, feriados);
+      caixa.pedirAte = transporteTarefaFmtData_(prazo);
       caixa.atrasado = diasUteisAtePendencia_(inicio, coleta, feriados, dias) < dias;
     }
     t.caixa = caixa;
+    return prazo;
   }
-  (resultado.tarefas || []).forEach(function(tarefa) {
-    (tarefa.transportes || []).forEach(function(t) { anotar(t, tarefa.projeto, tarefa.dataOrdem); });
+  var tarefas = resultado.tarefas || [];
+  var algumPrazo = false;
+  tarefas.forEach(function(tarefa, posicao) {
+    // Ordem do Para fazer: a data que vence primeiro entre o envio e o prazo para pedir a caixa especial (a caixa vai
+    // no pedido de coleta, entao o pedido precisa sair ate esse prazo). Sem caixa com prazo, vale a data do envio.
+    var ordem = typeof tarefa.dataOrdem === 'number' && isFinite(tarefa.dataOrdem) ? tarefa.dataOrdem : Infinity;
+    (tarefa.transportes || []).forEach(function(t) {
+      var prazo = anotar(t, tarefa.projeto, tarefa.dataOrdem);
+      if (prazo && prazo.getTime() < ordem) { ordem = prazo.getTime(); algumPrazo = true; }
+    });
+    tarefa._ordemCaixa = ordem;
+    tarefa._posicao = posicao;
   });
+  // Empate (mesmo dia): mantem a ordem anterior, por data e hora do envio.
+  if (algumPrazo) tarefas.sort(function(a, b) { return a._ordemCaixa !== b._ordemCaixa ? a._ordemCaixa - b._ordemCaixa : a._posicao - b._posicao; });
+  tarefas.forEach(function(tarefa) { delete tarefa._ordemCaixa; delete tarefa._posicao; });
   ((resultado.maisAdiante && resultado.maisAdiante.semanas) || []).forEach(function(semana) {
     (semana.itens || []).forEach(function(item) { anotar(item, item.projeto, item.dataOrdem); });
   });
