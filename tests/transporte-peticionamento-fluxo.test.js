@@ -164,5 +164,7 @@ test('fluxo completo: bloqueios do cadastro, e-mail aos autorizados de Config_Ap
   const fim = plano(s.concluirEnvioTransporte('ag72d761', '1', lido.versao));
   assert.equal(fim.ok, true);
   assert.equal(s.transporteRegistroLer_('ag72d761', '1').passo, 'concluido');
-  assert.equal(s.enviados.length, 1);
+  // Só dois e-mails: o de peticionamento aos autorizados e o aviso de GRU pronta a quem preparou.
+  assert.equal(s.enviados.length, 2);
+  assert.deepEqual([s.enviados[1].to, /^\[GRU PRONTA\]/.test(s.enviados[1].subject)], [PREPARA, true]);
 });

@@ -10,10 +10,16 @@ Vale para OCASA com laboratório fora do Brasil e para PINEX (fase de documentos
    laboratório desconhecido: não gera e explica. Laboratório sem telefone só avisa.
 2. "Concluir e avisar quem peticiona": o PDF do formulário segue por e-mail aos autorizados e **só então** o status do
    transporte na Agenda passa a **Aguardando peticionamento**. Falha no e-mail mantém o status e o passo, com "Tentar de novo";
-   a data do envio fica no registro (`peticionamentoEnviadoEm`), então repetir não reenvia.
+   a data do envio fica no registro (`peticionamentoEnviadoEm`), então repetir não reenvia. O e-mail mostra só o
+   transporte peticionado (número, courier, destino, temperatura, AWB e material), sem os outros transportes do
+   agendamento: no mesmo dia pode haver outro transporte para a mesma courier e o mesmo destino, com outra AWB.
 3. Um autorizado salva a GRU e o extrato na pasta do envio, no servidor (o app não acessa o servidor), e marca
    **GRU e extrato prontos** em Acompanhar. O status volta a "Docs gerados" e a tarefa vira
    "Anexar a GRU e o extrato e enviar à courier".
+4. Logo depois, sai um e-mail `[GRU PRONTA]` para quem concluiu o passo ANVISA (`peticionamentoEnviadoPor`). Ele traz
+   os dados do envio, com o participante só por iniciais, e explica como continuar: Transp. Amostras, Para fazer, Continuar.
+   Não sai se a mesma pessoa preparou e marcou. Se o e-mail falhar, a marcação vale do mesmo jeito e a tela avisa
+   quem marcou que precisa avisar a pessoa de outro jeito. A marcação só acontece uma vez, então o aviso não se repete.
 
 ## Autorização
 

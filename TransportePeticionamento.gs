@@ -5,7 +5,7 @@
  * ANVISA e conclui -> o status da Agenda passa a "Aguardando peticionamento" e sai e-mail automatico (formulario e invoice
  * anexos) para os autorizados -> um autorizado
  * salva GRU e extrato na pasta do envio, no servidor, e marca "GRU e extrato prontos" no app (o app nao acessa o
- * servidor) -> a tarefa volta para "Anexar a GRU e o extrato e enviar a courier".
+ * servidor) -> a tarefa volta para "Anexar a GRU e o extrato e enviar a courier" e quem preparou recebe o aviso por e-mail.
  *
  * Autorizados: Configuracoes, grupo Transporte, chave "Autorizado a peticionar", uma linha por pessoa.
  * A autorizacao e sempre conferida no servidor, pela lista (e-mail normalizado), nunca pela interface.
@@ -89,6 +89,12 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   var i = AGENDA_CFG.idx;
   var dataTransporte = transporteEmailData_(registro.dataEnvio);
   var diaSemana = dataTransporte instanceof Date ? agendaDiaSemanaEmail_(dataTransporte) : 'Não informado';
+  // So o transporte peticionado: o bloco de logistica da Agenda listava todos os transportes do agendamento, e
+  // outro transporte do mesmo dia (mesma courier e destino, outra AWB) podia ser confundido com este.
+  var slot = String(registro.agendaSlot || '').trim();
+  var cfg = { '1': i.c1, '2': i.c2, '3': i.c3, '4': i.c4 }[slot];
+  var rotulos = { '1': 'Transporte I', '2': 'Transporte II', '3': 'Transporte III', '4': 'Transporte IV' };
+  var material = linhaAgenda && cfg ? agendaMaterialSummaryFromJson_(linhaAgenda[cfg.matBio], linhaAgenda[cfg.material]) : '';
   var linhas = [
     ['Data do transporte', transportePeticionamentoDataBr_(registro.dataEnvio)],
     ['Dia da Semana', diaSemana],
@@ -96,7 +102,13 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
     ['Participante', (registro.paciente || '') + ' (' + extrairIniciais_(registro.paciente) + ')'],
     ['Sexo', opcoes.sexo || 'Não informado'],
     ['Número de Identificação', registro.identificacaoParticipante || ''],
-    ['Visita', linhaAgenda ? (linhaAgenda[i.visita] || '') : '']
+    ['Visita', linhaAgenda ? (linhaAgenda[i.visita] || '') : ''],
+    ['Transporte', rotulos[slot] || ''],
+    ['Courier', registro.courier || (linhaAgenda && cfg ? linhaAgenda[cfg.nome] : '') || ''],
+    ['Destino', registro.destino || (linhaAgenda && cfg ? linhaAgenda[cfg.destino] : '') || ''],
+    ['Temperatura', registro.temperatura || (linhaAgenda && cfg ? linhaAgenda[cfg.temp] : '') || ''],
+    ['AWB', registro.awb || ''],
+    ['Material', material || 'Não informado']
   ];
   var tabela = '<table style="border-collapse:collapse;margin:10px 0;font-size:13px">' + linhas.map(function(l) {
     return '<tr><td style="padding:4px 8px;border:1px solid #ddd"><b>' + escHtmlServer_(l[0]) + '</b></td><td style="padding:4px 8px;border:1px solid #ddd">' + escHtmlServer_(l[1]) + '</td></tr>';
@@ -104,7 +116,6 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   var corpo = gerarHtmlCabecalhoEmail_('Peticionamento - Envio de Amostras', '#2c3e50') +
     '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA e a ' +
     escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada.</p>' + tabela +
-    (linhaAgenda ? gerarHtmlCouriers_(linhaAgenda) : '') +
     (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o envio no app</a></p>' : '') +
     '<p>Depois de salvar a GRU e o extrato na pasta do envio, marque <b>GRU e extrato prontos</b> no app.</p>';
   return corpo + gerarRodapeEmailAgenda_('Solicitado por', { getEmail: function() { return opcoes.solicitante || ''; } }) + '</div>';
@@ -325,11 +336,12 @@ function getTransporteFormularioAnvisa(agendaId, slot) {
 
 /**
  * "GRU e extrato prontos": so autorizados (lista). Revalida, sob lock, que o envio esta aguardando o peticionamento,
- * devolve o status a "Docs gerados" (o monitor de e-mails promove depois do envio) e marca a tarefa de anexar e enviar.
+ * devolve o status a "Docs gerados" (o monitor de e-mails promove depois do envio), marca a tarefa de anexar e enviar
+ * e avisa por e-mail quem preparou o envio.
  */
 function marcarGruExtratoProntosTransporte(agendaId, slot) {
   var autorizado = transportePeticionamentoAssertAutorizado_();
-  return codexWithDocumentLock_('marcarGruExtratoProntosTransporte', function() {
+  var resultado = codexWithDocumentLock_('marcarGruExtratoProntosTransporte', function() {
     // Revalida a lista dentro do lock: a autorizacao pode ter mudado desde a leitura.
     if (transportePeticionamentoAutorizados_().indexOf(autorizado.email) < 0) throw new Error('Você não está autorizado a peticionar.');
     var lido = transporteRegistroLer_(agendaId, slot);
@@ -350,8 +362,60 @@ function marcarGruExtratoProntosTransporte(agendaId, slot) {
       }
       throw erroStatus;
     }
-    return { ok: true, versao: gravado.versao, statusAnterior: troca.anterior };
+    return { ok: true, versao: gravado.versao, statusAnterior: troca.anterior, registro: registro };
   });
+  // Fora do lock, depois de gravar: avisa quem preparou (quem enviou o formulario ANVISA) que pode anexar e enviar.
+  // A marcacao so acontece uma vez (o status deixa de ser "Aguardando peticionamento"), entao o aviso nao se repete.
+  // Falha no e-mail nao desfaz a marcacao: a tela mostra o aviso e a tarefa segue no Para fazer.
+  var aviso = transportePeticionamentoAvisarPreparo_(resultado.registro, autorizado.email);
+  return { ok: true, versao: resultado.versao, statusAnterior: resultado.statusAnterior, avisado: aviso.avisado, aviso: aviso.aviso || '' };
+}
+
+function transportePeticionamentoLinkTransporte_() {
+  try {
+    return ScriptApp.getService().getUrl() + '?pagina=transporte-central';
+  } catch (erro) {
+    return '';
+  }
+}
+
+function transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, link) {
+  var linhas = [
+    ['Data do transporte', transportePeticionamentoDataBr_(registro.dataEnvio)],
+    ['Protocolo', registro.protocolo || ''],
+    ['Participante', extrairIniciais_(registro.paciente)],
+    ['Courier', registro.courier || ''],
+    ['AWB', registro.awb || '']
+  ];
+  var tabela = '<table style="border-collapse:collapse;margin:10px 0;font-size:13px">' + linhas.map(function(l) {
+    return '<tr><td style="padding:4px 8px;border:1px solid #ddd"><b>' + escHtmlServer_(l[0]) + '</b></td><td style="padding:4px 8px;border:1px solid #ddd">' + escHtmlServer_(l[1]) + '</td></tr>';
+  }).join('') + '</table>';
+  return gerarHtmlCabecalhoEmail_('GRU e extrato prontos - Envio de Amostras', '#2c3e50') +
+    '<p>A GRU e o extrato deste envio internacional estão prontos, na pasta do envio, no servidor.</p>' + tabela +
+    '<p>Para concluir: no app, abra <b>Transp. Amostras</b>, aba <b>Para fazer</b>, e clique em <b>Continuar</b> na tarefa ' +
+    '"Anexar a GRU e o extrato e enviar à courier". Anexe a GRU e o extrato ao rascunho do pedido de coleta e envie.</p>' +
+    (link ? '<p><a href="' + escHtmlServer_(link) + '">Abrir o Transporte no app</a></p>' : '') +
+    gerarRodapeEmailAgenda_('Marcado por', { getEmail: function() { return marcadoPor || ''; } }) + '</div>';
+}
+
+// Envia o aviso a quem preparou. Sem quem preparou registrado, ou quando foi a propria pessoa que marcou, nao envia.
+function transportePeticionamentoAvisarPreparo_(registro, marcadoPor, opcoes) {
+  opcoes = opcoes || {};
+  var destino = transportePeticionamentoEmailNorm_(registro && registro.peticionamentoEnviadoPor);
+  if (!destino || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destino) || destino === transportePeticionamentoEmailNorm_(marcadoPor)) return { avisado: '' };
+  try {
+    CodexExternalEffects_.sendEmail({
+      to: destino,
+      subject: '[GRU PRONTA] ' + String(registro.protocolo || '').trim() + ' - AWB ' + String(registro.awb || '').trim() +
+        ' - Envio ' + transportePeticionamentoDataBr_(registro.dataEnvio),
+      htmlBody: transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLinkTransporte_()),
+      name: 'IPS | UCS'
+    });
+    return { avisado: destino };
+  } catch (erro) {
+    Logger.log('Aviso de GRU pronta nao enviado.');
+    return { avisado: '', aviso: 'GRU e extrato marcados, mas o e-mail de aviso a ' + destino + ' não saiu. Avise essa pessoa.' };
+  }
 }
 
 /** Lista minima para os autorizados: so o necessario para peticionar (sem acesso ao restante do modulo). */

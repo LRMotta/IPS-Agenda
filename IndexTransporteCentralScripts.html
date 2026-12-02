@@ -277,8 +277,10 @@
     var partes = alvo.getAttribute('data-tc-gru').split('|');
     alvo.disabled = true;
     google.script.run
-      .withSuccessHandler(function() {
-        snack('Marcado. A tarefa de anexar e enviar voltou para quem prepara.');
+      .withSuccessHandler(function(r) {
+        // Falha só no e-mail de aviso: a marcação valeu, mas quem prepara precisa ser avisado de outro jeito.
+        if (r && r.aviso) snackErro(r.aviso);
+        else snack(r && r.avisado ? 'Marcado. ' + r.avisado + ' foi avisado(a) por e-mail para anexar e enviar.' : 'Marcado. A tarefa de anexar e enviar voltou para quem prepara.');
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
       })
       .withFailureHandler(function(erro) { alvo.disabled = false; alvo.removeAttribute('data-tc-armado'); alvo.textContent = 'GRU e extrato prontos'; snackErro(erro); })

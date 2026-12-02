@@ -92,7 +92,11 @@ test('assunto e corpo do e-mail: data e dia da semana do transporte, iniciais, l
   const s = servidor();
   assert.equal(s.transportePeticionamentoAssunto_(registro()), '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
   const linha = Array(s.AGENDA_CFG.lastCol).fill('');
-  linha[s.AGENDA_CFG.idx.visita] = 'V3';
+  const idx = s.AGENDA_CFG.idx;
+  linha[idx.visita] = 'V3';
+  // Dois transportes no agendamento: só o peticionado (slot 1) aparece no e-mail.
+  linha[idx.c1.nome] = 'OCASA'; linha[idx.c1.awb] = 'PK2AAA000001'; linha[idx.c1.material] = 'Soro: 2 tubo(s)';
+  linha[idx.c2.nome] = 'OCASA'; linha[idx.c2.awb] = 'PK2BBB999999'; linha[idx.c2.material] = 'Urina: 1 tubo(s)'; linha[idx.c2.temp] = 'AMBIENTE';
   s.gerarHtmlCouriers_ = () => '<div>LOGISTICA</div>';
   const html = s.transportePeticionamentoHtml_(registro(), linha, { sexo: 'Feminino', link: 'https://app.example.invalid/x?a=1&b=2', solicitante: ADMIN });
   assert.match(html, /Peticionamento - Envio de Amostras/);
@@ -102,7 +106,13 @@ test('assunto e corpo do e-mail: data e dia da semana do transporte, iniciais, l
   assert.match(html, /Sexo<\/b><\/td><td[^>]*>Feminino/);
   assert.match(html, /Número de Identificação<\/b><\/td><td[^>]*>ID-001/);
   assert.match(html, /Visita<\/b><\/td><td[^>]*>V3/);
-  assert.match(html, /LOGISTICA/);
+  assert.match(html, /Transporte<\/b><\/td><td[^>]*>Transporte I</);
+  assert.match(html, /Courier<\/b><\/td><td[^>]*>OCASA/);
+  assert.match(html, /Destino<\/b><\/td><td[^>]*>LAB X/);
+  assert.match(html, /Temperatura<\/b><\/td><td[^>]*>CONGELADO/);
+  assert.match(html, /AWB<\/b><\/td><td[^>]*>PK2AAA000001/);
+  assert.match(html, /Material<\/b><\/td><td[^>]*>[^<]*Soro/);
+  assert.doesNotMatch(html, /LOGISTICA|PK2BBB999999|Urina|AMBIENTE/, 'outros transportes do agendamento não entram');
   assert.match(html, /href="https:\/\/app\.example\.invalid\/x\?a=1&amp;b=2"/);
   assert.match(html, /Solicitado por: admin@example\.invalid/);
   assert.doesNotMatch(html, /Tipo de Evento|Braço/);
@@ -299,6 +309,17 @@ test('"GRU e extrato prontos": só autorizado pela lista; devolve o status e mar
   assert.deepEqual([lido.registro.gruPronta, lido.registro.gruProntaPor, lido.passo], [true, ALINE, 'enviar']);
   assert.equal(s.auditoria.length, 2);
   assert.match(s.auditoria[1][4], /GRU e extrato prontos, marcado por aline@example\.invalid/);
+  // Quem preparou (quem enviou o formulário ANVISA) recebe o aviso para anexar e enviar, sem anexos.
+  assert.equal(r.avisado, ADMIN);
+  assert.equal(s.enviados.length, 2);
+  const aviso = s.enviados[1];
+  assert.equal(aviso.to, ADMIN);
+  assert.equal(aviso.subject, '[GRU PRONTA] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
+  assert.equal(aviso.attachments, undefined);
+  assert.match(aviso.htmlBody, /Transp\. Amostras[\s\S]*Para fazer[\s\S]*Continuar/);
+  assert.match(aviso.htmlBody, /M\.S\./);
+  assert.doesNotMatch(aviso.htmlBody, /Maria da Silva/, 'o aviso leva só as iniciais');
+  assert.match(aviso.htmlBody, /Marcado por: aline@example\.invalid/);
   // Repetir não vale: o envio já não aguarda peticionamento.
   assert.throws(() => s.marcarGruExtratoProntosTransporte('ab12cd34', '1'), /não permite esta ação/);
   // Reabrir o envio mostra só o que falta: anexar e enviar.
@@ -329,6 +350,28 @@ test('"GRU e extrato prontos": falha ao gravar o registro ou ao trocar o status 
   assert.equal(plano(s.marcarGruExtratoProntosTransporte('ab12cd34', '1')).ok, true);
   const fim = s.transporteRegistroLer_('ab12cd34', '1');
   assert.deepEqual([s.statusCelula(), fim.registro.gruPronta], ['Docs gerados', true]);
+});
+
+test('"GRU e extrato prontos": falha no aviso não desfaz a marcação; quem preparou e marcou não recebe aviso', () => {
+  const s = servidor();
+  const v = preparar(s);
+  s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v);
+  s.usuario = ALINE;
+  s.CodexExternalEffects_.sendEmail = () => { throw new Error('Cota de e-mail excedida'); };
+  const r = plano(s.marcarGruExtratoProntosTransporte('ab12cd34', '1'));
+  assert.equal(r.ok, true);
+  assert.equal(r.avisado, '');
+  assert.match(r.aviso, /e-mail de aviso a admin@example\.invalid não saiu/);
+  assert.deepEqual([s.statusCelula(), s.transporteRegistroLer_('ab12cd34', '1').registro.gruPronta], ['Docs gerados', true]);
+
+  // Quem enviou o formulário é a mesma pessoa que marca: nada a avisar.
+  const s2 = servidor();
+  s2.usuario = ALINE;
+  s2.transporteEnvioReivindicar_('ab12cd34', '1', ALINE, { agora: new Date() });
+  const v2 = s2.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s2)), { versaoEsperada: 0, usuario: ALINE, passo: 'anvisa' }).versao;
+  s2.concluirAnvisaTransporteEnvio('ab12cd34', '1', v2);
+  const r2 = plano(s2.marcarGruExtratoProntosTransporte('ab12cd34', '1'));
+  assert.deepEqual([r2.ok, r2.avisado, r2.aviso, s2.enviados.length], [true, '', '', 1]);
 });
 
 test('"GRU e extrato prontos" exige que o peticionamento tenha sido disparado e revalida a lista no lock', () => {
