@@ -358,9 +358,31 @@ test('passo ANVISA: formulário no quadro isolado, bloqueios, concluir e fim com
     assert.match(await quadro.locator('#formulario').innerText(), /PETIÇÃO DE FISCALIZAÇÃO/);
     assert.match(await page.locator('#tcAnvisaFrame').getAttribute('sandbox'), /allow-same-origin/);
     assert.doesNotMatch(await page.locator('#tcAnvisaFrame').getAttribute('sandbox'), /allow-scripts/);
-    await page.getByRole('button', { name: /Concluir e avisar quem peticiona/ }).click();
-    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'concluirAnvisaTransporteEnvio').args), ['a1', '1', 5]);
-    await responder(page, 'concluirAnvisaTransporteEnvio', { ok: true, versao: 6, destinatarios: ['aline@example.invalid'] });
+    // Antes de avisar quem peticiona: imprimir e assinar (com o PDF), digitalizar e anexar a Proforma assinada.
+    const principal = page.locator('.tc-wiz-main');
+    assert.match(await principal.innerText(), /Antes de avisar quem peticiona[\s\S]*Proforma Invoice assinada[\s\S]*Imprima os documentos[\s\S]*Digitalize uma via[\s\S]*Anexe aqui a Proforma Invoice/);
+    assert.equal(await principal.getByRole('link', { name: 'Abrir o PDF para imprimir' }).getAttribute('href'), 'https://drive.example.invalid/x');
+    const concluir = page.getByRole('button', { name: /Concluir e avisar quem peticiona/ });
+    assert.equal(await concluir.isDisabled(), true);
+    await page.getByLabel('Imprima os documentos e assine à mão todas as vias, onde for pedido.').check();
+    await page.getByLabel('Digitalize uma via assinada de cada documento.').check();
+    assert.equal(await concluir.isDisabled(), true, 'sem a invoice anexada continua bloqueado');
+    // Tipo errado: avisa na tela e não chama o servidor.
+    await page.locator('#tcInvoiceArquivo').setInputFiles({ name: 'carta.docx', mimeType: 'application/msword', buffer: Buffer.from('x') });
+    assert.match(await principal.innerText(), /Escolha um arquivo PDF, JPG ou PNG\./);
+    await page.locator('#tcInvoiceArquivo').setInputFiles({ name: 'proforma.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'anexarInvoiceAssinadaTransporteEnvio'));
+    const anexo = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'anexarInvoiceAssinadaTransporteEnvio').args);
+    assert.deepEqual(anexo, ['a1', '1', 5, { nome: 'proforma.pdf', tipo: 'application/pdf', base64: Buffer.from('%PDF-1.4').toString('base64') }]);
+    assert.match(await principal.innerText(), /Enviando o arquivo…/);
+    await responder(page, 'anexarInvoiceAssinadaTransporteEnvio', { ok: true, versao: 6, arquivo: { id: 'inv1', nome: 'Proforma_Invoice_assinada_X.pdf' } });
+    assert.match(await principal.innerText(), /Anexada: Proforma_Invoice_assinada_X\.pdf/);
+    // A tela continua marcada depois de redesenhar com o anexo.
+    assert.equal(await page.getByLabel('Digitalize uma via assinada de cada documento.').isChecked(), true);
+    assert.equal(await concluir.isDisabled(), false);
+    await concluir.click();
+    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'concluirAnvisaTransporteEnvio').args), ['a1', '1', 6]);
+    await responder(page, 'concluirAnvisaTransporteEnvio', { ok: true, versao: 7, destinatarios: ['aline@example.invalid'] });
     assert.match(await page.locator('.tc-wiz-main').innerText(), /formulário ANVISA foi enviado por e-mail a quem peticiona[\s\S]*anexar e enviar à courier/);
     assert.deepEqual(erros, []);
   } finally { await browser.close(); }
@@ -439,7 +461,16 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     const comPeticao = await pPet.page.locator('.tc-wiz-main').innerText();
     assert.match(comPeticao, /Anexar a GRU e o extrato e enviar à courier[\s\S]*já traz a CE do estudo e a petição de fiscalização em anexo[\s\S]*Anexe ao e-mail a GRU e o extrato[\s\S]*A petição de fiscalização já está no rascunho/);
     assert.doesNotMatch(comPeticao, /formulário ANVISA/);
+    assert.match(comPeticao, /Imprima os documentos[\s\S]*Digitalize uma via/, 'sem invoice assinada (envio antigo), imprimir e digitalizar continuam aqui');
     await pPet.page.close();
+    // Invoice assinada anexada no passo ANVISA: imprimir, assinar e digitalizar já foram feitos; fica anexar e enviar.
+    const pInv = await abrir(browser, 1280);
+    await iniciar(pInv.page, envio({ passo: 'enviar', passos: ['enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', gruPronta: true, rascunhoCe: 'sim', rascunhoPeticao: 'sim', invoiceAssinadaId: 'INV-1' }) }));
+    const assinado = await pInv.page.locator('.tc-wiz-main').innerText();
+    assert.match(assinado, /Falta anexar os documentos assinados e digitalizados[\s\S]*Abra o rascunho do pedido de coleta no Gmail e anexe os documentos assinados e digitalizados[\s\S]*Anexe ao e-mail a GRU e o extrato/);
+    assert.doesNotMatch(assinado, /Imprima os documentos|Digitalize uma via/);
+    assert.equal(await pInv.page.locator('[data-tc-check]').count(), 4);
+    await pInv.page.close();
     // Petição no Drive, mas fora do rascunho: pede para anexá-la e aponta o arquivo.
     const pPet2 = await abrir(browser, 1280);
     await iniciar(pPet2.page, envio({ passo: 'enviar', passos: ['enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', gruPronta: true, rascunhoPeticao: 'nao', peticaoArquivoId: 'PET-1', peticaoArquivoNome: 'Peticao_Fiscalizacao_X.pdf' }) }));

@@ -93,7 +93,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {};
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.invoiceEnvio = {};
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -306,7 +306,115 @@
       '<button type="button" class="btn-new" data-tc-act="gerado-ok">Continuar</button></div>';
   }
 
-  function transpCentralHtmlAnvisa() {
+  // A plataforma da ANVISA pede a invoice (Proforma da OCASA, Commercial Invoice da PINEX) assinada à mão e digitalizada.
+  // Por isso imprimir, assinar e digitalizar vêm antes do peticionamento; o passo Enviar fica só com anexar e enviar.
+  function transpCentralInvoiceNome(registro) {
+    return /^\s*pinex\s*$/i.test(String((registro && registro.courier) || '')) ? 'Commercial Invoice' : 'Proforma Invoice';
+  }
+
+  var TC_INVOICE_MAX_BYTES = 10 * 1024 * 1024;
+  var TC_INVOICE_TIPOS = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+
+  // Peticionamento ainda não disparado: imprimir e assinar, digitalizar e anexar a invoice liberam o "Concluir".
+  function transpCentralAnvisaPreparoPendente(registro) {
+    return !(registro && registro.peticionamentoEnviadoEm);
+  }
+
+  function transpCentralAnvisaPronto(registro) {
+    if (!transpCentralAnvisaPreparoPendente(registro)) return true;
+    var marcados = TC_ENVIO.checksAnvisa || {};
+    var envio = TC_ENVIO.invoiceEnvio || {};
+    return !!(marcados[0] && marcados[1] && String(registro.invoiceAssinadaId || '').trim() && !envio.enviando);
+  }
+
+  function transpCentralHtmlAnvisaPreparo(registro) {
+    var documento = transpCentralInvoiceNome(registro);
+    var marcados = TC_ENVIO.checksAnvisa || (TC_ENVIO.checksAnvisa = {});
+    var envio = TC_ENVIO.invoiceEnvio || {};
+    var anexadaId = String(registro.invoiceAssinadaId || '').trim();
+    var estado = envio.enviando ? '<div class="tc-dim" role="status">Enviando o arquivo…</div>'
+      : (anexadaId ? '<div>Anexada: ' + transpCentralLinkDrive(anexadaId, registro.invoiceAssinadaNome || documento) + '</div>' : '') +
+        (envio.erro ? '<p class="tc-aviso" role="alert">' + esc(envio.erro) + '</p>' : '');
+    var itens = [
+      { texto: 'Imprima os documentos e assine à mão todas as vias, onde for pedido.', extra: transpCentralHtmlPdf(registro, TC_ENVIO.resultado) },
+      { texto: 'Digitalize uma via assinada de cada documento.' }
+    ];
+    return '<section class="tc-bloco"><h3>Antes de avisar quem peticiona</h3>' +
+      '<p>A plataforma da ANVISA pede a ' + esc(documento) + ' assinada. Ela segue anexada ao e-mail de peticionamento.</p>' +
+      '<ol class="tc-checklist">' + itens.map(function(item, i) {
+        return '<li class="tc-check' + (marcados[i] ? ' feito' : '') + '"><input type="checkbox" id="tcCheckAnvisa' + i + '" data-tc-check-anvisa="' + i + '"' + (marcados[i] ? ' checked' : '') + '>' +
+          '<div><label for="tcCheckAnvisa' + i + '">' + esc(item.texto) + '</label>' + (item.extra ? '<div class="tc-check-extra">' + item.extra + '</div>' : '') + '</div></li>';
+      }).join('') +
+      '<li class="tc-check' + (anexadaId && !envio.enviando ? ' feito' : '') + '"><span class="material-symbols-outlined" aria-hidden="true">' + (anexadaId && !envio.enviando ? 'check_circle' : 'upload_file') + '</span>' +
+        '<div><label for="tcInvoiceArquivo">Anexe aqui a ' + esc(documento) + ' assinada e digitalizada (PDF, JPG ou PNG, até 10 MB).</label>' +
+        '<div class="tc-check-extra"><div class="file-picker' + (anexadaId || envio.nome ? ' has-file' : '') + '">' +
+          '<input type="file" id="tcInvoiceArquivo" class="file-picker-input" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"' + (envio.enviando ? ' disabled' : '') + '>' +
+          '<label class="file-picker-btn" for="tcInvoiceArquivo" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>' + (anexadaId ? 'Trocar arquivo' : 'Selecionar arquivo') + '</label>' +
+          '<span class="file-picker-name" id="tcInvoiceArquivoNome" data-empty="Nenhum arquivo selecionado">' + esc(envio.nome || registro.invoiceAssinadaNome || 'Nenhum arquivo selecionado') + '</span></div>' +
+          estado + '</div></div></li>' +
+      '</ol></section>';
+  }
+
+  function transpCentralAnexarInvoice(arquivo) {
+    var registro = (TC_ENVIO.dados && TC_ENVIO.dados.registro) || {};
+    var extensao = String((arquivo && arquivo.name) || '').split('.').pop().toLowerCase();
+    var tipo = TC_INVOICE_TIPOS[extensao] || '';
+    TC_ENVIO.invoiceEnvio = {};
+    if (!arquivo) return;
+    if (!tipo) TC_ENVIO.invoiceEnvio.erro = 'Escolha um arquivo PDF, JPG ou PNG.';
+    else if (!arquivo.size) TC_ENVIO.invoiceEnvio.erro = 'O arquivo está vazio.';
+    else if (arquivo.size > TC_INVOICE_MAX_BYTES) TC_ENVIO.invoiceEnvio.erro = 'O arquivo passa de 10 MB. Digitalize em PDF ou com resolução menor.';
+    if (TC_ENVIO.invoiceEnvio.erro) { transpCentralRenderPasso(); return; }
+    var seq = TC_ENVIO.seq;
+    TC_ENVIO.invoiceEnvio = { enviando: true, nome: arquivo.name };
+    transpCentralRenderPasso();
+    var falhar = function(mensagem) {
+      if (!transpCentralEnvioAtual(seq)) return;
+      TC_ENVIO.invoiceEnvio = { erro: mensagem };
+      if (TC_ENVIO.passo === 'anvisa') transpCentralRenderPasso();
+    };
+    var leitor = new FileReader();
+    leitor.onerror = function() { falhar('Não foi possível ler o arquivo. Escolha-o de novo.'); };
+    leitor.onload = function() {
+      if (!transpCentralEnvioAtual(seq)) return;
+      var base64 = String(leitor.result || '').replace(/^data:[^,]*,/, '');
+      google.script.run.withSuccessHandler(function(resposta) {
+        if (!transpCentralEnvioAtual(seq)) return;
+        if (!resposta || !resposta.ok || !resposta.arquivo) { falhar('Não foi possível anexar. Tente de novo.'); return; }
+        TC_ENVIO.dados.versao = resposta.versao;
+        registro.invoiceAssinadaId = resposta.arquivo.id;
+        registro.invoiceAssinadaNome = resposta.arquivo.nome;
+        TC_ENVIO.invoiceEnvio = {};
+        if (TC_ENVIO.passo === 'anvisa') transpCentralRenderPasso();
+      }).withFailureHandler(function(erro) { falhar(appErrorMessage(erro)); })
+        .anexarInvoiceAssinadaTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, { nome: arquivo.name, tipo: tipo, base64: base64 });
+    };
+    leitor.readAsDataURL(arquivo);
+  }
+
+  document.addEventListener('change', function(evento) {
+    var alvo = evento.target;
+    if (!alvo || !alvo.closest || !alvo.closest('#tcWizard')) return;
+    if (alvo.id === 'tcInvoiceArquivo') {
+      transpCentralAnexarInvoice(alvo.files && alvo.files[0]);
+      appClearUnsavedChanges('tcWizard');
+      return;
+    }
+    if (!alvo.hasAttribute('data-tc-check-anvisa')) return;
+    var marcados = TC_ENVIO.checksAnvisa || (TC_ENVIO.checksAnvisa = {});
+    marcados[alvo.getAttribute('data-tc-check-anvisa')] = !!alvo.checked;
+    var item = alvo.closest('.tc-check');
+    if (item) item.classList.toggle('feito', !!alvo.checked);
+    var botao = document.getElementById('tcBtnAnvisa');
+    var dica = document.getElementById('tcAnvisaDica');
+    var pronto = transpCentralAnvisaPronto((TC_ENVIO.dados && TC_ENVIO.dados.registro) || {});
+    if (botao) botao.disabled = !pronto;
+    if (dica) dica.hidden = pronto;
+    appClearUnsavedChanges('tcWizard');
+  });
+
+  function transpCentralHtmlAnvisa(registro) {
+    registro = registro || {};
     var a = TC_ENVIO.anvisa;
     if (!a) return '<section class="tc-bloco" aria-busy="true"><h3>Formulário ANVISA</h3><p>Preparando o formulário…</p></section>';
     if (a.erro) return '<section class="tc-bloco"><h3>Formulário ANVISA</h3><p class="tc-aviso" role="alert">' + esc(a.erro) + '</p></section><div class="tc-actions"><button type="button" class="btn-new" data-tc-act="anvisa-ver">Tentar de novo</button></div>';
@@ -314,11 +422,16 @@
       return '<section class="tc-bloco"><h3>O formulário não pôde ser gerado</h3><ul class="tc-materiais">' + (a.erros || []).map(function(e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' +
         '<p class="tc-dim">Corrija os dados e volte a este passo.</p></section><div class="tc-actions"><button type="button" class="tc-link" data-tc-act="corrigir">Corrigir na Agenda</button><button type="button" class="btn-new" data-tc-act="anvisa-ver">Conferir de novo</button></div>';
     }
-    return '<section class="tc-bloco"><h3>Formulário ANVISA</h3><p>Confira o formulário. Ao concluir, ele segue por e-mail a quem peticiona (GRU e extrato) e este transporte passa a aguardar o peticionamento.</p>' +
+    var pendente = transpCentralAnvisaPreparoPendente(registro);
+    var pronto = transpCentralAnvisaPronto(registro);
+    return (pendente ? transpCentralHtmlAnvisaPreparo(registro) : '') +
+      '<section class="tc-bloco"><h3>Formulário ANVISA</h3><p>Confira o formulário. Ao concluir, ele segue por e-mail a quem peticiona (GRU e extrato)' +
+      (pendente ? ', junto com a ' + esc(transpCentralInvoiceNome(registro)) + ' assinada,' : '') + ' e este transporte passa a aguardar o peticionamento.</p>' +
       (a.avisos || []).map(function(av) { return '<p class="tc-aviso" role="note">' + esc(av) + '</p>'; }).join('') +
       '<iframe id="tcAnvisaFrame" class="tc-anvisa-frame" title="Formulário ANVISA" sandbox="allow-same-origin allow-modals"></iframe></section>' +
-      '<div class="tc-actions"><button type="button" class="tc-link" data-tc-act="anvisa-imprimir">Imprimir</button>' +
-      '<button type="button" class="btn-new" data-tc-act="anvisa-concluir"><span class="material-symbols-outlined" aria-hidden="true">send</span>Concluir e avisar quem peticiona</button></div>';
+      '<div class="tc-actions"><button type="button" class="tc-link" data-tc-act="anvisa-imprimir">Imprimir o formulário</button>' +
+      '<button type="button" class="btn-new" id="tcBtnAnvisa" data-tc-act="anvisa-concluir"' + (pronto ? '' : ' disabled') + '><span class="material-symbols-outlined" aria-hidden="true">send</span>Concluir e avisar quem peticiona</button>' +
+      '<span class="tc-dim" id="tcAnvisaDica"' + (pronto ? ' hidden' : '') + '>Marque os itens e anexe a invoice assinada para liberar.</span></div>';
   }
 
   // Assunto e destinatários vêm do resultado da geração ou, em outra sessão, do registro do envio. O link abre o
@@ -372,14 +485,16 @@
     var peticaoNome = String((r && r.peticaoFileName) || (registro && registro.peticaoArquivoNome) || '').trim() || 'Petição de fiscalização';
     var anexo = dhl ? 'O e-mail não leva anexos.' : (courier === 'MARKEN' || courier === 'OCASA'
       ? (ceNaoAnexada ? '' : (ceRascunho === 'sim' ? 'O rascunho já traz a CE do estudo' + (peticaoNoRascunho ? ' e a petição de fiscalização' : '') + ' em anexo.' : 'Confira se o rascunho traz a CE do estudo em anexo; se não trouxer, anexe-a também.')) : '');
-    var explicacao = r ? '' : '<p>Os documentos já foram gerados. Falta ' + (soFormulario ? 'enviar o pré-agendamento à courier.' : (dhl ? 'assinar e enviar o pedido de coleta à courier.' : 'assinar, digitalizar e enviar o pedido de coleta à courier.')) + '</p>';
+    var explicacao = r ? '' : '<p>Os documentos já foram gerados. Falta ' + (String((registro && registro.invoiceAssinadaId) || '').trim() ? 'anexar os documentos assinados e digitalizados e enviar o pedido de coleta à courier.' : soFormulario ? 'enviar o pré-agendamento à courier.' : (dhl ? 'assinar e enviar o pedido de coleta à courier.' : 'assinar, digitalizar e enviar o pedido de coleta à courier.')) + '</p>';
     var avisos = ((TC_ENVIO.dados && TC_ENVIO.dados.avisos) || []).map(function(a) { return '<p class="tc-aviso" role="note">' + esc(a) + '</p>'; }).join('');
     // Envio internacional com a GRU e o extrato prontos: anexar os dois é um passo próprio, antes de enviar.
     var gru = !!(registro && registro.gruPronta);
     // Cada item é marcado pela pessoa; "Pronto, enviei" só libera com todos marcados. texto: rótulo da caixa;
     // extra: o que fica abaixo dele (link e assunto do rascunho), fora do rótulo.
     var itens = [];
-    if (!soFormulario) {
+    // Envio internacional com a invoice assinada anexada no passo ANVISA: imprimir, assinar e digitalizar já foram feitos lá.
+    var jaAssinado = !!String((registro && registro.invoiceAssinadaId) || '').trim();
+    if (!soFormulario && !jaAssinado) {
       itens.push({ texto: 'Imprima os documentos e assine à mão todas as vias, onde for pedido.', extra: transpCentralHtmlPdf(registro, r) });
       if (!dhl) itens.push({ texto: 'Digitalize uma via assinada de cada documento.' });
     }
@@ -734,6 +849,7 @@
       var quadroImpressao = document.getElementById('tcAnvisaFrame');
       if (quadroImpressao && quadroImpressao.contentWindow) quadroImpressao.contentWindow.print();
     } else if (acao === 'anvisa-concluir') {
+      if (!transpCentralAnvisaPronto((TC_ENVIO.dados && TC_ENVIO.dados.registro) || {})) return;
       var seqAnvisa = TC_ENVIO.seq;
       google.script.run.withSuccessHandler(function(resposta) {
         if (!transpCentralEnvioAtual(seqAnvisa)) return;

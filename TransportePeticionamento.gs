@@ -1,8 +1,9 @@
 /**
  * Peticionamento (GRU e extrato) dos envios internacionais: OCASA com laboratorio fora do Brasil e PINEX.
  *
- * Fluxo: quem prepara gera os documentos, confere o formulario ANVISA e conclui -> o status da Agenda passa a
- * "Aguardando peticionamento" e sai e-mail automatico (formulario anexo) para os autorizados -> um autorizado
+ * Fluxo: quem prepara gera os documentos, imprime e assina, anexa a invoice assinada e digitalizada, confere o formulario
+ * ANVISA e conclui -> o status da Agenda passa a "Aguardando peticionamento" e sai e-mail automatico (formulario e invoice
+ * anexos) para os autorizados -> um autorizado
  * salva GRU e extrato na pasta do envio, no servidor, e marca "GRU e extrato prontos" no app (o app nao acessa o
  * servidor) -> a tarefa volta para "Anexar a GRU e o extrato e enviar a courier".
  *
@@ -101,7 +102,8 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
     return '<tr><td style="padding:4px 8px;border:1px solid #ddd"><b>' + escHtmlServer_(l[0]) + '</b></td><td style="padding:4px 8px;border:1px solid #ddd">' + escHtmlServer_(l[1]) + '</td></tr>';
   }).join('') + '</table>';
   var corpo = gerarHtmlCabecalhoEmail_('Peticionamento - Envio de Amostras', '#2c3e50') +
-    '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). O formulário da ANVISA segue em anexo.</p>' + tabela +
+    '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA e a ' +
+    escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada.</p>' + tabela +
     (linhaAgenda ? gerarHtmlCouriers_(linhaAgenda) : '') +
     (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o envio no app</a></p>' : '') +
     '<p>Depois de salvar a GRU e o extrato na pasta do envio, marque <b>GRU e extrato prontos</b> no app.</p>';
@@ -142,6 +144,64 @@ function transportePeticionamentoStatusPermitido_(agendaId, slot, esperados) {
   }
 }
 
+/*
+ * Invoice assinada: a plataforma da ANVISA pede a Proforma Invoice (OCASA) ou a Commercial Invoice (PINEX), que sai
+ * no PDF do passo Gerar e precisa ser assinada a mao e digitalizada. Quem prepara anexa a digitalizacao no passo
+ * ANVISA; ela fica no Drive, junto do PDF, e segue anexada ao e-mail de peticionamento.
+ */
+var TRANSPORTE_INVOICE_ASSINADA_MAX_BYTES_ = 10 * 1024 * 1024;
+var TRANSPORTE_INVOICE_ASSINADA_TIPOS_ = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+
+function transporteInvoiceNome_(registro) {
+  return transporteNormalizeCourierFromCodex_(registro && registro.courier) === 'PINEX' ? 'Commercial Invoice' : 'Proforma Invoice';
+}
+
+/** RPC do passo ANVISA (perfis que editam): guarda a invoice assinada e digitalizada. arquivo: { nome, tipo, base64 }. */
+function anexarInvoiceAssinadaTransporteEnvio(agendaId, slot, versao, arquivo) {
+  var access = transporteAssertOperador_();
+  var usuario = transporteEnvioUsuario_(access);
+  var agora = new Date();
+  var lido = transporteRegistroLer_(agendaId, slot);
+  if (!lido.registro) throw new Error('Abra o envio antes de anexar a invoice.');
+  if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
+  transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  var registro = JSON.parse(JSON.stringify(lido.registro));
+  if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há peticionamento.');
+  if (registro.peticionamentoEnviadoEm) throw new Error('O e-mail de peticionamento já foi enviado com a invoice. Ela não pode mais ser trocada aqui.');
+  var documento = transporteInvoiceNome_(registro);
+  arquivo = arquivo || {};
+  var extensao = TRANSPORTE_INVOICE_ASSINADA_TIPOS_[String(arquivo.tipo || '').trim().toLowerCase()];
+  if (!extensao) throw new Error('Envie a ' + documento + ' digitalizada em PDF, JPG ou PNG.');
+  var bytes;
+  try {
+    bytes = Utilities.base64Decode(String(arquivo.base64 || ''));
+  } catch (erroLeitura) {
+    throw new Error('Não foi possível ler o arquivo. Escolha-o de novo.', { cause: erroLeitura });
+  }
+  if (!bytes || !bytes.length) throw new Error('O arquivo está vazio. Escolha-o de novo.');
+  if (bytes.length > TRANSPORTE_INVOICE_ASSINADA_MAX_BYTES_) throw new Error('O arquivo passa de 10 MB. Digitalize em PDF ou com resolução menor.');
+  var nome = documento.replace(/\s+/g, '_') + '_assinada_' + (String(registro.awb || '').replace(/[^A-Za-z0-9_-]/g, '') || 'sem_AWB') + '.' + extensao;
+  // O arquivo e criado antes de gravar o registro; se a gravacao for recusada (versao), ele fica orfao na pasta e a
+  // proxima tentativa cria outro. Nao ha exclusao automatica de arquivos do Drive.
+  var criado = transportePdfDestinationFolder_(registro.protocolo).createFile(Utilities.newBlob(bytes, String(arquivo.tipo).toLowerCase(), nome));
+  registro.invoiceAssinadaId = String(criado.getId());
+  registro.invoiceAssinadaNome = nome;
+  var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: lido.versao, usuario: usuario, agora: agora });
+  return { ok: true, versao: gravado.versao, arquivo: { id: registro.invoiceAssinadaId, nome: nome } };
+}
+
+// Anexo do e-mail de peticionamento. Sem a invoice assinada nada sai: a plataforma da ANVISA nao aceita o pedido sem ela.
+function transportePeticionamentoInvoiceBlob_(registro) {
+  var documento = transporteInvoiceNome_(registro);
+  var id = String(registro.invoiceAssinadaId || '').trim();
+  if (!id) throw new Error('Anexe a ' + documento + ' assinada e digitalizada antes de concluir.');
+  try {
+    return DriveApp.getFileById(id).getBlob().setName(String(registro.invoiceAssinadaNome || '') || documento + '.pdf');
+  } catch (erro) {
+    throw new Error('A ' + documento + ' assinada não foi encontrada no Drive. Anexe-a de novo.', { cause: erro });
+  }
+}
+
 /** PDF da peticao (o mesmo no e-mail a quem peticiona e no rascunho da courier). form: resultado ok de transportePeticaoGerar_. */
 function transportePeticaoPdfBlob_(registro, form) {
   return HtmlService.createHtmlOutput(form.html).getBlob().getAs(MimeType.PDF)
@@ -169,6 +229,7 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
   // Confere o status ANTES de qualquer efeito externo (revalidado de novo dentro do lock, depois do e-mail).
   transportePeticionamentoStatusPermitido_(agendaId, slot, ['docsgerados', 'peticionamento']);
   if (!registro.peticionamentoEnviadoEm) {
+    var invoice = transportePeticionamentoInvoiceBlob_(registro);
     var linhaAgenda = opcoes.linhaAgenda !== undefined ? opcoes.linhaAgenda : transportePeticionamentoLinhaAgenda_(agendaId);
     var pdf = transportePeticaoPdfBlob_(registro, form);
     var mensagem = {
@@ -177,7 +238,7 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
         sexo: opcoes.sexo !== undefined ? opcoes.sexo : transportePeticionamentoSexo_(registro),
         link: opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLink_(agendaId), solicitante: usuario
       }),
-      attachments: [pdf], name: 'IPS | UCS'
+      attachments: [pdf, invoice], name: 'IPS | UCS'
     };
     // Reserva a intencao de envio no registro, sob lock curto: duas chamadas simultaneas nao enviam dois e-mails.
     // O envio em si roda fora do lock. Se o processo morrer entre enviar e gravar, a reserva expira em 5 min.

@@ -16,6 +16,7 @@ function servidor(opcoes) {
   const celulas = {};
   const enviados = [];
   const auditoria = [];
+  const arquivosDrive = {};
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs', 'TransporteTarefas.gs',
     'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransportePeticionamento.gs'], {
@@ -23,7 +24,10 @@ function servidor(opcoes) {
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     LockService: { getDocumentLock: () => ({ tryLock: () => { ativo = true; return true; }, releaseLock() { ativo = false; } }) },
     MimeType: { PDF: 'application/pdf' },
-    Utilities: { formatDate: (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') },
+    Utilities: { formatDate: (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
+      base64Decode: (b) => Array.from(Buffer.from(b, 'base64')), newBlob: (bytes, tipo, nome) => ({ bytes, tipo, nome }) },
+    // Drive simulado: a pasta guarda os arquivos criados; getFileById devolve o blob com o nome.
+    DriveApp: { getFileById: (id) => { const f = arquivosDrive[id]; if (!f) throw new Error('arquivo inexistente'); return { getBlob: () => ({ setName: (nome) => ({ nome, tipo: f.tipo, bytes: f.bytes }) }) }; } },
     HtmlService: { createHtmlOutput: (html) => ({ getBlob: () => ({ getAs: () => ({ setName: (nome) => ({ nome, html }) }) }) }) },
     CodexExternalEffects_: { sendEmail: (mensagem) => { if (opcoes.falhaEmail) throw new Error('Cota de e-mail excedida'); enviados.push(mensagem); } }
   });
@@ -49,6 +53,8 @@ function servidor(opcoes) {
   s.ipsEmailLogoUrl_ = () => 'https://logo.example.invalid/x.png';
   s.escHtmlServer_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   s.gerarRodapeEmailAgenda_ = (label, u) => '<hr><p>' + label + ': ' + u.getEmail() + '</p>';
+  s.transportePdfDestinationFolder_ = () => ({ createFile: (blob) => { const id = 'f' + (Object.keys(arquivosDrive).length + 1); arquivosDrive[id] = blob; return { getId: () => id }; } });
+  s.arquivosDrive = arquivosDrive;
   s.lockAtivo = () => ativo;
   s.celulas = celulas; s.enviados = enviados; s.auditoria = auditoria; s.book = book;
   s.statusCelula = () => celulas['7:' + (idx.c1.status + 1)];
@@ -65,9 +71,15 @@ function registro(extra) {
   }, extra || {});
 }
 
+// Envio já com a Proforma assinada anexada no passo ANVISA (arquivo f-inv no Drive simulado).
+function comInvoice(s, extra) {
+  s.arquivosDrive['f-inv'] = { tipo: 'application/pdf', bytes: [37, 80, 68, 70] };
+  return Object.assign({ invoiceAssinadaId: 'f-inv', invoiceAssinadaNome: 'Proforma_Invoice_assinada_PK2AAA000001.pdf' }, extra || {});
+}
+
 function preparar(s, extra) {
   s.transporteEnvioReivindicar_('ab12cd34', '1', ADMIN, { agora: new Date() });
-  return s.transporteRegistroGravar_('ab12cd34', '1', registro(extra), { versaoEsperada: 0, usuario: ADMIN, passo: 'anvisa' }).versao;
+  return s.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s, extra)), { versaoEsperada: 0, usuario: ADMIN, passo: 'anvisa' }).versao;
 }
 
 test('lista de autorizados: uma linha por pessoa, e-mail normalizado, sem repetição nem lixo', () => {
@@ -106,7 +118,9 @@ test('concluir o ANVISA: e-mail aos autorizados com o formulário, depois o stat
   const mensagem = s.enviados[0];
   assert.equal(mensagem.to, ALINE + ',' + LUIZ);
   assert.equal(mensagem.subject, '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
-  assert.equal(mensagem.attachments.length, 1);
+  assert.equal(mensagem.attachments.length, 2);
+  assert.deepEqual([mensagem.attachments[1].nome, mensagem.attachments[1].tipo], ['Proforma_Invoice_assinada_PK2AAA000001.pdf', 'application/pdf']);
+  assert.match(mensagem.htmlBody, /formulário da ANVISA e a Proforma Invoice assinada/);
   assert.match(mensagem.attachments[0].nome, /^Peticao_Fiscalizacao_PK2AAA000001\.pdf$/);
   assert.match(mensagem.attachments[0].html, /PETIÇÃO DE FISCALIZAÇÃO E LIBERAÇÃO SANITÁRIA - EXPORTAÇÃO/);
   assert.equal(s.statusCelula(), 'Aguardando peticionamento');
@@ -166,12 +180,60 @@ test('reserva de envio abandonada (processo interrompido) expira em 5 minutos; a
   s.transporteEnvioReivindicar_('ab12cd34', '1', ADMIN, { agora: new Date() });
   const recente = new Date().toISOString();
   const velha = new Date(Date.now() - 6 * 60 * 1000).toISOString();
-  let v = s.transporteRegistroGravar_('ab12cd34', '1', registro({ peticionamentoEnvioIniciadoEm: recente }), { versaoEsperada: 0, usuario: ADMIN }).versao;
+  let v = s.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s, { peticionamentoEnvioIniciadoEm: recente })), { versaoEsperada: 0, usuario: ADMIN }).versao;
   assert.throws(() => s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v), (erro) => erro.code === 'PETICIONAMENTO_ENVIO_EM_ANDAMENTO');
   assert.equal(s.enviados.length, 0);
-  v = s.transporteRegistroGravar_('ab12cd34', '1', registro({ peticionamentoEnvioIniciadoEm: velha }), { versaoEsperada: v, usuario: ADMIN }).versao;
+  v = s.transporteRegistroGravar_('ab12cd34', '1', registro(comInvoice(s, { peticionamentoEnvioIniciadoEm: velha })), { versaoEsperada: v, usuario: ADMIN }).versao;
   assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
   assert.equal(s.enviados.length, 1);
+});
+
+test('sem a invoice assinada nada sai; anexar no passo ANVISA guarda no Drive e libera o e-mail com ela', () => {
+  const s = servidor();
+  s.transporteEnvioReivindicar_('ab12cd34', '1', ADMIN, { agora: new Date() });
+  let v = s.transporteRegistroGravar_('ab12cd34', '1', registro(), { versaoEsperada: 0, usuario: ADMIN, passo: 'anvisa' }).versao;
+  assert.throws(() => s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v), /Anexe a Proforma Invoice assinada e digitalizada antes de concluir/);
+  assert.equal(s.enviados.length, 0);
+  assert.equal(s.statusCelula(), 'Docs gerados');
+  // Recusas do arquivo: tipo, vazio, tamanho e versão antiga. Nada é criado no Drive.
+  const pdf = Buffer.from('%PDF-1.4 assinada').toString('base64');
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'x.docx', tipo: 'application/msword', base64: pdf }), /PDF, JPG ou PNG/);
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'x.pdf', tipo: 'application/pdf', base64: '' }), /vazio/);
+  const grande = Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64');
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'x.pdf', tipo: 'application/pdf', base64: grande }), /passa de 10 MB/);
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v - 1, { nome: 'x.pdf', tipo: 'application/pdf', base64: pdf }), (e) => e.code === 'TRANSPORTE_REGISTRO_VERSAO');
+  s.papel = 'readonly';
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'x.pdf', tipo: 'application/pdf', base64: pdf }), /somente leitura/);
+  s.papel = 'admin';
+  assert.deepEqual(Object.keys(s.arquivosDrive), []);
+  // Anexa: o arquivo vai à pasta do estudo com nome pela AWB e o registro guarda o vínculo.
+  const r = plano(s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'scan.pdf', tipo: 'application/pdf', base64: pdf }));
+  assert.deepEqual([r.ok, r.versao, r.arquivo], [true, v + 1, { id: 'f1', nome: 'Proforma_Invoice_assinada_PK2AAA000001.pdf' }]);
+  assert.equal(Buffer.from(s.arquivosDrive.f1.bytes).toString(), '%PDF-1.4 assinada');
+  const lido = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.deepEqual([lido.registro.invoiceAssinadaId, lido.passo], ['f1', 'anvisa']);
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', r.versao)).ok, true);
+  assert.deepEqual(plano(s.enviados[0].attachments.map((a) => a.nome)), ['Peticao_Fiscalizacao_PK2AAA000001.pdf', 'Proforma_Invoice_assinada_PK2AAA000001.pdf']);
+  // Depois do e-mail a invoice não é mais trocada pelo app.
+  const depois = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', depois.versao, { nome: 'x.pdf', tipo: 'application/pdf', base64: pdf }), /já foi enviado/);
+});
+
+test('invoice assinada: Commercial Invoice na PINEX, imagem aceita; arquivo sumido do Drive bloqueia o e-mail; envio nacional recusa', () => {
+  const s = servidor();
+  assert.equal(s.transporteInvoiceNome_({ courier: 'PINEX' }), 'Commercial Invoice');
+  assert.equal(s.transporteInvoiceNome_({ courier: 'OCASA' }), 'Proforma Invoice');
+  s.transporteEnvioReivindicar_('ab12cd34', '1', ADMIN, { agora: new Date() });
+  const v = s.transporteRegistroGravar_('ab12cd34', '1', registro({ invoiceAssinadaId: 'apagado' }), { versaoEsperada: 0, usuario: ADMIN, passo: 'anvisa' }).versao;
+  assert.throws(() => s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v), /não foi encontrada no Drive/);
+  assert.equal(s.enviados.length, 0);
+  const jpg = Buffer.from('jpeg').toString('base64');
+  assert.equal(plano(s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { nome: 'foto.jpg', tipo: 'image/jpeg', base64: jpg })).arquivo.nome, 'Proforma_Invoice_assinada_PK2AAA000001.jpg');
+  const s2 = servidor();
+  s2.transporteOcasaNeedsProforma_ = () => false;
+  s2.transporteEnvioReivindicar_('ab12cd34', '1', ADMIN, { agora: new Date() });
+  const v2 = s2.transporteRegistroGravar_('ab12cd34', '1', registro(), { versaoEsperada: 0, usuario: ADMIN }).versao;
+  assert.throws(() => s2.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v2, { nome: 'x.pdf', tipo: 'application/pdf', base64: jpg }), /não é internacional/);
 });
 
 test('o e-mail leva o sexo do cadastro do participante e o link do envio no app; sem cadastro, "Não informado"', () => {
