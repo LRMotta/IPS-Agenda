@@ -165,7 +165,8 @@ Material vencido não pode ser liberado. Não há prescrição, cálculo de dose
 A transferência move o **saldo integral da entrada** para outra posição cadastrada;
 preserva situações e quantidades, produto, lote/kit e estudo/classe. Não há
 transferência entre estudos/classes nem fracionamento da entrada nesta etapa.
-Equipamentos continuam compartilhados; o catálogo não expõe sua ocupação clínica.
+Equipamentos continuam compartilhados; o catálogo não expõe lotes, saldos ou classes
+que ocupam cada equipamento (veja a persiana de projetos no catálogo físico).
 
 As RPCs `registrarRecebimentoFarmacia` (`operate`) e `registrarMovimentacaoFarmacia` (`manage`)
 revalidam o nível, configuração, schema e saldo sob lock. Movimentações exigem a revisão atual
@@ -245,6 +246,13 @@ As alterações no catálogo seguem o perfil geral: `admin` e `user` cadastram e
 atualizam, `readonly` apenas consulta. Perfil e ativação são revalidados sob lock.
 Essas permissões não concedem produtos, saldos, acesso a estudos ou classe restrita.
 O catálogo contém metadados físicos, sem ocupação, estudos, produtos ou tratamentos.
+Na aba Equipamentos, a persiana de cada equipamento mostra os projetos com saldo físico
+nele (decisão de 03/12/2026: saber o projeto não quebra o cego). Tem o mesmo público do
+catálogo e `getFarmaciaProjetosPorEquipamento` devolve só o rótulo do projeto: sem lote,
+quantidade, posição nem classe; estoque comum e restrito do estudo viram um único chip, e o
+estoque comum aparece como "Geral". A consulta lê todos os ledgers numa chamada em lote, só
+ao abrir a primeira persiana; o cliente guarda o resultado enquanto o usuário está na aba.
+Estoque ilegível não derruba os demais e a persiana avisa que a lista pode estar incompleta.
 O Drive também deve permitir leitura/edição de acordo com esses perfis: o app
 executa como usuário e não altera automaticamente o compartilhamento dos arquivos.
 `@IPS_LOCATIONS` é reservado internamente e não pode ser cadastrado como estudo.

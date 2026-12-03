@@ -57,6 +57,7 @@ function farmaciaEstoqueReset() {
   FARMACIA_CATALOG.readId++;
   FARMACIA_CATALOG.data = null;
   FARMACIA_CATALOG.loading = false;
+  if (typeof farmaciaUnitProjectsReset === 'function') farmaciaUnitProjectsReset();
   farmaciaCloseDialogs();
   FARMACIA_STOCK.epoch++;
   FARMACIA_STOCK.readId++;

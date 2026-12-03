@@ -1,4 +1,5 @@
-// Catálogo físico compartilhado. Não contém ocupação, estudos, produtos ou tratamentos.
+// Catálogo físico compartilhado. Não contém ocupação, estudos, produtos ou tratamentos; a persiana de projetos
+// por equipamento (getFarmaciaProjetosPorEquipamento) deriva a ocupação dos ledgers, só com o rótulo do projeto.
 var FARMACIA_LOCATIONS_SHEET_ = 'Farmacia_Locais_v1';
 var FARMACIA_LOCATIONS_HEADERS_ = ['ID', 'Tipo', 'Request_ID', 'Registrado_em_JSON', 'Autor_JSON', 'Dados_JSON'];
 
@@ -252,4 +253,55 @@ function farmaciaStorageCheck_(product, position, units) {
   if (!storage || storage.min === null || unit.min === null) return { status: 'pending', message: 'Faixa de temperatura não definida. Conferir condições de conservação.' };
   if (unit.min < storage.min || unit.max > storage.max) return { status: 'incompatible', message: 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.' };
   return { status: 'compatible', message: 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.' };
+}
+
+// Persiana da aba Equipamentos: projetos com saldo físico em cada equipamento. Decisão de 03/12/2026: saber que
+// um projeto tem material no equipamento não quebra o cego, então vale o mesmo público do catálogo. Devolve só o
+// rótulo do projeto, sem lote, quantidade, posição ou classe; o estoque comum e o restrito do estudo viram um projeto.
+// Uma leitura em lote de todos os ledgers (como nas notas fiscais); o cliente guarda o resultado enquanto está na aba.
+function getFarmaciaProjetosPorEquipamento() {
+  var operacao = 'getFarmaciaProjetosPorEquipamento';
+  codexAssertCanRead_();
+  var ss = farmaciaStorage_();
+  var escopos = {};
+  codexMeasurePerformance_(operacao, 'catalogo_estudos', {}, function() { return codexFarmaciaStudyCatalog_(); }).forEach(function(study) {
+    escopos[farmaciaLedgerSheetName_(study.id)] = { id: study.id, label: String(study.nome || study.codigo || study.id) };
+  });
+  escopos[farmaciaLedgerSheetName_(FARMACIA_COMMON_SCOPE_)] = { id: FARMACIA_COMMON_SCOPE_, label: 'Geral', common: true };
+  var nomes = ss.getSheets().map(function(sheet) { return sheet.getName(); }).filter(function(nome) { return Object.prototype.hasOwnProperty.call(escopos, nome); });
+  var ledgers = codexMeasurePerformance_(operacao, 'ledgers_farmacia', { rowCount: nomes.length }, function() { return medNfLerLedgers_(ss, nomes); });
+  var porEquipamento = {}, semReferencia = [], ilegiveis = 0;
+  function marcar(unitId, escopo) {
+    var lista = Object.prototype.hasOwnProperty.call(porEquipamento, unitId) ? porEquipamento[unitId] : (porEquipamento[unitId] = []);
+    if (!lista.some(function(item) { return item.id === escopo.id; })) lista.push({ id: escopo.id, label: escopo.label, common: escopo.common === true });
+  }
+  nomes.forEach(function(nome, indice) {
+    var escopo = escopos[nome], rows = ledgers[indice] || [], escopoJson = JSON.stringify(escopo.id);
+    if (rows.length < 2) return;
+    try {
+      [false, true].forEach(function(restricted) {
+        if (!rows.some(function(row, i) { return i > 0 && row[2] === escopoJson && row[3] === restricted; })) return;
+        farmaciaParseLedgerRows_({ studyId: escopo.id, restricted: restricted }, null, rows).positions.forEach(function(position) {
+          if (!(position.physical > 0)) return;
+          if (position.locationRef && position.locationRef.unitId) marcar(position.locationRef.unitId, escopo);
+          else if (position.location) semReferencia.push({ location: String(position.location), escopo: escopo });
+        });
+      });
+    } catch (error) {
+      // Estoque inconsistente não derruba a persiana dos demais; o cliente avisa que a lista pode estar incompleta.
+      ilegiveis++;
+    }
+  });
+  // Entradas antigas sem referência ao catálogo: o rótulo gravado pelo servidor é "código → posição".
+  if (semReferencia.length) {
+    var units = codexMeasurePerformance_(operacao, 'catalogo_locais', {}, function() { return farmaciaReadLocations_().units; });
+    semReferencia.forEach(function(item) {
+      var unit = units.find(function(candidate) { return !candidate.deleted && item.location.indexOf(candidate.code + ' → ') === 0; });
+      if (unit) marcar(unit.id, item.escopo);
+    });
+  }
+  Object.keys(porEquipamento).forEach(function(unitId) {
+    porEquipamento[unitId].sort(function(a, b) { return (a.common ? 1 : 0) - (b.common ? 1 : 0) || a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base', numeric: true }); });
+  });
+  return { units: porEquipamento, incomplete: ilegiveis > 0 };
 }

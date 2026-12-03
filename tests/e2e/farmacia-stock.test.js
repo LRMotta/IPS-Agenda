@@ -1523,3 +1523,50 @@ test('inventário de material aceita lote e validade em branco; medicamento cont
     assert.deepEqual(errors,[]); await page.close();
   } finally {await browser.close();}
 });
+
+test('persiana do equipamento consulta os projetos uma vez, mostra só chips e acompanha a busca em desktop/celular', async () => {
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  const artifacts=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(artifacts,{recursive:true});
+  try {
+    for (const width of [1440,390]) {
+      const {page,errors}=await fixture(browser,width);
+      await page.evaluate(()=>window.farmaciaSetView('equipment'));
+      assert.equal(await page.evaluate(()=>window.pending.at(-1).method),'getFarmaciaCatalogo');
+      const unit=(id,code)=>({id,code,model:'phcbi MPR-721R-PA',room:'Farmácia',min:2,max:8,status:'active',positions:['Prateleira 1'],revision:1});
+      await page.evaluate(units=>window.pending.at(-1).success({locationsConfigured:true,locationsCanManage:false,storageUnits:units}),[unit('UNIT-1','IPS RB-04'),unit('UNIT-2','IPS FR-07')]);
+      const count=await page.evaluate(()=>window.pending.length);
+      await page.getByRole('button',{name:'Mostrar projetos do equipamento IPS RB-04',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.pending.at(-1).method),'getFarmaciaProjetosPorEquipamento');
+      assert.equal(await page.locator('[data-farmacia-unit-projects="UNIT-1"] .spinner').isVisible(),true);
+      assert.equal(await page.getByRole('button',{name:'Ocultar projetos do equipamento IPS RB-04',exact:true}).getAttribute('aria-expanded'),'true');
+      await page.evaluate(()=>window.pending.at(-1).success({units:{'UNIT-1':[{id:'P1',label:'SUNSCAPE-2',common:false},{id:'@IPS_COMMON',label:'Geral',common:true}]},incomplete:false}));
+      const row=page.locator('[data-farmacia-unit-projects="UNIT-1"]');
+      assert.deepEqual(await row.locator('.chip').allInnerTexts(),['SUNSCAPE-2','Geral']);
+      assert.doesNotMatch(await row.innerText(),/lote|\d+ /i);
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-equipamento-projetos-'+width+'.png')});
+      // Outro equipamento usa o resultado guardado, sem nova consulta.
+      await page.getByRole('button',{name:'Mostrar projetos do equipamento IPS FR-07',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.pending.length),count+1);
+      assert.match(await page.locator('[data-farmacia-unit-projects="UNIT-2"]').innerText(),/Nenhum projeto com material/);
+      // A persiana some com a linha filtrada e volta ao limpar a busca.
+      await page.locator('#farmaciaSearch').fill('FR-07');
+      assert.equal(await row.isVisible(),false);
+      assert.equal(await page.locator('[data-farmacia-unit-projects="UNIT-2"]').isVisible(),true);
+      await page.locator('#farmaciaSearch').fill('');
+      assert.equal(await row.isVisible(),true);
+      await page.getByRole('button',{name:'Ocultar projetos do equipamento IPS RB-04',exact:true}).click();
+      assert.equal(await row.isVisible(),false);
+      // Falha permite tentar de novo; entrar de novo na aba busca outra vez.
+      await page.evaluate(()=>window.farmaciaSetView('probes'));
+      await page.evaluate(()=>window.farmaciaSetView('equipment'));
+      await page.getByRole('button',{name:'Mostrar projetos do equipamento IPS RB-04',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.pending.at(-1).method),'getFarmaciaProjetosPorEquipamento');
+      await page.evaluate(()=>window.pending.at(-1).failure(new Error('Falha de leitura fictícia')));
+      assert.match(await row.innerText(),/Falha de leitura fictícia/);
+      await row.getByRole('button',{name:'Tentar novamente'}).click();
+      await page.evaluate(()=>window.pending.at(-1).success({units:{'UNIT-1':[{id:'P1',label:'SUNSCAPE-2',common:false}]},incomplete:true}));
+      assert.match(await row.innerText(),/incompleta/);
+      assert.deepEqual(errors,[]); await page.close();
+    }
+  } finally {await browser.close();}
+});

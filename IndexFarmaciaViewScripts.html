@@ -25,6 +25,8 @@ function farmaciaSetView(view) {
   var config = FARMACIA_VIEWS[FARMACIA_VIEW];
   var catalogView = farmaciaIsCatalogView();
   document.getElementById('page-farmacia').classList.toggle('farmacia-catalog', catalogView);
+  // Entrar em Equipamentos busca de novo os projetos: o estoque pode ter mudado em outra aba.
+  if (view && FARMACIA_VIEW === 'equipment') farmaciaUnitProjectsReset();
   if (view && catalogView) {
     // Uma seleção anterior não pode fechar/resetar o catálogo ao responder depois.
     FARMACIA_STUDY_REQUEST_ID++;
@@ -219,7 +221,8 @@ function farmaciaRenderTables(data) {
 function farmaciaRenderCatalog(data) {
   var units = (data.storageUnits || []).filter(function(unit) { return !unit.deleted; }), statuses = {active:'Ativo',maintenance:'Em manutenção',unavailable:'Indisponível'};
   var equipment = units.map(function(unit) {
-    return '<tr data-farmacia-row><td><strong>' + esc(unit.code) + '</strong></td><td>' + esc(unit.model || 'Não informado') + '</td><td>' + esc(unit.room) + '</td><td>' + esc(farmaciaRangeLabel(unit)) + '</td><td><span class="chip ' + (unit.status === 'active' ? 'chip-green' : 'chip-orange') + '">' + esc(statuses[unit.status]) + '</span></td><td>' + unit.positions.length + '</td><td>' + farmaciaCatalogActions(unit,null,data.locationsCanManage) + '</td></tr>';
+    return '<tr data-farmacia-row><td><div class="farmacia-unit-heading">' + farmaciaUnitProjectsToggleHtml(unit) + '<strong>' + esc(unit.code) + '</strong></div></td><td>' + esc(unit.model || 'Não informado') + '</td><td>' + esc(unit.room) + '</td><td>' + esc(farmaciaRangeLabel(unit)) + '</td><td><span class="chip ' + (unit.status === 'active' ? 'chip-green' : 'chip-orange') + '">' + esc(statuses[unit.status]) + '</span></td><td>' + unit.positions.length + '</td><td>' + farmaciaCatalogActions(unit,null,data.locationsCanManage) + '</td></tr>' +
+      farmaciaUnitProjectsRowHtml(unit, 7);
   }).join('');
   var probes = units.map(function(unit) {
     return (unit.probes || []).filter(function(probe) { return !probe.deleted; }).map(function(probe) {
@@ -229,6 +232,7 @@ function farmaciaRenderCatalog(data) {
   var missing = farmaciaEmpty('Catálogo de equipamentos ainda não configurado', 'O administrador precisa vincular o arquivo do catálogo físico antes dos cadastros.', 'settings');
   document.getElementById('farmaciaLocationsResults').innerHTML = !data.locationsConfigured ? missing : farmaciaCatalogTable('equipment', equipment, false);
   document.getElementById('farmaciaProbesResults').innerHTML = !data.locationsConfigured ? missing : farmaciaCatalogTable('probes', probes, false);
+  farmaciaUnitProjectsRender();
   var options = '<option value="">Selecione o equipamento</option>' + units.map(function(unit) { return '<option value="' + esc(unit.id) + '">' + esc(unit.code + ' · ' + statuses[unit.status]) + '</option>'; }).join('');
   ['farmaciaInitialUnit', 'farmaciaProbeUnit'].forEach(function(id) {
     var select = document.getElementById(id), selected = select.value;
@@ -286,6 +290,7 @@ function farmaciaApplySearch() {
   var query = normalized(input.value.trim()), rows = document.getElementById(FARMACIA_VIEWS[FARMACIA_VIEW].target).querySelectorAll('[data-farmacia-row]'), visible = 0;
   rows.forEach(function(row) { row.hidden = (!!query && normalized(row.textContent).indexOf(query) === -1) || (typeof farmaciaLifecycleMatches === 'function' && !farmaciaLifecycleMatches(row)); if (!row.hidden) visible++; });
   document.getElementById('farmaciaSearchEmpty').hidden = !query || !rows.length || !!visible;
+  if (FARMACIA_VIEW === 'equipment') farmaciaUnitProjectsRender();
 }
 
 function farmaciaDialogId(type) {
