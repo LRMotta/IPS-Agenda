@@ -181,3 +181,52 @@ test('sexo no nascimento chega à listagem, detalhe e Agenda sem migrar o schema
   assert.equal(f.server.getInfoParticipante({ idCadastro:'1' }).sexoNascimento, 'Feminino');
   assert.equal(f.sheet.writes, 0);
 });
+
+test('participações da pessoa no modal: outras abrem na mesma tela, com confirmação se houver alteração', () => {
+  const source = readProjectFile('IndexCoreScripts.html');
+  const els = {};
+  ['ptParticipacoesSection', 'ptParticipacoesList', 'btnNovaParticipacaoPessoa', 'ptParticipacoesHint'].forEach(id => { els[id] = { style: {}, innerHTML: '', textContent: '' }; });
+  const abertos = [];
+  const pendentes = [];
+  let dirty = false;
+  const lista = [
+    { id: '1', idPessoa: 'PES-C', projeto: 'SUNSCAPE-1', status: 'Concluído', idParticipante: '076000325001' },
+    { id: '2', idPessoa: 'PES-C', projeto: 'SUNSCAPE-2', status: 'Ativo', idParticipante: '076000335001' }
+  ];
+  const c = vm.createContext({
+    _participantes: lista,
+    document: { getElementById: id => els[id] },
+    esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    chipStatus: s => '<span>' + s + '</span>',
+    normSelectValue: value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(),
+    participacoesDaPessoa_: () => lista,
+    abrirFormPart: p => abertos.push(p.id),
+    appClearUnsavedChanges() { dirty = false; },
+    appConfirmNavigationIfDirty: (scope, onConfirm) => { if (!dirty) return true; pendentes.push(onConfirm); return false; },
+    snackErro() {}
+  });
+  for (const name of ['participantePodeNovaParticipacao_', 'renderParticipacoesPessoa_', 'abrirOutraParticipacaoPessoa_']) {
+    const match = source.match(new RegExp('function ' + name + '\\([^]*?\\n\\}'));
+    assert.ok(match, name);
+    vm.runInContext(match[0], c);
+  }
+  const list = els.ptParticipacoesList;
+
+  c.renderParticipacoesPessoa_(lista[0], false);
+  assert.equal((list.innerHTML.match(/data-participacao-id=/g) || []).length, 1);
+  assert.match(list.innerHTML, /data-participacao-id="2"/);
+  assert.doesNotMatch(list.innerHTML, /data-participacao-id="1"/);
+
+  const row = id => ({ getAttribute: () => id });
+  list.onclick({ target: { closest: () => row('2') } });
+  assert.deepEqual(abertos, ['2']);
+
+  dirty = true;
+  list.onkeydown({ key: 'Enter', preventDefault() {}, target: { closest: () => row('2') } });
+  assert.deepEqual(abertos, ['2']);
+  pendentes[0]();
+  assert.deepEqual(abertos, ['2', '2']);
+
+  c.renderParticipacoesPessoa_(lista[0], true);
+  assert.doesNotMatch(list.innerHTML, /data-participacao-id=/);
+});
