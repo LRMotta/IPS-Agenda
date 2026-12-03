@@ -1355,14 +1355,17 @@ test('historico preserva a pessoa do evento quando o cadastro vinculado aponta o
   row[7] = '55020013';
   row[8] = 'TROPION-Lung07';
   row[indexCadastro] = 'CAD-EZIO';
+  // A busca percorre o indice de datas: o evento precisa de data valida.
+  row[server.AGENDA_CFG.idx.data] = '2026-01-10';
+  server.agendaPesquisaHojeTimestamp_ = () => new Date(2026, 11, 3).getTime();
 
   server.AGENDA_CFG.idx.participanteCadastroId = indexCadastro;
   server.AGENDA_CFG.lastCol = row.length;
   server.normText_ = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   server.getAgendaSheetForRead_ = () => ({
     getLastRow: () => 2,
-    getRange: (start, _column, count, width) => ({
-      getValues: () => start === 1 ? [Array(width).fill('')] : [row.slice(0, width)].slice(0, count)
+    getRange: (start, column, count, width) => ({
+      getValues: () => start === 1 ? [Array(width).fill('')] : [row.slice(column - 1, column - 1 + width)].slice(0, count)
     })
   });
   server.agendaParticipantHydrationRows_ = () => [
@@ -1374,7 +1377,7 @@ test('historico preserva a pessoa do evento quando o cadastro vinculado aponta o
     idParticipante: values[7], projeto: values[8]
   });
 
-  const result = server.pesquisarAgendaHistorico('Margarida', null, 25);
+  const result = server.pesquisarAgendaHistorico('Margarida', null, 25).anteriores;
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].id, 'EV-1');
   assert.equal(result.items[0].participante, 'Margarida de Fátima Skonetzky');

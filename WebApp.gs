@@ -19978,38 +19978,103 @@ function agendaCadastroIdsConsultaHistorico_(query) {
   return ids;
 }
 
-function pesquisarAgendaHistorico(query, cursor, pageSize) {
+// Hoje no fuso do script (America/Sao_Paulo), no mesmo formato das datas do indice.
+function agendaPesquisaHojeTimestamp_() {
+  var hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  return hoje.getTime();
+}
+
+// Le as linhas de um lote de posicoes do indice de datas. A Agenda costuma estar
+// ordenada, entao um unico intervalo cobre o lote; registros fora de ordem caem
+// em leituras por trecho contiguo.
+function agendaPesquisaLerOffsets_(sh, offsets) {
+  var byOffset = {};
+  if (!offsets.length) return byOffset;
+  var sorted = offsets.slice().sort(function(a, b) { return a - b; });
+  var first = sorted[0];
+  var last = sorted[sorted.length - 1];
+  var segments = [];
+  if (last - first + 1 <= sorted.length * 2 + 50) {
+    segments.push([first, last]);
+  } else {
+    sorted.forEach(function(offset) {
+      var previous = segments.length ? segments[segments.length - 1] : null;
+      if (previous && previous[1] + 1 === offset) previous[1] = offset;
+      else segments.push([offset, offset]);
+    });
+  }
+  segments.forEach(function(segment) {
+    var values = codexReadValuesMeasured_(sh.getRange(segment[0] + 2, 1, segment[1] - segment[0] + 1, AGENDA_CFG.lastCol), false);
+    values.forEach(function(row, index) { byOffset[segment[0] + index] = row; });
+  });
+  return byOffset;
+}
+
+// Percorre o indice de datas a partir de uma posicao: 'proximos' avanca no tempo,
+// 'anteriores' recua. O cursor devolvido e a proxima posicao do indice a examinar.
+function agendaPesquisaHistoricoSecao_(sh, entries, needle, cadastroIds, direcao, startPos, size) {
+  var step = direcao === 'anteriores' ? -1 : 1;
+  var cadastroIdIndex = AGENDA_CFG.idx.participanteCadastroId;
+  var batchSize = 200;
+  var items = [];
+  var nextCursor = null;
+  var pos = startPos;
+  searchLoop:
+  while (pos >= 0 && pos < entries.length) {
+    var positions = [];
+    for (var p = pos; p >= 0 && p < entries.length && positions.length < batchSize; p += step) positions.push(p);
+    var rows = agendaPesquisaLerOffsets_(sh, positions.map(function(position) { return entries[position][1]; }));
+    for (var i = 0; i < positions.length; i++) {
+      var offset = entries[positions[i]][1];
+      var row = rows[offset];
+      if (!row) continue;
+      var cadastroIdEvento = cadastroIdIndex >= 0 ? normText_(row[cadastroIdIndex]) : '';
+      var buscaTexto = normText_(row.map(function(value) { return String(value || ''); }).join(' ')).indexOf(needle) >= 0;
+      if (!buscaTexto && !(cadastroIdEvento && cadastroIds[cadastroIdEvento])) continue;
+      if (items.length >= size) {
+        nextCursor = positions[i];
+        break searchLoop;
+      }
+      items.push(agendaRowToObject_(row, offset + 2));
+    }
+    pos = positions[positions.length - 1] + step;
+  }
+  return { items: items, nextCursor: nextCursor, hasMore: nextCursor != null };
+}
+
+// Sem direcao, devolve as duas secoes a partir de hoje: Proximos (o mais perto
+// primeiro) e Anteriores (o mais recente primeiro). Com direcao e cursor,
+// continua somente aquela secao.
+function pesquisarAgendaHistorico(query, cursor, pageSize, direcao) {
   codexAssertCanRead_();
   query = String(query || '').trim();
   if (query.length < 2) throw new Error('Informe pelo menos 2 caracteres para pesquisar.');
+  direcao = direcao == null ? '' : String(direcao);
+  if (direcao && direcao !== 'proximos' && direcao !== 'anteriores') throw new Error('Direcao da pesquisa invalida.');
+  var start = Number(cursor);
+  if (direcao && (cursor == null || cursor === '' || !isFinite(start))) throw new Error('Cursor da pesquisa invalido.');
+  var size = Math.max(1, Math.min(Number(pageSize || 25), 50));
   var sh = getAgendaSheetForRead_();
   var lastRow = sh.getLastRow();
-  var size = Math.max(1, Math.min(Number(pageSize || 25), 50));
-  var scanEnd = cursor == null || cursor === '' ? lastRow : Math.min(lastRow, Math.max(2, Number(cursor) || lastRow));
+  // Indice lido na hora: a busca precisa refletir edicoes recentes da planilha.
+  var entries = lastRow < 2 ? [] : agendaDateIndexEntries_(sh, lastRow, false);
   var needle = normText_(query);
   var cadastroIds = agendaCadastroIdsConsultaHistorico_(query);
-  var cadastroIdIndex = AGENDA_CFG.idx.participanteCadastroId;
-  var items = [];
-  var nextCursor = null;
-  var batchSize = 200;
-  searchLoop:
-  while (scanEnd >= 2) {
-    var batchStart = Math.max(2, scanEnd - batchSize + 1);
-    var vals = sh.getRange(batchStart, 1, scanEnd - batchStart + 1, AGENDA_CFG.lastCol).getValues();
-    for (var i = vals.length - 1; i >= 0; i--) {
-      var cadastroIdEvento = cadastroIdIndex >= 0 ? normText_(vals[i][cadastroIdIndex]) : '';
-      var buscaTexto = normText_(vals[i].map(function(value) { return String(value || ''); }).join(' ')).indexOf(needle) >= 0;
-      if (!buscaTexto && !(cadastroIdEvento && cadastroIds[cadastroIdEvento])) continue;
-      if (items.length >= size) {
-        nextCursor = batchStart + i;
-        break searchLoop;
-      }
-      items.push(agendaRowToObject_(vals[i], batchStart + i));
-    }
-    scanEnd = batchStart - 1;
+  var secoes = { proximos: null, anteriores: null };
+  if (direcao) {
+    start = Math.max(-1, Math.min(Math.floor(start), entries.length));
+    secoes[direcao] = agendaPesquisaHistoricoSecao_(sh, entries, needle, cadastroIds, direcao, start, size);
+  } else {
+    var hojePos = agendaDateIndexLowerBound_(entries, agendaPesquisaHojeTimestamp_());
+    secoes.proximos = agendaPesquisaHistoricoSecao_(sh, entries, needle, cadastroIds, 'proximos', hojePos, size);
+    secoes.anteriores = agendaPesquisaHistoricoSecao_(sh, entries, needle, cadastroIds, 'anteriores', hojePos - 1, size);
   }
-  agendaHydrateParticipantFields_(items);
-  return { items: items, nextCursor: nextCursor, hasMore: nextCursor != null, pageSize: size };
+  var todos = [];
+  if (secoes.proximos) todos = todos.concat(secoes.proximos.items);
+  if (secoes.anteriores) todos = todos.concat(secoes.anteriores.items);
+  agendaHydrateParticipantFields_(todos);
+  return { proximos: secoes.proximos, anteriores: secoes.anteriores, pageSize: size };
 }
 
 function getAgendaMateriaisAnteriores(criteria) {

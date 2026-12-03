@@ -3883,6 +3883,41 @@ function transporteSetValuesBlock_(range, values) {
   range.setValues(values.map(function(row) { return row.map(transporteTextoLiteralParaCelula_); }));
 }
 
+var TRANSPORTE_DHL_DECLARACAO_B12_ = 'Este é um material biológico pertencente a categoria B (UN3373) embalado de acordo com a instrução ' +
+  'de embalagem 650, estando em conformidade com os regulamentos atuais da IATA e ICAO.';
+var TRANSPORTE_DHL_DECLARACAO_GELO_SECO_ = 'Refrigerada com dry-ice UN1845, de acordo com a instrução de embalagem 954.';
+
+var TRANSPORTE_INVOICE_DHL_DESCRICAO_ = 'Human specimens/Subst. biológicas para análisis';
+
+// Linhas da Commercial Invoice (DHL): materiais fixos marcados (posicoes 0 a 7), na ordem da Declaracao de Transporte.
+// Os "outros" (posicao 8 em diante) nao tem codigo HTS e ficam fora, como na Invoice da Marken.
+function transporteInvoiceDhlLinhas_(materiais) {
+  var chaves = ['sangue', 'soro', 'urina', 'plasma', 'tecido', 'saliva', 'fezes', 'vacina'];
+  var porTipo = {};
+  (materiais || []).slice(0, 8).forEach(function(material, posicao) {
+    var persistido = transporteMaterialPersistido_(material);
+    if (!persistido.ativo) return;
+    // O tipo vem do proprio material; sem tipo reconhecido, vale a posicao (a linha da Declaracao).
+    var tipo = chaves.indexOf(transporteMaterialKey_(material.material || material.tipo || material.key));
+    if (tipo < 0) tipo = posicao;
+    var atual = porTipo[tipo] || (porTipo[tipo] = { tubos: 0 });
+    atual.tubos += transporteNumber_(persistido.tubos, true);
+  });
+  var out = [];
+  TRANSPORTE_INVOICE_MATERIAIS_.forEach(function(item, tipo) {
+    if (porTipo[tipo]) out.push({ hts: item.hts, tubos: porTipo[tipo].tubos || '' });
+  });
+  return out;
+}
+
+// Material refrigerante da Declaracao de Transporte (DHL) sem caixa que fixe um: como antes, pela temperatura.
+function transporteDhlRefrigerantePorTemperatura_(temperatura) {
+  if (temperatura === 'AMBIENTE') return 'NAO_HA';
+  if (temperatura === 'REFRIGERADO') return 'GELOX';
+  if (temperatura === 'CONGELADO' || temperatura === 'AMBIENTE + CONGELADO') return 'GELO_SECO';
+  return '';
+}
+
 function preencherDhlWebApp_(ss, payload) {
   payload = payload || {};
   var courier = transporteNormalizeCourierFromCodex_(payload.courier);
@@ -3893,13 +3928,11 @@ function preencherDhlWebApp_(ss, payload) {
   var temperatura = transporteNormalizeTemperaturaFromCodex_(payload.temperatura);
   var materiais = payload.materiais || [];
   var litros = { sangueSoro: 0, urina: 0, saliva: 0, outros: 0 };
-  var tubos = 0;
 
   materiais.forEach(function(item) {
     if (!item || item.ativo !== true) return;
     var key = transporteMaterialKey_(item.material || item.tipo || item.key);
     var totalLitros = transporteTotalEmLitros_(item);
-    tubos += transporteTubosMaterial_(item);
     if (key === 'sangue' || key === 'soro') litros.sangueSoro += totalLitros;
     else if (key === 'urina') litros.urina += totalLitros;
     else if (key === 'saliva') litros.saliva += totalLitros;
@@ -3908,23 +3941,42 @@ function preencherDhlWebApp_(ss, payload) {
 
   if (invoice) {
     invoice.getRange('P10').setValue(transporteParseDate_(payload.dataEnvio || payload.dataColeta));
-    invoice.getRange('J30').setValue(tubos || '');
+    // Uma linha por material fixo marcado: codigo HTS (os mesmos da Marken) e tubos/frascos daquele material.
+    // A descricao fica so na primeira linha e quebra dentro dela; valor, pesos e pais seguem so na primeira.
+    var linhasInvoice = transporteInvoiceDhlLinhas_(materiais);
+    var hs = [], amostras = [];
+    for (var linha = 0; linha < 8; linha++) {
+      var itemInvoice = linhasInvoice[linha];
+      hs.push([itemInvoice ? itemInvoice.hts : '']);
+      amostras.push([itemInvoice ? itemInvoice.tubos : '']);
+    }
+    invoice.getRange('B30').setValue(TRANSPORTE_INVOICE_DHL_DESCRICAO_);
+    invoice.getRange('B30').setWrap(true);
+    invoice.getRange('H30:H37').setValues(hs);
+    invoice.getRange('J30:J37').setValues(amostras);
+    // O modelo tem negrito e tamanhos diferentes nessas linhas vazias: todas iguais a primeira.
+    ['H30:H37', 'J30:J37'].forEach(function(a1) {
+      var faixa = invoice.getRange(a1);
+      faixa.setFontSize(10);
+      faixa.setFontWeight('normal');
+      faixa.setHorizontalAlignment('center');
+    });
   }
 
   if (declaracaoDhl) {
     declaracaoDhl.getRangeList(['F18:F21']).setNumberFormat('0.00000');
-    declaracaoDhl.getRangeList(['K28', 'E29', 'K30']).setValue(false);
+    // Material refrigerante: o da caixa especial, quando ela fixa um; senao, pela temperatura.
+    var refrigerante = transporteCaixaMaterialRefrigerante_(payload) || transporteDhlRefrigerantePorTemperatura_(temperatura);
+    declaracaoDhl.getRange('E28').setValue(refrigerante === 'GELO');
+    declaracaoDhl.getRange('E29').setValue(refrigerante === 'GELOX');
+    declaracaoDhl.getRange('E30').setValue(refrigerante === 'GELO_EM_GEL');
+    declaracaoDhl.getRange('K28').setValue(refrigerante === 'GELO_SECO');
+    declaracaoDhl.getRange('K30').setValue(refrigerante === 'NAO_HA');
     declaracaoDhl.getRange('M29').clearContent();
-    if (temperatura === 'AMBIENTE') {
-      declaracaoDhl.getRange('K30').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('---');
-    } else if (temperatura === 'REFRIGERADO') {
-      declaracaoDhl.getRange('E29').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('---');
-    } else if (temperatura === 'CONGELADO' || temperatura === 'AMBIENTE + CONGELADO') {
-      declaracaoDhl.getRange('K28').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('Gelo Seco: 4 kg');
-    }
+    if (refrigerante) declaracaoDhl.getRange('M29').setValue(refrigerante === 'GELO_SECO' ? 'Gelo Seco: 4 kg' : '---');
+    // Primeiro paragrafo: com gelo seco, a declaracao cita o UN1845 e a instrucao de embalagem 954.
+    declaracaoDhl.getRange('B12').setValue(TRANSPORTE_DHL_DECLARACAO_B12_ +
+      (refrigerante === 'GELO_SECO' ? ' ' + TRANSPORTE_DHL_DECLARACAO_GELO_SECO_ : ''));
     declaracaoDhl.getRange('F18').setValue(litros.sangueSoro || '');
     declaracaoDhl.getRange('F19').setValue(litros.urina || '');
     declaracaoDhl.getRange('F20').setValue(litros.saliva || '');
@@ -4050,6 +4102,19 @@ function preencherDadosProtocoloPeticaoWebApp_(ss, payload) {
   }
 }
 
+// Materiais fixos da Declaracao de Transporte (linhas 21 a 28, mesma ordem de payload.materiais 0 a 7) nas Invoices:
+// descricao e embalagem da Marken e codigo HTS (Marken e coluna HS Code da Commercial Invoice da DHL).
+var TRANSPORTE_INVOICE_MATERIAIS_ = [
+  { desc: 'Human Blood for Clinical Trials', hts: '3002.90.5210', pkg: 'Tube(s)' },
+  { desc: 'Human Blood Serum for Clinical Trials', hts: '3002.12.0020', pkg: 'Tube(s)' },
+  { desc: 'Human Urine for Clinical Trials', hts: '3002.90.5250', pkg: 'Tube(s)' },
+  { desc: 'Human Blood Plasma for Clinical trials', hts: '3002.12.0010', pkg: 'Tube(s)' },
+  { desc: 'Human Tissue for Clinical Trials', hts: '3002.90.5250', pkg: 'Vial(s)' },
+  { desc: 'Human Saliva / Bucal Swab for Clinical Trials', hts: '0511.99.4070', pkg: 'Tube(s)' },
+  { desc: 'Human Stool for Clinical Trials', hts: '0511.99.4070', pkg: 'Vial(s)' },
+  { desc: 'Human Vaccine for Clinical Trials', hts: '3002.41.0000', pkg: 'Vial(s)' }
+];
+
 function atualizarInvoiceMarkenAmostras_(ss) {
   try {
     ss = ss || getTransporteSpreadsheetCodex_();
@@ -4062,16 +4127,10 @@ function atualizarInvoiceMarkenAmostras_(ss) {
     var f30 = String(getCellValueSafe(declaracao, 'F30') || '').toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     var hasSlides = f30.indexOf('lamina') !== -1 && f30.indexOf('hematologia') !== -1;
-    var itens = {
-      21: { desc: 'Human Blood for Clinical Trials', hts: '3002.90.5210', val: 10, pkg: hasSlides ? 'Tube(s) + Slides' : 'Tube(s)' },
-      22: { desc: 'Human Blood Serum for Clinical Trials', hts: '3002.12.0020', val: 10, pkg: 'Tube(s)' },
-      23: { desc: 'Human Urine for Clinical Trials', hts: '3002.90.5250', val: 10, pkg: 'Tube(s)' },
-      24: { desc: 'Human Blood Plasma for Clinical trials', hts: '3002.12.0010', val: 10, pkg: 'Tube(s)' },
-      25: { desc: 'Human Tissue for Clinical Trials', hts: '3002.90.5250', val: 10, pkg: 'Vial(s)' },
-      26: { desc: 'Human Saliva / Bucal Swab for Clinical Trials', hts: '0511.99.4070', val: 10, pkg: 'Tube(s)' },
-      27: { desc: 'Human Stool for Clinical Trials', hts: '0511.99.4070', val: 10, pkg: 'Vial(s)' },
-      28: { desc: 'Human Vaccine for Clinical Trials', hts: '3002.41.0000', val: 10, pkg: 'Vial(s)' }
-    };
+    var itens = {};
+    TRANSPORTE_INVOICE_MATERIAIS_.forEach(function(item, posicao) {
+      itens[21 + posicao] = { desc: item.desc, hts: item.hts, val: 10, pkg: posicao === 0 && hasSlides ? 'Tube(s) + Slides' : item.pkg };
+    });
     var dataB = [[''], [''], [''], [''], ['']];
     var dataD = [[''], [''], [''], [''], ['']];
     var dataG = [[''], [''], [''], [''], ['']];
@@ -7707,6 +7766,10 @@ var TRANSPORTE_CAIXAS_PADRAO_ = {
       destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false }
   ]
 };
+// Material refrigerante assinalado na Declaracao de Transporte (DHL); a caixa pode fixar um (ex.: Extreme Ambient -> gelo em gel).
+var TRANSPORTE_DHL_REFRIGERANTES_ = {
+  GELO: 'Gelo', GELOX: 'Gelox', GELO_EM_GEL: 'Gelo em gel', GELO_SECO: 'Gelo seco', NAO_HA: 'Não há'
+};
 // Rotulos de caixas que ja nao estejam no cadastro (historico e auditoria).
 var TRANSPORTE_CAIXA_ROTULOS_ = { BIOSYSTEM: 'BioSystem', SEPIO: 'Sepio', CREDO_CUBE: 'Crēdo Cube', EXTREME_AMBIENT: 'Extreme Ambient' };
 
@@ -7755,11 +7818,13 @@ function transporteCaixasNormalizar_(lista, estrito) {
     if (destinatarios.concat(semCopia).some(function(email) { return !emailValido.test(email); })) { falha('Revise os e-mails da caixa ' + nome + '.'); return; }
     var campoCaixa = String(item.campoCaixa || '').trim(), instrucaoEmail = String(item.instrucaoEmail || '').trim();
     if (campoCaixa.length > 100 || instrucaoEmail.length > 200) { falha('Textos longos demais na caixa ' + nome + '.'); return; }
+    var refrigerante = String(item.materialRefrigerante || '').trim().toUpperCase();
+    if (refrigerante && !TRANSPORTE_DHL_REFRIGERANTES_[refrigerante]) { falha('Material refrigerante inválido na caixa ' + nome + '.'); return; }
     codigos[codigo] = true;
     nomes[chaveNome] = true;
     out.push({ codigo: codigo, nome: nome, temperaturas: temperaturas, prazoDiasUteis: prazo, campoCaixa: campoCaixa,
       instrucaoEmail: instrucaoEmail, destinatarios: destinatarios.join('; '), semCopia: semCopia.join('; '),
-      pesoInvoiceKg: peso === '' ? '' : Number(peso), semGeloSeco: item.semGeloSeco === true });
+      pesoInvoiceKg: peso === '' ? '' : Number(peso), semGeloSeco: item.semGeloSeco === true, materialRefrigerante: refrigerante });
   });
   return out;
 }
@@ -7826,6 +7891,7 @@ function transporteCaixaResumo_(caixa, courier) {
   if (caixa.instrucaoEmail) partes.push('Instruções especiais: ' + caixa.instrucaoEmail);
   if (nome === 'MARKEN' && caixa.pesoInvoiceKg) partes.push('Invoice: ' + String(caixa.pesoInvoiceKg).replace('.', ',') + ' kg');
   if (nome === 'MARKEN' && caixa.semGeloSeco) partes.push('Sem gelo seco');
+  if (nome === 'DHL' && TRANSPORTE_DHL_REFRIGERANTES_[caixa.materialRefrigerante]) partes.push('Refrigerante: ' + TRANSPORTE_DHL_REFRIGERANTES_[caixa.materialRefrigerante]);
   if (caixa.prazoDiasUteis) partes.push('Solicite com ' + caixa.prazoDiasUteis + ' dias úteis');
   return partes.join(' · ') + '.';
 }
@@ -7852,6 +7918,13 @@ function transporteCaixaPesoInvoice_(payload) {
 function transporteCaixaSemGeloSeco_(payload) {
   var caixa = transporteCaixaDef_(payload);
   return !!(caixa && caixa.semGeloSeco);
+}
+
+// Material refrigerante que a caixa fixa na Declaracao de Transporte (DHL); '' = segue a temperatura.
+function transporteCaixaMaterialRefrigerante_(payload) {
+  var caixa = transporteCaixaDef_(payload);
+  var codigo = caixa && caixa.materialRefrigerante;
+  return codigo && TRANSPORTE_DHL_REFRIGERANTES_[codigo] ? codigo : '';
 }
 
 // Feriados so entram na abertura quando alguma regra tem prazo para pedir a caixa.

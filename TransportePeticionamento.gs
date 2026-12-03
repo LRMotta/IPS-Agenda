@@ -144,12 +144,14 @@ function transportePeticionamentoDefinirStatusAgenda_(agendaId, slot, novoStatus
 }
 
 // Le o status atual do transporte (sem escrever) e recusa se nao estiver entre os aceitos.
+// So a celula do status: a linha inteira da Agenda tem mais de cem colunas e nada mais dela e usado aqui.
 function transportePeticionamentoStatusPermitido_(agendaId, slot, esperados) {
-  var linha = transportePeticionamentoLinhaAgenda_(agendaId);
-  if (!linha) throw new Error('Agendamento não encontrado.');
   var idx = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[normalizarSlotTransporteCodex_(slot, true)];
   if (!idx) throw new Error('O peticionamento vale só para os Transportes I a IV.');
-  var atual = String(linha[idx.status] || '').trim();
+  var agenda = getAgendaSheet_();
+  var linha = encontrarLinhaPorId(agenda, agendaId);
+  if (!linha) throw new Error('Agendamento não encontrado.');
+  var atual = String(agenda.getRange(linha, idx.status + 1).getValue() || '').trim();
   if (esperados.indexOf(AgendaServerRules_.courierStatusKey(atual)) < 0) {
     throw new Error('O status atual do transporte na Agenda (' + (atual || 'vazio') + ') não permite esta ação. Atualize a tela.');
   }
@@ -340,20 +342,29 @@ function getTransporteFormularioAnvisa(agendaId, slot) {
  * e avisa por e-mail quem preparou o envio.
  */
 function marcarGruExtratoProntosTransporte(agendaId, slot) {
+  // Etapas no log ([CODEX_PERF] marcarGruExtratoProntosTransporte): em 02/12 a marcacao levou 8,8 s e 13,5 s.
+  var lap = transporteLapStart_('marcarGruExtratoProntosTransporte');
   var autorizado = transportePeticionamentoAssertAutorizado_();
+  lap('acesso');
   var resultado = codexWithDocumentLock_('marcarGruExtratoProntosTransporte', function() {
+    lap('document_lock');
     // Revalida a lista dentro do lock: a autorizacao pode ter mudado desde a leitura.
     if (transportePeticionamentoAutorizados_().indexOf(autorizado.email) < 0) throw new Error('Você não está autorizado a peticionar.');
-    var lido = transporteRegistroLer_(agendaId, slot);
+    // So a linha deste envio: a aba guarda o JSON de todos os envios.
+    var lido = transporteRegistroLerPontual_(agendaId, slot);
+    lap('registro_leitura');
     if (!lido.registro || !lido.registro.peticionamentoEnviadoEm) throw new Error('Este envio não está aguardando peticionamento.');
     // Confere o status antes de gravar; depois grava o registro e so entao troca o status. Se a troca falhar,
     // o registro volta ao que era: Agenda e registro nunca ficam em estados diferentes.
     transportePeticionamentoStatusPermitido_(agendaId, slot, ['peticionamento']);
+    lap('status_conferido');
     var registro = Object.assign({}, lido.registro, { gruPronta: true, gruProntaEm: new Date().toISOString(), gruProntaPor: autorizado.email });
     var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: lido.versao, usuario: autorizado.email, passo: 'enviar' });
+    lap('registro_gravado');
     var troca;
     try {
       troca = transportePeticionamentoDefinirStatusAgenda_(agendaId, slot, TRANSPORTE_PETICIONAMENTO_STATUS_VOLTA_, ['peticionamento'], 'GRU e extrato prontos, marcado por ' + autorizado.email);
+      lap('status_agenda_auditoria');
     } catch (erroStatus) {
       try {
         transporteRegistroGravar_(agendaId, slot, lido.registro, { versaoEsperada: gravado.versao, usuario: autorizado.email, passo: lido.passo });
@@ -368,6 +379,7 @@ function marcarGruExtratoProntosTransporte(agendaId, slot) {
   // anexar e enviar. A marcacao so acontece uma vez (o status deixa de ser "Aguardando peticionamento"), entao o aviso
   // nao se repete. Falha no aviso nao desfaz a marcacao: a tela mostra o aviso e a tarefa segue no Para fazer.
   var aviso = transportePeticionamentoAvisarPreparo_(resultado.registro, autorizado.email);
+  lap(aviso.chat ? 'aviso_chat' : 'aviso_email');
   return { ok: true, versao: resultado.versao, statusAnterior: resultado.statusAnterior, chat: !!aviso.chat, avisado: aviso.avisado, aviso: aviso.aviso || '' };
 }
 

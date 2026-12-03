@@ -723,3 +723,60 @@ test('layout da Ficha OCASA guarda as faixas vermelhas laterais (regerar exige b
   assert.equal(s.transporteDocsGradeArea_(sheet).c1, 6);
   assert.equal((s.transporteDocsGradeHtml_(sheet, {}).match(/data:image\/gif/g) || []).length, 3);
 });
+
+test('Declaracao de Transporte (DHL): gelo seco cita o UN1845 no primeiro paragrafo; a caixa pode fixar o material refrigerante', () => {
+  const s = servidor();
+  const arquivo = s.transporteLayoutsCarregar_(ARQUIVO);
+  const base = 'Este é um material biológico pertencente a categoria B (UN3373) embalado de acordo com a instrução de embalagem 650, ' +
+    'estando em conformidade com os regulamentos atuais da IATA e ICAO.';
+  const geloSeco = ' Refrigerada com dry-ice UN1845, de acordo com a instrução de embalagem 954.';
+  const caixa = (a, a1) => texto(a, 'Declaração de Transporte (DHL)', a1, s);
+  const marcadas = (a) => ['E28', 'E29', 'E30', 'K28', 'K30'].filter((a1) => caixa(a, a1) === 'TRUE');
+  const gerar = (extra) => s.transporteDocsDados_(registroMarken(Object.assign({ courier: 'DHL' }, extra)), { arquivo }).abas();
+
+  const congelado = gerar({ temperatura: 'CONGELADO' });
+  assert.equal(caixa(congelado, 'B12'), base + geloSeco);
+  assert.deepEqual(marcadas(congelado), ['K28']);
+  assert.equal(caixa(congelado, 'M29'), 'Gelo Seco: 4 kg');
+
+  const ambiente = gerar({ temperatura: 'AMBIENTE' });
+  assert.equal(caixa(ambiente, 'B12'), base);
+  assert.deepEqual(marcadas(ambiente), ['K30']);
+
+  // Caixa Extreme Ambient da DHL com "Gelo em gel": substitui o "Não há" da temperatura ambiente.
+  s.transporteCaixasDaCourier_ = () => [{ codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], materialRefrigerante: 'GELO_EM_GEL' }];
+  const comCaixa = gerar({ temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT', confirmado: true } });
+  assert.deepEqual(marcadas(comCaixa), ['E30']);
+  assert.equal(caixa(comCaixa, 'M29'), '---');
+  assert.equal(caixa(comCaixa, 'B12'), base);
+  const html = s.transporteDocsGradeHtml_(comCaixa['Declaração de Transporte (DHL)'], {});
+  assert.match(html, /^<table class="grade"/);
+  // Sem material na caixa, vale a temperatura.
+  s.transporteCaixasDaCourier_ = () => [{ codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], materialRefrigerante: '' }];
+  assert.deepEqual(marcadas(gerar({ temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT', confirmado: true } })), ['K30']);
+});
+
+test('Commercial Invoice (DHL): uma linha por material com HTS e tubos; descricao so na primeira linha', () => {
+  const s = servidor();
+  const arquivo = s.transporteLayoutsCarregar_(ARQUIVO);
+  const registro = registroMarken({ courier: 'DHL', temperatura: 'CONGELADO' });
+  registro.materiais[0] = { ativo: true, material: 'Sangue', tipo: 'sangue', tubos: 3, formula: '3x4,0', total: 12, unit: 'mL' };
+  registro.materiais[6] = { ativo: true, material: 'Fezes', tipo: 'fezes', tubos: 1, formula: '1x5', total: 5, unit: 'g' };
+  const dados = s.transporteDocsDados_(registro, { arquivo });
+  assert.equal(dados.ss.problemas_.length, 0, dados.ss.problemas_.join('; '));
+  const abas = dados.abas();
+  const t = (a1) => texto(abas, 'Invoice (DHL)', a1, s);
+  assert.equal(t('B30'), 'Human specimens/Subst. biológicas para análisis');
+  assert.deepEqual(['H30', 'H31', 'H32', 'H33'].map(t), ['3002.90.5210', '3002.12.0020', '0511.99.4070', '']);
+  assert.deepEqual(['J30', 'J31', 'J32', 'J33'].map(t), ['3', '2', '1', '']);
+  assert.deepEqual(['B31', 'L31', 'N31'].map(t), ['', '', ''], 'descrição, valor e pesos só na primeira linha');
+  assert.equal(t('L30'), '5.00');
+  const linha = (a1) => { const f = s.transporteLayoutsFaixa_(a1); return abas['Invoice (DHL)'].data[0].rowData[f.r0].values[f.c0].effectiveFormat; };
+  assert.equal(linha('B30').wrapStrategy, 'WRAP');
+  assert.deepEqual(['H31', 'J34'].map((a1) => [linha(a1).textFormat.bold, linha(a1).textFormat.fontSize, linha(a1).horizontalAlignment]),
+    [[false, 10, 'CENTER'], [false, 10, 'CENTER']]);
+  const html = s.transporteDocsGradeHtml_(abas['Invoice (DHL)'], {});
+  assert.match(html, /Human specimens\/Subst\. biológicas para análisis/);
+  assert.doesNotMatch(html, /UN3373 Biological Substances Cat\. B/);
+  require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'invoice-dhl-teste.html'), '<meta charset="utf-8">' + html);
+});

@@ -157,6 +157,19 @@
     .ag-search:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px rgba(18,102,241,.1);background:var(--surface)}
     .ag-history-pager{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;border-top:1px solid #e0e6f0;background:#f8faff}
     .ag-history-pager span{font-size:12px;color:var(--text-muted);font-weight:600}
+    .ag-history-pager .ag-tb-btn span{color:inherit}
+    .ag-search-section+.ag-search-section{border-top:6px solid #eef2f9}
+    .ag-search-section-title{display:flex;align-items:center;gap:8px;padding:10px 24px;border-bottom:1px solid #dce6f5;background:#f1f6ff;color:var(--primary);font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase}
+    .ag-search-section-title span{padding:1px 8px;border-radius:999px;background:#dde8fc;color:var(--primary);font-size:11px;letter-spacing:0}
+    .ag-search-section-empty{padding:14px 24px;color:var(--text-muted);font-size:12.5px}
+    .ag-search-projects{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 24px;border-bottom:1px solid #e0e6f0;background:#fffaf0}
+    .ag-search-projects-label{font-size:12px;font-weight:700;color:#8a5a00;margin-right:4px}
+    .ag-search-chip{border:1px solid #d6deec;background:var(--surface);color:var(--text);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer}
+    .ag-search-chip span{color:var(--text-muted);font-weight:700;margin-left:2px}
+    .ag-search-chip.active{background:var(--primary);border-color:var(--primary);color:#fff}
+    .ag-search-chip.active span{color:#dbe6ff}
+    .ag-search-chip:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .ag-day-year{font-size:13px;font-weight:700;color:var(--text-muted)}
     .ag-create-panel{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:220;display:flex;align-items:center;justify-content:center;padding:24px;opacity:0;pointer-events:none;transition:opacity .2s}
     .ag-create-panel.open{opacity:1;pointer-events:auto}
     #confirmAgendaKits{z-index:230}

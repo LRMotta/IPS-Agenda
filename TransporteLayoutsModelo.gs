@@ -584,6 +584,14 @@ function transporteLayoutsPlanilha_(arquivo, opcoes) {
       clearDataValidations: function() { cada(function(r, c) { var cel = celula(estado, r, c, true); cel.validacao = null; }); return range; },
       setFontSize: function(tamanho) { cada(function(r, c) { celula(estado, r, c, true).fonte = Number(tamanho); }); return range; },
       setWrap: function(quebra) { cada(function(r, c) { celula(estado, r, c, true).quebra = !!quebra; }); return range; },
+      // preencherDhlWebApp_: linhas da Commercial Invoice (DHL) com o mesmo negrito e alinhamento da primeira.
+      setFontWeight: function(peso) { cada(function(r, c) { celula(estado, r, c, true).negrito = String(peso) === 'bold'; }); return range; },
+      setHorizontalAlignment: protegido('Range.setHorizontalAlignment', function(alinhamento) {
+        var valor = { left: 'LEFT', center: 'CENTER', right: 'RIGHT' }[String(alinhamento || '').toLowerCase()];
+        if (!valor) throw new Error('Alinhamento nao suportado: ' + alinhamento);
+        cada(function(r, c) { celula(estado, r, c, true).alinhamento = valor; });
+        return range;
+      }),
       setNumberFormat: function(padrao) {
         cada(function(r, c) {
           var p = String(padrao || '');
@@ -704,9 +712,11 @@ function transporteLayoutsPlanilha_(arquivo, opcoes) {
           }
           if (cel.runs) destino.textFormatRuns = cel.runs; else delete destino.textFormatRuns;
           if (cel.validacao === null) delete destino.dataValidation;
-          if (cel.fonte !== undefined || cel.quebra !== undefined || cel.nf) {
+          if (cel.fonte !== undefined || cel.negrito !== undefined || cel.alinhamento || cel.quebra !== undefined || cel.nf) {
             var ef = destino.effectiveFormat || (destino.effectiveFormat = {});
             if (cel.fonte !== undefined) ef.textFormat = Object.assign({}, ef.textFormat, { fontSize: cel.fonte });
+            if (cel.negrito !== undefined) ef.textFormat = Object.assign({}, ef.textFormat, { bold: cel.negrito });
+            if (cel.alinhamento) ef.horizontalAlignment = cel.alinhamento;
             if (cel.quebra !== undefined) ef.wrapStrategy = cel.quebra ? 'WRAP' : 'OVERFLOW_CELL';
             if (cel.nf) ef.numberFormat = cel.nf;
           }

@@ -506,3 +506,29 @@ test('status da Agenda falha depois do e-mail: a tela recebe a versão, repetir 
   s.usuario = ALINE;
   assert.equal(plano(s.marcarGruExtratoProntosTransporte('ab12cd34', '1')).ok, true);
 });
+
+// 03/12: a marcação levou 8,8 s e 13,5 s em produção. Ela lê só a linha do envio (a aba guarda o JSON de todos),
+// só a célula do status na Agenda e registra as etapas no log.
+test('"GRU e extrato prontos": lê só a linha do envio e a célula do status, e mede as etapas', () => {
+  const s = servidor();
+  s.concluirAnvisaTransporteEnvio('ab12cd34', '1', preparar(s));
+  // Outros envios na aba: a leitura pontual não pode trazê-los.
+  const aba = s.book.getSheetByName('Transporte_Registros');
+  for (let n = 0; n < 5; n++) aba.rows.push(['outro' + n + '|1', 'outro' + n, '1', '{"x":1}', 'enviar', 1, '', '', '', '']);
+  const leiturasAba = [];
+  const getRangeAba = aba.getRange.bind(aba);
+  aba.getRange = (linha, coluna, n, w) => { leiturasAba.push([linha, coluna, n || 1, w || 1]); return getRangeAba(linha, coluna, n, w); };
+  const larguraAgenda = [];
+  const agendaOriginal = s.getAgendaSheet_;
+  s.getAgendaSheet_ = () => { const sh = agendaOriginal(); const gr = sh.getRange; return { getRange: (l, c, n, w) => { larguraAgenda.push(w || 1); return gr(l, c, n, w); } }; };
+  const etapas = [];
+  s.codexLogPerformance_ = (operacao, etapa) => { if (operacao === 'marcarGruExtratoProntosTransporte') etapas.push(etapa); };
+  s.usuario = ALINE;
+  assert.equal(plano(s.marcarGruExtratoProntosTransporte('ab12cd34', '1')).ok, true);
+  const leiturasMarcacao = leiturasAba.slice();
+  assert.deepEqual([s.statusCelula(), s.transporteRegistroLer_('ab12cd34', '1').registro.gruPronta], ['Docs gerados', true]);
+  assert.ok(leiturasMarcacao.length > 0);
+  assert.ok(leiturasMarcacao.every(([, coluna, n, w]) => n === 1 || (coluna === 1 && w === 1)), 'nenhuma leitura de várias linhas além da coluna das chaves: ' + JSON.stringify(leiturasMarcacao));
+  assert.ok(larguraAgenda.every((w) => w === 1), 'só células da Agenda, nunca a linha inteira');
+  assert.deepEqual(etapas, ['acesso', 'document_lock', 'registro_leitura', 'status_conferido', 'registro_gravado', 'status_agenda_auditoria', 'aviso_email']);
+});

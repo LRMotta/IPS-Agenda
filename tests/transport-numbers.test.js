@@ -53,7 +53,9 @@ test('DHL grava litros e tubos corretos com strings decimais e milhares legados'
   function sheet(name) {
     return {
       getRange: cell => ({
-        setValue: value => { writes[name + ':' + cell] = value; }, clearContent() {}
+        setValue: value => { writes[name + ':' + cell] = value; }, clearContent() {},
+        setValues: values => { writes[name + ':' + cell] = values.map(row => row[0]); },
+        setWrap() {}, setFontSize() {}, setFontWeight() {}, setHorizontalAlignment() {}
       }),
       getRangeList: () => ({ setNumberFormat() {}, setValue() {} })
     };
@@ -70,7 +72,10 @@ test('DHL grava litros e tubos corretos com strings decimais e milhares legados'
       { ativo: false, material: 'Saliva', tubos: '1', total: '99.9', unit: 'L' }
     ]
   });
-  assert.equal(writes['invoice:J30'], 1004);
+  // Commercial Invoice: uma linha por material, com o HTS da Marken e os tubos daquele material (milhar legado: 1.000).
+  assert.deepEqual([...writes['invoice:H30:H37']], ['3002.12.0020', '3002.90.5250', '0511.99.4070', '', '', '', '', '']);
+  assert.deepEqual([...writes['invoice:J30:J37']], [1000, 2, 2, '', '', '', '', '']);
+  assert.equal(writes['invoice:B30'], 'Human specimens/Subst. biológicas para análisis');
   assert.equal(writes['declaracao:F18'], 0.0005);
   assert.equal(writes['declaracao:F19'], 2.5);
   assert.equal(writes['declaracao:F20'], '');
