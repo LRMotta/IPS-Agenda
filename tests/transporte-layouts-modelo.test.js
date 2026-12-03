@@ -723,3 +723,35 @@ test('layout da Ficha OCASA guarda as faixas vermelhas laterais (regerar exige b
   assert.equal(s.transporteDocsGradeArea_(sheet).c1, 6);
   assert.equal((s.transporteDocsGradeHtml_(sheet, {}).match(/data:image\/gif/g) || []).length, 3);
 });
+
+test('Declaracao de Transporte (DHL): gelo seco cita o UN1845 no primeiro paragrafo; a caixa pode fixar o material refrigerante', () => {
+  const s = servidor();
+  const arquivo = s.transporteLayoutsCarregar_(ARQUIVO);
+  const base = 'Este é um material biológico pertencente a categoria B (UN3373) embalado de acordo com a instrução de embalagem 650, ' +
+    'estando em conformidade com os regulamentos atuais da IATA e ICAO.';
+  const geloSeco = ' Refrigerada com dry-ice UN1845, de acordo com a instrução de embalagem 954.';
+  const caixa = (a, a1) => texto(a, 'Declaração de Transporte (DHL)', a1, s);
+  const marcadas = (a) => ['E28', 'E29', 'E30', 'K28', 'K30'].filter((a1) => caixa(a, a1) === 'TRUE');
+  const gerar = (extra) => s.transporteDocsDados_(registroMarken(Object.assign({ courier: 'DHL' }, extra)), { arquivo }).abas();
+
+  const congelado = gerar({ temperatura: 'CONGELADO' });
+  assert.equal(caixa(congelado, 'B12'), base + geloSeco);
+  assert.deepEqual(marcadas(congelado), ['K28']);
+  assert.equal(caixa(congelado, 'M29'), 'Gelo Seco: 4 kg');
+
+  const ambiente = gerar({ temperatura: 'AMBIENTE' });
+  assert.equal(caixa(ambiente, 'B12'), base);
+  assert.deepEqual(marcadas(ambiente), ['K30']);
+
+  // Caixa Extreme Ambient da DHL com "Gelo em gel": substitui o "Não há" da temperatura ambiente.
+  s.transporteCaixasDaCourier_ = () => [{ codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], materialRefrigerante: 'GELO_EM_GEL' }];
+  const comCaixa = gerar({ temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT', confirmado: true } });
+  assert.deepEqual(marcadas(comCaixa), ['E30']);
+  assert.equal(caixa(comCaixa, 'M29'), '---');
+  assert.equal(caixa(comCaixa, 'B12'), base);
+  const html = s.transporteDocsGradeHtml_(comCaixa['Declaração de Transporte (DHL)'], {});
+  assert.match(html, /^<table class="grade"/);
+  // Sem material na caixa, vale a temperatura.
+  s.transporteCaixasDaCourier_ = () => [{ codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], materialRefrigerante: '' }];
+  assert.deepEqual(marcadas(gerar({ temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT', confirmado: true } })), ['K30']);
+});

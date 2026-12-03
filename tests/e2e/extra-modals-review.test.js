@@ -52,6 +52,7 @@ for (const width of [1280, 390]) {
         var COURIER_EDITOR_RANGE = null;
         var _courierCaixas = [];
         var COURIER_CAIXA_TEMPERATURAS = [['AMBIENTE', 'Ambiente'], ['REFRIGERADO', 'Refrigerado'], ['CONGELADO', 'Congelado']];
+        var COURIER_CAIXA_REFRIGERANTES = [['', 'Pela temperatura do envio'], ['GELO', 'Gelo'], ['GELOX', 'Gelox'], ['GELO_EM_GEL', 'Gelo em gel'], ['GELO_SECO', 'Gelo seco'], ['NAO_HA', 'Não há']];
         function appServerRun(options) { requests.push(options); }
         function appSetStatus(id, text) { (typeof id === 'string' ? document.getElementById(id) : id).textContent = text; }
         function snackErro() {} function carregarPrestadores() {}
@@ -144,7 +145,11 @@ for (const width of [1280, 390]) {
       assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window._courierCaixas[0]))).then(c => [c.nome, c.temperaturas]), ['Caixa térmica', ['AMBIENTE', 'REFRIGERADO']]);
       assert.ok(await page.getByLabel('Campo “Solicitar Caixa de Transporte”').count());
       assert.equal(await page.locator('#courierCaixaPeso0').count(), 0);
+      // DHL: material refrigerante da Declaração de Transporte (DHL).
+      await page.getByLabel('Material refrigerante').selectOption('GELO_EM_GEL');
+      assert.equal(await page.evaluate(() => window._courierCaixas[0].materialRefrigerante), 'GELO_EM_GEL');
       await page.locator('#courierNome').fill('Marken');
+      assert.equal(await page.locator('#courierCaixaRefrigerante0').count(), 0);
       assert.equal(await page.locator('#courierCaixaPeso0').count(), 1);
       assert.equal(await page.locator('#courierCaixaNome0').inputValue(), 'Caixa térmica');
       assert.equal(await page.locator('#modalCourier .courier-caixa').evaluate(el => el.scrollWidth > el.clientWidth), false);

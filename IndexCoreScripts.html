@@ -6591,6 +6591,8 @@ function projetoCaixaResumo_(caixa, courierNome) {
   if (caixa.instrucaoEmail) partes.push('Instruções especiais: ' + caixa.instrucaoEmail);
   if (marken && caixa.pesoInvoiceKg) partes.push('Invoice: ' + String(caixa.pesoInvoiceKg).replace('.', ',') + ' kg');
   if (marken && caixa.semGeloSeco) partes.push('Sem gelo seco');
+  var refrigerante = dhl && { GELO: 'Gelo', GELOX: 'Gelox', GELO_EM_GEL: 'Gelo em gel', GELO_SECO: 'Gelo seco', NAO_HA: 'Não há' }[caixa.materialRefrigerante];
+  if (refrigerante) partes.push('Refrigerante: ' + refrigerante);
   if (caixa.prazoDiasUteis) partes.push('Solicite com ' + caixa.prazoDiasUteis + ' dias úteis');
   return partes.join(' · ') + '.';
 }
@@ -10758,6 +10760,9 @@ function configurarMonitorLembretesCourierFront(ativo) {
 // Caixas especiais da courier em edicao. Os codigos ja salvos ficam no item: projetos e envios apontam para eles.
 var _courierCaixas = [];
 var COURIER_CAIXA_TEMPERATURAS = [['AMBIENTE', 'Ambiente'], ['REFRIGERADO', 'Refrigerado'], ['CONGELADO', 'Congelado']];
+// Mesmas opcoes de TRANSPORTE_DHL_REFRIGERANTES_ (servidor); vazio = pela temperatura, como antes.
+var COURIER_CAIXA_REFRIGERANTES = [['', 'Pela temperatura do envio'], ['GELO', 'Gelo'], ['GELOX', 'Gelox'], ['GELO_EM_GEL', 'Gelo em gel'],
+  ['GELO_SECO', 'Gelo seco'], ['NAO_HA', 'Não há']];
 
 function courierCaixasTipo_() {
   var nome = courierNormNome((document.getElementById('courierNome') || {}).value);
@@ -10789,7 +10794,14 @@ function renderCourierCaixas_() {
         campo('courierCaixaPeso', 'Peso na Invoice (kg)', caixa.pesoInvoiceKg, { key: 'pesoInvoiceKg', attrs: ' inputmode="decimal" placeholder="Peso padrão da Marken"' }) +
         '<div class="field"><span class="field-label">Gelo seco</span><label class="courier-caixa-check"><input type="checkbox" id="courierCaixaSemGelo' + i + '"' + (caixa.semGeloSeco ? ' checked' : '') +
         ' onchange="alterarCourierCaixa(' + i + ',\'semGeloSeco\',this.checked)"> Sem gelo seco na Declaração</label></div></div>'
-      : '';
+      : tipo.dhl
+        ? '<div class="courier-caixa-sub">Documentos</div><div class="form-grid"><div class="field"><label class="field-label" for="courierCaixaRefrigerante' + i + '">Material refrigerante</label>' +
+          '<select id="courierCaixaRefrigerante' + i + '" class="f-input f-select" onchange="alterarCourierCaixa(' + i + ',\'materialRefrigerante\',this.value)">' +
+          COURIER_CAIXA_REFRIGERANTES.map(function(r) {
+            return '<option value="' + r[0] + '"' + ((caixa.materialRefrigerante || '') === r[0] ? ' selected' : '') + '>' + r[1] + '</option>';
+          }).join('') +
+          '</select><div class="field-help">Opção assinalada na Declaração de Transporte (DHL).</div></div></div>'
+        : '';
     return '<div class="courier-caixa" role="group" aria-label="Caixa ' + esc(caixa.nome || (i + 1)) + '">' +
       '<div class="courier-caixa-header"><span>' + esc(caixa.nome || 'Nova caixa') + '</span>' + (caixa.codigo ? '<span class="courier-caixa-code">Código ' + esc(caixa.codigo) + '</span>' : '') + '</div>' +
       '<div class="form-grid">' +
@@ -10810,7 +10822,7 @@ function renderCourierCaixas_() {
 
 function adicionarCourierCaixa() {
   _courierCaixas.push({ codigo: '', nome: '', temperaturas: ['AMBIENTE'], prazoDiasUteis: 0, campoCaixa: '', instrucaoEmail: '',
-    destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false });
+    destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false, materialRefrigerante: '' });
   appMarkUnsavedChanges('modalCourier');
   renderCourierCaixas_();
   var nome = document.getElementById('courierCaixaNome' + (_courierCaixas.length - 1));

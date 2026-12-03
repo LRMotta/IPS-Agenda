@@ -3883,6 +3883,18 @@ function transporteSetValuesBlock_(range, values) {
   range.setValues(values.map(function(row) { return row.map(transporteTextoLiteralParaCelula_); }));
 }
 
+var TRANSPORTE_DHL_DECLARACAO_B12_ = 'Este é um material biológico pertencente a categoria B (UN3373) embalado de acordo com a instrução ' +
+  'de embalagem 650, estando em conformidade com os regulamentos atuais da IATA e ICAO.';
+var TRANSPORTE_DHL_DECLARACAO_GELO_SECO_ = 'Refrigerada com dry-ice UN1845, de acordo com a instrução de embalagem 954.';
+
+// Material refrigerante da Declaracao de Transporte (DHL) sem caixa que fixe um: como antes, pela temperatura.
+function transporteDhlRefrigerantePorTemperatura_(temperatura) {
+  if (temperatura === 'AMBIENTE') return 'NAO_HA';
+  if (temperatura === 'REFRIGERADO') return 'GELOX';
+  if (temperatura === 'CONGELADO' || temperatura === 'AMBIENTE + CONGELADO') return 'GELO_SECO';
+  return '';
+}
+
 function preencherDhlWebApp_(ss, payload) {
   payload = payload || {};
   var courier = transporteNormalizeCourierFromCodex_(payload.courier);
@@ -3913,18 +3925,18 @@ function preencherDhlWebApp_(ss, payload) {
 
   if (declaracaoDhl) {
     declaracaoDhl.getRangeList(['F18:F21']).setNumberFormat('0.00000');
-    declaracaoDhl.getRangeList(['K28', 'E29', 'K30']).setValue(false);
+    // Material refrigerante: o da caixa especial, quando ela fixa um; senao, pela temperatura.
+    var refrigerante = transporteCaixaMaterialRefrigerante_(payload) || transporteDhlRefrigerantePorTemperatura_(temperatura);
+    declaracaoDhl.getRange('E28').setValue(refrigerante === 'GELO');
+    declaracaoDhl.getRange('E29').setValue(refrigerante === 'GELOX');
+    declaracaoDhl.getRange('E30').setValue(refrigerante === 'GELO_EM_GEL');
+    declaracaoDhl.getRange('K28').setValue(refrigerante === 'GELO_SECO');
+    declaracaoDhl.getRange('K30').setValue(refrigerante === 'NAO_HA');
     declaracaoDhl.getRange('M29').clearContent();
-    if (temperatura === 'AMBIENTE') {
-      declaracaoDhl.getRange('K30').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('---');
-    } else if (temperatura === 'REFRIGERADO') {
-      declaracaoDhl.getRange('E29').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('---');
-    } else if (temperatura === 'CONGELADO' || temperatura === 'AMBIENTE + CONGELADO') {
-      declaracaoDhl.getRange('K28').setValue(true);
-      declaracaoDhl.getRange('M29').setValue('Gelo Seco: 4 kg');
-    }
+    if (refrigerante) declaracaoDhl.getRange('M29').setValue(refrigerante === 'GELO_SECO' ? 'Gelo Seco: 4 kg' : '---');
+    // Primeiro paragrafo: com gelo seco, a declaracao cita o UN1845 e a instrucao de embalagem 954.
+    declaracaoDhl.getRange('B12').setValue(TRANSPORTE_DHL_DECLARACAO_B12_ +
+      (refrigerante === 'GELO_SECO' ? ' ' + TRANSPORTE_DHL_DECLARACAO_GELO_SECO_ : ''));
     declaracaoDhl.getRange('F18').setValue(litros.sangueSoro || '');
     declaracaoDhl.getRange('F19').setValue(litros.urina || '');
     declaracaoDhl.getRange('F20').setValue(litros.saliva || '');
@@ -7707,6 +7719,10 @@ var TRANSPORTE_CAIXAS_PADRAO_ = {
       destinatarios: '', semCopia: '', pesoInvoiceKg: '', semGeloSeco: false }
   ]
 };
+// Material refrigerante assinalado na Declaracao de Transporte (DHL); a caixa pode fixar um (ex.: Extreme Ambient -> gelo em gel).
+var TRANSPORTE_DHL_REFRIGERANTES_ = {
+  GELO: 'Gelo', GELOX: 'Gelox', GELO_EM_GEL: 'Gelo em gel', GELO_SECO: 'Gelo seco', NAO_HA: 'Não há'
+};
 // Rotulos de caixas que ja nao estejam no cadastro (historico e auditoria).
 var TRANSPORTE_CAIXA_ROTULOS_ = { BIOSYSTEM: 'BioSystem', SEPIO: 'Sepio', CREDO_CUBE: 'Crēdo Cube', EXTREME_AMBIENT: 'Extreme Ambient' };
 
@@ -7755,11 +7771,13 @@ function transporteCaixasNormalizar_(lista, estrito) {
     if (destinatarios.concat(semCopia).some(function(email) { return !emailValido.test(email); })) { falha('Revise os e-mails da caixa ' + nome + '.'); return; }
     var campoCaixa = String(item.campoCaixa || '').trim(), instrucaoEmail = String(item.instrucaoEmail || '').trim();
     if (campoCaixa.length > 100 || instrucaoEmail.length > 200) { falha('Textos longos demais na caixa ' + nome + '.'); return; }
+    var refrigerante = String(item.materialRefrigerante || '').trim().toUpperCase();
+    if (refrigerante && !TRANSPORTE_DHL_REFRIGERANTES_[refrigerante]) { falha('Material refrigerante inválido na caixa ' + nome + '.'); return; }
     codigos[codigo] = true;
     nomes[chaveNome] = true;
     out.push({ codigo: codigo, nome: nome, temperaturas: temperaturas, prazoDiasUteis: prazo, campoCaixa: campoCaixa,
       instrucaoEmail: instrucaoEmail, destinatarios: destinatarios.join('; '), semCopia: semCopia.join('; '),
-      pesoInvoiceKg: peso === '' ? '' : Number(peso), semGeloSeco: item.semGeloSeco === true });
+      pesoInvoiceKg: peso === '' ? '' : Number(peso), semGeloSeco: item.semGeloSeco === true, materialRefrigerante: refrigerante });
   });
   return out;
 }
@@ -7826,6 +7844,7 @@ function transporteCaixaResumo_(caixa, courier) {
   if (caixa.instrucaoEmail) partes.push('Instruções especiais: ' + caixa.instrucaoEmail);
   if (nome === 'MARKEN' && caixa.pesoInvoiceKg) partes.push('Invoice: ' + String(caixa.pesoInvoiceKg).replace('.', ',') + ' kg');
   if (nome === 'MARKEN' && caixa.semGeloSeco) partes.push('Sem gelo seco');
+  if (nome === 'DHL' && TRANSPORTE_DHL_REFRIGERANTES_[caixa.materialRefrigerante]) partes.push('Refrigerante: ' + TRANSPORTE_DHL_REFRIGERANTES_[caixa.materialRefrigerante]);
   if (caixa.prazoDiasUteis) partes.push('Solicite com ' + caixa.prazoDiasUteis + ' dias úteis');
   return partes.join(' · ') + '.';
 }
@@ -7852,6 +7871,13 @@ function transporteCaixaPesoInvoice_(payload) {
 function transporteCaixaSemGeloSeco_(payload) {
   var caixa = transporteCaixaDef_(payload);
   return !!(caixa && caixa.semGeloSeco);
+}
+
+// Material refrigerante que a caixa fixa na Declaracao de Transporte (DHL); '' = segue a temperatura.
+function transporteCaixaMaterialRefrigerante_(payload) {
+  var caixa = transporteCaixaDef_(payload);
+  var codigo = caixa && caixa.materialRefrigerante;
+  return codigo && TRANSPORTE_DHL_REFRIGERANTES_[codigo] ? codigo : '';
 }
 
 // Feriados so entram na abertura quando alguma regra tem prazo para pedir a caixa.

@@ -154,3 +154,16 @@ test('regra de projeto aceita caixa cadastrada na DHL e recusa caixa de outra co
   assert.throws(() => s.normalizarProjetoCaixasTransporte_([{ ...regra, tipoCaixa: 'BIOSYSTEM' }]), /caixa cadastrada na courier DHL/);
   assert.doesNotThrow(() => s.normalizarProjetoCaixasTransporte_([{ ...regra, courierId: 'COU-M', tipoCaixa: 'BIOSYSTEM', temperatura: 'Ambiente' }]));
 });
+
+test('material refrigerante da caixa DHL: opções válidas, resumo e leitura no envio', () => {
+  const s = transporte({ dhl: { nome: 'DHL', caixasEspeciais: JSON.stringify([{ ...CAIXA_DHL, codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', materialRefrigerante: 'gelo_em_gel' }]) } });
+  const [caixa] = s.transporteCaixasNormalizar_([{ ...CAIXA_DHL, materialRefrigerante: 'gelo_em_gel' }], true);
+  assert.equal(caixa.materialRefrigerante, 'GELO_EM_GEL');
+  assert.equal(s.transporteCaixasNormalizar_([CAIXA_DHL], true)[0].materialRefrigerante, '', 'vazio: segue a temperatura');
+  assert.throws(() => s.transporteCaixasNormalizar_([{ ...CAIXA_DHL, materialRefrigerante: 'NITROGENIO' }], true), /Material refrigerante inválido/);
+  assert.match(s.transporteCaixaResumo_(caixa, 'DHL'), /Refrigerante: Gelo em gel/);
+  assert.doesNotMatch(s.transporteCaixaResumo_(caixa, 'MARKEN'), /Refrigerante/);
+  const payload = { courier: 'DHL', temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT' } };
+  assert.equal(s.transporteCaixaMaterialRefrigerante_(payload), 'GELO_EM_GEL');
+  assert.equal(s.transporteCaixaMaterialRefrigerante_({ ...payload, caixaTransporte: null }), '');
+});
