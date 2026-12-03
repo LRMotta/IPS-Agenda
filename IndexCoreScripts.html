@@ -3640,6 +3640,17 @@ function renderParticipantes(lista) {
   applyDashboardPendingFilter_('participantes');
 }
 
+// Linha da pessoa mostra a participação em andamento: a que impede iniciar outra
+// (triagem, ativo...) vence acompanhamento de segurança, que vence concluído,
+// que vence falha/descontinuado/óbito. Empate mantém a primeira encontrada.
+function participantePrioridadeListagem_(status) {
+  var st = normSelectValue(status || '');
+  if (participanteStatusEncerrado_(st)) return 0;
+  if (st === 'concluido') return 1;
+  if (st === 'em acompanhamento de seguranca') return 2;
+  return 3;
+}
+
 function participantesParaListagemUnificada_(lista) {
   var grupos = {};
   (lista || []).forEach(function(participante) {
@@ -3654,7 +3665,7 @@ function participantesParaListagemUnificada_(lista) {
       return;
     }
     grupo.participacoes.push(participante);
-    if (participanteStatusEncerrado_(grupo.principal.status) && !participanteStatusEncerrado_(participante.status)) {
+    if (participantePrioridadeListagem_(participante.status) > participantePrioridadeListagem_(grupo.principal.status)) {
       grupo.principal = participante;
     }
   });
