@@ -875,11 +875,64 @@ test('apagar a busca descarta falha antiga durante debounce', async () => {
       window.fecharOverlay('agendaCreatePanel');
       window.renderAgendaOperacional = () => { document.getElementById('agendaViewLista').textContent = 'Lista atual'; };
       document.getElementById('agendaBusca').value = 'Pessoa A';
-      window.agendaCarregarHistorico('Pessoa A', null, 0);
+      window.agendaCarregarHistorico('Pessoa A');
     });
     await page.locator('#agendaBusca').fill('');
     await page.evaluate(() => window.calls[0].failure(new Error('Atrasada')));
     assert.equal(await page.locator('#agendaViewLista').textContent(), 'Lista atual');
+  });
+});
+
+test('busca separa Proximos e Anteriores, ordena horarios e filtra por estudo', async () => {
+  await scenario(async (page) => {
+    await page.evaluate(() => {
+      window.fecharOverlay('agendaCreatePanel');
+      window.agendaSetView('lista');
+      document.getElementById('agendaBusca').value = 'SUNSCAPE';
+      window.agendaCarregarHistorico('SUNSCAPE');
+      const ano = new Date().getFullYear();
+      const ev = (id, dataIso, hora, projeto) => ({ id, rowIndex: Number(id.replace(/\D/g, '')) + 1, tipo: 'Visita', status: 'Agendado', dataIso, hora, projeto, participante: 'Pessoa ' + id, visita: 'V' + id });
+      const call = window.calls.filter(c => c.method === 'pesquisarAgendaHistorico').at(-1);
+      call.success({
+        proximos: { items: [ev('p1', (ano + 1) + '-01-05', '15:00', 'SUNSCAPE-2'), ev('p2', (ano + 1) + '-01-05', '08:30', 'SUNSCAPE-1'), ev('p3', (ano + 1) + '-02-10', '09:00', 'SUNSCAPE-1')], nextCursor: 40 },
+        anteriores: { items: [ev('a1', ano + '-01-20', '10:00', 'SUNSCAPE-1'), ev('a2', (ano - 1) + '-11-03', '11:00', 'SUNSCAPE-2')], nextCursor: null }
+      });
+    });
+    const lista = page.locator('#agendaViewLista');
+    const titulos = await lista.locator('.ag-search-section-title').allInnerTexts();
+    assert.match(titulos[0], /Próximos\s*3\+/i);
+    assert.match(titulos[1], /Anteriores\s*2/i);
+    const ordem = await lista.evaluate(el => Array.from(el.querySelectorAll('[id^="agendaDay-"]')).map(h => h.id.replace('agendaDay-', '')));
+    const ano = new Date().getFullYear();
+    assert.deepEqual(ordem, [(ano + 1) + '-01-05', (ano + 1) + '-02-10', ano + '-01-20', (ano - 1) + '-11-03']);
+    const texto = await lista.innerText();
+    assert.ok(texto.indexOf('Pessoa p2') < texto.indexOf('Pessoa p1'), '08:30 antes de 15:00 no mesmo dia');
+    assert.equal(await lista.locator('.ag-day-year').count(), 3);
+    assert.equal(await lista.locator('.ag-search-chip').count(), 3);
+    const dir = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+    fs.mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, 'agenda-busca-secoes.png'), fullPage: true });
+    await lista.locator('.ag-search-chip', { hasText: 'SUNSCAPE-2' }).click();
+    const filtrado = await lista.innerText();
+    assert.ok(filtrado.includes('Pessoa p1') && filtrado.includes('Pessoa a2'));
+    assert.ok(!filtrado.includes('Pessoa p2') && !filtrado.includes('Pessoa a1'));
+    await lista.locator('.ag-search-chip', { hasText: 'Todos' }).click();
+    await lista.getByRole('button', { name: /Ver mais próximos/i }).click();
+    const mais = await page.evaluate(() => window.calls.filter(c => c.method === 'pesquisarAgendaHistorico').at(-1).args);
+    assert.deepEqual(mais, ['SUNSCAPE', 40, 25, 'proximos']);
+    assert.equal(await lista.getByText('Carregando…').count(), 1);
+    await page.evaluate(() => {
+      const ano = new Date().getFullYear();
+      window.calls.filter(c => c.method === 'pesquisarAgendaHistorico').at(-1).success({
+        proximos: { items: [
+          { id: 'p3', rowIndex: 4, tipo: 'Visita', status: 'Agendado', dataIso: (ano + 1) + '-02-10', hora: '09:00', projeto: 'SUNSCAPE-1', participante: 'Pessoa p3' },
+          { id: 'p4', rowIndex: 5, tipo: 'Visita', status: 'Agendado', dataIso: (ano + 1) + '-03-01', hora: '09:00', projeto: 'SUNSCAPE-1', participante: 'Pessoa p4' }
+        ], nextCursor: null },
+        anteriores: null
+      });
+    });
+    assert.match((await lista.locator('.ag-search-section-title').allInnerTexts())[0], /Próximos\s*4$/i);
+    assert.equal(await lista.getByRole('button', { name: /Ver mais próximos/i }).count(), 0);
   });
 });
 

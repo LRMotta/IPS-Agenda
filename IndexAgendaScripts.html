@@ -37,9 +37,9 @@
   var _agendaFallbackCodesLogged = {};
   var _agendaHistoricoEventos = [];
   var _agendaHistoricoQuery = '';
-  var _agendaHistoricoNextCursor = null;
-  var _agendaHistoricoCursors = [null];
-  var _agendaHistoricoPage = 0;
+  // Busca em duas secoes a partir de hoje; cada uma carrega mais por conta propria.
+  var _agendaHistoricoSecoes = agendaHistoricoSecoesVazias_();
+  var _agendaHistoricoProjetoFiltro = '';
   var _agendaHistoricoLoading = false;
   var _agendaHistoricoRequestId = 0;
   var _agendaMonitoriasExpandidasPorDia = {};
@@ -5043,6 +5043,8 @@
     if (!query) {
       _agendaHistoricoQuery = '';
       _agendaHistoricoEventos = [];
+      _agendaHistoricoSecoes = agendaHistoricoSecoesVazias_();
+      _agendaHistoricoProjetoFiltro = '';
       _agendaHistoricoLoading = false;
       renderAgendaOperacional();
       return;
@@ -5055,11 +5057,39 @@
       return;
     }
     _agendaSearchTimer = setTimeout(function() {
-      agendaCarregarHistorico(query, null, 0);
+      agendaCarregarHistorico(query);
     }, 350);
   }
 
-  function agendaCarregarHistorico(query, cursor, page) {
+  function agendaHistoricoSecoesVazias_() {
+    return {
+      proximos: { items: [], nextCursor: null, loading: false },
+      anteriores: { items: [], nextCursor: null, loading: false }
+    };
+  }
+
+  function agendaHistoricoAtualizarEventos_() {
+    _agendaHistoricoEventos = _agendaHistoricoSecoes.proximos.items.concat(_agendaHistoricoSecoes.anteriores.items);
+  }
+
+  function agendaHistoricoAplicarSecao_(direcao, secao, anexar) {
+    var destino = _agendaHistoricoSecoes[direcao];
+    var novos = ((secao && secao.items) || []).map(agendaNormalizeRow);
+    novos.forEach(agendaStoreEventoLocal_);
+    if (anexar) {
+      // A planilha pode mudar entre cargas: nao repetir um evento ja exibido.
+      var vistos = {};
+      destino.items.forEach(function(r) { vistos[String(r.id || '') + '|' + String(r.rowIndex || '')] = true; });
+      novos = novos.filter(function(r) { return !vistos[String(r.id || '') + '|' + String(r.rowIndex || '')]; });
+      destino.items = destino.items.concat(novos);
+    } else {
+      destino.items = novos;
+    }
+    destino.nextCursor = secao && secao.nextCursor != null ? secao.nextCursor : null;
+    destino.loading = false;
+  }
+
+  function agendaCarregarHistorico(query) {
     var requestId = ++_agendaHistoricoRequestId;
     _agendaHistoricoLoading = true;
     renderAgendaOperacional();
@@ -5068,13 +5098,12 @@
         if (requestId !== _agendaHistoricoRequestId) return;
         var current = String((document.getElementById('agendaBusca') || {}).value || '').trim();
         if (normAgenda(current) !== normAgenda(query)) return;
+        if (normAgenda(_agendaHistoricoQuery) !== normAgenda(query)) _agendaHistoricoProjetoFiltro = '';
         _agendaHistoricoQuery = query;
-        _agendaHistoricoEventos = ((response && response.items) || []).map(agendaNormalizeRow);
-        _agendaHistoricoEventos.forEach(agendaStoreEventoLocal_);
-        _agendaHistoricoNextCursor = response && response.nextCursor != null ? response.nextCursor : null;
-        _agendaHistoricoPage = page;
-        _agendaHistoricoCursors[page] = cursor;
-        _agendaHistoricoCursors.length = page + 1;
+        _agendaHistoricoSecoes = agendaHistoricoSecoesVazias_();
+        agendaHistoricoAplicarSecao_('proximos', response && response.proximos, false);
+        agendaHistoricoAplicarSecao_('anteriores', response && response.anteriores, false);
+        agendaHistoricoAtualizarEventos_();
         _agendaHistoricoLoading = false;
         renderAgendaOperacional();
       })
@@ -5086,18 +5115,37 @@
         var lista = document.getElementById('agendaViewLista');
         if (lista) lista.innerHTML = '<div class="ag-empty" style="color:#e53935"><span class="material-symbols-outlined">error</span>' + esc(appErrorMessage(e)) + '</div>';
       })
-      .pesquisarAgendaHistorico(query, cursor, 25);
+      .pesquisarAgendaHistorico(query, null, 25);
   }
 
-  function agendaHistoricoProxima() {
-    if (_agendaHistoricoNextCursor == null || _agendaHistoricoLoading) return;
-    agendaCarregarHistorico(_agendaHistoricoQuery, _agendaHistoricoNextCursor, _agendaHistoricoPage + 1);
+  function agendaHistoricoVerMais(direcao) {
+    var secao = _agendaHistoricoSecoes[direcao];
+    if (!secao || secao.nextCursor == null || secao.loading || _agendaHistoricoLoading) return;
+    // Uma nova busca troca o requestId e descarta esta resposta.
+    var requestId = _agendaHistoricoRequestId;
+    var query = _agendaHistoricoQuery;
+    var secoes = _agendaHistoricoSecoes;
+    secao.loading = true;
+    renderAgendaOperacional();
+    google.script.run
+      .withSuccessHandler(function(response) {
+        if (requestId !== _agendaHistoricoRequestId || secoes !== _agendaHistoricoSecoes) return;
+        agendaHistoricoAplicarSecao_(direcao, response && response[direcao], true);
+        agendaHistoricoAtualizarEventos_();
+        renderAgendaOperacional();
+      })
+      .withFailureHandler(function(e) {
+        if (requestId !== _agendaHistoricoRequestId || secoes !== _agendaHistoricoSecoes) return;
+        secao.loading = false;
+        renderAgendaOperacional();
+        snackErro(e);
+      })
+      .pesquisarAgendaHistorico(query, secao.nextCursor, 25, direcao);
   }
 
-  function agendaHistoricoAnterior() {
-    if (_agendaHistoricoPage <= 0 || _agendaHistoricoLoading) return;
-    var page = _agendaHistoricoPage - 1;
-    agendaCarregarHistorico(_agendaHistoricoQuery, _agendaHistoricoCursors[page], page);
+  function agendaHistoricoFiltrarProjeto(projeto) {
+    _agendaHistoricoProjetoFiltro = String(projeto || '');
+    renderAgendaOperacional();
   }
 
   function agendaNormalizeRow(r) {
@@ -5960,7 +6008,7 @@
     if (!el) return;
     var q = normAgenda((document.getElementById('agendaBusca') || {}).value || '');
     if (q && _agendaView === 'lista') {
-      el.textContent = 'Historico filtrado';
+      el.textContent = 'Resultados da busca';
       return;
     }
     var a = agendaWeekStart();
@@ -5979,7 +6027,8 @@
       if (!q || _agendaView !== 'lista') {
         if (d < ini || d >= fim) return false;
       }
-      return !q || normAgenda(r._search).indexOf(q) > -1;
+      // A busca historica ja vem filtrada pelo servidor, que tambem casa pelo cadastro do participante.
+      return !q || source === _agendaHistoricoEventos || normAgenda(r._search).indexOf(q) > -1;
     });
   }
 
@@ -6000,19 +6049,7 @@
         el.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">hourglass_empty</span>Pesquisando historico...</div>';
         return;
       }
-      var days = {};
-      rows.forEach(function(r) { if (r.dataIso) days[r.dataIso] = true; });
-      var keys = Object.keys(days).sort();
-      if (!keys.length) {
-        el.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">search_off</span>Nenhum resultado encontrado.</div>' + agendaHistoricoPagerHtml();
-        return;
-      }
-      keys.forEach(function(iso) {
-        var d = agendaDateFromIso(iso);
-        var dayRows = rows.filter(function(r) { return r.dataIso === iso && !AgendaRules.isType(r.tipo, 'feriado'); });
-        html += agendaDayHeader(d, dayRows);
-        html += agendaDayRowsHtml(dayRows, iso);
-      });
+      html += agendaHistoricoResultadosHtml_(rows);
     } else {
       for (var i = 0; i < 7; i++) {
         var d = agendaWeekStart(); d.setDate(d.getDate() + i);
@@ -6031,8 +6068,7 @@
           : '';
       }
     }
-    if (q) html += agendaHistoricoPagerHtml();
-    else if (_agendaEventosTruncated) html += '<div class="ag-empty">Exibindo os primeiros 200 eventos desta semana. Refine o periodo ou use a pesquisa historica.</div>';
+    if (!q && _agendaEventosTruncated) html += '<div class="ag-empty">Exibindo os primeiros 200 eventos desta semana. Refine o periodo ou use a pesquisa historica.</div>';
     el.innerHTML = html;
   }
 
@@ -6184,14 +6220,75 @@
     '</div>';
   }
 
-  function agendaHistoricoPagerHtml() {
-    var anterior = _agendaHistoricoPage > 0
-      ? '<button class="ag-tb-btn" onclick="agendaHistoricoAnterior()"><span class="material-symbols-outlined">chevron_left</span>Anterior</button>'
-      : '';
-    var proxima = _agendaHistoricoNextCursor != null
-      ? '<button class="ag-tb-btn" onclick="agendaHistoricoProxima()">Proxima<span class="material-symbols-outlined">chevron_right</span></button>'
-      : '';
-    return '<div class="ag-history-pager">' + anterior + '<span>Pagina ' + (_agendaHistoricoPage + 1) + '</span>' + proxima + '</div>';
+  function agendaHoraOrdem_(r) {
+    var hora = String((r && r.hora) || '').trim();
+    var m = hora.match(/^(\d{1,2}):(\d{2})/);
+    // Sem horario vai ao fim do dia.
+    return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : '99:99';
+  }
+
+  // Resultado da busca: Proximos (de hoje em diante, o mais perto primeiro) e
+  // Anteriores (o mais recente primeiro); dentro do dia, por horario crescente.
+  function agendaHistoricoResultadosHtml_(rows) {
+    var visiveis = {};
+    rows.forEach(function(r) { visiveis[String(r.id || '') + '|' + String(r.rowIndex || '')] = true; });
+    var projetos = {};
+    rows.forEach(function(r) {
+      if (AgendaRules.isType(r.tipo, 'feriado')) return;
+      var nome = String(r.projeto || '').trim();
+      if (nome) projetos[nome] = (projetos[nome] || 0) + 1;
+    });
+    var nomesProjetos = Object.keys(projetos).sort(function(a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
+    var filtro = _agendaHistoricoProjetoFiltro && projetos[_agendaHistoricoProjetoFiltro] ? _agendaHistoricoProjetoFiltro : '';
+    var html = '';
+    if (nomesProjetos.length > 1) {
+      html += '<div class="ag-search-projects" role="group" aria-label="Filtrar resultados por estudo">' +
+        '<span class="ag-search-projects-label">' + nomesProjetos.length + ' estudos nos resultados:</span>' +
+        '<button type="button" class="ag-search-chip' + (!filtro ? ' active' : '') + '" aria-pressed="' + (!filtro ? 'true' : 'false') + '" data-arg1="" onclick="agendaHistoricoFiltrarProjeto(this.dataset.arg1)">Todos</button>' +
+        nomesProjetos.map(function(nome) {
+          var ativo = filtro === nome;
+          return '<button type="button" class="ag-search-chip' + (ativo ? ' active' : '') + '" aria-pressed="' + (ativo ? 'true' : 'false') + '" data-arg1="' + esc(nome) + '" onclick="agendaHistoricoFiltrarProjeto(this.dataset.arg1)">' + esc(nome) + ' <span>' + projetos[nome] + '</span></button>';
+        }).join('') +
+      '</div>';
+    }
+    var secoes = [
+      { key: 'proximos', titulo: 'Próximos', vazio: 'Nenhum evento de hoje em diante.', decrescente: false },
+      { key: 'anteriores', titulo: 'Anteriores', vazio: 'Nenhum evento anterior a hoje.', decrescente: true }
+    ];
+    var totalExibido = 0;
+    var secoesHtml = secoes.map(function(cfg) {
+      var secao = _agendaHistoricoSecoes[cfg.key];
+      var itens = secao.items.filter(function(r) {
+        if (!visiveis[String(r.id || '') + '|' + String(r.rowIndex || '')]) return false;
+        if (AgendaRules.isType(r.tipo, 'feriado')) return false;
+        return !filtro || String(r.projeto || '').trim() === filtro;
+      });
+      totalExibido += itens.length;
+      var porDia = {};
+      itens.forEach(function(r) { (porDia[r.dataIso] = porDia[r.dataIso] || []).push(r); });
+      var dias = Object.keys(porDia).sort();
+      if (cfg.decrescente) dias.reverse();
+      var corpo = dias.map(function(iso) {
+        var dayRows = porDia[iso].slice().sort(function(a, b) {
+          return agendaHoraOrdem_(a).localeCompare(agendaHoraOrdem_(b));
+        });
+        return agendaDayHeader(agendaDateFromIso(iso), dayRows, { mostrarAno: true }) + agendaDayRowsHtml(dayRows, iso);
+      }).join('');
+      if (!corpo) corpo = '<div class="ag-search-section-empty">' + esc(secao.nextCursor != null ? 'Nenhum resultado deste estudo nos eventos carregados.' : cfg.vazio) + '</div>';
+      var mais = secao.loading
+        ? '<div class="ag-history-pager"><span>Carregando…</span></div>'
+        : (secao.nextCursor != null
+          ? '<div class="ag-history-pager"><button type="button" class="ag-tb-btn" data-arg1="' + cfg.key + '" onclick="agendaHistoricoVerMais(this.dataset.arg1)">Ver mais ' + esc(cfg.titulo.toLowerCase()) + '<span class="material-symbols-outlined">' + (cfg.decrescente ? 'history' : 'expand_more') + '</span></button></div>'
+          : '');
+      return '<section class="ag-search-section" aria-label="' + esc(cfg.titulo) + '">' +
+        '<div class="ag-search-section-title">' + esc(cfg.titulo) + ' <span>' + itens.length + (secao.nextCursor != null ? '+' : '') + '</span></div>' +
+        corpo + mais +
+      '</section>';
+    }).join('');
+    if (!totalExibido && _agendaHistoricoSecoes.proximos.nextCursor == null && _agendaHistoricoSecoes.anteriores.nextCursor == null && !filtro) {
+      return '<div class="ag-empty"><span class="material-symbols-outlined">search_off</span>Nenhum resultado encontrado.</div>';
+    }
+    return html + secoesHtml;
   }
 
   function renderAgendaSemana() {
@@ -6273,7 +6370,7 @@
     var past = iso < todayIso;
     var holidayHtml = agendaHolidayBannerHtml_(iso, false);
     return '<div class="ag-day-hdr ' + (today ? 'today' : past ? 'past' : '') + (holidayHtml ? ' holiday-day' : '') + (livre ? ' free' : '') + '" id="agendaDay-' + iso + '">' +
-      '<div class="ag-day-info"><div class="ag-day-cal"><div class="ag-day-wd">' + agendaWeekday(d) + '</div><div class="ag-day-n">' + agendaDayShortLabel(d) + '</div></div>' +
+      '<div class="ag-day-info"><div class="ag-day-cal"><div class="ag-day-wd">' + agendaWeekday(d) + '</div><div class="ag-day-n">' + agendaDayShortLabel(d) + (opts && opts.mostrarAno && d.getFullYear() !== new Date().getFullYear() ? ' <span class="ag-day-year">' + d.getFullYear() + '</span>' : '') + '</div></div>' +
       '<div class="ag-day-stats">' + (livre ? '<span class="ag-day-free" title="Sem agendamentos registrados">Dia livre</span>' : (tipoStats.length ? tipoStats.map(function(t) {
         return '<span class="ag-dpill ag-dp-n">' + t.count + ' ' + esc(t.label) + '</span>';
       }).join('') : '<span class="ag-dpill ag-dp-n">' + total + ' evento(s)</span>') +

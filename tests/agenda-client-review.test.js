@@ -235,10 +235,10 @@ test('apagar ou trocar pesquisa descarta erros recebidos durante o debounce', ()
   const { context: c, nodes, calls } = client();
   nodes.agendaBusca = { value: 'Pessoa A' }; nodes.agendaViewLista = { innerHTML: 'Lista atual' };
   c.renderAgendaOperacional = () => {};
-  c.agendaCarregarHistorico('Pessoa A', null, 0);
+  c.agendaCarregarHistorico('Pessoa A');
   nodes.agendaBusca.value = ''; c.agendaOnSearchInput(); calls[0].failure(new Error('Atrasada'));
   assert.equal(nodes.agendaViewLista.innerHTML, 'Lista atual');
-  nodes.agendaBusca.value = 'Pessoa A'; c.agendaCarregarHistorico('Pessoa A', null, 0);
+  nodes.agendaBusca.value = 'Pessoa A'; c.agendaCarregarHistorico('Pessoa A');
   nodes.agendaBusca.value = 'Pessoa B'; c.agendaOnSearchInput(); calls[1].failure(new Error('Atrasada'));
   assert.equal(c._agendaHistoricoLoading, true); assert.equal(nodes.agendaViewLista.innerHTML, 'Lista atual');
 });

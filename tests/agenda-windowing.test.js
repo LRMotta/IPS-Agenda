@@ -1585,27 +1585,78 @@ test('Dashboard fornece a flag do shell canario exigida pelo template Index', ()
 test('pesquisa historica e paginada em lotes sem serializar toda a agenda', () => {
   const client = readProjectFile('IndexAgendaScripts.html');
   const server = readProjectFile('WebApp.gs');
-  assert.match(client, /\.pesquisarAgendaHistorico\(query, cursor, 25\)/);
-  assert.match(client, /function agendaHistoricoProxima\(\)/);
-  assert.match(client, /function agendaHistoricoAnterior\(\)/);
+  assert.match(client, /\.pesquisarAgendaHistorico\(query, null, 25\)/);
+  assert.match(client, /\.pesquisarAgendaHistorico\(query, secao\.nextCursor, 25, direcao\)/);
+  assert.match(client, /function agendaHistoricoVerMais\(direcao\)/);
   assert.match(server, /var batchSize = 200/);
   assert.match(server, /Math\.min\(Number\(pageSize \|\| 25\), 50\)/);
   assert.match(server, /nextCursor/);
 });
 
-test('cursor da pesquisa historica nao repete nem perde resultados', () => {
+function pesquisaServer(records, hojeIso) {
   const server = agendaServer();
   server.agendaParticipantHydrationRows_ = () => [];
-  server.getAgendaSheetForRead_ = () => fakeAgenda(server, [
+  const calls = [];
+  const sheet = fakeAgenda(server, records);
+  const getRange = sheet.getRange;
+  sheet.getRange = (...args) => { calls.push(args); return getRange(...args); };
+  server.getAgendaSheetForRead_ = () => sheet;
+  const [y, m, d] = hojeIso.split('-').map(Number);
+  server.agendaPesquisaHojeTimestamp_ = () => new Date(y, m - 1, d).getTime();
+  return { server, calls };
+}
+
+test('pesquisa historica separa proximos a partir de hoje e anteriores do mais recente', () => {
+  const { server } = pesquisaServer([
+    { id: '1', data: '2026-01-10', participante: 'Alpha' },
+    { id: '2', data: '2026-11-20', participante: 'Alpha' },
+    { id: '3', data: '2026-12-03', participante: 'Alpha' },
+    { id: '4', data: '2026-12-10', participante: 'Outro' },
+    { id: '5', data: '2027-02-01', participante: 'Alpha' },
+    { id: '6', data: '2028-06-01', participante: 'Alpha' }
+  ], '2026-12-03');
+  const result = server.pesquisarAgendaHistorico('Alpha', null, 25);
+  assert.deepEqual(Array.from(result.proximos.items, (r) => r.id), ['3', '5', '6']);
+  assert.deepEqual(Array.from(result.anteriores.items, (r) => r.id), ['2', '1']);
+  assert.equal(result.proximos.nextCursor, null);
+  assert.equal(result.anteriores.nextCursor, null);
+});
+
+test('cursor da pesquisa historica continua cada secao sem repetir nem perder resultados', () => {
+  const { server } = pesquisaServer([
     { id: '1', data: '2026-07-10', participante: 'Alpha' },
     { id: '2', data: '2026-07-11', participante: 'Outro' },
-    { id: '3', data: '2026-07-12', participante: 'Alpha' }
-  ]);
+    { id: '3', data: '2026-07-12', participante: 'Alpha' },
+    { id: '4', data: '2026-07-13', participante: 'Alpha' },
+    { id: '5', data: '2026-07-14', participante: 'Outro' },
+    { id: '6', data: '2026-07-15', participante: 'Alpha' }
+  ], '2026-07-13');
   const first = server.pesquisarAgendaHistorico('Alpha', null, 1);
-  const second = server.pesquisarAgendaHistorico('Alpha', first.nextCursor, 1);
-  assert.equal(first.items[0].id, '3');
-  assert.equal(second.items[0].id, '1');
-  assert.equal(second.nextCursor, null);
+  assert.deepEqual(Array.from(first.proximos.items, (r) => r.id), ['4']);
+  assert.deepEqual(Array.from(first.anteriores.items, (r) => r.id), ['3']);
+  const proximos = server.pesquisarAgendaHistorico('Alpha', first.proximos.nextCursor, 1, 'proximos');
+  const anteriores = server.pesquisarAgendaHistorico('Alpha', first.anteriores.nextCursor, 1, 'anteriores');
+  assert.equal(proximos.anteriores, null);
+  assert.deepEqual(Array.from(proximos.proximos.items, (r) => r.id), ['6']);
+  assert.equal(proximos.proximos.nextCursor, null);
+  assert.deepEqual(Array.from(anteriores.anteriores.items, (r) => r.id), ['1']);
+  assert.equal(anteriores.anteriores.nextCursor, null);
+  assert.throws(() => server.pesquisarAgendaHistorico('Alpha', 0, 1, 'lateral'), /Direcao da pesquisa invalida/);
+  assert.throws(() => server.pesquisarAgendaHistorico('Alpha', null, 1, 'proximos'), /Cursor da pesquisa invalido/);
+});
+
+test('pesquisa historica ordena por data mesmo com registros fora de ordem na planilha', () => {
+  const { server, calls } = pesquisaServer([
+    { id: 'a', data: '2026-03-01', participante: 'Alpha' },
+    { id: 'b', data: '2027-01-05', participante: 'Alpha' },
+    { id: 'c', data: '2026-12-20', participante: 'Alpha' },
+    { id: 'd', data: '2026-05-01', participante: 'Alpha' }
+  ], '2026-12-03');
+  const result = server.pesquisarAgendaHistorico('Alpha', null, 25);
+  assert.deepEqual(Array.from(result.proximos.items, (r) => r.id), ['c', 'b']);
+  assert.deepEqual(Array.from(result.anteriores.items, (r) => r.id), ['d', 'a']);
+  // Indice de datas (1 coluna) + um intervalo por secao.
+  assert.equal(calls.filter((args) => args[3] !== 1).length, 2);
 });
 
 test('abertura direta busca somente o evento solicitado', () => {
@@ -2982,7 +3033,7 @@ test('compatibilidades da janela usam fontes autoritativas fora do periodo visiv
   assert.match(materialPrevious, /agendaEventosSaoColecaoCompleta_\(\) \? agendaMatBioFallbackEvents_\(\) : \[\]/);
   assert.match(client, /\.getAgendaMateriaisAnteriores\([\s\S]*limite: 5/);
   assert.match(periodLoad, /\.getAgendaPeriodoOperacionalPorEventoId\(id, r\.rowIndex\)/);
-  assert.match(historyLoad, /\.pesquisarAgendaHistorico\(query, cursor, 25\)/);
+  assert.match(historyLoad, /\.pesquisarAgendaHistorico\(query, null, 25\)/);
 });
 
 test('fallback concorrente aciona uma unica carga completa e desliga a janela na sessao', () => {
