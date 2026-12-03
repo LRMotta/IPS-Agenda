@@ -102,6 +102,19 @@ function transporteRegistroLer_(agendaId, slot) {
   return vazio;
 }
 
+// Leitura de um envio sem trazer a aba inteira (ela guarda o JSON de todos os envios): cabecalho, coluna das
+// chaves e so a linha achada. Para acoes pontuais sobre um envio; mesmo retorno de transporteRegistroLer_.
+function transporteRegistroLerPontual_(agendaId, slot) {
+  var k = transporteRegistroChave_(agendaId, slot);
+  var vazio = { existe: false, chave: k.chave, agendaId: k.agendaId, slot: k.slot, registro: null, passo: '', versao: 0, emPreparoPor: '', emPreparoDesde: '' };
+  var sh = transporteRegistrosSheetLeitura_();
+  if (!sh || sh.getLastRow() < 2) return vazio;
+  var width = TRANSPORTE_REGISTROS_HEADERS_.length;
+  transporteRegistrosCabecalhosDe_(sh.getRange(1, 1, 1, width).getValues()[0]);
+  var linha = transporteRegistroLinhaDaChave_(sh, k.chave);
+  return linha ? transporteRegistroLinhaParaObjeto_(sh.getRange(linha, 1, 1, width).getValues()[0], linha) : vazio;
+}
+
 function transporteRegistrosCabecalhosDe_(headers) {
   for (var i = 0; i < TRANSPORTE_REGISTROS_HEADERS_.length; i++) {
     if (headers[i] !== TRANSPORTE_REGISTROS_HEADERS_[i]) {
