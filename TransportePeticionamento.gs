@@ -228,31 +228,44 @@ function transportePeticaoPdfBlob_(registro, form) {
  */
 function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opcoes) {
   opcoes = opcoes || {};
+  // opcoes.lap: telemetria por etapa da RPC (sem ela, nada e registrado).
+  var lap = opcoes.lap || function() {};
   var agora = opcoes.agora || new Date();
   var lido = transporteRegistroLer_(agendaId, slot);
+  lap('registro_leitura');
   if (!lido.registro) throw new Error('Abra o envio antes de concluir o formulário ANVISA.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
   transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  lap('dono_conferido');
   var registro = JSON.parse(JSON.stringify(lido.registro));
   if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há formulário ANVISA.');
   var form = transportePeticaoGerar_(registro);
+  lap('formulario');
   if (!form.ok) throw new Error(form.erros.join(' '));
   var destinatarios = transportePeticionamentoAutorizados_();
   if (!destinatarios.length) throw new Error('Cadastre os autorizados a peticionar em Configurações (Transporte: Autorizado a peticionar).');
+  lap('autorizados');
   // Confere o status ANTES de qualquer efeito externo (revalidado de novo dentro do lock, depois do e-mail).
   transportePeticionamentoStatusPermitido_(agendaId, slot, ['docsgerados', 'peticionamento']);
+  lap('status_conferido');
   if (!registro.peticionamentoEnviadoEm) {
     var invoice = transportePeticionamentoInvoiceBlob_(registro);
+    lap('invoice_drive');
     var linhaAgenda = opcoes.linhaAgenda !== undefined ? opcoes.linhaAgenda : transportePeticionamentoLinhaAgenda_(agendaId);
+    lap('linha_agenda');
     var pdf = transportePeticaoPdfBlob_(registro, form);
+    lap('pdf');
+    var sexo = opcoes.sexo !== undefined ? opcoes.sexo : transportePeticionamentoSexo_(registro);
+    lap('sexo_participante');
     var mensagem = {
       to: destinatarios.join(','), subject: transportePeticionamentoAssunto_(registro),
       htmlBody: transportePeticionamentoHtml_(registro, linhaAgenda, {
-        sexo: opcoes.sexo !== undefined ? opcoes.sexo : transportePeticionamentoSexo_(registro),
+        sexo: sexo,
         link: opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLink_(agendaId), solicitante: usuario
       }),
       attachments: [pdf, invoice], name: 'IPS | UCS'
     };
+    lap('email_html');
     // Reserva a intencao de envio no registro, sob lock curto: duas chamadas simultaneas nao enviam dois e-mails.
     // O envio em si roda fora do lock. Se o processo morrer entre enviar e gravar, a reserva expira em 5 min.
     var reserva = codexWithDocumentLock_('transportePeticionamentoReserva', function() {
@@ -266,8 +279,10 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
       var reservado = Object.assign({}, corrente, { peticionamentoEnvioIniciadoEm: agora.toISOString() });
       return { versao: transporteRegistroGravar_(agendaId, slot, reservado, { versaoEsperada: atual.versao, usuario: usuario, agora: agora }).versao, registro: reservado };
     });
+    lap('reserva_lock');
     try {
       CodexExternalEffects_.sendEmail(mensagem);
+      lap('email_envio');
     } catch (erroEnvio) {
       // Falha: libera a reserva para "Tentar de novo"; o status e o resto do registro nao mudam.
       var versaoAtual = reserva.versao;
@@ -287,11 +302,13 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
     delete enviado.peticionamentoEnvioIniciadoEm;
     // Guarda o envio antes do status: uma falha seguinte nao reenvia o e-mail na repeticao.
     lido.versao = transporteRegistroGravar_(agendaId, slot, enviado, { versaoEsperada: reserva.versao, usuario: usuario, agora: agora, passo: 'peticionando' }).versao;
+    lap('registro_gravado');
   }
   try {
     codexWithDocumentLock_('transportePeticionamentoStatus', function() {
       transportePeticionamentoDefinirStatusAgenda_(agendaId, slot, TRANSPORTE_PETICIONAMENTO_STATUS_, ['docsgerados', 'peticionamento'], 'Formulário ANVISA conferido; aguardando GRU e extrato');
     });
+    lap('status_agenda_auditoria');
   } catch (erroStatus) {
     // O e-mail ja saiu e esta guardado no registro: a tela recebe a versao atual e repete so a troca do status.
     erroStatus.statusPendente = true;
@@ -309,11 +326,14 @@ function transportePeticionamentoLinhaAgenda_(agendaId) {
 
 /** RPC do passo ANVISA (perfis que editam): formulario conferido, e-mail enviado e status em "Aguardando peticionamento". */
 function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
+  // Etapas no log ([CODEX_PERF] concluirAnvisaTransporteEnvio): em 03/12 a conclusao levou 29,3 s.
+  var lap = transporteLapStart_('concluirAnvisaTransporteEnvio');
   var access = transporteAssertOperador_();
   var usuario = transporteEnvioUsuario_(access);
+  lap('acesso');
   var resultado;
   try {
-    resultado = transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, {});
+    resultado = transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, { lap: lap });
   } catch (erro) {
     // Falha de e-mail nao e excecao para a tela: ela mostra o erro, mantem o passo e tenta de novo com a versao atual.
     if (erro && erro.falhaEmail) return { ok: false, erro: 'Não foi possível enviar o e-mail de peticionamento: ' + String(erro.message || erro), versao: erro.versaoAtual };
@@ -324,6 +344,7 @@ function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
     throw erro;
   }
   transporteEnvioLiberar_(agendaId, slot, usuario);
+  lap('preparo_liberado');
   return resultado;
 }
 
