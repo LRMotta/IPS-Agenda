@@ -755,3 +755,28 @@ test('Declaracao de Transporte (DHL): gelo seco cita o UN1845 no primeiro paragr
   s.transporteCaixasDaCourier_ = () => [{ codigo: 'EXTREME_AMBIENT', nome: 'Extreme Ambient', temperaturas: ['AMBIENTE'], materialRefrigerante: '' }];
   assert.deepEqual(marcadas(gerar({ temperatura: 'AMBIENTE', caixaTransporte: { tipoCaixa: 'EXTREME_AMBIENT', confirmado: true } })), ['K30']);
 });
+
+test('Commercial Invoice (DHL): uma linha por material com HTS e tubos; descricao so na primeira linha', () => {
+  const s = servidor();
+  const arquivo = s.transporteLayoutsCarregar_(ARQUIVO);
+  const registro = registroMarken({ courier: 'DHL', temperatura: 'CONGELADO' });
+  registro.materiais[0] = { ativo: true, material: 'Sangue', tipo: 'sangue', tubos: 3, formula: '3x4,0', total: 12, unit: 'mL' };
+  registro.materiais[6] = { ativo: true, material: 'Fezes', tipo: 'fezes', tubos: 1, formula: '1x5', total: 5, unit: 'g' };
+  const dados = s.transporteDocsDados_(registro, { arquivo });
+  assert.equal(dados.ss.problemas_.length, 0, dados.ss.problemas_.join('; '));
+  const abas = dados.abas();
+  const t = (a1) => texto(abas, 'Invoice (DHL)', a1, s);
+  assert.equal(t('B30'), 'Human specimens/Subst. biológicas para análisis');
+  assert.deepEqual(['H30', 'H31', 'H32', 'H33'].map(t), ['3002.90.5210', '3002.12.0020', '0511.99.4070', '']);
+  assert.deepEqual(['J30', 'J31', 'J32', 'J33'].map(t), ['3', '2', '1', '']);
+  assert.deepEqual(['B31', 'L31', 'N31'].map(t), ['', '', ''], 'descrição, valor e pesos só na primeira linha');
+  assert.equal(t('L30'), '5.00');
+  const linha = (a1) => { const f = s.transporteLayoutsFaixa_(a1); return abas['Invoice (DHL)'].data[0].rowData[f.r0].values[f.c0].effectiveFormat; };
+  assert.equal(linha('B30').wrapStrategy, 'WRAP');
+  assert.deepEqual(['H31', 'J34'].map((a1) => [linha(a1).textFormat.bold, linha(a1).textFormat.fontSize, linha(a1).horizontalAlignment]),
+    [[false, 10, 'CENTER'], [false, 10, 'CENTER']]);
+  const html = s.transporteDocsGradeHtml_(abas['Invoice (DHL)'], {});
+  assert.match(html, /Human specimens\/Subst\. biológicas para análisis/);
+  assert.doesNotMatch(html, /UN3373 Biological Substances Cat\. B/);
+  require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'invoice-dhl-teste.html'), '<meta charset="utf-8">' + html);
+});
