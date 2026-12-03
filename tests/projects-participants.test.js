@@ -1238,11 +1238,29 @@ test('tabela de participantes exibe nome e codigo do projeto como no cadastro de
 
 test('listagem de participantes agrupa participações da mesma pessoa e mantém a participação aberta como principal', () => {
   const source = readProjectFile('IndexCoreScripts.html');
-  const block = sourceBetween(source, 'function participantesParaListagemUnificada_(', 'function filtrarParticipantes(');
+  const block = sourceBetween(source, 'function participantePrioridadeListagem_(', 'function filtrarParticipantes(');
+  const norm = (value) => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const context = vm.createContext({
-    participanteStatusEncerrado_: (status) => ['Falha de Pré-Triagem', 'Falha de Triagem', 'Descontinuado', 'Óbito'].includes(status)
+    normSelectValue: norm,
+    participanteStatusEncerrado_: (status) => ['falha de pre-triagem', 'falha de triagem', 'descontinuado', 'obito'].includes(norm(status))
   });
   vm.runInContext(block, context);
+
+  // Concluído no protocolo antigo e ativo no novo: a linha mostra o novo.
+  const migrado = context.participantesParaListagemUnificada_([
+    { id: '1', idPessoa: 'PES-C', projeto: 'SUNSCAPE-1', status: 'Concluído' },
+    { id: '2', idPessoa: 'PES-C', projeto: 'SUNSCAPE-2', status: 'Ativo' }
+  ]);
+  assert.equal(migrado.length, 1);
+  assert.equal(migrado[0].projeto, 'SUNSCAPE-2');
+  assert.equal(migrado[0].quantidadeParticipacoes, 2);
+
+  const acompanhamento = context.participantesParaListagemUnificada_([
+    { id: '1', idPessoa: 'PES-D', projeto: 'A', status: 'Descontinuado' },
+    { id: '2', idPessoa: 'PES-D', projeto: 'B', status: 'Concluído' },
+    { id: '3', idPessoa: 'PES-D', projeto: 'C', status: 'Em acompanhamento de segurança' }
+  ]);
+  assert.equal(acompanhamento[0].projeto, 'C');
 
   const lista = context.participantesParaListagemUnificada_([
     { id: '81231558', idPessoa: 'PES-FILIPE', nome: 'Filipe Mumeron da Silva', projeto: 'SKYLINE-UC', status: 'Falha de Pré-Triagem' },

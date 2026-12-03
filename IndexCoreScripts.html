@@ -3640,6 +3640,17 @@ function renderParticipantes(lista) {
   applyDashboardPendingFilter_('participantes');
 }
 
+// Linha da pessoa mostra a participação em andamento: a que impede iniciar outra
+// (triagem, ativo...) vence acompanhamento de segurança, que vence concluído,
+// que vence falha/descontinuado/óbito. Empate mantém a primeira encontrada.
+function participantePrioridadeListagem_(status) {
+  var st = normSelectValue(status || '');
+  if (participanteStatusEncerrado_(st)) return 0;
+  if (st === 'concluido') return 1;
+  if (st === 'em acompanhamento de seguranca') return 2;
+  return 3;
+}
+
 function participantesParaListagemUnificada_(lista) {
   var grupos = {};
   (lista || []).forEach(function(participante) {
@@ -3654,7 +3665,7 @@ function participantesParaListagemUnificada_(lista) {
       return;
     }
     grupo.participacoes.push(participante);
-    if (participanteStatusEncerrado_(grupo.principal.status) && !participanteStatusEncerrado_(participante.status)) {
+    if (participantePrioridadeListagem_(participante.status) > participantePrioridadeListagem_(grupo.principal.status)) {
       grupo.principal = participante;
     }
   });
@@ -4737,11 +4748,41 @@ function renderParticipacoesPessoa_(participante, criandoNova) {
     var titulo = esc(item.projeto || 'Protocolo não informado');
     var identificacao = item.idParticipante ? 'ID ' + esc(item.idParticipante) : 'Sem ID de triagem';
     var contextoAtual = criandoNova ? 'Participação de origem' : 'Aberta nesta tela';
-    return '<div class="participant-participation-row'+(atual?' is-current':'')+'">'
+    // As demais participações abrem nesta mesma tela; durante a criação de uma nova, não.
+    var trocavel = !atual && !criandoNova && !!item.id;
+    var abrirAttrs = trocavel
+      ? ' role="button" tabindex="0" data-participacao-id="'+esc(item.id)+'" title="Abrir esta participação" aria-label="Abrir participação '+titulo+'"'
+      : '';
+    return '<div class="participant-participation-row'+(atual?' is-current':'')+(trocavel?' is-switchable':'')+'"'+abrirAttrs+'>'
       +'<div><div class="participant-participation-title">'+titulo+(atual?'<span class="participant-participation-current">'+contextoAtual+'</span>':'')+'</div>'
       +'<div class="participant-participation-meta">'+identificacao+'</div></div>'
-      +'<div>'+chipStatus(item.status || '—')+'</div></div>';
+      +'<div class="participant-participation-side">'+chipStatus(item.status || '—')
+      +(trocavel?'<span class="participant-participation-open">Abrir<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></span>':'')
+      +'</div></div>';
   }).join('');
+  list.onclick = function(ev) {
+    var row = ev.target && ev.target.closest ? ev.target.closest('[data-participacao-id]') : null;
+    if (row) abrirOutraParticipacaoPessoa_(row.getAttribute('data-participacao-id'));
+  };
+  list.onkeydown = function(ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    var row = ev.target && ev.target.closest ? ev.target.closest('[data-participacao-id]') : null;
+    if (!row) return;
+    ev.preventDefault();
+    abrirOutraParticipacaoPessoa_(row.getAttribute('data-participacao-id'));
+  };
+}
+
+function abrirOutraParticipacaoPessoa_(id) {
+  id = String(id || '').trim();
+  var alvo = (_participantes || []).filter(function(item) { return String(item.id || '').trim() === id; })[0];
+  if (!alvo) { snackErro('Participação não encontrada. Atualize a lista de participantes.'); return; }
+  var abrir = function() {
+    appClearUnsavedChanges('modalParticipante');
+    abrirFormPart(alvo);
+  };
+  if (!appConfirmNavigationIfDirty('modalParticipante', abrir)) return;
+  abrir();
 }
 
 function participanteDefinirPessoaSomenteLeitura_(locked) {
