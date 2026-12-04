@@ -651,17 +651,27 @@ function transporteOperacaoAgendaId_(value, referencia, slot) {
   return Number(original) === value ? original : id;
 }
 
-function transporteOperacoesRows_() {
-  var sh = transporteOperacoesSheet_(false);
-  if (!sh) return [];
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2) return [];
-  // O legado conserva a leitura original; metadados exigem cabecalhos no mesmo bloco.
-  var width = Math.min(sh.getLastColumn(), TRANSPORTE_OPERACOES_HEADERS_.length);
-  var withMetadataHeaders = width > 17;
-  var values = sh.getRange(withMetadataHeaders ? 1 : 2, 1, lastRow - (withMetadataHeaders ? 0 : 1), width).getValues();
-  var headers = withMetadataHeaders ? values[0] : [];
-  return (withMetadataHeaders ? values.slice(1) : values).map(function(row, index) {
+// lidas: a aba inteira (cabecalho + linhas, ja completadas ate a largura) vinda de uma leitura em lote; sem ela, le a aba.
+function transporteOperacoesRows_(lidas) {
+  var headers, dados;
+  if (lidas) {
+    if (lidas.length < 2) return [];
+    var largura = Math.min((lidas[0] || []).length, TRANSPORTE_OPERACOES_HEADERS_.length);
+    headers = largura > 17 ? lidas[0] : [];
+    dados = lidas.slice(1).map(function(row) { return row.slice(0, largura); });
+  } else {
+    var sh = transporteOperacoesSheet_(false);
+    if (!sh) return [];
+    var lastRow = sh.getLastRow();
+    if (lastRow < 2) return [];
+    // O legado conserva a leitura original; metadados exigem cabecalhos no mesmo bloco.
+    var width = Math.min(sh.getLastColumn(), TRANSPORTE_OPERACOES_HEADERS_.length);
+    var withMetadataHeaders = width > 17;
+    var values = sh.getRange(withMetadataHeaders ? 1 : 2, 1, lastRow - (withMetadataHeaders ? 0 : 1), width).getValues();
+    headers = withMetadataHeaders ? values[0] : [];
+    dados = withMetadataHeaders ? values.slice(1) : values;
+  }
+  return dados.map(function(row, index) {
     return {
       row: index + 2,
       agendaId: transporteOperacaoAgendaId_(row[0], row[2], row[1]),
@@ -7630,9 +7640,10 @@ function transporteCaixaDoModelo_(ss) {
 }
 
 // chaveProjeto: so as regras desse projeto, sem ler Courier e LabCentral quando ele nao tem regra.
-function transporteCaixasRegras_(chaveProjeto) {
-  if (typeof getCodexSheetDataByName_ !== 'function') return [];
-  var rows = getCodexSheetDataByName_('Projetos') || [];
+// fontes: { projetos, couriers, labs } ja lidos em lote (Para fazer do Transporte); sem elas, le cada aba.
+function transporteCaixasRegras_(chaveProjeto, fontes) {
+  if (!fontes && typeof getCodexSheetDataByName_ !== 'function') return [];
+  var rows = (fontes ? fontes.projetos : getCodexSheetDataByName_('Projetos')) || [];
   var column = (rows[0] || []).map(transporteParticipantKey_).indexOf(transporteParticipantKey_('Caixas especiais transporte (JSON)'));
   if (column < 0) return [];
   var projects = rows.slice(1).filter(function(row) { return row[0] !== '' && row[0] !== undefined && row[0] !== null && String(row[column] || '').trim(); });
@@ -7642,8 +7653,8 @@ function transporteCaixasRegras_(chaveProjeto) {
     });
   }
   if (!projects.length) return [];
-  var couriers = getAgendaCourierRows_();
-  var labs = getProjetoCaixasLaboratorios_();
+  var couriers = fontes ? fontes.couriers : getAgendaCourierRows_();
+  var labs = fontes ? fontes.labs : getProjetoCaixasLaboratorios_();
   var result = [];
   projects.forEach(function(row) {
     var project = { projetoId: String(row[0]), nomeAbreviado: String(row[1] || ''), codigo: String(row[2] || '') };

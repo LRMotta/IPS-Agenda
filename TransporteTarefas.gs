@@ -17,13 +17,20 @@ var TRANSPORTE_TAREFAS_SLOTS_ = [['1', 'Transporte I', 'c1'], ['2', 'Transporte 
  * so os registros antigos parados num passo, sem passoTotal, sao interpretados para calcular o total).
  * Devolve { chave: { passo, versao, emPreparoPor, emPreparoDesde, fasePinex, gruPronta, passoNumero, passoTotal } }. Sem aba: {}. Nao altera schema.
  */
-function transporteRegistrosResumo_() {
-  var sh = transporteRegistrosSheetLeitura_();
-  if (!sh) return {};
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2) return {};
-  // Uma leitura so (cabecalho + linhas): cada chamada ao Sheets tem custo fixo maior que o das celulas a mais.
-  var valores = sh.getRange(1, 1, lastRow, TRANSPORTE_REGISTROS_HEADERS_.length).getValues();
+// lidas: a aba inteira vinda da leitura em lote do Para fazer (transporteTarefasLerAbas_); sem ela, le a aba.
+function transporteRegistrosResumo_(lidas) {
+  var valores;
+  if (lidas) {
+    if (lidas.length < 2) return {};
+    valores = lidas;
+  } else {
+    var sh = transporteRegistrosSheetLeitura_();
+    if (!sh) return {};
+    var lastRow = sh.getLastRow();
+    if (lastRow < 2) return {};
+    // Uma leitura so (cabecalho + linhas): cada chamada ao Sheets tem custo fixo maior que o das celulas a mais.
+    valores = sh.getRange(1, 1, lastRow, TRANSPORTE_REGISTROS_HEADERS_.length).getValues();
+  }
   transporteRegistrosCabecalhosDe_(valores[0]);
   var out = {}, antigos = [];
   for (var n = 1; n < valores.length; n++) {
@@ -455,10 +462,11 @@ function transporteTarefasAnotarCaixas_(resultado, regras, feriados, hoje) {
   });
 }
 
-function transporteTarefasNomes_() {
+// usuarios: a leitura de Users ja feita na autorizacao desta execucao (evita reler a aba); sem ela, le.
+function transporteTarefasNomes_(usuarios) {
   var nomes = {};
   try {
-    var acl = typeof codexGetAllowedUsers_ === 'function' ? (codexGetAllowedUsers_() || {}) : {};
+    var acl = usuarios || (typeof codexGetAllowedUsers_ === 'function' ? (codexGetAllowedUsers_() || {}) : {});
     Object.keys(acl).forEach(function(email) {
       var item = acl[email] || {};
       nomes[String(email).trim().toLowerCase()] = String(item.firstName || item.name || '').trim();
@@ -470,12 +478,102 @@ function transporteTarefasNomes_() {
 }
 
 /**
+ * Abas pequenas do Para fazer numa unica chamada (API Sheets, batchGet): Transporte_Operacoes, Transporte_Registros,
+ * Projetos, Courier e LabCentral. Aba a aba, cada uma custava ~0,5 a 1,6 s so de abrir e medir (versao 427: 3,3 s
+ * nas tres etapas). Devolve null sem o servico avancado (testes) ou em qualquer falha, inclusive aba ausente:
+ * quem chama le aba a aba, como antes. Somente leitura.
+ */
+var TRANSPORTE_TAREFAS_ABAS_LOTE_ = [
+  // chave, aba, colunas com data (indice 0) que getValues() devolveria como Date
+  ['operacoes', 'Transporte_Operacoes', [4, 11, 12, 15, 23, 24]],
+  ['registros', 'Transporte_Registros', [6, 9]],
+  ['projetos', 'Projetos', []],
+  ['courier', 'Courier', []],
+  ['labs', 'LabCentral', []]
+];
+
+function transporteTarefasLerAbas_() {
+  if (typeof Sheets === 'undefined' || !Sheets || !Sheets.Spreadsheets || !Sheets.Spreadsheets.Values) return null;
+  try {
+    var ss = getCodexSpreadsheet_();
+    var resposta = Sheets.Spreadsheets.Values.batchGet(ss.getId(), {
+      ranges: TRANSPORTE_TAREFAS_ABAS_LOTE_.map(function(aba) { return "'" + aba[1] + "'"; }),
+      // Como getValues(): numeros e booleanos brutos; datas chegam como numero de serie e sao convertidas abaixo.
+      valueRenderOption: 'UNFORMATTED_VALUE',
+      dateTimeRenderOption: 'SERIAL_NUMBER'
+    }) || {};
+    var faixas = resposta.valueRanges || [];
+    if (faixas.length !== TRANSPORTE_TAREFAS_ABAS_LOTE_.length) return null;
+    var fuso = null;
+    function fusoPlanilha() { return fuso || (fuso = ss.getSpreadsheetTimeZone()); }
+    var out = {};
+    TRANSPORTE_TAREFAS_ABAS_LOTE_.forEach(function(aba, n) {
+      out[aba[0]] = transporteTarefasMatrizLote_(faixas[n].values || [], aba[2], fusoPlanilha);
+    });
+    return {
+      operacoes: out.operacoes,
+      registros: out.registros,
+      caixas: { projetos: out.projetos, couriers: transporteTarefasCouriersLote_(out.courier), labs: projetoCaixasLaboratoriosDeValores_(out.labs) }
+    };
+  } catch (erro) {
+    Logger.log('Leitura em lote do Transporte indisponivel; lendo aba a aba: ' + (erro && erro.message));
+    return null;
+  }
+}
+
+// A API omite celulas e linhas vazias no fim: completa com '' ate a largura da aba (como getValues). Datas viram Date.
+function transporteTarefasMatrizLote_(linhas, colunasData, fuso) {
+  var largura = linhas.reduce(function(max, linha) { return Math.max(max, (linha || []).length); }, 0);
+  return linhas.map(function(linha, n) {
+    var row = [];
+    for (var c = 0; c < largura; c++) {
+      var valor = linha && linha[c] !== undefined && linha[c] !== null ? linha[c] : '';
+      row.push(n > 0 && colunasData.indexOf(c) >= 0 ? transporteTarefasDataSerial_(valor, fuso) : valor);
+    }
+    return row;
+  });
+}
+
+// Numero de serie do Sheets (dias desde 30/12/1899, hora local da planilha) -> Date; outro valor passa igual.
+function transporteTarefasDataSerial_(valor, fuso) {
+  if (typeof valor !== 'number' || !isFinite(valor)) return valor;
+  var local = Math.round((valor - 25569) * 86400000);
+  function deslocamento(ms) {
+    var z = Utilities.formatDate(new Date(ms), typeof fuso === 'function' ? fuso() : fuso, 'Z');
+    var m = /^([+-])(\d{2})(\d{2})$/.exec(z);
+    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000 : 0;
+  }
+  var primeiro = deslocamento(local);
+  var instante = local - primeiro;
+  var conferido = deslocamento(instante);
+  return new Date(conferido === primeiro ? instante : local - conferido);
+}
+
+// So o que as regras de caixa usam da aba Courier: ID, nome e caixas especiais (mesmas regras de getAgendaCourierRows_).
+function transporteTarefasCouriersLote_(values) {
+  if (!values || values.length < 2) return [];
+  var cabecalhos = values[0].map(function(h) { return normText_(h); });
+  var coluna = cabecalhos.indexOf(normText_('Caixas especiais (JSON)'));
+  return values.slice(1).filter(function(r) { return String(r[1] || '').trim(); }).map(function(r) {
+    var nome = String(r[1] || '').trim();
+    var json = coluna >= 0 ? String(r[coluna] || '').trim() : '';
+    return { id: String(r[0] || '').trim(), nome: nome, courier: nome,
+      caixasEspeciais: typeof transporteCaixasEfetivas_ === 'function' ? transporteCaixasEfetivas_(nome, json) : json };
+  });
+}
+
+/**
  * RPC da tela nova. Qualquer perfil autorizado; sem lock; uma leitura da Agenda, uma de
- * Transporte_Operacoes e duas colunas de Transporte_Registros.
+ * Transporte_Operacoes e duas colunas de Transporte_Registros. Users e lida uma vez, na autorizacao.
  */
 function getTransporteTarefas(request) {
-  var access = codexAssertCanRead_();
+  var inicioAcesso = Date.now(), leituraAcesso = {};
+  var access = codexAssertCanRead_(leituraAcesso);
   var traceId = codexBootstrapTraceId_(request);
+  // Etapa "acesso" (leitura de Users) no mesmo log das demais: antes ficava fora da conta.
+  if (typeof codexLogPerformance_ === 'function') {
+    codexLogPerformance_('getTransporteTarefas', 'acesso', Date.now() - inicioAcesso, { traceId: traceId, rowCount: 0 }, true);
+  }
   function medir(etapa, linhas, fn) {
     return codexMeasureReadPerformance_('getTransporteTarefas', etapa, { traceId: traceId, rowCount: linhas }, fn);
   }
@@ -483,8 +581,10 @@ function getTransporteTarefas(request) {
     var agenda = medir('agenda_sheet', 0, function() { return getDashboardAgendaSheetForRead_(); });
     var linhas = medir('agenda_read', 0, function() { return getDashboardAgendaDisplayRows_(agenda); });
     var feriados = medir('holidays', 0, function() { return getAgendaFeriadosPendenciasMap_(); });
-    var operacoes = medir('operacoes', 0, function() { return transporteOperacoesRows_(); });
-    var preparos = medir('registros', 0, function() { return transporteRegistrosResumo_(); });
+    // Operacoes, registros e as abas das regras de caixa numa chamada so; sem ela (null), cada etapa le a sua aba.
+    var lote = medir('abas_lote', 0, function() { return transporteTarefasLerAbas_(); });
+    var operacoes = medir('operacoes', 0, function() { return transporteOperacoesRows_(lote ? lote.operacoes : undefined); });
+    var preparos = medir('registros', 0, function() { return transporteRegistrosResumo_(lote ? lote.registros : undefined); });
     var agora = new Date();
     // Regras de caixa (Projetos, couriers e laboratorios) so quando ha linhas na Agenda: antecipam a entrada no Para
     // fazer e anotam a caixa. Informacao auxiliar: falha na leitura nao derruba a lista.
@@ -492,7 +592,7 @@ function getTransporteTarefas(request) {
     if (linhas.length) {
       caixasRegras = medir('caixas_regras', 0, function() {
         try {
-          return transporteCaixasRegras_();
+          return transporteCaixasRegras_(undefined, lote ? lote.caixas : undefined);
         } catch (erroRegras) {
           Logger.log('Regras de caixas especiais nao lidas nas tarefas de Transporte: ' + erroRegras.message);
           return null;
@@ -501,7 +601,7 @@ function getTransporteTarefas(request) {
     }
     var resultado = medir('classify', linhas.length, function() {
       return transporteTarefasConstruir_({ hoje: agora, agora: agora, feriados: feriados, linhas: linhas, operacoes: operacoes,
-        preparos: preparos, nomes: transporteTarefasNomes_(), caixasRegras: caixasRegras });
+        preparos: preparos, nomes: transporteTarefasNomes_(leituraAcesso.users), caixasRegras: caixasRegras });
     });
     var comItens = resultado.tarefas.length || (resultado.maisAdiante.semanas || []).length;
     if (comItens && caixasRegras) {

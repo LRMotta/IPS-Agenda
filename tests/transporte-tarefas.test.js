@@ -150,6 +150,26 @@ test('RPC: qualquer perfil autorizado, sem lock, sem escrita, e uma leitura de c
   assert.deepEqual(resposta.tarefas.map((t) => t.titulo), ['Preparar o transporte']);
 });
 
+test('RPC: os nomes vêm da leitura de Users feita na autorização, sem reler a aba', () => {
+  const s = servidor();
+  let leiturasUsers = 0;
+  s.codexBootstrapTraceId_ = () => 'trace';
+  s.codexMeasureReadPerformance_ = (_op, _etapa, _meta, fn) => fn();
+  s.getDashboardAgendaSheetForRead_ = () => ({});
+  s.getDashboardAgendaDisplayRows_ = () => [linha(s, 'r1', '06/10/2026', [{ nome: 'OCASA' }])];
+  s.getAgendaFeriadosPendenciasMap_ = () => ({});
+  s.transporteOperacoesRows_ = () => [];
+  s.transporteRegistrosResumo_ = () => ({ 'r1|1': { passo: 'conferir', emPreparoPor: 'ana@example.invalid', emPreparoDesde: new FakeDate().toISOString() } });
+  s.codexGetAllowedUsers_ = () => { leiturasUsers++; return {}; };
+  s.codexAssertCanRead_ = (leitura) => {
+    leitura.users = { 'ana@example.invalid': { firstName: 'Ana' } };
+    return { ok: true, role: 'user', userEmail: 'outra@example.invalid' };
+  };
+  const resposta = plano(s.getTransporteTarefas({}));
+  assert.equal(leiturasUsers, 0, 'Users lida uma vez, na autorização');
+  assert.equal(resposta.tarefas[0].comPessoa, 'Ana');
+});
+
 test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não altera a aba', () => {
   const s = servidor();
   const cab = ['Chave', 'Agenda_ID', 'Slot', 'Dados_JSON', 'Passo', 'Versao', 'Atualizado_Em', 'Atualizado_Por', 'Em_Preparo_Por', 'Em_Preparo_Desde'];
@@ -524,4 +544,87 @@ test('caixa especial com prazo antecipa a entrada no Para fazer: a janela conta 
   // Caixa sem prazo não muda nada.
   const semPrazo = construir(s, linhas(), { caixasRegras: [Object.assign({}, regras[0], { prazoDiasUteis: 0 })] });
   assert.deepEqual(semPrazo.tarefas.map((t) => t.agendaId), []);
+});
+
+// Leitura em lote (API Sheets): o servidor de teste com a planilha que proíbe a leitura aba a aba.
+function servidorLote(batchGet) {
+  const s = servidor();
+  const proibido = () => { throw new Error('leitura aba a aba'); };
+  const ss = { getId: () => 'PLANILHA', getSpreadsheetTimeZone: () => 'America/Sao_Paulo', getSheetByName: proibido };
+  const formatDate = s.Utilities.formatDate;
+  s.Utilities = { formatDate: (d, fuso, formato) => (formato === 'Z' ? '-0300' : formatDate(d, fuso, formato)) };
+  s.getCodexSpreadsheet_ = () => ss;
+  s.SpreadsheetApp = { getActiveSpreadsheet: () => ss };
+  s.Sheets = { Spreadsheets: { Values: { batchGet } } };
+  s.codexBootstrapTraceId_ = () => 'trace';
+  s.codexMeasureReadPerformance_ = (_op, _etapa, _meta, fn) => fn();
+  s.getDashboardAgendaSheetForRead_ = () => ({});
+  s.getDashboardAgendaDisplayRows_ = () => [linha(s, 'r1', '06/10/2026', [{ nome: 'OCASA' }])];
+  s.getAgendaFeriadosPendenciasMap_ = () => ({});
+  s.codexAssertCanRead_ = (leitura) => {
+    leitura.users = { 'ana@example.invalid': { firstName: 'Ana' } };
+    return { ok: true, role: 'user', userEmail: 'outra@example.invalid' };
+  };
+  return s;
+}
+
+// Número de série do Sheets para o instante, na hora de Brasília (-03:00).
+const serial = (instante) => (instante.getTime() - 3 * 3600000) / 86400000 + 25569;
+
+test('lote: uma chamada traz operações, registros e regras de caixa; linhas completadas e datas convertidas', () => {
+  const chamadas = [];
+  let s;
+  const agora = new FakeDate();
+  s = servidorLote((id, opcoes) => {
+    chamadas.push([id, opcoes]);
+    return { valueRanges: [
+      // A API omite as células vazias do fim da linha.
+      { values: [s.TRANSPORTE_OPERACOES_HEADERS_.slice(), ['r1', '1', 'IPS-TRP-R1-T1', 'OCASA', serial(agora), 'u', 'PDF1']] },
+      { values: [s.TRANSPORTE_REGISTROS_HEADERS_.slice(), ['r1|1', 'r1', '1', '{"passoNumero":2,"passoTotal":4}', 'gerar', 1, serial(agora), 'u', 'ana@example.invalid', serial(agora)]] },
+      { values: [['ID', 'Nome', 'Codigo', 'Caixas especiais transporte (JSON)'], ['P1', 'Estudo X']] },
+      { values: [['ID_Courier', 'Courier'], ['COU-1', 'OCASA'], ['COU-2']] },
+      { values: [['ID', 'Nome'], ['L1', 'LAB X', 'Laboratório X']] }
+    ] };
+  });
+  let fontes;
+  const regrasReais = s.transporteCaixasRegras_;
+  s.transporteCaixasRegras_ = (chave, f) => { fontes = f; return regrasReais(chave, f); };
+  const r = plano(s.getTransporteTarefas({}));
+  assert.equal(chamadas.length, 1, 'uma chamada só');
+  assert.equal(chamadas[0][0], 'PLANILHA');
+  assert.deepEqual(plano(chamadas[0][1]), { ranges: ["'Transporte_Operacoes'", "'Transporte_Registros'", "'Projetos'", "'Courier'", "'LabCentral'"],
+    valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
+  // Operação com PDF e sem e-mail: enviar. Registro: com Ana (preparo ativo, data convertida), parado no passo 2 de 4.
+  assert.equal(r.tarefas.length, 1);
+  assert.equal(r.tarefas[0].transportes[0].situacao, 'enviar_doc');
+  assert.equal(r.tarefas[0].comPessoa, 'Ana');
+  assert.equal(r.tarefas[0].parouNoPassoTotal, 4);
+  // Regras de caixa a partir das abas do lote, sem reler Projetos, Courier e LabCentral.
+  assert.deepEqual(plano(fontes.projetos), [['ID', 'Nome', 'Codigo', 'Caixas especiais transporte (JSON)'], ['P1', 'Estudo X', '', '']]);
+  assert.deepEqual(plano(fontes.couriers).map((c) => [c.id, c.nome]), [['COU-1', 'OCASA']]);
+  assert.deepEqual(plano(fontes.labs), [{ id: 'L1', nome: 'LAB X', nomeAbreviado: 'LAB X', nomeCompleto: 'Laboratório X' }]);
+});
+
+test('lote: datas do registro voltam ao mesmo instante, e o que não é número passa igual', () => {
+  const s = servidorLote(() => ({}));
+  const instante = new Date(Date.UTC(2026, 11, 4, 17, 7, 50));
+  const m = s.transporteTarefasMatrizLote_([['A', 'B', 'C'], ['x', serial(instante)], [], ['y', '2026-12-04T17:07:50.000Z', 3]], [1], 'America/Sao_Paulo');
+  assert.equal(m[1][1].toISOString(), instante.toISOString());
+  assert.deepEqual(m.map((row) => row.length), [3, 3, 3, 3]);
+  assert.deepEqual(plano(m[2]), ['', '', '']);
+  assert.equal(m[3][1], '2026-12-04T17:07:50.000Z');
+  assert.equal(m[0][1], 'B', 'cabeçalho não é convertido');
+});
+
+test('lote: sem a API ou com falha (aba ausente), cada etapa lê a sua aba como antes', () => {
+  for (const batchGet of [() => { throw new Error('Unable to parse range'); }, () => ({ valueRanges: [] }), null]) {
+    const s = servidorLote(batchGet);
+    if (!batchGet) s.Sheets = undefined;
+    const args = [];
+    s.transporteOperacoesRows_ = (l) => { args.push(['operacoes', l]); return []; };
+    s.transporteRegistrosResumo_ = (l) => { args.push(['registros', l]); return {}; };
+    s.transporteCaixasRegras_ = (_k, f) => { args.push(['caixas', f]); return []; };
+    assert.equal(plano(s.getTransporteTarefas({})).ok, true);
+    assert.deepEqual(args, [['operacoes', undefined], ['registros', undefined], ['caixas', undefined]]);
+  }
 });
