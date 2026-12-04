@@ -1113,6 +1113,30 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
   if (!Object.keys(encontrados).length) {
     return { ok: true, verificados: pendentes.length, enviados: 0, semAnexo: 0 };
   }
+  // 04/12: um envio identificado sem o minimo de anexos entrava no lock a cada ciclo (~7 s de document lock) so para
+  // regravar a mesma evidencia. Se todo e-mail achado e esse caso, com mensagem e anexos ja gravados, nada muda: sem
+  // lock. So Ultima_Verificacao deixa de ser renovada (nenhuma regra a le).
+  var semMudanca = [];
+  var todosSemMudanca = pendentes.every(function(item) {
+    var match = encontrados[item.referencia.toUpperCase()];
+    if (!match) return true;
+    if (item.confirmacaoManual || item.reprocessar) return false;
+    var gravadoEm = transporteOperacaoDate_(item.emailIdentificadoEm);
+    var achadoEm = transporteOperacaoDate_(match.date);
+    var igual = match.anexos.length < anexosMinimos(item.courier) && !transporteOperacaoDate_(item.emailEnviadoEm) &&
+      item.gmailMessageId === String(match.messageId || '') && Number(item.anexos) === match.anexos.length &&
+      !!gravadoEm && !!achadoEm && gravadoEm.getTime() === achadoEm.getTime();
+    if (igual) semMudanca.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId });
+    return igual;
+  });
+  if (todosSemMudanca) {
+    transporteMeasurePerformance_(MONITOR_OP, 'sem_mudanca', { rowCount: semMudanca.length }, function() {});
+    diagnostico.recusas = diagnostico.recusas.concat(semMudanca.map(function(item) {
+      return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' });
+    }));
+    return { ok: true, verificados: pendentes.length, enviados: 0, semAnexo: semMudanca.length, naoPromovidos: 0,
+      itens: [], itensSemAnexo: semMudanca, itensNaoPromovidos: [] };
+  }
   return codexWithDocumentLock_(MONITOR_OP, function() {
     return transporteMeasurePerformance_(MONITOR_OP, 'lock_total', { rowCount: Object.keys(encontrados).length }, function() {
     // Configuracao pode mudar durante a busca Gmail; revalida por fase.
