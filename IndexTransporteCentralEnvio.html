@@ -302,7 +302,7 @@
     if (r.peticaoWarning) ce += '<li class="tc-aviso">' + esc(r.peticaoWarning) + '</li>';
     return '<section class="tc-bloco"><h3>Documentos gerados</h3><ul class="tc-materiais">' +
       '<li>PDF: <a href="' + esc(r.fileUrl || '#') + '" target="_blank" rel="noopener">' + esc(r.fileName || 'abrir') + '</a></li>' + rascunho + ce + '</ul>' + botoesImprimir +
-      (r.agendaWarning ? '<p class="tc-aviso" role="note">' + esc(r.agendaWarning) + '</p>' : '') + (r.monitorWarning ? '<p class="tc-aviso" role="note">' + esc(r.monitorWarning) + '</p>' : '') + '</section>' +
+      (r.pastaAviso ? '<p class="tc-aviso" role="note">' + esc(r.pastaAviso) + '</p>' : '') + (r.agendaWarning ? '<p class="tc-aviso" role="note">' + esc(r.agendaWarning) + '</p>' : '') + (r.monitorWarning ? '<p class="tc-aviso" role="note">' + esc(r.monitorWarning) + '</p>' : '') + '</section>' +
       '<div class="tc-actions">' + (r.draftOk || r.draftSkipped ? '' : '<button type="button" class="btn-new" data-tc-act="gerar">Tentar de novo</button>') +
       '<button type="button" class="btn-new" data-tc-act="gerado-ok">Continuar</button></div>';
   }

@@ -365,7 +365,9 @@ test('passo ANVISA: formulário no quadro isolado, bloqueios, concluir e fim com
     const { page, erros } = await abrir(browser, 1280);
     await iniciar(page, envio({ passo: 'gerar', passos: ['conferir', 'gerar', 'anvisa'], internacional: true }));
     await page.getByRole('button', { name: /Gerar documentos/ }).click();
-    await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, passo: 'anvisa', fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { found: true, name: 'CE.pdf' } });
+    await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, passo: 'anvisa', fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { found: true, name: 'CE.pdf' }, pastaAviso: 'Você não tem acesso de edição à pasta central.' });
+    // Sem acesso à pasta central: os documentos foram ao Meu Drive e a tela avisa.
+    assert.match(await page.locator('.tc-wiz-main').innerText(), /Você não tem acesso de edição à pasta central./);
     await page.getByRole('button', { name: 'Continuar', exact: true }).click();
     assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 3 de 3 · Formulário ANVISA/);
     // Bloqueios: não gera o formulário e explica.
