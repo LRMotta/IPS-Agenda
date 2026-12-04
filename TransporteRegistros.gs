@@ -187,8 +187,9 @@ function transporteRegistroLinhaDaChave_(sh, chave) {
 /**
  * Grava o registro de um envio com conferencia de versao e de dono do preparo.
  * opcoes: { versaoEsperada (obrigatoria; 0 = envio novo), usuario, passo,
- *           agora (Date; so testes; as rotas expostas ao cliente nunca devem repassa-lo) }.
- * O dono do preparo so muda por transporteEnvioReivindicar_/Liberar_. Devolve perdeuPreparo=true
+ *           agora (Date; so testes; as rotas expostas ao cliente nunca devem repassa-lo),
+ *           liberarPreparo (encerra o preparo na mesma escrita, como transporteEnvioLiberar_) }.
+ * O dono do preparo so muda por transporteEnvioReivindicar_/Liberar_ ou por liberarPreparo. Devolve perdeuPreparo=true
  * quando quem grava era o dono e o preparo expirou (outra pessoa pode ter assumido).
  * Dentro do lock curto: (1) preparo ativo de outra pessoa recusa a gravacao
  * ('TRANSPORTE_REGISTRO_EM_PREPARO'); (2) versao diferente recusa ('TRANSPORTE_REGISTRO_VERSAO').
@@ -223,8 +224,10 @@ function transporteRegistroGravar_(agendaId, slot, registro, opcoes) {
     // Quem era dono, deixou o preparo expirar e grava: avisa que outra pessoa pode assumir.
     var perdeuPreparo = !!(atual && atual.emPreparoPor === usuario && usuario && !dono);
     // Dono ativo: renova o sinal. Preparo expirado nao fica como dono: quem grava sem reivindicar nao o herda.
-    var emPreparoPor = dono ? atual.emPreparoPor : '';
-    var emPreparoDesde = dono ? agora.toISOString() : '';
+    // liberarPreparo: a mesma escrita encerra o preparo (efeito de transporteEnvioLiberar_ sem outro lock). Aqui o
+    // dono, se houver, ja e quem grava: preparo de outra pessoa foi recusado acima.
+    var emPreparoPor = dono && !opcoes.liberarPreparo ? atual.emPreparoPor : '';
+    var emPreparoDesde = dono && !opcoes.liberarPreparo ? agora.toISOString() : '';
     var passo = opcoes.passo !== undefined ? String(opcoes.passo || '') : (atual ? atual.passo : '');
     var valores = [[k.chave, k.agendaId, k.slot, json, passo, versao, agora.toISOString(),
       String(opcoes.usuario || ''), emPreparoPor, emPreparoDesde]];

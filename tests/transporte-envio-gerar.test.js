@@ -433,6 +433,36 @@ test('renovar o preparo: mantém ou retoma o dono; com outra pessoa ativa, recus
   assert.deepEqual([recusa.ok, recusa.comPessoa], [false, 'Ana']);
 });
 
+// 04/12: sair e "Pronto, enviei" gravavam e, logo depois, abriam outro lock só para liberar o preparo.
+test('sair e concluir encerram o preparo na própria gravação, sem o lock de liberar; outra pessoa assume em seguida', () => {
+  const s = servidor();
+  const liberarOriginal = s.transporteEnvioLiberar_;
+  let liberacoes = 0;
+  s.transporteEnvioLiberar_ = (...args) => { liberacoes++; return liberarOriginal(...args); };
+  let autorizacoes = 0;
+  const assertOriginal = s.transporteAssertOperador_;
+  s.transporteAssertOperador_ = (...args) => { autorizacoes++; return assertOriginal(...args); };
+  const v = abrir(s).versao;
+  autorizacoes = 0;
+  const saiu = plano(s.sairEnvioTransporte('ab12cd34', '1', v, 'gerar'));
+  assert.equal(autorizacoes, 1, 'sair autoriza uma vez');
+  let lido = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.deepEqual([lido.passo, lido.versao, lido.emPreparoPor, lido.emPreparoDesde], ['gerar', saiu.versao, '', '']);
+  s.usuarioAtual = B;
+  const aberto = s.getTransporteEnvio('ab12cd34', '1');
+  assert.equal(aberto.ok, true);
+  const r = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', aberto.versao, TOKEN));
+  const fim = plano(s.concluirEnvioTransporte('ab12cd34', '1', r.versao));
+  lido = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.deepEqual([lido.passo, lido.versao, lido.emPreparoPor, lido.emPreparoDesde], ['concluido', fim.versao, '', '']);
+  assert.equal(liberacoes, 0);
+  // Preparo ativo de outra pessoa continua recusando a gravação que liberaria.
+  s.usuarioAtual = A;
+  s.transporteEnvioReivindicar_('ab12cd34', '1', B);
+  assert.throws(() => s.sairEnvioTransporte('ab12cd34', '1', fim.versao, 'enviar'), (erro) => erro.code === 'TRANSPORTE_REGISTRO_EM_PREPARO');
+  assert.equal(s.transporteRegistroLer_('ab12cd34', '1').emPreparoPor, B);
+});
+
 test('sair sem conseguir guardar o passo ainda libera o preparo', () => {
   const s = servidor();
   const aberto = abrir(s);

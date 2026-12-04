@@ -1231,7 +1231,7 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
     diagnostico.recusas = diagnostico.recusas.concat(naoPromovidos, semAnexo.map(function(item) { return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' }); }));
     if (statusCells.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_status', { rowCount: statusCells.length }, function() {
       agenda.getRangeList(statusCells).setValue('Agendado');
-      if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+      if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
     });
     if (audits.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_auditoria', { rowCount: audits.length }, function() {
       if (typeof codexWriteAuditChangesBatch_ === 'function') codexWriteAuditChangesBatch_(audits);
@@ -4993,7 +4993,7 @@ function transporteMarcarDocsGeradosAgenda_(payload, result, lap) {
   if (!awb || awb !== normalizarAwbCourier_(values[idx.awb])) return null;
   if (normText_(payload.courier) !== normText_(values[idx.nome])) return null;
   agenda.getRange(linha, idx.status + 1).setValue('Docs gerados');
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
   lap('st_escrita');
   if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'gerarPdfTransporte', idAgenda,
     [{ field: 'Transporte ' + slot + ' - Status', oldValue: statusAnterior, newValue: 'Docs gerados' }], 'PDF confirmado no Drive');
@@ -5014,7 +5014,7 @@ function transporteMarcarDocsGeradosBackup2_(payload, idAgenda) {
   if (!awb || awb !== normalizarAwbCourier_(backup.awb) || normText_(payload.courier) !== normText_(backup.nome)) return null;
   backup.status = 'Docs gerados';
   agendaBackup2Write_(agenda, linha, backup);
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
   if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'gerarPdfTransporte', idAgenda,
     [{ field: 'Backup II - Status', oldValue: statusAnterior, newValue: backup.status }], 'PDF confirmado no Drive');
   return { atualizado: true, idAgenda: idAgenda, slot: 'backup2', awb: payload.awb, campos: ['Backup II - Status'] };

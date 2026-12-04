@@ -792,7 +792,7 @@ test('monitor revalida exigencia de anexo dentro do lock e confirma flush/cache/
   let locked = false;
   const events = [];
   server.codexWithDocumentLock_ = (_label, fn) => { locked = true; try { return fn(); } finally { locked = false; } };
-  server.agendaInvalidateDateIndexCache_ = () => { assert.equal(locked, true); events.push('invalidate'); };
+  server.agendaInvalidateWindowCache_ = () => { assert.equal(locked, true); events.push('invalidate'); };
   server.codexWriteAuditChangesBatch_ = entries => { assert.equal(locked, true); assert.equal(entries.length, 1); events.push('audit'); };
   server.codexWriteAuditChanges_ = () => { throw new Error('auditoria individual proibida quando existe lote'); };
   server.SpreadsheetApp.flush = () => { assert.equal(locked, true); assert.equal(agenda.rows[1][2], 'Agendado'); assert.ok(server.transporteOperacoesRows_()[0].emailEnviadoEm); events.push('flush'); };

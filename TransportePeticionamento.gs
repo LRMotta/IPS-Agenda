@@ -137,7 +137,7 @@ function transportePeticionamentoDefinirStatusAgenda_(agendaId, slot, novoStatus
   }
   if (anterior === novoStatus) return { alterado: false, anterior: anterior };
   celula.setValue(novoStatus);
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  // So status: o indice de datas (coluna Data) nao muda; basta a janela da Agenda.
   if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_();
   codexWriteAuditChanges_('Agenda', 'peticionamentoTransporte', agendaId, [{ field: 'Transporte ' + slot + ' - Status', oldValue: anterior, newValue: novoStatus }], motivo);
   return { alterado: true, anterior: anterior };

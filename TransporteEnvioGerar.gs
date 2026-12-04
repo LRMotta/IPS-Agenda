@@ -373,8 +373,8 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
     if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
     var aguardando = Object.assign({}, lido.registro, { fasePinex: 'resposta' });
     transporteEnvioMarcarPasso_(aguardando, 'pinex_numeros');
-    var gravado = transporteRegistroGravar_(agendaId, slot, aguardando, { versaoEsperada: lido.versao, usuario: usuario, passo: 'pinex_numeros' });
-    transporteEnvioLiberar_(agendaId, slot, usuario);
+    // A mesma escrita encerra o preparo: sem outro lock so para liberar.
+    var gravado = transporteRegistroGravar_(agendaId, slot, aguardando, { versaoEsperada: lido.versao, usuario: usuario, passo: 'pinex_numeros', liberarPreparo: true });
     return { ok: true, versao: gravado.versao, aguardaPinex: true };
   }
   // Envio internacional antes da GRU e do extrato (ou sem o formulario ANVISA concluido): nao ha o que enviar ainda.
@@ -384,8 +384,7 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   // "Pronto, enviei" encerra o aviso de documentos desatualizados: o e-mail novo seguiu para a courier.
   var resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, 'concluido', usuario, function(registro) {
     TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_.forEach(function(campo) { delete registro[campo]; });
-  }, lido);
-  transporteEnvioLiberar_(agendaId, slot, usuario);
+  }, { lido: lido, liberarPreparo: true });
   return { ok: true, versao: resposta.versao };
 }
 
@@ -395,10 +394,12 @@ function sairEnvioTransporte(agendaId, slot, versao, passo) {
   var usuario = transporteEnvioUsuario_(access);
   var resposta;
   try {
-    resposta = salvarTransporteEnvio(agendaId, slot, versao, {}, passo);
-  } finally {
+    // Nucleo direto (a RPC salvarTransporteEnvio refaria a autorizacao); a mesma escrita encerra o preparo.
+    resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, passo, usuario, null, { liberarPreparo: true });
+  } catch (erro) {
     // Mesmo sem conseguir guardar o passo, quem saiu nao fica como dono do preparo.
     transporteEnvioLiberar_(agendaId, slot, usuario);
+    throw erro;
   }
   return { ok: true, versao: resposta.versao, passo: resposta.passo };
 }

@@ -573,6 +573,24 @@ test('ANVISA e prévia do formulário leem os cadastros com a memória da execu�
   assert.ok(comMemo.length >= 2 && comMemo.every(Boolean), JSON.stringify(comMemo));
 });
 
+// 04/12: troca de status não muda a coluna Data. Invalidar o índice de datas lia todas as ScriptProperties sob lock.
+test('troca de status do transporte invalida só a janela da Agenda, não o índice de datas', () => {
+  const s = servidor();
+  const v = preparar(s);
+  const chamadas = { datas: 0, janela: 0 };
+  s.agendaInvalidateDateIndexCache_ = () => { chamadas.datas++; };
+  s.agendaInvalidateWindowCache_ = () => { chamadas.janela++; };
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
+  assert.equal(s.statusCelula(), 'Aguardando peticionamento');
+  assert.deepEqual(chamadas, { datas: 0, janela: 1 });
+  const fonte = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'TransporteCodexConfig.gs'), 'utf8');
+  for (const nome of ['transporteMarcarDocsGeradosAgenda_', 'transporteMarcarDocsGeradosBackup2_']) {
+    const inicio = fonte.indexOf('function ' + nome + '(');
+    const corpo = fonte.slice(inicio, fonte.indexOf('\nfunction ', inicio + 10));
+    assert.ok(inicio >= 0 && /agendaInvalidateWindowCache_\(\)/.test(corpo) && !/agendaInvalidateDateIndexCache_/.test(corpo), nome);
+  }
+});
+
 // 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.
 test('concluir o ANVISA registra as etapas no log, na ordem', () => {
   const s = servidor();
