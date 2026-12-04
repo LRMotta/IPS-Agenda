@@ -211,8 +211,15 @@
     .tc-check label { cursor: pointer; }
     .tc-check.feito { background: #f3faf5; border-color: #b7e3c4; }
     .tc-check.feito label { color: var(--text-muted); }
+    .tc-check.bloqueado input, .tc-check.bloqueado > div > label { cursor: not-allowed; }
+    .tc-check.bloqueado > div > label { color: var(--text-muted); }
+    .tc-check-dica { margin-top: 4px; font-size: 12px; }
     .tc-check-extra { margin-top: 6px; }
     .tc-check-extra a { color: var(--primary); font-weight: 600; }
+    /* Botões de imprimir: documentos gerados e CE do estudo */
+    .tc-imprimir { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+    a.tc-acao.tc-imprimir-btn { min-height: 36px; padding: 0 14px; font-size: 13px; text-decoration: none; color: #fff; }
+    .tc-imprimir-nomes { font-size: 12px; overflow-wrap: anywhere; }
     /* Tela final */
     .tc-fim { display: flex; align-items: center; gap: 16px; padding: 22px; }
     .tc-fim-icone { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #e6f4ea; color: #137333; font-size: 26px; font-weight: 700; }

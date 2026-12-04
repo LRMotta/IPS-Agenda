@@ -65,7 +65,7 @@ function servidor(opcoes) {
     createFile: () => { eventos.push(['pdf', ativo]); return { getId: () => 'PDF-1', getUrl: () => 'https://drive.example.invalid/pdf' }; }
   });
   s.transporteShareGeneratedPdfWithActiveUser_ = () => ({ fileShared: true });
-  s.transporteComunicadoEspecialDaExecucao_ = () => ({ getName: () => 'Estudo X_CE.pdf', getUrl: () => 'https://drive.example.invalid/ce' });
+  s.transporteComunicadoEspecialDaExecucao_ = () => ({ getName: () => 'Estudo X_CE.pdf', getUrl: () => 'https://drive.example.invalid/ce', getId: () => 'CE-1' });
   s.transporteCodexEmailAttachments_ = () => [];
   s.transporteAssertGmailDraftAllowed_ = () => ({ ok: true, userEmail: A, activeUserEmail: A, requestedByEmail: A });
   s.transporteActiveUserEmail_ = () => A;
@@ -123,6 +123,8 @@ test('gerar: AWB e Agenda sob lock curto; documentos, PDF e rascunho fora do loc
   assert.deepEqual(rascunho.slice(2), ['marken@example.invalid', 'Estudo X - 111122223333 - 16NOV2026 - LAB X - AGENDAMENTO DE COLETA', 'equipe@example.invalid']);
   const lido = s.transporteRegistroLer_('ab12cd34', '1');
   assert.deepEqual([lido.passo, lido.versao, lido.registro.caixaTransporte], ['enviar', r.versao, undefined]);
+  // A CE fica no registro: o passo Enviar tem o botão para imprimi-la mesmo ao reabrir o envio.
+  assert.deepEqual([r.ce.id, lido.registro.ceArquivoId, lido.registro.ceArquivoNome], ['CE-1', 'CE-1', 'Estudo X_CE.pdf']);
   assert.equal(s.book.sheets.Transporte_Operacoes.rows.length, 2);
   assert.equal(s.lockAtivo(), false);
 });

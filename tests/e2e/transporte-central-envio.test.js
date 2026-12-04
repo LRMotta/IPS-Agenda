@@ -123,18 +123,39 @@ test('passo a passo MARKEN: conferir, gerar, enviar e concluir', async () => {
       const gerar = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'gerarDocumentosTransporteEnvio').args);
       assert.deepEqual(gerar.slice(0, 3), ['a1', '1', 4]);
       assert.match(gerar[3], /^[a-f0-9]{32}$/);
-      await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { found: true, name: 'CE.pdf' } });
+      await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { checked: true, found: true, name: 'CE.pdf', url: 'https://drive.example.invalid/ce' } });
       assert.match(await page.locator('.tc-wiz-main').innerText(), /x\.pdf[\s\S]*Rascunho de e-mail criado[\s\S]*Comunicado Especial localizado/);
+      // Botões de imprimir lado a lado: documentos e CE do estudo (MARKEN), em outra aba.
+      assert.equal(await page.getByRole('link', { name: 'Imprimir documentos' }).getAttribute('href'), 'https://drive.example.invalid/x');
+      assert.equal(await page.getByRole('link', { name: 'Imprimir CE' }).getAttribute('href'), 'https://drive.example.invalid/ce');
+      assert.equal(await page.getByRole('link', { name: 'Imprimir CE' }).getAttribute('target'), '_blank');
       await page.getByRole('button', { name: 'Continuar', exact: true }).click();
       assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 3 de 3 · Enviar/);
       // Assinar à mão, digitalizar, via impressa na caixa e cópia digitalizada anexada ao rascunho (MARKEN: com a CE do estudo).
-      assert.match(await page.locator('.tc-wiz-main').innerText(), /Imprima os documentos e assine à mão todas as vias[\s\S]*Digitalize uma via assinada de cada documento[\s\S]*Abra o rascunho do pedido de coleta no Gmail e anexe os documentos assinados e digitalizados[\s\S]*CE do estudo[\s\S]*Clique em Enviar[\s\S]*Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e mantenha-as juntas com a caixa de envio das amostras/);
+      assert.match(await page.locator('.tc-wiz-main').innerText(), /Imprima os documentos e a CE do estudo\.[\s\S]*Imprimir documentos[\s\S]*Imprimir CE[\s\S]*Assine à mão todas as vias dos documentos, onde for pedido\. A CE não é assinada\.[\s\S]*Digitalize uma via assinada de cada documento\. A CE não precisa ser digitalizada\.[\s\S]*Abra o rascunho do pedido de coleta no Gmail e anexe os documentos assinados e digitalizados[\s\S]*CE do estudo[\s\S]*Clique em Enviar[\s\S]*Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e a CE impressa\. Mantenha tudo junto com a caixa de envio das amostras/);
       assert.doesNotMatch(await page.locator('.tc-wiz-main').innerText(), /PDFs anexados/);
       // Lista de marcar: o botão só libera com todos os itens marcados; a trilha mostra os passos feitos.
       assert.deepEqual(await page.locator('.tc-trilha-item').evaluateAll((itens) => itens.map((li) => li.className.replace('tc-trilha-item tc-trilha-', ''))), ['feito', 'feito', 'atual']);
       const caixas = page.locator('[data-tc-check]');
       const total = await caixas.count();
-      assert.equal(total, 5);
+      assert.equal(total, 6);
+      // Em ordem: imprimir só libera depois dos dois botões; cada item, depois do anterior.
+      const naoAbrir = (a) => a.addEventListener('click', (e) => e.preventDefault());
+      assert.equal(await caixas.nth(0).isDisabled(), true);
+      assert.equal(await caixas.nth(1).isDisabled(), true);
+      assert.match(await page.locator('.tc-wiz-main').innerText(), /Clique nos dois botões de imprimir para liberar este item/);
+      await page.getByRole('link', { name: 'Imprimir documentos' }).evaluate(naoAbrir);
+      await page.getByRole('link', { name: 'Imprimir documentos' }).click();
+      assert.equal(await caixas.nth(0).isDisabled(), true, 'falta a CE');
+      await page.getByRole('link', { name: 'Imprimir CE' }).evaluate(naoAbrir);
+      await page.getByRole('link', { name: 'Imprimir CE' }).click();
+      assert.equal(await caixas.nth(0).isDisabled(), false);
+      assert.doesNotMatch(await page.locator('.tc-wiz-main').innerText(), /para liberar este item/);
+      // Desmarcar um item desmarca e bloqueia os seguintes.
+      await caixas.nth(0).check();
+      await caixas.nth(1).check();
+      await caixas.nth(0).uncheck();
+      assert.deepEqual([await caixas.nth(1).isChecked(), await caixas.nth(1).isDisabled()], [false, true]);
       for (let i = 0; i < total; i++) {
         assert.equal(await page.getByRole('button', { name: /Pronto, enviei/ }).isDisabled(), true);
         await caixas.nth(i).check();
@@ -361,11 +382,14 @@ test('passo ANVISA: formulário no quadro isolado, bloqueios, concluir e fim com
     // Antes de avisar quem peticiona: imprimir e assinar (com o PDF), digitalizar e anexar a Proforma assinada.
     const principal = page.locator('.tc-wiz-main');
     assert.match(await principal.innerText(), /Antes de avisar quem peticiona[\s\S]*Proforma Invoice assinada[\s\S]*Imprima os documentos[\s\S]*Digitalize uma via[\s\S]*Anexe aqui a Proforma Invoice/);
-    assert.equal(await principal.getByRole('link', { name: 'Abrir o PDF para imprimir' }).getAttribute('href'), 'https://drive.example.invalid/x');
+    assert.equal(await principal.getByRole('link', { name: 'Imprimir documentos' }).getAttribute('href'), 'https://drive.example.invalid/x');
     const concluir = page.getByRole('button', { name: /Concluir e avisar quem peticiona/ });
     assert.equal(await concluir.isDisabled(), true);
-    await page.getByLabel('Imprima os documentos e assine à mão todas as vias, onde for pedido.').check();
-    await page.getByLabel('Digitalize uma via assinada de cada documento.').check();
+    await principal.getByRole('link', { name: 'Imprimir documentos' }).evaluate((a) => a.addEventListener('click', (e) => e.preventDefault()));
+    await principal.getByRole('link', { name: 'Imprimir documentos' }).click();
+    await page.getByLabel('Imprima os documentos e a CE do estudo.').check();
+    await page.getByLabel('Assine à mão todas as vias dos documentos, onde for pedido. A CE não é assinada.').check();
+    await page.getByLabel('Digitalize uma via assinada de cada documento. A CE não precisa ser digitalizada.').check();
     assert.equal(await concluir.isDisabled(), true, 'sem a invoice anexada continua bloqueado');
     // Tipo errado: avisa na tela e não chama o servidor.
     await page.locator('#tcInvoiceArquivo').setInputFiles({ name: 'carta.docx', mimeType: 'application/msword', buffer: Buffer.from('x') });
@@ -497,15 +521,17 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     const pDhl = await abrir(browser, 1280);
     await iniciar(pDhl.page, envio({ passo: 'enviar', registro: Object.assign(envio().registro, { courier: 'DHL Ambiente' }) }));
     const dhl = await pDhl.page.locator('.tc-wiz-main').innerText();
-    assert.match(dhl, /Imprima os documentos e assine à mão[\s\S]*Abra o rascunho do pedido de coleta[\s\S]*O e-mail não leva anexos[\s\S]*Entregue ao laboratório todas as vias assinadas e mantenha-as/);
+    assert.match(dhl, /Imprima os documentos\.[\s\S]*Assine à mão todas as vias, onde for pedido\.[\s\S]*Abra o rascunho do pedido de coleta[\s\S]*O e-mail não leva anexos[\s\S]*Entregue ao laboratório todas as vias assinadas e mantenha-as/);
     assert.doesNotMatch(dhl, /Digitalize|anexe os documentos|CE do estudo|inclusive a que foi digitalizada/);
-    assert.equal(await pDhl.page.locator('[data-tc-check]').count(), 4);
+    assert.equal(await pDhl.page.locator('[data-tc-check]').count(), 5);
     await pDhl.page.close();
     // CE não localizada na geração: item próprio para anexá-la; com a CE anexada, só a nota sob o rascunho.
     const pCe = await abrir(browser, 1280);
     await iniciar(pCe.page, envio({ passo: 'enviar', registro: Object.assign(envio().registro, { rascunhoCe: 'nao' }) }));
     const semCe = await pCe.page.locator('.tc-wiz-main').innerText();
     assert.match(semCe, /A CE do estudo não foi localizada e não está no rascunho. Anexe-a também ao e-mail./);
+    assert.match(semCe, /A CE do estudo não foi localizada no Drive. Imprima-a a partir da pasta do estudo./);
+    assert.equal(await pCe.page.getByRole('link', { name: 'Imprimir CE' }).count(), 0);
     assert.doesNotMatch(semCe, /já traz a CE/);
     await pCe.page.close();
     const pCe2 = await abrir(browser, 1280);
@@ -526,7 +552,7 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     // Com o PDF no registro (envio reaberto): link para imprimir, em outra aba.
     const pPdf = await abrir(browser, 1280);
     await iniciar(pPdf.page, envio({ passo: 'enviar', registro: Object.assign(envio().registro, { pdfArquivoId: 'PDF-9', pdfArquivoNome: 'AWB123 - Transporte.pdf' }) }));
-    const pdf = pPdf.page.getByRole('link', { name: 'Abrir o PDF para imprimir' });
+    const pdf = pPdf.page.getByRole('link', { name: 'Imprimir documentos' });
     assert.equal(await pdf.getAttribute('href'), 'https://drive.google.com/file/d/PDF-9/view');
     assert.equal(await pdf.getAttribute('target'), '_blank');
     assert.match(await pPdf.page.locator('.tc-wiz-main').innerText(), /AWB123 - Transporte\.pdf/);
@@ -535,6 +561,14 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     await pdf.click();
     assert.equal(await pPdf.page.locator('#tcCheck0').isChecked(), false);
     await pPdf.page.close();
+    // Com a CE no registro (envio reaberto): botão para imprimi-la, também em outra aba.
+    const pCeReg = await abrir(browser, 1280);
+    await iniciar(pCeReg.page, envio({ passo: 'enviar', registro: Object.assign(envio().registro, { pdfArquivoId: 'PDF-9', ceArquivoId: 'CE-7', ceArquivoNome: 'Estudo X_CE.pdf' }) }));
+    const botaoCe = pCeReg.page.getByRole('link', { name: 'Imprimir CE' });
+    assert.equal(await botaoCe.getAttribute('href'), 'https://drive.google.com/file/d/CE-7/view');
+    assert.equal(await botaoCe.getAttribute('target'), '_blank');
+    assert.match(await pCeReg.page.locator('.tc-wiz-main').innerText(), /Estudo X_CE.pdf/);
+    await pCeReg.page.close();
     // Mesma AWB avisada, segundo clique: grava sem nova consulta.
     const p4 = await abrir(browser, 1280);
     await iniciar(p4.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', awb: '' }) }));
