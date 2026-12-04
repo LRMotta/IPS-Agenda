@@ -332,6 +332,10 @@ function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
   var usuario = transporteEnvioUsuario_(access);
   lap('acesso');
   var resultado;
+  // Execucao autorizada acima: cadastros (LabCentral, Projetos) lidos uma vez, sem refazer a autorizacao (getLabCentral
+  // relia a aba Users). Memoria descartada ao sair, como em gerarDocumentosTransporteEnvio.
+  var memoAnterior = TRANSPORTE_ABERTURA_MEMO_;
+  TRANSPORTE_ABERTURA_MEMO_ = {};
   try {
     resultado = transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, { lap: lap });
   } catch (erro) {
@@ -342,6 +346,8 @@ function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
         String(erro.message || erro) + ' Clique de novo em concluir; o e-mail não será reenviado.' };
     }
     throw erro;
+  } finally {
+    TRANSPORTE_ABERTURA_MEMO_ = memoAnterior;
   }
   transporteEnvioLiberar_(agendaId, slot, usuario);
   lap('preparo_liberado');
@@ -353,7 +359,15 @@ function getTransporteFormularioAnvisa(agendaId, slot) {
   transporteAssertOperador_();
   var lido = transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de ver o formulário ANVISA.');
-  var form = transportePeticaoGerar_(lido.registro);
+  // Autorizada acima: LabCentral lido direto, sem a releitura de Users de getLabCentral (ver concluirAnvisaTransporteEnvio).
+  var memoAnterior = TRANSPORTE_ABERTURA_MEMO_;
+  TRANSPORTE_ABERTURA_MEMO_ = {};
+  var form;
+  try {
+    form = transportePeticaoGerar_(lido.registro);
+  } finally {
+    TRANSPORTE_ABERTURA_MEMO_ = memoAnterior;
+  }
   return Object.assign({ ok: form.ok, versao: lido.versao }, form);
 }
 

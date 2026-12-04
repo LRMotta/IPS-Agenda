@@ -555,6 +555,24 @@ test('ANVISA e invoice: preparo de outra pessoa recusa sem nada sair; o dono nã
   assert.equal(etapa.leituras.registro_leitura || 0, 0, 'entre a leitura do registro e a conferência do dono: ' + JSON.stringify(etapa.leituras));
 });
 
+// 04/12: sem a memória da execução, o LabCentral do formulário vinha de getLabCentral(), que refaz a autorização e relê Users.
+test('ANVISA e prévia do formulário leem os cadastros com a memória da execução, descartada ao sair', () => {
+  const s = servidor();
+  const v = preparar(s);
+  const labOriginal = s.transporteLabCentralByDestino_;
+  const comMemo = [];
+  s.transporteLabCentralByDestino_ = (destino) => { comMemo.push(s.TRANSPORTE_ABERTURA_MEMO_ !== null); return labOriginal(destino); };
+  assert.equal(plano(s.getTransporteFormularioAnvisa('ab12cd34', '1')).ok, true);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  // Falha no meio também descarta a memória.
+  s.transporteLabCentralByDestino_ = () => { throw new Error('cadastro indisponível'); };
+  assert.throws(() => s.getTransporteFormularioAnvisa('ab12cd34', '1'), /cadastro indisponível/);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  assert.ok(comMemo.length >= 2 && comMemo.every(Boolean), JSON.stringify(comMemo));
+});
+
 // 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.
 test('concluir o ANVISA registra as etapas no log, na ordem', () => {
   const s = servidor();
