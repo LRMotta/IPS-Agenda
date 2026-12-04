@@ -1282,7 +1282,10 @@ function irPara(pagina, options) {
     return;
   }
   closeMobileNav();
+  var paginaAnterior = typeof getCurrentPage === 'function' ? getCurrentPage() : '';
   pagina = setCurrentPage(pagina);
+  // Saindo do Transporte com um envio aberto: libera o preparo para os colegas (o "Corrigir" volta ao envio).
+  if (paginaAnterior === 'transporte-central' && pagina !== 'transporte-central' && typeof transpCentralAoSairDaPagina === 'function') transpCentralAoSairDaPagina();
   document.querySelectorAll('.nav-item').forEach(function(el) { el.classList.remove('active'); });
   document.querySelectorAll('.nav-group-toggle').forEach(function(el) { el.classList.remove('open'); });
   document.querySelectorAll('.nav-group-body').forEach(function(el) { el.classList.remove('open'); });

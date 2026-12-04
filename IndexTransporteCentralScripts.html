@@ -17,6 +17,20 @@
     });
   }
 
+  // Teclado nas abas (padrão de tablist): só a aba ativa recebe o Tab; setas, Home e End trocam de aba e levam o foco.
+  document.addEventListener('keydown', function(evento) {
+    var atual = evento.target && evento.target.closest ? evento.target.closest('#tcTabs [role="tab"]') : null;
+    if (!atual) return;
+    var abas = Array.prototype.slice.call(document.querySelectorAll('#tcTabs [role="tab"]')).filter(function(b) { return !b.hidden; });
+    var i = abas.indexOf(atual);
+    var destino = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: abas.length - 1 }[evento.key];
+    if (destino === undefined || !abas.length) return;
+    evento.preventDefault();
+    var alvo = abas[(destino + abas.length) % abas.length];
+    alvo.click();
+    alvo.focus();
+  });
+
   function transpCentralTextoMeta(tarefa) {
     var data = [tarefa.data, tarefa.hora].filter(Boolean).join(' ');
     return [tarefa.participante, tarefa.visita, tarefa.projeto, data].filter(Boolean).join(' · ');
@@ -305,6 +319,12 @@
     status.classList.toggle('tc-canc-erro', !!erro);
   }
 
+  // O Transporte mudou a linha da Agenda (status, AWB, materiais): a Agenda guarda os eventos na tela por 3 min e
+  // mostraria o valor antigo. Limpa essa memória; a próxima abertura da Agenda lê de novo.
+  function transpCentralAgendaMudou() {
+    if (typeof invalidarAgendaEventosCliente_ === 'function') invalidarAgendaEventosCliente_();
+  }
+
   function transpCentralMarcarGru(alvo) {
     var partes = alvo.getAttribute('data-tc-gru').split('|');
     var item = transpCentralItemPeticionamento(partes[0], partes[1]);
@@ -339,6 +359,7 @@
       .withSuccessHandler(function(r) {
         TC_GRU.enviando = false;
         TC_GRU.feito = true;
+        transpCentralAgendaMudou(); // status volta a "Docs gerados"
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
         // Falha só no e-mail de aviso: a marcação valeu, mas a caixa fica aberta com o aviso, para não passar despercebido.
         if (r && r.aviso) {
@@ -777,7 +798,26 @@
     if (getCurrentPage() !== 'transporte-central') TRANSP_CENTRAL_STATE.abrirEnvio = null;
   }
 
+  // Aba pedida no link (?pagina=transporte-central&aba=acompanhar, do e-mail de peticionamento): lida uma vez, na
+  // primeira abertura da tela. A URL vem do google.script.url (a página roda num iframe do Apps Script).
+  var TC_ABAS = ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups'];
+  var TC_ABA_DO_LINK_LIDA = false;
+
+  function transpCentralAbaDoLink() {
+    if (TC_ABA_DO_LINK_LIDA) return;
+    TC_ABA_DO_LINK_LIDA = true;
+    try {
+      google.script.url.getLocation(function(local) {
+        var aba = local && local.parameter ? String(local.parameter.aba || '') : '';
+        if (TC_ABAS.indexOf(aba) < 0 || getCurrentPage() !== 'transporte-central') return;
+        if (typeof TC_ENVIO !== 'undefined' && TC_ENVIO.aberto) return;
+        transpCentralAba(aba);
+      });
+    } catch (erro) { /* fora do Apps Script: fica a aba padrão */ }
+  }
+
   function carregarTransporteCentral() {
+    transpCentralAbaDoLink();
     var pedido = TRANSP_CENTRAL_STATE.abrirEnvio;
     TRANSP_CENTRAL_STATE.abrirEnvio = null;
     if (pedido) {

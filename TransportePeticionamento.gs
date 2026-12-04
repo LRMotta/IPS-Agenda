@@ -64,10 +64,11 @@ function transportePeticionamentoSexo_(registro) {
   }
 }
 
-// Link direto do app para o agendamento do envio (mesmo padrao dos e-mails da Agenda).
-function transportePeticionamentoLink_(agendaId) {
+// Link do app para quem peticiona: Transporte, aba Acompanhar, onde fica o botao "GRU e extrato prontos"
+// (antes abria o evento na Agenda, que nao tem esse botao).
+function transportePeticionamentoLink_() {
   try {
-    return ScriptApp.getService().getUrl() + '?pagina=agenda&agendaId=' + encodeURIComponent(String(agendaId || '').trim());
+    return ScriptApp.getService().getUrl() + '?pagina=transporte-central&aba=acompanhar';
   } catch (erro) {
     return '';
   }
@@ -116,7 +117,7 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   var corpo = gerarHtmlCabecalhoEmail_('Peticionamento - Envio de Amostras', '#2c3e50') +
     '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA e a ' +
     escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada.</p>' + tabela +
-    (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o envio no app</a></p>' : '') +
+    (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o Transporte no app (aba Acompanhar)</a></p>' : '') +
     '<p>Depois de salvar a GRU e o extrato na pasta do envio, marque <b>GRU e extrato prontos</b> no app.</p>';
   return corpo + gerarRodapeEmailAgenda_('Solicitado por', { getEmail: function() { return opcoes.solicitante || ''; } }) + '</div>';
 }

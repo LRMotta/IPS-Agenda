@@ -394,15 +394,19 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   // PINEX com os numeros: nao ha operacao para o monitor de e-mails (a resposta e manual na conversa do Gmail), entao
   // o "Pronto, enviei" e o unico sinal do envio e promove a Agenda. Sem isso a tarefa ficava presa em "e-mail nao identificado".
   var aviso = '';
+  var agendaAtualizada = false;
   if (lido.registro && transporteEnvioFamiliaPinex_(lido.registro.courier) && transporteNorm_(lido.registro.courier).indexOf('agendamento') < 0) {
     try {
-      transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario);
+      agendaAtualizada = transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario) === true;
     } catch (erroAgenda) {
       Logger.log('PINEX: status Agendado nao gravado na Agenda.');
       aviso = 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.';
     }
   }
-  return aviso ? { ok: true, versao: resposta.versao, aviso: aviso } : { ok: true, versao: resposta.versao };
+  var fim = { ok: true, versao: resposta.versao };
+  if (aviso) fim.aviso = aviso;
+  if (agendaAtualizada) fim.agendaAtualizada = true;
+  return fim;
 }
 
 // Promove o transporte PINEX a Agendado na Agenda (so a partir de nao agendado, pendente ou docs gerados, com a

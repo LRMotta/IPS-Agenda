@@ -706,6 +706,7 @@ test('PINEX com os números: "Pronto, enviei" grava Agendado na Agenda e audita;
   const fim = plano(s.concluirEnvioTransporte('ab12cd34', '1', v));
   assert.equal(fim.ok, true);
   assert.equal(fim.aviso, undefined);
+  assert.equal(fim.agendaAtualizada, true, 'a tela limpa a memória de eventos da Agenda');
   assert.deepEqual(gravados, [[7, 2, 'Agendado']]);
   assert.equal(auditoria.length, 1);
   assert.deepEqual(plano(auditoria[0][3]), [{ field: 'Transporte 1 - Status', oldValue: 'Docs gerados', newValue: 'Agendado' }]);
@@ -715,7 +716,7 @@ test('PINEX com os números: "Pronto, enviei" grava Agendado na Agenda e audita;
   const m = servidor();
   const linhaM = linha.slice(); linhaM[1] = 'Docs gerados'; linhaM[2] = 'MARKEN';
   const marken = agendaFalsa(m, linhaM);
-  m.concluirEnvioTransporte('ab12cd34', '1', abrir(m).versao);
+  assert.equal(plano(m.concluirEnvioTransporte('ab12cd34', '1', abrir(m).versao)).agendaAtualizada, undefined);
   assert.deepEqual(marken.gravados, []);
 });
 

@@ -120,7 +120,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; transpCentralTirarPendentes();
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; TC_ENVIO.corrigindo = false; transpCentralTirarPendentes();
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -302,6 +302,8 @@
     var erro = leitura.mensagem ? '<p class="tc-aviso" role="alert">' + esc(leitura.mensagem) + '</p>' : '';
     return '<section class="tc-bloco"><h3>Número da coleta da PINEX</h3><p>Informe o número da coleta que a PINEX enviou na confirmação do agendamento' +
       (pedirAwb ? ' e o número do Frete, que é a AWB.' : '.') + '</p>' +
+      // A linha inteira do assunto também serve: o servidor lê Coleta, Frete e Protocolo e confere a data da coleta.
+      '<p class="tc-dim">Se preferir, cole no campo da coleta a linha inteira do assunto do e-mail da PINEX ("Coleta: … - Frete: …"): os números são lidos dela e a data da coleta é conferida.</p>' +
       '<div class="tc-campos">' + campo('tcPinexColeta', 'Nº da coleta (PINEX COL. Nº)', leitura.coleta) +
       (pedirAwb ? campo('tcPinexAwb', 'Frete (AWB)', leitura.awb) : '') + '</div>' + erro + '</section>' +
       '<div class="tc-actions"><button type="button" class="btn-new" data-tc-act="pinex-ok"' + (TC_ENVIO.pinexSalvando ? ' disabled' : '') + '>' +
@@ -817,6 +819,8 @@
     var chamada = google.script.run
       .withSuccessHandler(function(resposta) {
         TC_ENVIO.salvando = false;
+        // Fora da tela (saiu pelo menu), a versão nova ainda serve à saída em segundo plano.
+        if (TC_ENVIO.seq === seq && TC_ENVIO.dados && resposta && resposta.salvo !== false && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         if (!transpCentralEnvioAtual(seq)) return;
         // AWB de outro envio: nada foi gravado; a versão e os campos da tela ficam como estão.
         if (resposta && resposta.salvo === false) { if (aoSalvar) aoSalvar(resposta); return; }
@@ -867,6 +871,7 @@
         if (!transpCentralEnvioAtual(seq)) return;
         // Sem resposta legível a geração pode ter terminado no servidor: relê o envio em vez de voltar ao "Gerar".
         if (!resposta || resposta.ok !== true) { transpCentralReabrirAposGerar('Confira o transporte: a resposta da geração não chegou à tela.'); return; }
+        transpCentralAgendaMudou(); // AWB e "Docs gerados" na Agenda
         // Envio internacional: o formulário ANVISA veio pronto na geração; o passo seguinte abre sem outra chamada.
         if (resposta.anvisa) { TC_ENVIO.anvisa = resposta.anvisa; delete resposta.anvisa; }
         TC_ENVIO.resultado = resposta;
@@ -911,6 +916,29 @@
     });
   }
 
+  // Troca de página pelo menu com o envio aberto: o mesmo "Sair e continuar depois", em segundo plano (guarda o passo e
+  // libera o preparo, que antes ficava com a pessoa por até 15 min). Ao voltar, a tela abre a lista. Ficam como estão o
+  // "Corrigir" (volta ao envio) e a geração em curso (o servidor termina sozinho e guarda o passo seguinte).
+  function transpCentralAoSairDaPagina() {
+    if (!TC_ENVIO.aberto || TC_ENVIO.corrigindo || TC_ENVIO.gerando) return;
+    var seq = TC_ENVIO.seq;
+    var dados = TC_ENVIO.dados;
+    var passo = TC_ENVIO.passo;
+    TC_ENVIO.aberto = false;
+    transpCentralMostrarWizard(false);
+    // Conclusão em curso (Pronto, enviei / ANVISA): ela mesma encerra o preparo; uma saída agora a faria falhar por versão.
+    if (!dados || passo === 'fim' || transpCentralOcupado()) return;
+    transpCentralSalvarPendentes();
+    var tentativas = 0;
+    (function sair() {
+      if (TC_ENVIO.seq !== seq) return;
+      // Espera a gravação em curso (campo salvo ao sair): a saída vai com a versão nova.
+      if (TC_ENVIO.salvando && tentativas++ < 150) { setTimeout(sair, 200); return; }
+      google.script.run.withSuccessHandler(function() {}).withFailureHandler(function() { /* o preparo expira sozinho */ })
+        .sairEnvioTransporte(TC_ENVIO.agendaId, TC_ENVIO.slot, dados.versao, passo);
+    })();
+  }
+
   function transpCentralAcaoMateriais(acao, alvo) {
     var registro = TC_ENVIO.dados && TC_ENVIO.dados.registro;
     if (!registro) return;
@@ -936,6 +964,7 @@
           if (resposta.ajuste) TC_ENVIO.ajuste = resposta.ajuste;
           TC_ENVIO.matEdit = null;
           appClearUnsavedChanges('tcWizard');
+          if (resposta.alterado) transpCentralAgendaMudou();
           snack(resposta.alterado ? 'Materiais atualizados na Agenda.' : 'Nenhuma alteração nos materiais.');
           transpCentralRenderPasso();
         })
@@ -978,7 +1007,8 @@
       return;
     }
     if (acao.indexOf('materiais-') === 0) { transpCentralAcaoMateriais(acao, alvo); return; }
-    if (acao === 'corrigir') { abrirPendenciaAgendaRegistro(TC_ENVIO.agendaId); return; }
+    // "Corrigir" vai à Agenda e volta ao mesmo envio: o preparo continua com a pessoa.
+    if (acao === 'corrigir') { TC_ENVIO.corrigindo = true; abrirPendenciaAgendaRegistro(TC_ENVIO.agendaId); return; }
     if (!registro) return;
     if (acao === 'conferido') {
       var campos = { agendadoPor: transpCentralValorCampo('agendadoPor'), horaEnvio: transpCentralValorCampo('horaEnvio') };
@@ -1067,6 +1097,7 @@
         if (resposta && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         if (resposta && resposta.ok === false) { transpCentralLiberar(seqAnvisa); snackErro(resposta.erro || 'Não foi possível concluir. Tente de novo.'); return; }
         TC_ENVIO.ocupado = null;
+        transpCentralAgendaMudou(); // "Aguardando peticionamento" na Agenda
         TC_ENVIO.aguardaPeticionamento = true;
         transpCentralIrParaPasso('fim');
       }).withFailureHandler(function(erro) { transpCentralLiberar(seqAnvisa); if (transpCentralEnvioAtual(seqAnvisa)) snackErro(erro); })
@@ -1079,6 +1110,7 @@
         TC_ENVIO.ocupado = null;
         if (resposta && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         TC_ENVIO.aguardaPinex = !!(resposta && resposta.aguardaPinex);
+        if (resposta && resposta.agendaAtualizada) transpCentralAgendaMudou(); // PINEX: Agendado na Agenda
         // PINEX: o envio ficou marcado, mas o status da Agenda não mudou (falha na gravação da Agenda).
         if (resposta && resposta.aviso) snackErro(resposta.aviso);
         transpCentralIrParaPasso('fim');

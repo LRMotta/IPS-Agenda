@@ -811,3 +811,49 @@ test('Gerar → ANVISA: o formulário vem na resposta da geração e o passo abr
     await page.close();
   } finally { await browser.close(); }
 });
+
+test('sair pelo menu libera o preparo em segundo plano; "Corrigir" mantém o envio; a Agenda é avisada das mudanças', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => { window.__agendaLimpa = 0; window.invalidarAgendaEventosCliente_ = () => { window.__agendaLimpa++; }; window.__pagina = 'transporte-central'; window.getCurrentPage = () => window.__pagina; });
+    await iniciar(page);
+    // Campo editado e saída logo em seguida pelo menu: o campo é gravado e a saída espera a versão nova.
+    await page.fill('#tcCampo_agendadoPor', 'Ana');
+    await page.locator('#tcCampo_horaEnvio').focus();
+    await page.evaluate(() => { window.__pagina = 'agenda'; window.transpCentralAoSairDaPagina(); });
+    assert.equal(await page.locator('#tcWizard').isVisible(), false);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'conferir' });
+    await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'sairEnvioTransporte'));
+    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'sairEnvioTransporte').args), ['a1', '1', 4, 'conferir']);
+    // De volta à página: abre a lista, não o passo a passo.
+    await page.evaluate(() => { window.__rpc.splice(0); window.__pagina = 'transporte-central'; window.carregarTransporteCentral(); });
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['getTransporteTarefas']);
+    await page.close();
+
+    // "Corrigir" vai à Agenda e mantém o envio (o preparo continua com a pessoa).
+    const p2 = await abrir(browser, 1280);
+    await p2.page.evaluate(() => { window.__pagina = 'transporte-central'; window.getCurrentPage = () => window.__pagina; });
+    await iniciar(p2.page);
+    await p2.page.getByRole('button', { name: 'Corrigir' }).click();
+    await p2.page.evaluate(() => { window.__pagina = 'agenda'; window.transpCentralAoSairDaPagina(); });
+    assert.equal(await p2.page.evaluate(() => window.__rpc.some((p) => p.rpc === 'sairEnvioTransporte')), false);
+    await p2.page.evaluate(() => { window.__pagina = 'transporte-central'; window.carregarTransporteCentral(); });
+    assert.deepEqual(await p2.page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['getTransporteEnvio']);
+    await p2.page.close();
+
+    // Gerar muda a Agenda (AWB e "Docs gerados"): a memória de eventos da Agenda é limpa.
+    const p3 = await abrir(browser, 1280);
+    await p3.page.evaluate(() => { window.__agendaLimpa = 0; window.invalidarAgendaEventosCliente_ = () => { window.__agendaLimpa++; }; });
+    await iniciar(p3.page, envio({ passo: 'gerar' }));
+    await p3.page.getByRole('button', { name: /Gerar documentos/ }).click();
+    await responder(p3.page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true });
+    assert.equal(await p3.page.evaluate(() => window.__agendaLimpa), 1);
+    // "Pronto, enviei" de transporte que não é PINEX não muda a Agenda: nada a limpar.
+    await p3.page.evaluate(() => transpCentralAcao('enviado', null));
+    await responder(p3.page, 'concluirEnvioTransporte', { ok: true, versao: 6 });
+    assert.equal(await p3.page.evaluate(() => window.__agendaLimpa), 1);
+    await p3.page.close();
+    assert.deepEqual(erros.concat(p2.erros, p3.erros), []);
+  } finally { await browser.close(); }
+});

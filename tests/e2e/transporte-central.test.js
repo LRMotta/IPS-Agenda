@@ -621,3 +621,30 @@ test('marcado como enviado há poucos minutos: etiqueta neutra "aguardando o mon
     assert.deepEqual(erros, []);
   } finally { await browser.close(); }
 });
+
+test('abas: setas, Home e End trocam de aba e levam o foco; aba pedida no link abre na primeira carga', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    // Link do e-mail de peticionamento: ?pagina=transporte-central&aba=acompanhar.
+    await page.evaluate(() => { window.google.script.url = { getLocation: (cb) => cb({ parameter: { aba: 'acompanhar' } }) }; window.carregarTransporteCentral(); });
+    assert.equal(await page.locator('#tcTabAcompanhar').getAttribute('aria-selected'), 'true');
+    // Só na primeira carga: depois, a escolha da pessoa prevalece.
+    await page.evaluate(() => { window.transpCentralAba('fazer'); window.carregarTransporteCentral(); });
+    assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
+    await page.locator('#tcTabFazer').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#tcTabAcompanhar').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabAcompanhar');
+    await page.keyboard.press('End');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabBackups');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabFazer', 'volta ao início');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabBackups');
+    await page.keyboard.press('Home');
+    assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#tcPanelFazer').isHidden(), false);
+    assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});

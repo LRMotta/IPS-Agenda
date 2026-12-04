@@ -255,8 +255,8 @@ test('o e-mail leva o sexo do cadastro do participante e o link do envio no app;
   s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v);
   const html = s.enviados[0].htmlBody;
   assert.match(html, /Sexo<\/b><\/td><td[^>]*>Feminino/);
-  assert.match(html, /href="https:\/\/app\.example\.invalid\/exec\?pagina=agenda&amp;agendaId=ab12cd34"/);
-  assert.match(html, />Abrir o envio no app<\/a>/);
+  assert.match(html, /href="https:\/\/app\.example\.invalid\/exec\?pagina=transporte-central&amp;aba=acompanhar"/);
+  assert.match(html, />Abrir o Transporte no app \(aba Acompanhar\)<\/a>/);
   // Participante não encontrado ou coluna ausente: nunca inferido.
   assert.equal(s.transportePeticionamentoSexo_(registro({ paciente: 'Outra Pessoa' })), '');
   s.participanteColumnMap_ = () => ({});
