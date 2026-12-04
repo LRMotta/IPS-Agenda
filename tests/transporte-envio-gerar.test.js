@@ -647,3 +647,23 @@ test('geração: reserva da AWB e sincronização da Agenda no mesmo lock, antes
   assert.deepEqual(dentro(s).slice(0, 3), ['awb', 'agenda', 'docs']);
   assert.equal(s.lockAtivo(), false);
 });
+
+test('abertura do envio traz a visita e os transportes dela que faltam (para a tela aberta pela Agenda ou pelo Acompanhar)', () => {
+  const s = servidor();
+  const i = s.AGENDA_CFG.idx;
+  const row = [];
+  row[i.c1.nome] = 'MARKEN'; row[i.c1.status] = 'Agendado';
+  row[i.c2.nome] = 'OCASA'; row[i.c2.status] = '';
+  row[i.c3.nome] = ''; row[i.c3.status] = '';
+  row[i.c4.nome] = 'MARKEN'; row[i.c4.status] = 'Docs gerados';
+  assert.deepEqual(plano(s.transporteEnvioTransportesVisita_(row)), [{ slot: '2', slotRotulo: 'Transporte II' }, { slot: '4', slotRotulo: 'Transporte IV' }]);
+  // Linha inesperada não derruba a abertura.
+  assert.deepEqual(plano(s.transporteEnvioTransportesVisita_(null)), []);
+  s.transporteEnvioMontarRegistro_ = () => {
+    s.TRANSPORTE_ABERTURA_MEMO_.visitaEnvio = { visita: 'V7', transportes: [{ slot: '2', slotRotulo: 'Transporte II' }] };
+    return registro();
+  };
+  const aberto = plano(s.getTransporteEnvio('ab12cd34', '1'));
+  assert.deepEqual(aberto.visitaEnvio, { visita: 'V7', transportes: [{ slot: '2', slotRotulo: 'Transporte II' }] });
+  assert.equal(aberto.registro.visitaEnvio, undefined, 'não vai para o registro gravado');
+});

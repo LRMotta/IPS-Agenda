@@ -62,8 +62,9 @@
   }
 
   // Transportes concluídos nesta tela, por visita: a lista de tarefas só é relida ao voltar para ela, então sem
-  // este registro uma visita com 3 transportes voltaria ao I depois do II.
+  // este registro uma visita com 3 transportes voltaria ao I depois do II. Zerado quando a lista é relida.
   var TC_FEITOS = {};
+  var TC_SLOT_ROTULO = { '1': 'Transporte I', '2': 'Transporte II', '3': 'Transporte III', '4': 'Transporte IV' };
 
   function transpCentralMarcarFeito(agendaId, slot) {
     if (agendaId && slot) TC_FEITOS[agendaId + '|' + slot] = true;
@@ -78,14 +79,40 @@
     return ordem.filter(function(t) { return t.slot !== slotAtual && !TC_FEITOS[agendaId + '|' + t.slot]; })[0] || null;
   }
 
+  // Tarefa da visita na lista do Para fazer. O envio aberto pela Agenda ou pelo Acompanhar não está nela (ou a lista nem
+  // foi lida): a visita e os transportes que faltam nela vêm da abertura do envio (visitaEnvio).
   function transpCentralTarefa(agendaId) {
     var tarefas = (TRANSP_CENTRAL_STATE.dados && TRANSP_CENTRAL_STATE.dados.tarefas) || [];
-    return tarefas.filter(function(t) { return t.agendaId === agendaId; })[0] || null;
+    var daLista = tarefas.filter(function(t) { return t.agendaId === agendaId; })[0];
+    if (daLista) return daLista;
+    var dados = TC_ENVIO.dados;
+    if (!agendaId || agendaId !== TC_ENVIO.agendaId || !dados) return null;
+    var visita = dados.visitaEnvio || {};
+    var transportes = (visita.transportes || []).slice();
+    // O transporte aberto entra sempre (já agendado, no Acompanhar): o tipo dele aparece no painel.
+    if (!transportes.some(function(t) { return t.slot === TC_ENVIO.slot; }) && TC_SLOT_ROTULO[TC_ENVIO.slot]) {
+      transportes.push({ slot: TC_ENVIO.slot, slotRotulo: TC_SLOT_ROTULO[TC_ENVIO.slot] });
+      transportes.sort(function(a, b) { return String(a.slot).localeCompare(String(b.slot)); });
+    }
+    var registro = dados.registro || {};
+    return { agendaId: agendaId, visita: visita.visita || (registro.folhaAgenda && registro.folhaAgenda.visita) || '', transportes: transportes };
+  }
+
+  // Outras tarefas do Para fazer que ainda faltam: fora a visita atual e as que tiveram todos os transportes concluídos
+  // nesta tela (a lista guardada ainda as traz até ser relida).
+  function transpCentralOutrasTarefas() {
+    return ((TRANSP_CENTRAL_STATE.dados && TRANSP_CENTRAL_STATE.dados.tarefas) || []).filter(function(t) {
+      if (t.agendaId === TC_ENVIO.agendaId) return false;
+      var transportes = t.transportes || [];
+      return !transportes.length || transportes.some(function(tr) { return !TC_FEITOS[t.agendaId + '|' + tr.slot]; });
+    });
   }
 
   function transpCentralComecar(agendaId, slot) {
     var tarefa = transpCentralTarefa(agendaId);
-    if (!slot) slot = tarefa && tarefa.transportes && tarefa.transportes[0] ? tarefa.transportes[0].slot : '';
+    // Sem slot: o primeiro transporte da visita ainda não concluído nesta tela (ou o primeiro, se todos).
+    var lista = (tarefa && tarefa.transportes) || [];
+    if (!slot) slot = (lista.filter(function(t) { return !TC_FEITOS[agendaId + '|' + t.slot]; })[0] || lista[0] || {}).slot || '';
     if (!agendaId || !slot) { snackErro('Transporte da tarefa não encontrado.'); return; }
     transpCentralAbrirEnvio(agendaId, slot);
   }
@@ -654,7 +681,7 @@
   function transpCentralHtmlFim(tarefa) {
     transpCentralMarcarFeito(TC_ENVIO.agendaId, TC_ENVIO.slot);
     var proximo = transpCentralProximoTransporte(tarefa, TC_ENVIO.slot);
-    var outras = ((TRANSP_CENTRAL_STATE.dados && TRANSP_CENTRAL_STATE.dados.tarefas) || []).filter(function(t) { return t.agendaId !== TC_ENVIO.agendaId; });
+    var outras = transpCentralOutrasTarefas();
     var botoes = proximo ? '<button type="button" class="btn-new" data-tc-act="proximo-transporte" data-tc-slot="' + esc(proximo.slot) + '">Ir ao próximo transporte desta visita</button>'
       : (outras.length ? '<button type="button" class="btn-new" data-tc-act="proxima-tarefa">Ir à próxima tarefa</button>' : '');
     var texto = TC_ENVIO.aguardaPeticionamento ? 'O formulário ANVISA foi enviado por e-mail a quem peticiona. Quando a GRU e o extrato estiverem prontos, esta tarefa volta para você: anexar e enviar à courier.' : TC_ENVIO.aguardaPinex ? 'O Formulário foi enviado. A PINEX responde por e-mail com os números no título; quando chegar, abra este transporte em Acompanhar e cole a linha.' : 'O monitor de e-mails reconhece o envio pelo Gmail.';
@@ -976,7 +1003,7 @@
       TC_ENVIO.aberto = false;
       transpCentralAbrirEnvio(agendaId, slot);
     } else if (acao === 'proxima-tarefa') {
-      var outras = ((TRANSP_CENTRAL_STATE.dados && TRANSP_CENTRAL_STATE.dados.tarefas) || []).filter(function(t) { return t.agendaId !== TC_ENVIO.agendaId; });
+      var outras = transpCentralOutrasTarefas();
       TC_ENVIO.aberto = false;
       if (outras[0]) transpCentralComecar(outras[0].agendaId); else transpCentralSair();
     }

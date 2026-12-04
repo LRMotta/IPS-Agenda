@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte */
+/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte, transpCentralOutrasTarefas, transpCentralTarefa */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -676,5 +676,51 @@ test('Gerar docs da Agenda: abre o passo a passo do transporte já agendado e vo
     assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 1 de 3 · Conferir/);
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /mudaram na Agenda/);
     assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('Ir à próxima tarefa: pula visitas já concluídas nesta tela e recomeça quando a lista é relida', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    const t = (id, slots) => ({ agendaId: id, data: '02/10/2026', hora: '09:00', participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V' + id, titulo: 'Preparar o transporte',
+      prazoLabel: '', comPessoa: '', parouNoPasso: 0, transportes: slots.map((s) => ({ slot: s, slotRotulo: 'Transporte ' + 'I'.repeat(Number(s)), courier: 'MARKEN', temperatura: 'CONGELADO', destino: 'LAB X', situacao: 'preparar' })) });
+    const lista = Object.assign({}, TAREFAS, { tarefas: [t('a1', ['1']), t('b2', ['1'])] });
+    await page.evaluate(() => transpCentralCarregar(false));
+    await responder(page, 'getTransporteTarefas', lista);
+    // A visita a1 foi concluída nesta tela; a lista guardada ainda a traz.
+    const outras = await page.evaluate(() => {
+      TC_ENVIO.agendaId = 'b2'; TC_ENVIO.slot = '1';
+      transpCentralMarcarFeito('a1', '1');
+      return transpCentralOutrasTarefas().map((x) => x.agendaId);
+    });
+    assert.deepEqual(outras, [], 'b2 é a atual e a1 já foi feita: nada de voltar a ela');
+    // Lista relida: o registro da tela recomeça e a1 volta a contar se a lista a trouxer.
+    await page.evaluate(() => transpCentralCarregar(false));
+    await responder(page, 'getTransporteTarefas', lista);
+    assert.deepEqual(await page.evaluate(() => transpCentralOutrasTarefas().map((x) => x.agendaId)), ['a1']);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('envio aberto pela Agenda: Visita, Tipo e "Ir ao próximo transporte" vêm da abertura do envio', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => {
+      window.appConfirmNavigationIfDirty = () => true;
+      window.irPara = (pagina) => { window.__irPara = pagina; if (pagina === 'transporte-central') window.carregarTransporteCentral(); };
+      window.transpCentralAbrirEnvioPelaAgenda('a9', '1');
+    });
+    await responder(page, 'getTransporteEnvio', envio({ passo: 'enviar', registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }),
+      visitaEnvio: { visita: 'V7', transportes: [{ slot: '2', slotRotulo: 'Transporte II' }] } }));
+    const painel = await page.locator('.tc-wiz-side').innerText();
+    assert.match(painel, /Visita\s*V7/);
+    assert.match(painel, /Tipo\s*Transporte I\b/);
+    const fim = await page.evaluate(() => { const tarefa = transpCentralTarefa('a9'); return { slots: tarefa.transportes.map((x) => x.slot), proximo: (transpCentralProximoTransporte(tarefa, '1') || {}).slot }; });
+    assert.deepEqual(fim, { slots: ['1', '2'], proximo: '2' });
+    assert.deepEqual(erros, []);
+    await page.close();
   } finally { await browser.close(); }
 });

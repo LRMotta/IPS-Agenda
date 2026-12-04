@@ -186,10 +186,31 @@ function transporteEnvioMesclarLocais_(novo, antigo) {
  * Registro do envio montado so com a Agenda e os cadastros (mesmos passos do pre-preenchimento
  * pela Agenda, sem gravar na planilha de Transporte).
  */
+// Transportes da visita que ainda faltam (preparar ou enviar), da mesma linha lida da Agenda. So para a tela do passo a
+// passo saber a visita e o proximo transporte quando o envio nao vem do Para fazer (Agenda, Acompanhar). Nao e gravado.
+function transporteEnvioTransportesVisita_(row) {
+  try {
+    var i = AGENDA_CFG.idx;
+    return TRANSPORTE_TAREFAS_SLOTS_.filter(function(slot) {
+      var cfg = i[slot[2]];
+      if (!cfg || !isCourierNomeValidoAgenda_(String(row[cfg.nome] || '').trim())) return false;
+      return ['', 'naoagendado', 'pendente', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(String(row[cfg.status] || ''))) >= 0;
+    }).map(function(slot) { return { slot: slot[0], slotRotulo: slot[1] }; });
+  } catch (erro) {
+    // Auxiliar da tela: a abertura do envio nao depende dele.
+    Logger.log('Transportes da visita nao calculados.');
+    return [];
+  }
+}
+
 function transporteEnvioMontarRegistro_(agendaId, slot) {
   // Subetapas de montar_agenda no log ([CODEX_PERF] getTransporteEnvio).
   var lap = transporteLapStart_('getTransporteEnvio');
   var contexto = montarContextoTransporteParaTransp_(agendaId, slot);
+  // Visita e transportes dela para a tela (fora do registro gravado), so na abertura do envio.
+  if (TRANSPORTE_ABERTURA_MEMO_ && contexto.evento) {
+    TRANSPORTE_ABERTURA_MEMO_.visitaEnvio = { visita: String(contexto.evento.visita || '').trim(), transportes: contexto.evento.transportesVisita || [] };
+  }
   lap('m_contexto');
   var payload = montarPayloadTransporteCodex(contexto.payload);
   lap('m_payload');
@@ -385,7 +406,9 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
     ok: true, registro: registro, versao: versao, passo: passoInicial, passos: transporteEnvioPassos_(registro),
     internacional: transporteEnvioInternacional_(registro), avisos: transporteEnvioAvisos_(registro).concat(transporteEnvioAvisoLastCall_(registro, passoInicial), avisosAgenda),
     // Os documentos anteriores, se existem, foram feitos com outros dados: o token de geracao foi descartado acima.
-    dadosAtualizados: dadosAtualizados
+    dadosAtualizados: dadosAtualizados,
+    // Visita e transportes que faltam nela, para a tela quando o envio nao vem do Para fazer (null sem leitura da Agenda).
+    visitaEnvio: (TRANSPORTE_ABERTURA_MEMO_ && TRANSPORTE_ABERTURA_MEMO_.visitaEnvio) || null
   };
 }
 

@@ -728,6 +728,8 @@
           return;
         }
         TRANSP_CENTRAL_STATE.dados = resposta;
+        // A lista nova já reflete o que foi concluído: o registro da tela recomeça junto com ela.
+        if (typeof TC_FEITOS !== 'undefined') TC_FEITOS = {};
         TRANSP_CENTRAL_STATE.lidoEm = new Date();
         transpCentralAtualizarTs();
         transpCentralRender(resposta);

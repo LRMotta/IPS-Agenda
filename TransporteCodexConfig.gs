@@ -486,6 +486,7 @@ function buscarAgendaEventoPorIdTransp_(idAgenda, slot, leitura) {
     if (typeof codexLinhaPorIdLembrar_ === 'function' && String(proprio.valores[AGENDA_CFG.idx.id]) === String(idAgenda)) codexLinhaPorIdLembrar_(sh, idAgenda, proprio.linha);
     if (leitura) { leitura.sheet = sh; leitura.linha = proprio.linha; }
     var eventoProprio = transporteEventoComOrigens_(locais.map(function(local) { return local.valores; }), proprio.valores, proprio.linha, slot);
+    if (typeof transporteEnvioTransportesVisita_ === 'function') eventoProprio.transportesVisita = transporteEnvioTransportesVisita_(proprio.valores);
     lap('rar_origens');
     return eventoProprio;
   }
@@ -498,7 +499,9 @@ function buscarAgendaEventoPorIdTransp_(idAgenda, slot, leitura) {
     if (String(rows[i][AGENDA_CFG.idx.id] || '').trim() !== String(idAgenda).trim()) continue;
     if (typeof codexLinhaPorIdLembrar_ === 'function' && String(rows[i][AGENDA_CFG.idx.id]) === String(idAgenda)) codexLinhaPorIdLembrar_(sh, idAgenda, i + 2);
     if (leitura) { leitura.sheet = sh; leitura.linha = i + 2; }
-    return transporteEventoComOrigens_(rows, rows[i], i + 2, slot);
+    var eventoLido = transporteEventoComOrigens_(rows, rows[i], i + 2, slot);
+    if (typeof transporteEnvioTransportesVisita_ === 'function') eventoLido.transportesVisita = transporteEnvioTransportesVisita_(rows[i]);
+    return eventoLido;
   }
   throw new Error('Evento da Agenda nao encontrado: ' + idAgenda);
 }
