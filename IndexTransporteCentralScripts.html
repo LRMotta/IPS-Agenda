@@ -82,7 +82,8 @@
     var etapa = transpCentralEtapaFila(tarefa);
     return (etapa.titulo ? '<span class="chip chip-orange tc-chip tc-tr-etapa tc-tr-etapa-tarefa"><span class="material-symbols-outlined" aria-hidden="true">priority_high</span>' + esc(etapa.titulo) + '</span>' : '') +
       transportes.map(function(t) {
-        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? ((t.marcadoEnviadoEm || t.marcadoEnviadoPor) ? 'Envio não identificado' : (TC_SITUACAO[t.situacao] || '')) : '';
+        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? ((t.marcadoEnviadoEm || t.marcadoEnviadoPor)
+          ? (transpCentralAguardaMonitor(t.marcadoEnviadoEm) ? 'Aguardando o monitor' : 'Envio não identificado') : (TC_SITUACAO[t.situacao] || '')) : '';
         // Card de cima: caixa especial e AWB no fim da linha (na lista, a caixa vai nas etiquetas da tarefa).
         return transpCentralHtmlTransporteFila(tarefa, t, varios, rotulo, comAwb ? transpCentralChipCaixa(t.caixa) + transpCentralAwbHtml(t) : '');
       }).join('');
@@ -99,7 +100,13 @@
     var deTotal = rotuloPasso && tarefa.parouNoPassoTotal ? ' · ' + tarefa.parouNoPasso + ' de ' + tarefa.parouNoPassoTotal : '';
     if (tarefa.parouNoPasso) etiquetas.push('<span class="chip chip-orange tc-chip"><span class="material-symbols-outlined" aria-hidden="true">bookmark</span>Parou no passo ' + esc((rotuloPasso || tarefa.parouNoPasso) + deTotal) + '</span>');
     // "Pronto, enviei" no passo a passo, sem o e-mail identificado pelo monitor: o envio está em andamento, não por começar.
-    if (tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) {
+    if ((tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) && transpCentralAguardaMonitor(tarefa.marcadoEnviadoEm)) {
+      // Recém-marcado: o monitor de e-mails roda a cada 15 min; ainda não é motivo de alerta.
+      var marcadoAgora = transpCentralDataHora(tarefa.marcadoEnviadoEm);
+      etiquetas.push('<span class="chip chip-blue tc-chip" title="' + esc('O monitor de e-mails confere o envio no Gmail a cada 15 minutos. Se o e-mail não for encontrado em meia hora, a tarefa avisa.') + '">' +
+        '<span class="material-symbols-outlined" aria-hidden="true">schedule_send</span>Marcado como enviado' + esc((marcadoAgora ? ' em ' + marcadoAgora : '') + (tarefa.marcadoEnviadoPor ? ' por ' + tarefa.marcadoEnviadoPor : '')) +
+        ' · aguardando o monitor de e-mails</span>');
+    } else if (tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) {
       var quando = transpCentralDataHora(tarefa.marcadoEnviadoEm);
       etiquetas.push('<span class="chip chip-orange tc-chip" title="' + esc('O passo a passo foi concluído ("Pronto, enviei"), mas o e-mail enviado à courier ainda não foi encontrado. Confira no Gmail se o rascunho saiu, com os anexos.') + '">' +
         '<span class="material-symbols-outlined" aria-hidden="true">mark_email_unread</span>Marcado como enviado' + esc((quando ? ' em ' + quando : '') + (tarefa.marcadoEnviadoPor ? ' por ' + tarefa.marcadoEnviadoPor : '')) +
@@ -107,6 +114,15 @@
     }
     if (tarefa.comPessoa) etiquetas.push('<span class="chip chip-purple tc-chip"><span class="material-symbols-outlined" aria-hidden="true">person</span>Com ' + esc(tarefa.comPessoa) + ' agora</span>');
     return etiquetas.length ? '<div class="tc-badges">' + etiquetas.join('') + '</div>' : '';
+  }
+
+  // Marcado como enviado há menos de 30 min (dois ciclos do monitor de e-mails): ainda não é "e-mail não identificado".
+  var TC_CARENCIA_MONITOR_MS = 30 * 60 * 1000;
+  function transpCentralAguardaMonitor(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return false;
+    var passou = Date.now() - d.getTime();
+    return passou >= -60000 && passou < TC_CARENCIA_MONITOR_MS;
   }
 
   // "30/11 08:28" no fuso do negócio; texto vazio se a data não vier ou não for válida.

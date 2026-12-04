@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte, transpCentralOutrasTarefas, transpCentralTarefa */
+/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte, transpCentralOutrasTarefas, transpCentralTarefa, transpCentralAcao */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -335,6 +335,8 @@ test('editar materiais: editor, salvar na Agenda, nota e recusa; Corrigir reabre
     await page.getByRole('button', { name: 'Salvar materiais' }).click();
     const args = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'editarMateriaisTransporteEnvio').args);
     assert.deepEqual(args, ['a1', '1', 3, [{ material: 'Soro', formula: '2x1,5', ensaio: '' }, { material: 'Plasma', formula: '1x2', ensaio: 'PK' }]]);
+    assert.match(await page.locator('[data-tc-act="materiais-salvar"]').innerText(), /Salvando…/);
+    assert.equal(await page.locator('[data-tc-act="materiais-salvar"]').isDisabled(), true);
     await responder(page, 'editarMateriaisTransporteEnvio', { ok: true, alterado: true, versao: 4, ajuste: { por: 'admin@example.invalid', em: '2026-11-09T10:00:00.000Z', anterior: 'Soro: 2 tubo(s), 2,00 mL' },
       registro: Object.assign(envio().registro, { materiais: [{ ativo: true, material: 'Soro', tubos: 2, total: 3, unit: 'mL' }, { ativo: true, material: 'Plasma', tubos: 1, total: 2, unit: 'mL' }] }) });
     assert.equal(await page.locator('.tc-mat-linha').count(), 0);
@@ -346,6 +348,7 @@ test('editar materiais: editor, salvar na Agenda, nota e recusa; Corrigir reabre
     await page.getByRole('button', { name: 'Salvar materiais' }).click();
     await page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'editarMateriaisTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('Fórmula inválida')); });
     assert.equal(await page.locator('#tcMatFormula0').inputValue(), 'abc');
+    assert.equal(await page.getByRole('button', { name: 'Salvar materiais' }).isEnabled(), true);
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /Fórmula inválida/);
     await page.getByRole('button', { name: 'Cancelar' }).click();
     assert.equal(await page.locator('.tc-mat-linha').count(), 0);
@@ -408,6 +411,12 @@ test('passo ANVISA: formulário no quadro isolado, bloqueios, concluir e fim com
     assert.equal(await concluir.isDisabled(), false);
     await concluir.click();
     assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'concluirAnvisaTransporteEnvio').args), ['a1', '1', 6]);
+    // ~30 s em produção: o botão fica ocupado e um segundo clique não manda outro pedido.
+    const ocupado = page.locator('[data-tc-act="anvisa-concluir"]');
+    assert.equal(await ocupado.isDisabled(), true);
+    assert.match(await ocupado.innerText(), /Concluindo…/);
+    await page.evaluate(() => transpCentralAcao('anvisa-concluir', null));
+    assert.equal(await page.evaluate(() => window.__rpc.filter((p) => p.rpc === 'concluirAnvisaTransporteEnvio').length), 1);
     await responder(page, 'concluirAnvisaTransporteEnvio', { ok: true, versao: 7, destinatarios: ['aline@example.invalid'] });
     assert.match(await page.locator('.tc-wiz-main').innerText(), /formulário ANVISA foi enviado por e-mail a quem peticiona[\s\S]*anexar e enviar à courier/);
     assert.deepEqual(erros, []);
@@ -720,6 +729,34 @@ test('envio aberto pela Agenda: Visita, Tipo e "Ir ao próximo transporte" vêm 
     assert.match(painel, /Tipo\s*Transporte I\b/);
     const fim = await page.evaluate(() => { const tarefa = transpCentralTarefa('a9'); return { slots: tarefa.transportes.map((x) => x.slot), proximo: (transpCentralProximoTransporte(tarefa, '1') || {}).slot }; });
     assert.deepEqual(fim, { slots: ['1', '2'], proximo: '2' });
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('"Pronto, enviei" e "Salvar materiais" ocupados até a resposta; erro devolve o botão; aviso da PINEX aparece', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ passo: 'enviar', registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }) }));
+    const botao = page.locator('[data-tc-act="enviado"]');
+    assert.equal(await botao.isDisabled(), true, 'lista de marcar incompleta');
+    await page.evaluate(() => transpCentralAcao('enviado', null));
+    assert.match(await botao.innerText(), /Concluindo…/);
+    assert.equal(await botao.getAttribute('aria-busy'), 'true');
+    await page.evaluate(() => { transpCentralAcao('enviado', null); transpCentralAcao('sair', null); });
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['concluirEnvioTransporte']);
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /Aguarde: a gravação ainda está em andamento/);
+    // Erro: o botão volta como estava (desativado pela lista), sem redesenhar o passo.
+    await page.evaluate(() => { const [p] = window.__rpc.splice(0, 1); p.falha(new Error('Este transporte foi alterado por outra pessoa.')); });
+    assert.match(await botao.innerText(), /Pronto, enviei/);
+    assert.equal(await botao.getAttribute('aria-busy'), null);
+    assert.equal(await botao.isDisabled(), true);
+    // Nova tentativa: PINEX com a Agenda sem gravar avisa e segue para o fim.
+    await page.evaluate(() => transpCentralAcao('enviado', null));
+    await responder(page, 'concluirEnvioTransporte', { ok: true, versao: 4, aviso: 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.' });
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /status da Agenda não mudou para Agendado/);
+    assert.match(await page.locator('.tc-wiz-main').innerText(), /Tudo feito por agora|monitor de e-mails/);
     assert.deepEqual(erros, []);
     await page.close();
   } finally { await browser.close(); }

@@ -363,6 +363,8 @@ function transporteTarefasConstruir_(ctx) {
       // "Marcado como enviado em … por …; e-mail não identificado": a etiqueta mostra que o envio está em andamento.
       marcadoEnviadoEm: marcadoEnviado ? marcadoEnviado.marcadoEnviadoEm : '',
       marcadoEnviadoPor: marcadoEnviado ? marcadoEnviado.marcadoEnviadoPor : '',
+      // So falta o monitor achar o e-mail: nao ha o que fazer agora, a tarefa vai para depois das pendentes.
+      aguardandoEnvio: todosMarcados,
       comPessoa: comPessoa ? comPessoa.comPessoa : '', comEmail: comPessoa ? comPessoa.comEmail : '',
       parouNoPasso: parou ? parou.passoNumero : 0,
       // Nome do passo (conferir, gerar, enviar...): a etiqueta diz onde parou, nao so o numero.
@@ -372,6 +374,7 @@ function transporteTarefasConstruir_(ctx) {
     });
   });
   tarefas.sort(function(a, b) {
+    if (a.aguardandoEnvio !== b.aguardandoEnvio) return a.aguardandoEnvio ? 1 : -1;
     if (a.dataOrdem !== b.dataOrdem) return a.dataOrdem - b.dataOrdem;
     return String(a.hora).localeCompare(String(b.hora));
   });
@@ -455,7 +458,11 @@ function transporteTarefasAnotarCaixas_(resultado, regras, feriados, hoje) {
     tarefa._posicao = posicao;
   });
   // Empate (mesmo dia): mantem a ordem anterior, por data e hora do envio.
-  if (algumPrazo) tarefas.sort(function(a, b) { return a._ordemCaixa !== b._ordemCaixa ? a._ordemCaixa - b._ordemCaixa : a._posicao - b._posicao; });
+  // Ja marcadas como enviadas seguem depois das pendentes, como na ordem anterior.
+  if (algumPrazo) tarefas.sort(function(a, b) {
+    if (!!a.aguardandoEnvio !== !!b.aguardandoEnvio) return a.aguardandoEnvio ? 1 : -1;
+    return a._ordemCaixa !== b._ordemCaixa ? a._ordemCaixa - b._ordemCaixa : a._posicao - b._posicao;
+  });
   tarefas.forEach(function(tarefa) { delete tarefa._ordemCaixa; delete tarefa._posicao; });
   ((resultado.maisAdiante && resultado.maisAdiante.semanas) || []).forEach(function(semana) {
     (semana.itens || []).forEach(function(item) { anotar(item, item.projeto, item.dataOrdem); });

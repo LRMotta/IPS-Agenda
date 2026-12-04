@@ -120,7 +120,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {};
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null;
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -692,6 +692,42 @@
       '<div class="tc-actions">' + botoes + voltar + '</div>';
   }
 
+  // Botão que grava e espera o servidor ("Concluir e avisar quem peticiona" leva ~30 s): fica desativado, com o texto
+  // de andamento, até a resposta. Um segundo clique mandaria a mesma versão e voltaria como conflito com outra pessoa.
+  function transpCentralOcupado() {
+    return !!(TC_ENVIO.ocupado && TC_ENVIO.ocupado.seq === TC_ENVIO.seq);
+  }
+
+  function transpCentralOcupar(acao, texto) {
+    TC_ENVIO.ocupado = { seq: TC_ENVIO.seq, acao: acao, texto: texto };
+    transpCentralAplicarOcupado();
+  }
+
+  function transpCentralAplicarOcupado() {
+    if (!transpCentralOcupado()) return;
+    var botao = document.querySelector('#tcWizard [data-tc-act="' + TC_ENVIO.ocupado.acao + '"]');
+    if (!botao || botao.getAttribute('aria-busy') === 'true') return;
+    botao.setAttribute('data-tc-rotulo', botao.innerHTML);
+    if (botao.disabled) botao.setAttribute('data-tc-desativado', '1');
+    botao.disabled = true;
+    botao.setAttribute('aria-busy', 'true');
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">hourglass_top</span>' + esc(TC_ENVIO.ocupado.texto);
+  }
+
+  // Na resposta com erro: o botão volta como estava (sem redesenhar o passo, que perderia o que foi digitado).
+  function transpCentralLiberar(seq) {
+    if (!TC_ENVIO.ocupado || TC_ENVIO.ocupado.seq !== seq) return;
+    var acao = TC_ENVIO.ocupado.acao;
+    TC_ENVIO.ocupado = null;
+    var botao = document.querySelector('#tcWizard [data-tc-act="' + acao + '"][aria-busy="true"]');
+    if (!botao) return;
+    botao.innerHTML = botao.getAttribute('data-tc-rotulo') || botao.innerHTML;
+    botao.removeAttribute('data-tc-rotulo');
+    botao.removeAttribute('aria-busy');
+    botao.disabled = botao.getAttribute('data-tc-desativado') === '1';
+    botao.removeAttribute('data-tc-desativado');
+  }
+
   function transpCentralRenderPasso() {
     var dados = TC_ENVIO.dados;
     if (!dados) return;
@@ -709,6 +745,8 @@
       (semPainel ? '' : transpCentralPainelLateral(registro, tarefa)) + '</div>');
     if (passo === 'awb' && !TC_ENVIO.awbUltima && transpCentralAwbDePacote(registro)) transpCentralBuscarAwbUltima(registro);
     if (passo === 'anvisa') transpCentralMostrarAnvisa();
+    // Redesenho no meio da gravação (renovação do preparo, por exemplo): o botão continua ocupado.
+    transpCentralAplicarOcupado();
   }
 
   // O HTML do servidor entra no iframe isolado (srcdoc por propriedade, sem montar atributo à mão).
@@ -750,9 +788,9 @@
   }
 
   // Salva campos e passo; a versão da tela só avança com a resposta do servidor.
-  function transpCentralSalvar(campos, passo, aoSalvar) {
+  function transpCentralSalvar(campos, passo, aoSalvar, aoFalhar) {
     var seq = TC_ENVIO.seq;
-    if (TC_ENVIO.salvando) { setTimeout(function() { if (transpCentralEnvioAtual(seq)) transpCentralSalvar(campos, passo, aoSalvar); }, 200); return; }
+    if (TC_ENVIO.salvando) { setTimeout(function() { if (transpCentralEnvioAtual(seq)) transpCentralSalvar(campos, passo, aoSalvar, aoFalhar); }, 200); return; }
     TC_ENVIO.salvando = true;
     google.script.run
       .withSuccessHandler(function(resposta) {
@@ -768,6 +806,7 @@
       })
       .withFailureHandler(function(erro) {
         TC_ENVIO.salvando = false;
+        if (aoFalhar) aoFalhar();
         if (!transpCentralEnvioAtual(seq)) return;
         snackErro(erro);
       })
@@ -859,9 +898,11 @@
     } else if (acao === 'materiais-salvar') {
       var seq = TC_ENVIO.seq;
       var itens = TC_ENVIO.matEdit.filter(function(m) { return m.material; });
+      transpCentralOcupar('materiais-salvar', 'Salvando…');
       google.script.run
         .withSuccessHandler(function(resposta) {
           if (!transpCentralEnvioAtual(seq)) return;
+          TC_ENVIO.ocupado = null;
           TC_ENVIO.dados.versao = resposta.versao;
           if (resposta.registro) TC_ENVIO.dados.registro = resposta.registro;
           if (resposta.ajuste) TC_ENVIO.ajuste = resposta.ajuste;
@@ -870,7 +911,7 @@
           snack(resposta.alterado ? 'Materiais atualizados na Agenda.' : 'Nenhuma alteração nos materiais.');
           transpCentralRenderPasso();
         })
-        .withFailureHandler(function(erro) { if (transpCentralEnvioAtual(seq)) snackErro(erro); })
+        .withFailureHandler(function(erro) { transpCentralLiberar(seq); if (transpCentralEnvioAtual(seq)) snackErro(erro); })
         .editarMateriaisTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, itens);
       return;
     }
@@ -889,6 +930,11 @@
   var TC_ACOES_COM_VERSAO = ['pinex-ok', 'gerar', 'anvisa-concluir', 'enviado'];
 
   function transpCentralAcao(acao, alvo) {
+    // Gravação em andamento: as ações que gravam ou trocam de tela esperam a resposta (imprimir segue livre).
+    if (transpCentralOcupado() && acao !== 'anvisa-imprimir') {
+      if (acao === 'sair' || acao === 'fechar') snack('Aguarde: a gravação ainda está em andamento.');
+      return;
+    }
     if (TC_ENVIO.salvando && TC_ACOES_COM_VERSAO.indexOf(acao) >= 0) {
       transpCentralAposSalvar(TC_ENVIO.seq, function() { transpCentralAcao(acao, alvo); });
       return;
@@ -914,7 +960,9 @@
       }
       if (faltando.length) { snackErro('Preencha: ' + faltando.join(', ') + '.'); return; }
       var proximo = transpCentralProximoPasso();
-      transpCentralSalvar(campos, proximo, function() { transpCentralIrParaPasso(proximo); });
+      var seqConferido = TC_ENVIO.seq;
+      transpCentralOcupar('conferido', 'Salvando…');
+      transpCentralSalvar(campos, proximo, function() { TC_ENVIO.ocupado = null; transpCentralIrParaPasso(proximo); }, function() { transpCentralLiberar(seqConferido); });
     } else if (acao === 'awb-ok') {
       var awb = transpCentralValorCampo('awb');
       if (!awb) { snackErro('Informe a AWB.'); return; }
@@ -980,22 +1028,28 @@
     } else if (acao === 'anvisa-concluir') {
       if (!transpCentralAnvisaPronto((TC_ENVIO.dados && TC_ENVIO.dados.registro) || {})) return;
       var seqAnvisa = TC_ENVIO.seq;
+      transpCentralOcupar('anvisa-concluir', 'Concluindo…');
       google.script.run.withSuccessHandler(function(resposta) {
         if (!transpCentralEnvioAtual(seqAnvisa)) return;
         if (resposta && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
-        if (resposta && resposta.ok === false) { snackErro(resposta.erro || 'Não foi possível concluir. Tente de novo.'); return; }
+        if (resposta && resposta.ok === false) { transpCentralLiberar(seqAnvisa); snackErro(resposta.erro || 'Não foi possível concluir. Tente de novo.'); return; }
+        TC_ENVIO.ocupado = null;
         TC_ENVIO.aguardaPeticionamento = true;
         transpCentralIrParaPasso('fim');
-      }).withFailureHandler(function(erro) { if (transpCentralEnvioAtual(seqAnvisa)) snackErro(erro); })
+      }).withFailureHandler(function(erro) { transpCentralLiberar(seqAnvisa); if (transpCentralEnvioAtual(seqAnvisa)) snackErro(erro); })
         .concluirAnvisaTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao);
     } else if (acao === 'enviado') {
       var seqFim = TC_ENVIO.seq;
+      transpCentralOcupar('enviado', 'Concluindo…');
       google.script.run.withSuccessHandler(function(resposta) {
         if (!transpCentralEnvioAtual(seqFim)) return;
+        TC_ENVIO.ocupado = null;
         if (resposta && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         TC_ENVIO.aguardaPinex = !!(resposta && resposta.aguardaPinex);
+        // PINEX: o envio ficou marcado, mas o status da Agenda não mudou (falha na gravação da Agenda).
+        if (resposta && resposta.aviso) snackErro(resposta.aviso);
         transpCentralIrParaPasso('fim');
-      }).withFailureHandler(function(erro) { if (transpCentralEnvioAtual(seqFim)) snackErro(erro); })
+      }).withFailureHandler(function(erro) { transpCentralLiberar(seqFim); if (transpCentralEnvioAtual(seqFim)) snackErro(erro); })
         .concluirEnvioTransporte(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao);
     } else if (acao === 'proximo-transporte') {
       var agendaId = TC_ENVIO.agendaId;

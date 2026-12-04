@@ -385,7 +385,40 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   var resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, 'concluido', usuario, function(registro) {
     TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_.forEach(function(campo) { delete registro[campo]; });
   }, { lido: lido, liberarPreparo: true });
-  return { ok: true, versao: resposta.versao };
+  // PINEX com os numeros: nao ha operacao para o monitor de e-mails (a resposta e manual na conversa do Gmail), entao
+  // o "Pronto, enviei" e o unico sinal do envio e promove a Agenda. Sem isso a tarefa ficava presa em "e-mail nao identificado".
+  var aviso = '';
+  if (lido.registro && transporteEnvioFamiliaPinex_(lido.registro.courier) && transporteNorm_(lido.registro.courier).indexOf('agendamento') < 0) {
+    try {
+      transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario);
+    } catch (erroAgenda) {
+      Logger.log('PINEX: status Agendado nao gravado na Agenda.');
+      aviso = 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.';
+    }
+  }
+  return aviso ? { ok: true, versao: resposta.versao, aviso: aviso } : { ok: true, versao: resposta.versao };
+}
+
+// Promove o transporte PINEX a Agendado na Agenda (so a partir de nao agendado, pendente ou docs gerados, com a
+// courier da linha ainda PINEX). Devolve true se gravou.
+function transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario) {
+  var idx = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[String(slot)];
+  if (!idx) return false;
+  return codexWithDocumentLock_('transporteEnvioPinexAgendado', function() {
+    var agenda = getAgendaSheet_();
+    var linha = encontrarLinhaPorId(agenda, agendaId);
+    if (!linha) return false;
+    var values = agenda.getRange(linha, 1, 1, agenda.getLastColumn()).getDisplayValues()[0];
+    if (AgendaServerRules_.isCancelled(values[AGENDA_CFG.col.status - 1])) return false;
+    if (!transporteEnvioFamiliaPinex_(values[idx.nome])) return false;
+    var statusAnterior = String(values[idx.status] || '').trim();
+    if (['naoagendado', 'pendente', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(statusAnterior)) < 0) return false;
+    agenda.getRange(linha, idx.status + 1).setValue('Agendado');
+    if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
+    if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'concluirEnvioTransporte', agendaId,
+      [{ field: 'Transporte ' + slot + ' - Status', oldValue: statusAnterior, newValue: 'Agendado' }], 'PINEX: "Pronto, enviei" no passo a passo');
+    return true;
+  });
 }
 
 /** "Sair e continuar depois": guarda o passo e libera o preparo para a outra pessoa poder assumir. */

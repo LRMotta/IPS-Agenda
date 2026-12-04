@@ -192,7 +192,7 @@ test('duplicidade de AWB bloqueia antes de qualquer arquivo e o lock é liberado
 
 test('PINEX não registra operação nem promove status; PINEX (Agendamento) anexa o PDF e não usa AWB', () => {
   const s = servidor();
-  const v = abrir(s, { courier: 'PINEX', pinexColeta: '78429' }).versao;
+  const v = pinexPronto(s);
   s.transporteEnvioCriarRascunho_ = () => ({ ok: true, skipped: true, message: 'Rascunho nao criado para PINEX' });
   const r = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', v, TOKEN));
   assert.equal(r.draftSkipped, true);
@@ -666,4 +666,71 @@ test('abertura do envio traz a visita e os transportes dela que faltam (para a t
   const aberto = plano(s.getTransporteEnvio('ab12cd34', '1'));
   assert.deepEqual(aberto.visitaEnvio, { visita: 'V7', transportes: [{ slot: '2', slotRotulo: 'Transporte II' }] });
   assert.equal(aberto.registro.visitaEnvio, undefined, 'não vai para o registro gravado');
+});
+
+// 04/12: a PINEX com os números não tem operação no monitor de e-mails; sem promover a Agenda no "Pronto, enviei",
+// a tarefa ficava presa em "Conferir o envio · e-mail não identificado".
+function agendaFalsa(s, linha) {
+  const gravados = [];
+  const auditoria = [];
+  s.AGENDA_CFG.idx.c1.status = 1; s.AGENDA_CFG.idx.c1.nome = 2;
+  s.getAgendaSheet_ = () => ({
+    getLastColumn: () => linha.length,
+    getRange: (r, c, nr) => (nr ? { getDisplayValues: () => [linha.slice()] } : { setValue: (v) => { gravados.push([r, c, v]); linha[c - 1] = v; } })
+  });
+  s.encontrarLinhaPorId = (_aba, id) => (id === 'ab12cd34' ? 7 : 0);
+  s.codexWriteAuditChanges_ = (...args) => auditoria.push(args);
+  return { gravados, auditoria };
+}
+
+// PINEX com os números e a GRU pronta: o único passo é enviar.
+function pinexPronto(s) {
+  abrir(s, { courier: 'PINEX', pinexColeta: '78429' });
+  const lido = s.transporteRegistroLer_('ab12cd34', '1');
+  return s.transporteRegistroGravar_('ab12cd34', '1', Object.assign({}, lido.registro, { peticionamentoEnviadoEm: '2026-12-03T12:00:00.000Z', gruPronta: true }), { versaoEsperada: lido.versao, usuario: A, passo: 'enviar' }).versao;
+}
+
+test('PINEX com os números: "Pronto, enviei" grava Agendado na Agenda e audita; outras couriers esperam o monitor', () => {
+  const s = servidor();
+  const statusCol = s.AGENDA_CFG.col.status - 1;
+  const linha = new Array(Math.max(statusCol + 1, 3)).fill('');
+  linha[1] = 'Docs gerados'; linha[2] = 'Pinex';
+  const { gravados, auditoria } = agendaFalsa(s, linha);
+  const v = pinexPronto(s);
+  const fim = plano(s.concluirEnvioTransporte('ab12cd34', '1', v));
+  assert.equal(fim.ok, true);
+  assert.equal(fim.aviso, undefined);
+  assert.deepEqual(gravados, [[7, 2, 'Agendado']]);
+  assert.equal(auditoria.length, 1);
+  assert.deepEqual(plano(auditoria[0][3]), [{ field: 'Transporte 1 - Status', oldValue: 'Docs gerados', newValue: 'Agendado' }]);
+  assert.equal(s.lockAtivo(), false);
+
+  // MARKEN: o monitor do Gmail promove ao achar o e-mail; o "Pronto, enviei" não mexe na Agenda.
+  const m = servidor();
+  const linhaM = linha.slice(); linhaM[1] = 'Docs gerados'; linhaM[2] = 'MARKEN';
+  const marken = agendaFalsa(m, linhaM);
+  m.concluirEnvioTransporte('ab12cd34', '1', abrir(m).versao);
+  assert.deepEqual(marken.gravados, []);
+});
+
+test('PINEX: Agenda já Agendado ou courier trocada não é regravada; falha na Agenda vira aviso sem desfazer o envio', () => {
+  const s = servidor();
+  const linha = new Array(Math.max(s.AGENDA_CFG.col.status, 3)).fill('');
+  linha[1] = 'Agendado'; linha[2] = 'Pinex';
+  const { gravados } = agendaFalsa(s, linha);
+  s.concluirEnvioTransporte('ab12cd34', '1', pinexPronto(s));
+  assert.deepEqual(gravados, []);
+
+  const t = servidor();
+  const linhaT = linha.slice(); linhaT[1] = 'Docs gerados'; linhaT[2] = 'MARKEN';
+  const trocada = agendaFalsa(t, linhaT);
+  t.concluirEnvioTransporte('ab12cd34', '1', pinexPronto(t));
+  assert.deepEqual(trocada.gravados, []);
+
+  const f = servidor();
+  f.getAgendaSheet_ = () => { throw new Error('Agenda indisponível'); };
+  const fim = plano(f.concluirEnvioTransporte('ab12cd34', '1', pinexPronto(f)));
+  assert.equal(fim.ok, true);
+  assert.match(fim.aviso, /status da Agenda não mudou/);
+  assert.equal(f.transporteRegistroLer_('ab12cd34', '1').passo, 'concluido');
 });

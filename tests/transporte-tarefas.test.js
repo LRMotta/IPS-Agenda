@@ -628,3 +628,21 @@ test('lote: sem a API ou com falha (aba ausente), cada etapa lê a sua aba como 
     assert.deepEqual(args, [['operacoes', undefined], ['registros', undefined], ['caixas', undefined]]);
   }
 });
+
+// 04/12: logo depois do "Pronto, enviei", antes do monitor rodar, a visita marcada virava a Próxima tarefa com alerta.
+test('visita já marcada como enviada vai para depois das pendentes, mesmo com envio mais cedo', () => {
+  const s = servidor();
+  const operacao = (agendaId, slot) => ({ agendaId, slot, estado: 'ATIVA', pdfId: 'PDF', emailEnviadoEm: '', emailIdentificadoEm: '' });
+  const concluido = { passo: 'concluido', passoNumero: 0, versao: 5, atualizadoEm: '2026-10-02T11:28:05.383Z', atualizadoPor: 'ana@example.invalid', emPreparoPor: '', emPreparoDesde: '', fasePinex: '', gruPronta: false };
+  const r = construir(s, [
+    linha(s, 'cedo', '05/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X1' }]),
+    linha(s, 'meio', '06/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X3' }, { nome: 'OCASA', status: 'Docs gerados', awb: 'PK3' }]),
+    linha(s, 'tarde', '07/10/2026', [{ nome: 'MARKEN', status: 'Docs gerados', awb: '620X2' }])
+  ], {
+    operacoes: [operacao('cedo', '1'), operacao('meio', '1'), operacao('meio', '2'), operacao('tarde', '1')],
+    preparos: { 'cedo|1': concluido, 'meio|1': concluido },
+    nomes: { 'ana@example.invalid': 'Ana' }
+  });
+  // "meio" tem um transporte ainda por enviar: continua pendente, na ordem da data.
+  assert.deepEqual(r.tarefas.map((x) => [x.agendaId, x.aguardandoEnvio]), [['meio', false], ['tarde', false], ['cedo', true]]);
+});
