@@ -139,11 +139,12 @@ function transporteEnvioGerarPeticao_(registro, request) {
   if (request.record.peticao && request.record.peticao.fileId) return request.record.peticao;
   try {
     var form = transportePeticaoGerar_(registro);
-    if (!form.ok) return { erro: 'Petição de fiscalização não gerada: ' + form.erros.join(' ') };
+    // O mesmo formulario e o do passo ANVISA: vai na resposta da geracao (fora do checkpoint) e a tela nao o pede de novo.
+    if (!form.ok) return { erro: 'Petição de fiscalização não gerada: ' + form.erros.join(' '), form: form };
     var arquivo = transportePdfDestinationFolder_(registro.protocolo).createFile(transportePeticaoPdfBlob_(registro, form));
     var peticao = { fileId: String(arquivo.getId()), fileName: String(arquivo.getName ? arquivo.getName() : '') };
     transporteGenerationCheckpoint_({ peticao: peticao });
-    return peticao;
+    return Object.assign({ form: form }, peticao);
   } catch (erro) {
     return { erro: 'Petição de fiscalização não gerada: ' + String(erro && erro.message || erro) };
   }
@@ -356,7 +357,12 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
     resultado.versao = gravado.versao;
     resultado.passo = proximoPasso;
     if (rascunho.ok || rascunho.skipped) transporteGenerationCheckpoint_({ phase: 'COMPLETE', result: resultado, pdf: null, draft: null });
-    return transporteEnvioRespostaGerar_(Object.assign({ ok: true }, resultado));
+    var resposta = Object.assign({ ok: true }, resultado);
+    // Formulario ANVISA ja montado para a peticao (so nesta execucao; numa retomada a tela o busca como antes).
+    if (proximoPasso === 'anvisa' && peticao && peticao.form) {
+      resposta.anvisa = Object.assign({ ok: !!peticao.form.ok, versao: gravado.versao }, peticao.form);
+    }
+    return transporteEnvioRespostaGerar_(resposta);
   } finally {
     TRANSPORTE_GENERATION_REQUEST_ = null;
     TRANSPORTE_GENERATION_WARNINGS_ = null;

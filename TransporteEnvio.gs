@@ -429,10 +429,25 @@ var TRANSPORTE_ENVIO_PASSOS_VALIDOS_ = ['conferir', 'awb', 'pinex_numeros', 'ger
  * Salva campos preenchidos pela pessoa e o passo atual. versao = a que a tela recebeu; conflito
  * recusa. campos: somente os de TRANSPORTE_ENVIO_CAMPOS_LOCAIS_ e a AWB (enquanto a Agenda nao tem).
  */
-function salvarTransporteEnvio(agendaId, slot, versao, campos, passo) {
+// opcoes.conferirAwb: passo AWB. Antes de gravar, confere se a AWB ja e de outro envio; se for, devolve o aviso
+// (awbAviso) sem gravar, e a pessoa corrige ou confirma (nova chamada sem a conferencia). Uma chamada no caso comum,
+// no lugar de getTransporteAwbAviso + salvar. A geracao continua recusando AWB duplicada.
+function salvarTransporteEnvio(agendaId, slot, versao, campos, passo, opcoes) {
   var access = transporteAssertOperador_();
   var usuario = transporteEnvioUsuario_(access);
-  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario);
+  var lido = null;
+  if (opcoes && opcoes.conferirAwb && campos && String(campos.awb || '').trim()) {
+    lido = transporteRegistroLer_(agendaId, slot);
+    var aviso = null;
+    try {
+      if (lido.registro) aviso = transporteAwbAviso_(Object.assign({}, lido.registro, { awb: String(campos.awb).trim() }));
+    } catch (erroAviso) {
+      // O aviso e uma ajuda: sem ele, a AWB e gravada e a geracao faz a conferencia de sempre.
+      Logger.log('Aviso de AWB nao conferido.');
+    }
+    if (aviso && aviso.text) return { ok: true, salvo: false, awbAviso: String(aviso.text), versao: lido.versao };
+  }
+  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, null, lido ? { lido: lido } : null);
   return { ok: true, versao: salvo.versao, passo: salvo.passo, passos: salvo.passos, perdeuPreparo: salvo.perdeuPreparo };
 }
 

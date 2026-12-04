@@ -236,6 +236,9 @@ test('envio internacional: petição salva no Drive junto do PDF e anexada ao ra
   assert.deepEqual([r.draftCe, r.draftPeticao, r.peticaoFileId, r.peticaoFileName, r.peticaoWarning], ['sim', 'sim', 'PET-1', 'Peticao_Fiscalizacao_111122223333.pdf', '']);
   const gravado = plano(s.transporteRegistroLer_('ab12cd34', '1')).registro;
   assert.deepEqual([gravado.rascunhoPeticao, gravado.peticaoArquivoId, gravado.peticaoArquivoNome], ['sim', 'PET-1', 'Peticao_Fiscalizacao_111122223333.pdf']);
+  // O formulário do passo ANVISA vem pronto na resposta (o mesmo da petição), com a versão gravada; não vai ao checkpoint.
+  assert.deepEqual(r.anvisa, { ok: true, versao: r.versao, html: '<p>peticao</p>' });
+  assert.equal(r.passo, 'anvisa');
   // Retomada da mesma geração (token guardado com a petição) reaproveita o arquivo, sem criar outro.
   assert.deepEqual(plano(s.transporteEnvioGerarPeticao_(registro({ courier: 'OCASA' }), { record: { peticao: { fileId: 'PET-1', fileName: 'x.pdf' } } })), { fileId: 'PET-1', fileName: 'x.pdf' });
   assert.deepEqual(criados, ['PDF-1', 'PET-1']);
@@ -252,6 +255,8 @@ test('envio internacional com dado faltando para a petição: gera o resto, avis
   assert.equal(r.draftPeticao, 'nao');
   assert.match(r.peticaoWarning, /Petição de fiscalização não gerada: O estudo não tem N° do CE/);
   assert.equal(plano(s.transporteRegistroLer_('ab12cd34', '1')).registro.rascunhoPeticao, 'nao');
+  // O passo ANVISA mostra os bloqueios sem pedir o formulário de novo.
+  assert.deepEqual([r.anvisa.ok, r.anvisa.erros], [false, ['O estudo não tem N° do CE no cadastro.']]);
 });
 
 test('envio nacional não gera petição', () => {
@@ -261,6 +266,7 @@ test('envio nacional não gera petição', () => {
   assert.deepEqual(criados, ['PDF-1']);
   assert.deepEqual(anexos, [['Estudo X_CE.pdf']]);
   assert.deepEqual([r.draftPeticao, r.peticaoFileId], ['', '']);
+  assert.equal(r.anvisa, undefined);
 });
 
 test('concluir e sair guardam o passo e liberam o preparo para outra pessoa', () => {
@@ -733,4 +739,25 @@ test('PINEX: Agenda já Agendado ou courier trocada não é regravada; falha na 
   assert.equal(fim.ok, true);
   assert.match(fim.aviso, /status da Agenda não mudou/);
   assert.equal(f.transporteRegistroLer_('ab12cd34', '1').passo, 'concluido');
+});
+
+// 04/12: passo AWB numa chamada só. O salvamento confere a duplicidade e devolve o aviso sem gravar.
+test('salvar AWB com conferência: duplicada volta o aviso sem gravar; livre grava; confirmada grava sem conferir', () => {
+  const s = servidor();
+  const v = abrir(s, { awb: '' }).versao;
+  const consultas = [];
+  s.transporteAwbAviso_ = (r) => { consultas.push([r.awb, r.idAgenda]); return r.awb === '111111111111' ? { awb: r.awb, text: 'A AWB já foi utilizada em outro envio.' } : null; };
+  const duplicada = plano(s.salvarTransporteEnvio('ab12cd34', '1', v, { awb: '111111111111' }, 'gerar', { conferirAwb: true }));
+  assert.deepEqual(duplicada, { ok: true, salvo: false, awbAviso: 'A AWB já foi utilizada em outro envio.', versao: v });
+  assert.equal(s.transporteRegistroLer_('ab12cd34', '1').versao, v, 'nada gravado');
+  const livre = plano(s.salvarTransporteEnvio('ab12cd34', '1', v, { awb: '123456789012' }, 'gerar', { conferirAwb: true }));
+  assert.equal(livre.versao, v + 1);
+  assert.equal(s.transporteRegistroLer_('ab12cd34', '1').registro.awb, '123456789012');
+  const confirmada = plano(s.salvarTransporteEnvio('ab12cd34', '1', livre.versao, { awb: '111111111111' }, 'gerar'));
+  assert.equal(confirmada.versao, v + 2);
+  assert.deepEqual(consultas, [['111111111111', 'ab12cd34'], ['123456789012', 'ab12cd34']]);
+  // Falha na consulta não impede gravar: a geração confere de qualquer forma.
+  s.transporteAwbAviso_ = () => { throw new Error('Agenda indisponível'); };
+  const semAviso = plano(s.salvarTransporteEnvio('ab12cd34', '1', confirmada.versao, { awb: '222222222222' }, 'gerar', { conferirAwb: true }));
+  assert.equal(semAviso.versao, v + 3);
 });

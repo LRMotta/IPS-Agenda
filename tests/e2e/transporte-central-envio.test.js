@@ -44,6 +44,7 @@ async function abrir(browser, width) {
     document.getElementById('page-transporte-central').classList.add('active');
   });
   await page.addScriptTag({ content: script('SharedAccessRules.html') });
+  await page.addScriptTag({ content: script('SharedCourierRules.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralScripts.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralEnvio.html') });
   return { page, erros };
@@ -111,6 +112,7 @@ test('passo a passo MARKEN: conferir, gerar, enviar e concluir', async () => {
       assert.equal(await page.evaluate(() => window.__rpc.length), 0);
       await page.fill('#tcCampo_agendadoPor', 'Ana');
       await page.locator('#tcCampo_horaEnvio').focus(); // sair do campo salva sozinho, sem mudar de passo
+      await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio'));
       assert.deepEqual((await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args)).slice(0, 4), ['a1', '1', 3, { agendadoPor: 'Ana' }]);
       await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'conferir' });
       await page.getByRole('button', { name: /Sim, está tudo certo/ }).click();
@@ -191,21 +193,27 @@ test('passo AWB com dica da última AWB; números da PINEX com aviso de data', a
     assert.match(await page.locator('.tc-dica').innerText(), /999888777666/);
     await page.getByRole('button', { name: /Salvar AWB/ }).click();
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /Informe a AWB/);
-    // AWB já usada: avisa antes de gravar; corrigir consulta de novo e só então grava.
+    // Formato errado: avisa na tela, sem chamar o servidor.
+    await page.fill('#tcCampo_awb', '1234');
+    await page.getByRole('button', { name: /Salvar AWB/ }).click();
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /AWB MARKEN deve ter 12 caracteres/);
+    assert.equal(await page.evaluate(() => window.__rpc.length), 0);
+    // AWB já usada: o próprio salvamento confere e devolve o aviso sem gravar (uma chamada só).
     await page.fill('#tcCampo_awb', '111111111111');
     await page.getByRole('button', { name: /Salvar AWB/ }).click();
-    const consulta = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'getTransporteAwbAviso').args[0]);
-    assert.deepEqual([consulta.awb, consulta.courier], ['111111111111', 'MARKEN']);
-    await responder(page, 'getTransporteAwbAviso', { awb: '111111111111', text: 'A AWB já foi utilizada em outro envio: Transporte I · Pessoa B.' });
+    assert.match(await page.locator('[data-tc-act="awb-ok"]').innerText(), /Salvando…/);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['salvarTransporteEnvio']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc[0].args), ['a1', '1', 3, { awb: '111111111111' }, 'gerar', { conferirAwb: true }]);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, salvo: false, versao: 3, awbAviso: 'A AWB já foi utilizada em outro envio: Transporte I · Pessoa B.' });
     assert.match(await page.locator('.tc-wiz-main').innerText(), /já foi utilizada em outro envio[\s\S]*Confira o número/);
     assert.equal(await page.locator('#tcCampo_awb').inputValue(), '111111111111');
-    assert.equal(await page.evaluate(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio')), false);
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /AWB/);
+    // Corrigida: confere de novo e, sem aviso, grava e segue.
     await page.fill('#tcCampo_awb', '123456789012');
     await page.getByRole('button', { name: /Usar esta AWB/ }).click();
-    await responder(page, 'getTransporteAwbAviso', null);
-    assert.match(await page.locator('.tc-wiz-side').innerText(), /AWB/);
-    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args), ['a1', '1', 3, { awb: '123456789012' }, 'gerar']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args), ['a1', '1', 3, { awb: '123456789012' }, 'gerar', { conferirAwb: true }]);
     await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'] });
+    assert.match(await page.locator('.tc-wiz-side').innerText(), /AWB/);
     assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 2 de 3 · Gerar/);
     await page.close();
 
@@ -465,6 +473,7 @@ test('Agenda alterada avisa; sair durante a geração não grava; preparo expira
     // Gravação com o preparo expirado: a tela retoma o preparo; se outra pessoa assumiu, fecha.
     await page.fill('#tcCampo_agendadoPor', 'Ana');
     await page.locator('#tcCampo_agendadoPor').press('Tab');
+    await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio'));
     await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], perdeuPreparo: true });
     assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'renovarPreparoTransporteEnvio').args), ['a1', '1']);
     await responder(page, 'renovarPreparoTransporteEnvio', { ok: true, versao: 4 });
@@ -591,18 +600,19 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     assert.doesNotMatch(await p4.page.locator('#page-transporte-central').innerText(), /pobdigital/);
     await p4.page.fill('#tcCampo_awb', 'PK2AAA000001');
     await p4.page.getByRole('button', { name: /Salvar AWB/ }).click();
-    await responder(p4.page, 'getTransporteAwbAviso', { awb: 'PK2AAA000001', text: 'A AWB já foi utilizada em outro envio.' });
+    await responder(p4.page, 'salvarTransporteEnvio', { ok: true, salvo: false, versao: 3, awbAviso: 'A AWB já foi utilizada em outro envio.' });
+    // Mesma AWB de novo: a pessoa confirmou; grava sem conferir.
     await p4.page.getByRole('button', { name: /Usar esta AWB/ }).click();
-    assert.equal(await p4.page.evaluate(() => window.__rpc.some((p) => p.rpc === 'getTransporteAwbAviso')), false);
     assert.deepEqual(await p4.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: 'PK2AAA000001' }, 'gerar']);
     await p4.page.close();
-    // Falha da consulta não impede gravar: a geração confere a AWB de qualquer forma.
+    // Erro ao salvar: o botão volta e a AWB digitada fica.
     const p5 = await abrir(browser, 1280);
     await iniciar(p5.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', awb: '' }) }));
     await p5.page.fill('#tcCampo_awb', 'PK2AAA000002');
     await p5.page.getByRole('button', { name: /Salvar AWB/ }).click();
-    await p5.page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'getTransporteAwbAviso'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });
-    assert.deepEqual(await p5.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: 'PK2AAA000002' }, 'gerar']);
+    await p5.page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'salvarTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });
+    assert.equal(await p5.page.getByRole('button', { name: /Salvar AWB/ }).isEnabled(), true);
+    assert.equal(await p5.page.locator('#tcCampo_awb').inputValue(), 'PK2AAA000002');
     await p5.page.close();
     // Material fora da lista do editor aparece como está, não como o primeiro item.
     const p6 = await abrir(browser, 1280);
@@ -757,6 +767,46 @@ test('"Pronto, enviei" e "Salvar materiais" ocupados até a resposta; erro devol
     await responder(page, 'concluirEnvioTransporte', { ok: true, versao: 4, aviso: 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.' });
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /status da Agenda não mudou para Agendado/);
     assert.match(await page.locator('.tc-wiz-main').innerText(), /Tudo feito por agora|monitor de e-mails/);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('Conferir: campo editado e clique logo em seguida vão numa gravação só; valor igual ao gravado não salva', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }) }));
+    // Mesmo valor que já está gravado: nada vai ao servidor.
+    await page.fill('#tcCampo_horaEnvio', '13:00 - 15:00 ');
+    await page.locator('#tcCampo_agendadoPor').focus();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => window.__rpc.length), 0);
+    // Editar e clicar direto em "Sim, está tudo certo": uma chamada, com o campo e o passo seguinte.
+    await page.fill('#tcCampo_horaEnvio', '09:00 - 11:00');
+    await page.getByRole('button', { name: /Sim, está tudo certo/ }).click();
+    await page.waitForTimeout(700);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['salvarTransporteEnvio']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc[0].args), ['a1', '1', 3, { agendadoPor: 'Ana', horaEnvio: '09:00 - 11:00' }, 'gerar']);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'gerar' });
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 2 de 3 · Gerar/);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('Gerar → ANVISA: o formulário vem na resposta da geração e o passo abre sem pedir de novo', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ passo: 'gerar', passos: ['conferir', 'gerar', 'anvisa'], internacional: true }));
+    await page.getByRole('button', { name: /Gerar documentos/ }).click();
+    await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, passo: 'anvisa', fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { found: true, name: 'CE.pdf' },
+      anvisa: { ok: true, versao: 5, avisos: [], html: '<!doctype html><body><p id="formulario">PETIÇÃO DE FISCALIZAÇÃO</p></body>' } });
+    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /Formulário ANVISA/);
+    assert.match(await page.frameLocator('#tcAnvisaFrame').locator('#formulario').innerText(), /PETIÇÃO DE FISCALIZAÇÃO/);
+    assert.equal(await page.evaluate(() => window.__rpc.some((p) => p.rpc === 'getTransporteFormularioAnvisa')), false);
     assert.deepEqual(erros, []);
     await page.close();
   } finally { await browser.close(); }

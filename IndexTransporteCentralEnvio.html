@@ -120,7 +120,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null;
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; transpCentralTirarPendentes();
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -788,14 +788,38 @@
   }
 
   // Salva campos e passo; a versão da tela só avança com a resposta do servidor.
-  function transpCentralSalvar(campos, passo, aoSalvar, aoFalhar) {
+  // Campos editados à espera do salvamento automático (ver o "change" dos campos).
+  var TC_PENDENTE_MS = 500;
+
+  function transpCentralCancelarPendentes() {
+    clearTimeout(TC_ENVIO.pendenteTimer);
+    TC_ENVIO.pendenteTimer = null;
+  }
+
+  // Tira da fila e devolve os campos à espera (a ação que os leva na própria gravação).
+  function transpCentralTirarPendentes() {
+    transpCentralCancelarPendentes();
+    var campos = TC_ENVIO.pendentes || {};
+    TC_ENVIO.pendentes = {};
+    return campos;
+  }
+
+  function transpCentralSalvarPendentes() {
+    var campos = transpCentralTirarPendentes();
+    if (Object.keys(campos).length) transpCentralSalvar(campos, undefined);
+  }
+
+  // opcoes (opcional, vai ao servidor): { conferirAwb } - a resposta pode trazer awbAviso sem ter gravado nada.
+  function transpCentralSalvar(campos, passo, aoSalvar, aoFalhar, opcoes) {
     var seq = TC_ENVIO.seq;
-    if (TC_ENVIO.salvando) { setTimeout(function() { if (transpCentralEnvioAtual(seq)) transpCentralSalvar(campos, passo, aoSalvar, aoFalhar); }, 200); return; }
+    if (TC_ENVIO.salvando) { setTimeout(function() { if (transpCentralEnvioAtual(seq)) transpCentralSalvar(campos, passo, aoSalvar, aoFalhar, opcoes); }, 200); return; }
     TC_ENVIO.salvando = true;
-    google.script.run
+    var chamada = google.script.run
       .withSuccessHandler(function(resposta) {
         TC_ENVIO.salvando = false;
         if (!transpCentralEnvioAtual(seq)) return;
+        // AWB de outro envio: nada foi gravado; a versão e os campos da tela ficam como estão.
+        if (resposta && resposta.salvo === false) { if (aoSalvar) aoSalvar(resposta); return; }
         TC_ENVIO.dados.versao = resposta.versao;
         TC_ENVIO.dados.passos = resposta.passos || TC_ENVIO.dados.passos;
         Object.keys(campos || {}).forEach(function(k) { TC_ENVIO.dados.registro[k] = campos[k]; });
@@ -809,8 +833,9 @@
         if (aoFalhar) aoFalhar();
         if (!transpCentralEnvioAtual(seq)) return;
         snackErro(erro);
-      })
-      .salvarTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, campos || {}, passo);
+      });
+    if (opcoes) chamada.salvarTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, campos || {}, passo, opcoes);
+    else chamada.salvarTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, campos || {}, passo);
   }
 
   // Ao clicar num botão logo depois de editar um campo, o "change" do campo (salvamento automático) dispara antes
@@ -842,6 +867,8 @@
         if (!transpCentralEnvioAtual(seq)) return;
         // Sem resposta legível a geração pode ter terminado no servidor: relê o envio em vez de voltar ao "Gerar".
         if (!resposta || resposta.ok !== true) { transpCentralReabrirAposGerar('Confira o transporte: a resposta da geração não chegou à tela.'); return; }
+        // Envio internacional: o formulário ANVISA veio pronto na geração; o passo seguinte abre sem outra chamada.
+        if (resposta.anvisa) { TC_ENVIO.anvisa = resposta.anvisa; delete resposta.anvisa; }
         TC_ENVIO.resultado = resposta;
         if (resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         transpCentralRenderPasso();
@@ -875,6 +902,7 @@
     }
     // Durante a geração nada é gravado: o servidor termina sozinho e guarda o passo seguinte.
     if (!TC_ENVIO.dados || TC_ENVIO.passo === 'fim' || TC_ENVIO.gerando) { fechar(); return; }
+    transpCentralSalvarPendentes();
     transpCentralAposSalvar(seq, function() {
       google.script.run
         .withSuccessHandler(function() { if (transpCentralEnvioAtual(seq)) fechar(); })
@@ -935,6 +963,9 @@
       if (acao === 'sair' || acao === 'fechar') snack('Aguarde: a gravação ainda está em andamento.');
       return;
     }
+    // Campo editado à espera do salvamento: "Sim, está tudo certo" o leva junto; as demais ações o gravam já
+    // (e as que mandam a versão esperam essa gravação, logo abaixo).
+    if (acao !== 'conferido') transpCentralSalvarPendentes();
     if (TC_ENVIO.salvando && TC_ACOES_COM_VERSAO.indexOf(acao) >= 0) {
       transpCentralAposSalvar(TC_ENVIO.seq, function() { transpCentralAcao(acao, alvo); });
       return;
@@ -958,7 +989,8 @@
         campos.responsavelEntrega = transpCentralValorCampo('responsavelEntrega');
         if (!campos.responsavelEntrega) faltando.push('Quem entrega as amostras');
       }
-      if (faltando.length) { snackErro('Preencha: ' + faltando.join(', ') + '.'); return; }
+      if (faltando.length) { transpCentralSalvarPendentes(); snackErro('Preencha: ' + faltando.join(', ') + '.'); return; }
+      campos = Object.assign(transpCentralTirarPendentes(), campos);
       var proximo = transpCentralProximoPasso();
       var seqConferido = TC_ENVIO.seq;
       transpCentralOcupar('conferido', 'Salvando…');
@@ -966,23 +998,24 @@
     } else if (acao === 'awb-ok') {
       var awb = transpCentralValorCampo('awb');
       if (!awb) { snackErro('Informe a AWB.'); return; }
+      // Formato errado não vai ao servidor: as mesmas regras da geração, na tela.
+      var regras = typeof CodexCourierRules !== 'undefined' ? CodexCourierRules : null;
+      if (regras && !regras.isValidAwb(awb, registro.courier, true)) { snackErro(regras.validationMessage(registro.courier) || 'AWB inválida.'); return; }
       var depois = transpCentralProximoPasso();
-      var gravarAwb = function() { TC_ENVIO.awbAviso = null; transpCentralSalvar({ awb: awb }, depois, function() { transpCentralIrParaPasso(depois); }); };
-      // Segundo clique com a mesma AWB já avisada: a pessoa confirmou. A geração continua recusando AWB duplicada.
-      if (TC_ENVIO.awbAviso && TC_ENVIO.awbAviso.digitada === awb) { gravarAwb(); return; }
-      if (TC_ENVIO.awbConsultando) return;
-      TC_ENVIO.awbConsultando = true;
       var seqAwb = TC_ENVIO.seq;
-      google.script.run
-        .withSuccessHandler(function(resposta) {
-          TC_ENVIO.awbConsultando = false;
-          if (!transpCentralEnvioAtual(seqAwb) || TC_ENVIO.passo !== 'awb') return;
-          if (resposta && resposta.text) { TC_ENVIO.awbAviso = { text: String(resposta.text), digitada: awb }; transpCentralRenderPasso(); return; }
-          gravarAwb();
-        })
-        // O aviso é uma ajuda: sem ele, a AWB é gravada e a geração faz a conferência de sempre.
-        .withFailureHandler(function() { TC_ENVIO.awbConsultando = false; if (transpCentralEnvioAtual(seqAwb) && TC_ENVIO.passo === 'awb') gravarAwb(); })
-        .getTransporteAwbAviso(Object.assign({}, registro, { awb: awb }));
+      // Segundo clique com a mesma AWB já avisada: a pessoa confirmou e grava sem conferir de novo. A geração continua
+      // recusando AWB duplicada. Nos demais, o próprio salvamento confere e devolve o aviso sem gravar.
+      var confirmada = !!(TC_ENVIO.awbAviso && TC_ENVIO.awbAviso.digitada === awb);
+      transpCentralOcupar('awb-ok', 'Salvando…');
+      transpCentralSalvar({ awb: awb }, depois, function(resposta) {
+        TC_ENVIO.ocupado = null;
+        if (resposta && resposta.awbAviso) {
+          if (TC_ENVIO.passo === 'awb') { TC_ENVIO.awbAviso = { text: resposta.awbAviso, digitada: awb }; transpCentralRenderPasso(); }
+          return;
+        }
+        TC_ENVIO.awbAviso = null;
+        transpCentralIrParaPasso(depois);
+      }, function() { transpCentralLiberar(seqAwb); }, confirmada ? null : { conferirAwb: true });
     } else if (acao === 'pinex-ok') {
       if (TC_ENVIO.pinexSalvando) return;
       var coletaEl = document.getElementById('tcPinexColeta');
@@ -1080,8 +1113,16 @@
     if (!campo || !TC_ENVIO.dados || TC_ENVIO.passo === 'awb') return;
     var nome = campo.getAttribute('data-tc-campo');
     var valor = String(campo.value || '').trim();
-    var atual = {}; atual[nome] = valor;
-    transpCentralSalvar(atual, undefined);
+    var pendente = TC_ENVIO.pendentes || (TC_ENVIO.pendentes = {});
+    var gravado = String((TC_ENVIO.dados.registro || {})[nome] == null ? '' : TC_ENVIO.dados.registro[nome]).trim();
+    // Valor igual ao gravado não vai ao servidor (desfeito antes de salvar: sai da fila).
+    if (valor === gravado) { delete pendente[nome]; if (!Object.keys(pendente).length) transpCentralCancelarPendentes(); return; }
+    pendente[nome] = valor;
+    // Espera um instante: o clique que tirou o foco do campo (ex.: "Sim, está tudo certo") leva o campo na própria
+    // gravação, numa chamada só, em vez de um salvamento automático seguido de outro.
+    clearTimeout(TC_ENVIO.pendenteTimer);
+    var seq = TC_ENVIO.seq;
+    TC_ENVIO.pendenteTimer = setTimeout(function() { if (TC_ENVIO.seq === seq) transpCentralSalvarPendentes(); }, TC_PENDENTE_MS);
   });
 
   document.addEventListener('click', function(evento) {
