@@ -200,3 +200,19 @@ test('correção de validade continua legível após vencimento e ledger adulter
   assert.throws(() => f.ledger(),/inconsistentes/);
   assert.equal(sheet.writes,writes);
 });
+
+test('conservação do produto pode ser corrigida mesmo com estoque lançado', () => {
+  const f=fixture();
+  f.initial();
+  const data={name:'Produto',presentation:'Frasco',category:'medicine',unit:'frasco',control:'quantity',storage:{min:2,max:8,instructions:''}};
+  f.server.alterarRegistroFarmacia(f.action('PRODUCT_EDIT',f.product.id,f.product.id,data));
+  assert.equal(JSON.stringify(f.ledger().products[0].data.storage),JSON.stringify({min:2,max:8,instructions:''}));
+  assert.equal(f.ledger().positions[0].physical,10);
+});
+
+test('edição do produto no cliente envia a conservação editada', () => {
+  const source=require('fs').readFileSync(require('path').join(__dirname,'..','IndexFarmaciaActions.html'),'utf8');
+  assert.match(source,/name="storageMin"/);
+  assert.match(source,/name="storageMax"/);
+  assert.match(source,/data\.data\.storage = \{min:temperature\(form\.elements\.storageMin\)/);
+});
