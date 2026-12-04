@@ -72,12 +72,12 @@
         snackErro('Transporte da pendência não encontrado.');
         return;
       }
-      var context = { agendaId: it.agendaId, slot: slot, paciente: it.participante, protocolo: it.projeto, visita: it.visita };
-      var transportWindow = prepararJanelaTransporte(context);
-      // HtmlService roda em iframe: o retorno por foco não pode depender de window.opener.
+      // Passo a passo do módulo novo, como o "Gerar docs" da Agenda. O módulo antigo não conhece os documentos já
+      // gerados no passo a passo e criava outro PDF e outro rascunho para o mesmo transporte.
+      // Ao voltar às Pendências, a lista é consultada de novo: o transporte pode ter mudado de status.
       _pendenciasLoadedAt = null;
       STATE.pendencias.loadedAt = 0;
-      abrirTransporteModulo(transportWindow, context);
+      transpCentralAbrirEnvioPelaAgenda(it.agendaId, slot);
     };
   }
 

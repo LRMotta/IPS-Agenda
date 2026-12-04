@@ -1364,91 +1364,27 @@ function irPara(pagina, options) {
   updateFloatingAddButton();
 }
 
-function transporteLoadingHtml(args) {
-  args = args || {};
-  var chips = [
-    args.paciente ? '<span><strong>Paciente</strong>' + esc(args.paciente) + '</span>' : '',
-    args.protocolo ? '<span><strong>Protocolo</strong>' + esc(args.protocolo) + '</span>' : '',
-    args.visita ? '<span><strong>Visita</strong>' + esc(args.visita) + '</span>' : ''
-  ].filter(Boolean).join('');
-  var context = chips ? '<div class="ctx">' + chips + '</div>' : '';
-  return '<!doctype html><html><head><meta charset="utf-8"><title>Preparando transporte</title>' +
-    '<style>body{font-family:Arial,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f8fb;color:#1f2937}' +
-    '.box{background:#fff;border:1px solid #d8e2f0;border-radius:8px;padding:26px 30px;box-shadow:0 8px 24px rgba(15,23,42,.08);max-width:420px;text-align:center}' +
-    '.spin{width:28px;height:28px;border:3px solid #d8e2f0;border-top-color:#1266f1;border-radius:50%;animation:s 1s linear infinite;margin:0 auto 14px}@keyframes s{to{transform:rotate(360deg)}}' +
-    'h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#64748b;margin:0;line-height:1.45}.ctx{display:grid;gap:6px;margin:14px 0 0;text-align:left}.ctx span{display:block;border:1px solid #d8e2f0;border-radius:8px;background:#f8fbff;padding:8px 10px;font-size:13px}.ctx strong{display:block;color:#1266f1;font-size:10px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}</style></head><body>' +
-    '<div class="box"><div class="spin"></div><h1>Preparando documentação</h1><p>Os dados da Agenda estão sendo enviados para o módulo de Transporte.</p>' + context + '</div>' +
-    '</body></html>';
-}
-
-function transporteErrorHtml(message) {
-  return '<!doctype html><html><head><meta charset="utf-8"><title>Falha no transporte</title>' +
-    '<style>body{font-family:Arial,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#fff8f8;color:#1f2937}' +
-    '.box{background:#fff;border:1px solid #f3b9b3;border-radius:8px;padding:26px 30px;max-width:520px;text-align:center}' +
-    'h1{font-size:18px;margin:0 0 8px;color:#b3261e}p{font-size:13px;color:#5f6b7c;margin:0;line-height:1.45;white-space:pre-wrap}</style></head><body>' +
-    '<div class="box"><h1>Não foi possível preparar o transporte</h1><p>' + esc(message || 'Erro desconhecido.') + '</p></div>' +
-    '</body></html>';
-}
-
-function prepararJanelaTransporte(args) {
-  var w = null;
-  try {
-    w = window.open('', '_blank');
-    if (w) {
-      w.document.open();
-      w.document.write(transporteLoadingHtml(args));
-      w.document.close();
-    }
-  } catch (e) {
-    w = null;
-  }
-  return w;
-}
-
-function atualizarJanelaTransporteErro(w, message) {
-  if (!w || w.closed) return;
-  try {
-    w.document.open();
-    w.document.write(transporteErrorHtml(message));
-    w.document.close();
-  } catch (e) {}
-}
-
-function transporteModuloQuery(args) {
-  args = args || {};
-  var query = '?page=transporte';
-  if (args.agendaId) query += '&agendaId=' + encodeURIComponent(args.agendaId);
-  if (args.slot) query += '&slot=' + encodeURIComponent(args.slot);
-  return query;
-}
-
-function abrirTransporteModulo(targetWindow, args) {
+// Módulo antigo de Transporte: só o item "Transp. Amostras antigo" do menu lateral o abre, sem agendamento.
+// Os demais atalhos (Agenda, Pendências) abrem o passo a passo do módulo novo (transpCentralAbrirEnvioPelaAgenda).
+function abrirTransporteModulo() {
   if (!appConfirmNavigationIfDirty(null, function() {
     appClearUnsavedChanges();
-    abrirTransporteModulo(targetWindow, args);
-  }, function() {
-    atualizarJanelaTransporteErro(targetWindow, 'Abertura do modulo de Transporte cancelada.');
+    abrirTransporteModulo();
   })) {
     return;
   }
-  var query = transporteModuloQuery(args);
+  var query = '?page=transporte';
   var bootstrapUrl = window.APP_BOOTSTRAP_DATA && window.APP_BOOTSTRAP_DATA.webAppUrl;
   if (bootstrapUrl) {
-    var url = String(bootstrapUrl) + query;
-    if (targetWindow && !targetWindow.closed) targetWindow.location.href = url;
-    else window.open(url, '_blank');
+    window.open(String(bootstrapUrl) + query, '_blank');
     return;
   }
   google.script.run
     .withSuccessHandler(function(url) {
-      var targetUrl = String(url || '') + query;
-      if (targetWindow && !targetWindow.closed) targetWindow.location.href = targetUrl;
-      else window.open(targetUrl, '_blank');
+      window.open(String(url || '') + query, '_blank');
     })
     .withFailureHandler(function(e) {
-      var msg = e && e.message ? e.message : String(e);
-      atualizarJanelaTransporteErro(targetWindow, msg);
-      snackErro(msg);
+      snackErro(e && e.message ? e.message : String(e));
     })
     .getWebAppUrl();
 }

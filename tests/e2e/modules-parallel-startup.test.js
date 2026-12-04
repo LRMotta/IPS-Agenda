@@ -68,7 +68,7 @@ test('Dashboard e cadastro abrem com consulta paralela, sem duplicação ou erro
           for (const [start, end] of [
             ['function cadastroBootstrapCacheValid(', 'function appMarkUnsavedChanges('],
             ['function startCodexAppOnce(', 'function navegarParaRotaWebApp('],
-            ['function irPara(', 'function transporteLoadingHtml('],
+            ['function irPara(', 'function abrirTransporteModulo('],
             ['function carregarMedicos(', 'function renderMedicos('],
           ]) await page.addScriptTag({ content: core.slice(core.indexOf(start), core.indexOf(end)) });
           await page.addScriptTag({ content: readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, '') });

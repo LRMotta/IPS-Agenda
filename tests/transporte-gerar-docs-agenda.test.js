@@ -79,6 +79,30 @@ test('sem agendamento ou transporte: avisa e não navega', () => {
   assert.deepEqual(eventos, ['erro:Transporte não encontrado.']);
 });
 
+test('módulo antigo só abre pelo menu lateral, sem agendamento; os demais atalhos vão ao passo a passo', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const raiz = path.join(__dirname, '..');
+  const chamadas = [];
+  fs.readdirSync(raiz).filter((nome) => /\.(html|gs)$/.test(nome)).forEach((nome) => {
+    const texto = fs.readFileSync(path.join(raiz, nome), 'utf8');
+    (texto.match(/abrirTransporteModulo\([^)]*\)/g) || []).forEach((trecho) => chamadas.push(nome + ': ' + trecho));
+    // Nenhum link interno monta a URL do módulo antigo com agendamento.
+    assert.doesNotMatch(texto, /page=transporte['"]?\s*\+\s*['"]&|page=transporte&agendaId/, nome);
+  });
+  assert.deepEqual(chamadas.sort(), [
+    'IndexContent.html: abrirTransporteModulo()',
+    'IndexCoreScripts.html: abrirTransporteModulo()',
+    'IndexCoreScripts.html: abrirTransporteModulo()'
+  ]);
+  const core = readProjectFile('IndexCoreScripts.html');
+  const inicio = core.indexOf('function abrirTransporteModulo(');
+  const corpo = core.slice(inicio, core.indexOf('\nfunction ', inicio + 3));
+  assert.doesNotMatch(corpo, /agendaId|slot/);
+  const pendencias = readProjectFile('IndexPendenciasScripts.html');
+  assert.match(pendencias, /function pendenciaTransporteAction[\s\S]*?transpCentralAbrirEnvioPelaAgenda\(it\.agendaId, slot\)/);
+});
+
 test('botões da Agenda não abrem mais o módulo antigo', () => {
   const agenda = readProjectFile('IndexAgendaScripts.html');
   for (const nome of ['gerarTransporteAgenda', 'gerarTransporteAgendaCard']) {
