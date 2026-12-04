@@ -532,3 +532,16 @@ test('"GRU e extrato prontos": lê só a linha do envio e a célula do status, e
   assert.ok(larguraAgenda.every((w) => w === 1), 'só células da Agenda, nunca a linha inteira');
   assert.deepEqual(etapas, ['acesso', 'document_lock', 'registro_leitura', 'status_conferido', 'registro_gravado', 'status_agenda_auditoria', 'aviso_email']);
 });
+
+// 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.
+test('concluir o ANVISA registra as etapas no log, na ordem', () => {
+  const s = servidor();
+  const v = preparar(s);
+  const etapas = [];
+  s.codexLogPerformance_ = (operacao, etapa) => { if (operacao === 'concluirAnvisaTransporteEnvio') etapas.push(etapa); };
+  s.transportePeticionamentoSexo_ = () => 'Feminino';
+  s.transportePeticionamentoLink_ = () => 'https://app.example.invalid/';
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
+  assert.deepEqual(etapas, ['acesso', 'registro_leitura', 'dono_conferido', 'formulario', 'autorizados', 'status_conferido', 'invoice_drive',
+    'linha_agenda', 'pdf', 'sexo_participante', 'email_html', 'reserva_lock', 'email_envio', 'registro_gravado', 'status_agenda_auditoria', 'preparo_liberado']);
+});

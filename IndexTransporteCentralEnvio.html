@@ -93,7 +93,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.invoiceEnvio = {};
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.awbConsultando = false; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {};
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -295,11 +295,13 @@
     var rascunho = r.draftSkipped ? '<li>Rascunho de e-mail: não é criado para esta courier. ' + esc(r.draftMessage || '') + '</li>'
       : (r.draftOk ? '<li>Rascunho de e-mail criado no Gmail.</li>' : '<li class="tc-aviso">Rascunho de e-mail não criado: ' + esc(r.draftError || 'erro desconhecido') + '</li>');
     var ce = r.ce && r.ce.found ? '<li>Comunicado Especial localizado: ' + esc(r.ce.name || '') + '.</li>' : '<li class="tc-aviso">Comunicado Especial não localizado para este estudo.</li>';
+    // PINEX (Agendamento): o Formulário não é impresso.
+    var botoesImprimir = String(registro.courier || '').trim().toUpperCase() === 'PINEX (AGENDAMENTO)' ? '' : transpCentralHtmlImprimir(registro, r);
     // Envio internacional: a petição de fiscalização fica no Drive, junto do PDF, e vai no rascunho da courier.
     if (r.peticaoFileId) ce += '<li>Petição de fiscalização: ' + transpCentralLinkDrive(r.peticaoFileId, r.peticaoFileName || 'abrir') + (r.draftPeticao === 'sim' ? ' (anexada ao rascunho)' : '') + '.</li>';
     if (r.peticaoWarning) ce += '<li class="tc-aviso">' + esc(r.peticaoWarning) + '</li>';
     return '<section class="tc-bloco"><h3>Documentos gerados</h3><ul class="tc-materiais">' +
-      '<li>PDF: <a href="' + esc(r.fileUrl || '#') + '" target="_blank" rel="noopener">' + esc(r.fileName || 'abrir') + '</a></li>' + rascunho + ce + '</ul>' +
+      '<li>PDF: <a href="' + esc(r.fileUrl || '#') + '" target="_blank" rel="noopener">' + esc(r.fileName || 'abrir') + '</a></li>' + rascunho + ce + '</ul>' + botoesImprimir +
       (r.agendaWarning ? '<p class="tc-aviso" role="note">' + esc(r.agendaWarning) + '</p>' : '') + (r.monitorWarning ? '<p class="tc-aviso" role="note">' + esc(r.monitorWarning) + '</p>' : '') + '</section>' +
       '<div class="tc-actions">' + (r.draftOk || r.draftSkipped ? '' : '<button type="button" class="btn-new" data-tc-act="gerar">Tentar de novo</button>') +
       '<button type="button" class="btn-new" data-tc-act="gerado-ok">Continuar</button></div>';
@@ -323,7 +325,8 @@
     if (!transpCentralAnvisaPreparoPendente(registro)) return true;
     var marcados = TC_ENVIO.checksAnvisa || {};
     var envio = TC_ENVIO.invoiceEnvio || {};
-    return !!(marcados[0] && marcados[1] && String(registro.invoiceAssinadaId || '').trim() && !envio.enviando);
+    var todas = transpCentralItensPreparo(registro, TC_ENVIO.resultado, false).every(function(_item, i) { return marcados[i]; });
+    return !!(todas && String(registro.invoiceAssinadaId || '').trim() && !envio.enviando);
   }
 
   function transpCentralHtmlAnvisaPreparo(registro) {
@@ -334,16 +337,10 @@
     var estado = envio.enviando ? '<div class="tc-dim" role="status">Enviando o arquivo…</div>'
       : (anexadaId ? '<div>Anexada: ' + transpCentralLinkDrive(anexadaId, registro.invoiceAssinadaNome || documento) + '</div>' : '') +
         (envio.erro ? '<p class="tc-aviso" role="alert">' + esc(envio.erro) + '</p>' : '');
-    var itens = [
-      { texto: 'Imprima os documentos e assine à mão todas as vias, onde for pedido.', extra: transpCentralHtmlPdf(registro, TC_ENVIO.resultado) },
-      { texto: 'Digitalize uma via assinada de cada documento.' }
-    ];
+    var itens = transpCentralItensPreparo(registro, TC_ENVIO.resultado, false);
     return '<section class="tc-bloco"><h3>Antes de avisar quem peticiona</h3>' +
       '<p>A plataforma da ANVISA pede a ' + esc(documento) + ' assinada. Ela segue anexada ao e-mail de peticionamento.</p>' +
-      '<ol class="tc-checklist">' + itens.map(function(item, i) {
-        return '<li class="tc-check' + (marcados[i] ? ' feito' : '') + '"><input type="checkbox" id="tcCheckAnvisa' + i + '" data-tc-check-anvisa="' + i + '"' + (marcados[i] ? ' checked' : '') + '>' +
-          '<div><label for="tcCheckAnvisa' + i + '">' + esc(item.texto) + '</label>' + (item.extra ? '<div class="tc-check-extra">' + item.extra + '</div>' : '') + '</div></li>';
-      }).join('') +
+      '<ol class="tc-checklist">' + transpCentralHtmlItensCheck(itens, marcados, 'tcCheckAnvisa', 'data-tc-check-anvisa') +
       '<li class="tc-check' + (anexadaId && !envio.enviando ? ' feito' : '') + '"><span class="material-symbols-outlined" aria-hidden="true">' + (anexadaId && !envio.enviando ? 'check_circle' : 'upload_file') + '</span>' +
         '<div><label for="tcInvoiceArquivo">Anexe aqui a ' + esc(documento) + ' assinada e digitalizada (PDF, JPG ou PNG, até 10 MB).</label>' +
         '<div class="tc-check-extra"><div class="file-picker' + (anexadaId || envio.nome ? ' has-file' : '') + '">' +
@@ -402,8 +399,7 @@
     if (!alvo.hasAttribute('data-tc-check-anvisa')) return;
     var marcados = TC_ENVIO.checksAnvisa || (TC_ENVIO.checksAnvisa = {});
     marcados[alvo.getAttribute('data-tc-check-anvisa')] = !!alvo.checked;
-    var item = alvo.closest('.tc-check');
-    if (item) item.classList.toggle('feito', !!alvo.checked);
+    transpCentralAplicarOrdem(alvo.closest('.tc-checklist'), 'data-tc-check-anvisa', marcados);
     var botao = document.getElementById('tcBtnAnvisa');
     var dica = document.getElementById('tcAnvisaDica');
     var pronto = transpCentralAnvisaPronto((TC_ENVIO.dados && TC_ENVIO.dados.registro) || {});
@@ -451,17 +447,130 @@
 
   // PDF para imprimir: do resultado da geração ou, em outra sessão, do registro do envio. Envio gerado antes de o
   // registro guardar o PDF: indica a pasta do Drive de quem gerou.
-  function transpCentralHtmlPdf(registro, resultado) {
+  function transpCentralPdfUrl(registro, resultado) {
     var url = String((resultado && resultado.fileUrl) || '').trim();
-    var nome = String((resultado && resultado.fileName) || (registro && registro.pdfArquivoNome) || '').trim();
     var id = String((registro && registro.pdfArquivoId) || '').trim();
     if (!url && id) url = 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view';
+    return url;
+  }
+
+  function transpCentralHtmlPdf(registro, resultado) {
+    var url = transpCentralPdfUrl(registro, resultado);
+    var nome = String((resultado && resultado.fileName) || (registro && registro.pdfArquivoNome) || '').trim();
     if (!url) {
       return '<span class="tc-dim">O PDF está no Google Drive de quem gerou: Meu Drive › Documentação para Transporte de Amostras › ' +
         esc((registro && registro.protocolo) || 'protocolo do estudo') + '.</span>';
     }
-    return '<a href="' + esc(url) + '" target="_blank" rel="noopener">Abrir o PDF para imprimir</a>' +
-      (nome ? ' <span class="tc-dim">' + esc(nome) + '</span>' : '');
+    return transpCentralBotaoImprimir(url, 'Imprimir documentos', nome, 'docs');
+  }
+
+  // Imprimir, assinar e digitalizar (sem digitalizar na DHL). A CE é impressa, mas não é assinada nem digitalizada.
+  // requer: botões de imprimir que a pessoa precisa clicar antes de marcar o item (só os que têm arquivo).
+  function transpCentralItensPreparo(registro, resultado, semDigitalizar) {
+    var comCe = transpCentralImprimeCe(registro);
+    var requer = [];
+    if (transpCentralPdfUrl(registro, resultado)) requer.push('docs');
+    if (comCe && transpCentralCeArquivo(registro, resultado).url) requer.push('ce');
+    var itens = [
+      { texto: comCe ? 'Imprima os documentos e a CE do estudo.' : 'Imprima os documentos.', extra: transpCentralHtmlImprimir(registro, resultado), requer: requer },
+      { texto: comCe ? 'Assine à mão todas as vias dos documentos, onde for pedido. A CE não é assinada.' : 'Assine à mão todas as vias, onde for pedido.' }
+    ];
+    if (!semDigitalizar) itens.push({ texto: comCe ? 'Digitalize uma via assinada de cada documento. A CE não precisa ser digitalizada.' : 'Digitalize uma via assinada de cada documento.' });
+    return itens;
+  }
+
+  // Item liberado: os anteriores marcados e os botões de imprimir dele já clicados nesta tela.
+  function transpCentralItemLiberado(itens, marcados, i) {
+    for (var j = 0; j < i; j++) if (!marcados[j]) return false;
+    var impressos = TC_ENVIO.impressos || {};
+    return (itens[i].requer || []).every(function(chave) { return impressos[chave]; });
+  }
+
+  function transpCentralHtmlItensCheck(itens, marcados, prefixo, atributo) {
+    // Um item marcado que deixou de estar liberado (estado antigo) volta a desmarcado.
+    itens.forEach(function(_item, i) { if (marcados[i] && !transpCentralItemLiberado(itens, marcados, i)) marcados[i] = false; });
+    return itens.map(function(item, i) {
+      var liberado = transpCentralItemLiberado(itens, marcados, i);
+      var dica = item.requer && item.requer.length ? '<div class="tc-dim tc-check-dica" data-tc-dica-imprimir' + (liberado || marcados[i] ? ' hidden' : '') + '>' +
+        (item.requer.length > 1 ? 'Clique nos dois botões de imprimir para liberar este item.' : 'Clique no botão de imprimir para liberar este item.') + '</div>' : '';
+      return '<li class="tc-check' + (marcados[i] ? ' feito' : '') + (liberado ? '' : ' bloqueado') + '"><input type="checkbox" id="' + prefixo + i + '" ' + atributo + '="' + i + '"' +
+        ' data-tc-requer="' + esc((item.requer || []).join(' ')) + '"' + (marcados[i] ? ' checked' : '') + (liberado ? '' : ' disabled') + '>' +
+        '<div><label for="' + prefixo + i + '">' + (item.forte ? '<strong>' + esc(item.texto) + '</strong>' : esc(item.texto)) + '</label>' +
+        (item.extra ? '<div class="tc-check-extra">' + item.extra + '</div>' : '') + dica + '</div></li>';
+    }).join('');
+  }
+
+  // Depois de marcar, desmarcar ou clicar num botão de imprimir: libera o próximo item e desmarca os que ficaram sem a ordem.
+  function transpCentralAplicarOrdem(lista, atributo, marcados) {
+    if (!lista) return;
+    var impressos = TC_ENVIO.impressos || {};
+    var anteriores = true;
+    Array.prototype.forEach.call(lista.querySelectorAll('[' + atributo + ']'), function(caixa) {
+      var i = caixa.getAttribute(atributo);
+      var requer = String(caixa.getAttribute('data-tc-requer') || '').split(' ').filter(Boolean);
+      var liberado = anteriores && requer.every(function(chave) { return impressos[chave]; });
+      if (!liberado && caixa.checked) caixa.checked = false;
+      marcados[i] = !!caixa.checked;
+      caixa.disabled = !liberado;
+      var item = caixa.closest('.tc-check');
+      if (item) { item.classList.toggle('feito', !!caixa.checked); item.classList.toggle('bloqueado', !liberado); }
+      var dica = item && item.querySelector('[data-tc-dica-imprimir]');
+      if (dica) dica.hidden = liberado;
+      anteriores = anteriores && !!caixa.checked;
+    });
+  }
+
+  // Clicar num botão de imprimir fica registrado nesta tela e libera o item de imprimir.
+  document.addEventListener('click', function(evento) {
+    var botao = evento.target && evento.target.closest ? evento.target.closest('#tcWizard [data-tc-imprimir]') : null;
+    if (!botao) return;
+    (TC_ENVIO.impressos || (TC_ENVIO.impressos = {}))[botao.getAttribute('data-tc-imprimir')] = true;
+    var lista = botao.closest('.tc-checklist');
+    if (!lista) return;
+    var anvisa = !!lista.querySelector('[data-tc-check-anvisa]');
+    var marcados = anvisa ? (TC_ENVIO.checksAnvisa || (TC_ENVIO.checksAnvisa = {})) : (TC_ENVIO.checks || (TC_ENVIO.checks = {}));
+    transpCentralAplicarOrdem(lista, anvisa ? 'data-tc-check-anvisa' : 'data-tc-check', marcados);
+  });
+
+  function transpCentralBotaoImprimir(url, rotulo, nome, chave) {
+    return '<a class="tc-acao primario tc-imprimir-btn" href="' + esc(url) + '" target="_blank" rel="noopener" data-tc-imprimir="' + esc(chave) + '"' + (nome ? ' title="' + esc(nome) + '"' : '') + '>' +
+      '<span class="material-symbols-outlined" aria-hidden="true">print</span>' + esc(rotulo) + '</a>';
+  }
+
+  // MARKEN e OCASA: a CE do estudo vai anexada ao e-mail e também impressa ao laboratório, junto dos documentos.
+  function transpCentralImprimeCe(registro) {
+    var courier = String((registro && registro.courier) || '').trim().toUpperCase();
+    return courier === 'MARKEN' || courier === 'OCASA';
+  }
+
+  // CE para imprimir: da geração ou, ao reabrir o envio, do registro. found false: a geração não achou a CE do estudo.
+  function transpCentralCeArquivo(registro, resultado) {
+    var ce = (resultado && resultado.ce) || null;
+    var id = String((registro && registro.ceArquivoId) || '').trim();
+    var url = String((ce && ce.found && ce.url) || '').trim();
+    if (!url && id) url = 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view';
+    var nome = String((ce && ce.found && ce.name) || (registro && registro.ceArquivoNome) || '').trim();
+    var naoAchada = (ce && ce.checked && !ce.found) || String((registro && registro.rascunhoCe) || '') === 'nao';
+    return { url: url, nome: nome, naoAchada: !url && naoAchada };
+  }
+
+  // Botões lado a lado: documentos gerados e, na MARKEN e na OCASA, a CE do estudo. Os nomes dos arquivos ficam abaixo.
+  function transpCentralHtmlImprimir(registro, resultado) {
+    var pdf = transpCentralHtmlPdf(registro, resultado);
+    if (!transpCentralImprimeCe(registro)) return '<div class="tc-imprimir">' + pdf + '</div>' + transpCentralNomesImprimir(registro, resultado, null);
+    var ce = transpCentralCeArquivo(registro, resultado);
+    var botaoCe = ce.url ? transpCentralBotaoImprimir(ce.url, 'Imprimir CE', ce.nome, 'ce') : '';
+    var aviso = ce.url ? '' : (ce.naoAchada ? '<div class="tc-aviso" role="note">A CE do estudo não foi localizada no Drive. Imprima-a a partir da pasta do estudo.</div>'
+      : '<div class="tc-dim">Imprima também a CE do estudo, a mesma que vai anexada ao e-mail.</div>');
+    return '<div class="tc-imprimir">' + pdf + botaoCe + '</div>' + transpCentralNomesImprimir(registro, resultado, ce) + aviso;
+  }
+
+  function transpCentralNomesImprimir(registro, resultado, ce) {
+    var pdfNome = String((resultado && resultado.fileName) || (registro && registro.pdfArquivoNome) || '').trim();
+    var nomes = [];
+    if (pdfNome) nomes.push(pdfNome);
+    if (ce && ce.url && ce.nome) nomes.push(ce.nome);
+    return nomes.length ? '<div class="tc-dim tc-imprimir-nomes">' + nomes.map(esc).join(' · ') + '</div>' : '';
   }
 
   function transpCentralHtmlEnviar(registro) {
@@ -493,10 +602,7 @@
     var itens = [];
     // Envio internacional com a invoice assinada anexada no passo ANVISA: imprimir, assinar e digitalizar já foram feitos lá.
     var jaAssinado = !!String((registro && registro.invoiceAssinadaId) || '').trim();
-    if (!soFormulario && !jaAssinado) {
-      itens.push({ texto: 'Imprima os documentos e assine à mão todas as vias, onde for pedido.', extra: transpCentralHtmlPdf(registro, r) });
-      if (!dhl) itens.push({ texto: 'Digitalize uma via assinada de cada documento.' });
-    }
+    if (!soFormulario && !jaAssinado) itens = itens.concat(transpCentralItensPreparo(registro, r, dhl));
     // PINEX com os números: o servidor não cria rascunho; os documentos seguem na conversa do agendamento.
     if (courier === 'PINEX') itens.push({ texto: 'No Gmail, abra a conversa do agendamento com a PINEX (a que trouxe os números) e responda nela, anexando os documentos assinados e digitalizados.' });
     else if (soFormulario) itens.push({ texto: 'Abra o rascunho do pré-agendamento no Gmail. Ele leva o Formulário em anexo; o Formulário só serve ao pré-agendamento e não é impresso nem assinado.', extra: transpCentralHtmlRascunho(registro, r) });
@@ -518,14 +624,12 @@
     }
     itens.push({ texto: 'Clique em Enviar no Gmail e volte aqui.' });
     if (!soFormulario) itens.push({ texto: dhl ? 'Entregue ao laboratório todas as vias assinadas e mantenha-as juntas com a caixa de envio das amostras.'
-      : 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e mantenha-as juntas com a caixa de envio das amostras.' });
+      : (transpCentralImprimeCe(registro) ? 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e a CE impressa. Mantenha tudo junto com a caixa de envio das amostras.'
+        : 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e mantenha-as juntas com a caixa de envio das amostras.') });
     var marcados = TC_ENVIO.checks || (TC_ENVIO.checks = {});
     var faltam = itens.filter(function(_item, i) { return !marcados[i]; }).length;
     return '<section class="tc-bloco"><h3>' + (gru ? (peticaoNoRascunho ? 'Anexar a GRU e o extrato e enviar à courier' : 'Anexar a GRU, o extrato e a petição e enviar à courier') : 'Pedir a coleta à courier') + '</h3>' + explicacao + avisos +
-      '<ol class="tc-checklist" data-tc-total="' + itens.length + '">' + itens.map(function(item, i) {
-        return '<li class="tc-check' + (marcados[i] ? ' feito' : '') + '"><input type="checkbox" id="tcCheck' + i + '" data-tc-check="' + i + '"' + (marcados[i] ? ' checked' : '') + '>' +
-          '<div><label for="tcCheck' + i + '">' + (item.forte ? '<strong>' + esc(item.texto) + '</strong>' : esc(item.texto)) + '</label>' + (item.extra ? '<div class="tc-check-extra">' + item.extra + '</div>' : '') + '</div></li>';
-      }).join('') + '</ol></section>' +
+      '<ol class="tc-checklist" data-tc-total="' + itens.length + '">' + transpCentralHtmlItensCheck(itens, marcados, 'tcCheck', 'data-tc-check') + '</ol></section>' +
       '<div class="tc-actions"><button type="button" class="btn-new" id="tcBtnEnviado" data-tc-act="enviado"' + (faltam ? ' disabled' : '') + '><span class="material-symbols-outlined" aria-hidden="true">send</span>Pronto, enviei</button>' +
       '<span class="tc-dim" id="tcCheckDica"' + (faltam ? '' : ' hidden') + '>Marque os ' + itens.length + ' itens acima para liberar.</span></div>';
   }
@@ -536,9 +640,8 @@
     if (!caixa) return;
     var marcados = TC_ENVIO.checks || (TC_ENVIO.checks = {});
     marcados[caixa.getAttribute('data-tc-check')] = !!caixa.checked;
-    var item = caixa.closest('.tc-check');
-    if (item) item.classList.toggle('feito', !!caixa.checked);
     var lista = caixa.closest('.tc-checklist');
+    transpCentralAplicarOrdem(lista, 'data-tc-check', marcados);
     var total = Number(lista && lista.getAttribute('data-tc-total')) || 0;
     var feitos = Object.keys(marcados).filter(function(k) { return marcados[k]; }).length;
     var botao = document.getElementById('tcBtnEnviado');

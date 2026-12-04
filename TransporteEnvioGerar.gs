@@ -13,7 +13,10 @@ function transporteEnvioCeStatus_(protocolo) {
   try {
     // Mesmo nome de estudo do anexo do rascunho: a busca no Drive feita para o anexo serve tambem ao aviso.
     var arquivo = transporteComunicadoEspecialDaExecucao_(transporteEnvioSsVazio_(), transporteProjetoDisplay_(protocolo));
-    if (arquivo) return { checked: true, found: true, message: 'CE localizada para o estudo.', name: arquivo.getName(), url: arquivo.getUrl() };
+    if (arquivo) {
+      return { checked: true, found: true, message: 'CE localizada para o estudo.', name: arquivo.getName(), url: arquivo.getUrl(),
+        id: typeof arquivo.getId === 'function' ? String(arquivo.getId() || '') : '' };
+    }
   } catch (erro) {
     Logger.log('CE nao consultada: ' + String(erro && erro.message || erro));
   }
@@ -310,6 +313,14 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
     if (pdf.fileId) {
       registro.pdfArquivoId = String(pdf.fileId);
       registro.pdfArquivoNome = String(pdf.fileName || '');
+    }
+    // A CE do estudo e impressa e vai ao laboratorio com os documentos: o passo Enviar tem o botao para imprimi-la.
+    if (resultado.ce && resultado.ce.found && resultado.ce.id) {
+      registro.ceArquivoId = String(resultado.ce.id);
+      registro.ceArquivoNome = String(resultado.ce.name || '');
+    } else {
+      delete registro.ceArquivoId;
+      delete registro.ceArquivoNome;
     }
     // Documentacao registrada para o monitor de e-mails (PINEX e Backup nao promovem status).
     if (monitorRef && transporteNormalizeCourierFromCodex_(registro.courier) !== 'PINEX') {

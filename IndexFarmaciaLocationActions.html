@@ -62,6 +62,91 @@ function farmaciaCatalogActions(unit, probe, canManage) {
   }).join('') : '') + '</div>';
 }
 
+// Persiana de projetos por equipamento: uma consulta traz todos os equipamentos, só ao abrir a primeira persiana.
+// O resultado vale enquanto o usuário está na aba; entrar de novo nela ou trocar de identidade busca outra vez.
+var FARMACIA_UNIT_PROJECTS = { data:null, loading:false, error:'', readId:0, open:{} };
+
+function farmaciaUnitProjectsReset() {
+  FARMACIA_UNIT_PROJECTS.readId++;
+  FARMACIA_UNIT_PROJECTS.data = null;
+  FARMACIA_UNIT_PROJECTS.loading = false;
+  FARMACIA_UNIT_PROJECTS.error = '';
+  FARMACIA_UNIT_PROJECTS.open = {};
+}
+
+function farmaciaUnitProjectsToggleHtml(unit) {
+  var open = FARMACIA_UNIT_PROJECTS.open[unit.id] === true;
+  return '<button type="button" class="icon-btn farmacia-unit-projects-toggle" data-unit-id="' + esc(unit.id) + '" data-unit-code="' + esc(unit.code) + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + (open ? 'Ocultar' : 'Mostrar') + ' projetos do equipamento ' + esc(unit.code) + '" title="' + (open ? 'Ocultar projetos' : 'Projetos neste equipamento') + '" onclick="farmaciaUnitProjectsToggle(this.dataset.unitId)"><span class="material-symbols-outlined" aria-hidden="true">' + (open ? 'expand_less' : 'expand_more') + '</span></button>';
+}
+
+function farmaciaUnitProjectsRowHtml(unit, columns) {
+  return '<tr class="farmacia-unit-projects-row" data-farmacia-unit-projects="' + esc(unit.id) + '" hidden><td colspan="' + columns + '"></td></tr>';
+}
+
+function farmaciaUnitProjectsToggle(unitId) {
+  FARMACIA_UNIT_PROJECTS.open[unitId] = FARMACIA_UNIT_PROJECTS.open[unitId] !== true;
+  if (FARMACIA_UNIT_PROJECTS.open[unitId] && !FARMACIA_UNIT_PROJECTS.data && !FARMACIA_UNIT_PROJECTS.loading) farmaciaUnitProjectsLoad();
+  farmaciaUnitProjectsRender();
+}
+
+function farmaciaUnitProjectsLoad() {
+  var readId = ++FARMACIA_UNIT_PROJECTS.readId, email = typeof CURRENT_ACCESS !== 'undefined' ? CURRENT_ACCESS.email : '';
+  FARMACIA_UNIT_PROJECTS.loading = true;
+  FARMACIA_UNIT_PROJECTS.error = '';
+  function current() {
+    return readId === FARMACIA_UNIT_PROJECTS.readId && (typeof CURRENT_ACCESS === 'undefined' || CURRENT_ACCESS.email === email);
+  }
+  google.script.run.withSuccessHandler(function(result) {
+    if (!current()) return;
+    FARMACIA_UNIT_PROJECTS.loading = false;
+    FARMACIA_UNIT_PROJECTS.data = result || { units:{} };
+    farmaciaUnitProjectsRender();
+  }).withFailureHandler(function(error) {
+    if (!current()) return;
+    FARMACIA_UNIT_PROJECTS.loading = false;
+    FARMACIA_UNIT_PROJECTS.error = appErrorMessage(error);
+    farmaciaUnitProjectsRender();
+  }).getFarmaciaProjetosPorEquipamento();
+}
+
+function farmaciaUnitProjectsRetry() {
+  if (FARMACIA_UNIT_PROJECTS.loading) return;
+  farmaciaUnitProjectsLoad();
+  farmaciaUnitProjectsRender();
+}
+
+function farmaciaUnitProjectsContent(unitId) {
+  var state = FARMACIA_UNIT_PROJECTS;
+  if (state.loading) return '<div class="farmacia-unit-projects" role="status"><div class="spinner"></div>Carregando projetos…</div>';
+  if (state.error) return '<div class="farmacia-unit-projects" role="alert"><span>' + esc(state.error) + '</span> <button type="button" class="btn-txt" onclick="farmaciaUnitProjectsRetry()">Tentar novamente</button></div>';
+  if (!state.data) return '';
+  var units = state.data.units || {}, projects = Object.prototype.hasOwnProperty.call(units, unitId) ? units[unitId] : [];
+  var note = state.data.incomplete ? '<small class="farmacia-storage-alert">⚠ Algum estoque não pôde ser lido; a lista pode estar incompleta.</small>' : '';
+  if (!projects.length) return '<div class="farmacia-unit-projects"><span class="farmacia-unit-projects-label">Nenhum projeto com material neste equipamento.</span>' + note + '</div>';
+  return '<div class="farmacia-unit-projects"><span class="farmacia-unit-projects-label">Projetos com material:</span><span class="farmacia-unit-projects-chips">' + projects.map(function(project) {
+    return '<span class="chip ' + (project.common ? 'chip-gray' : 'chip-blue') + '">' + esc(project.label) + '</span>';
+  }).join('') + '</span>' + note + '</div>';
+}
+
+// Sincroniza as persianas com o estado e com a busca: a persiana some junto com a linha filtrada.
+function farmaciaUnitProjectsRender() {
+  var container = document.getElementById('farmaciaLocationsResults');
+  if (!container) return;
+  container.querySelectorAll('[data-farmacia-unit-projects]').forEach(function(row) {
+    var unitId = row.getAttribute('data-farmacia-unit-projects'), open = FARMACIA_UNIT_PROJECTS.open[unitId] === true;
+    var parent = row.previousElementSibling, toggle = parent && parent.querySelector('.farmacia-unit-projects-toggle');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.title = open ? 'Ocultar projetos' : 'Projetos neste equipamento';
+      toggle.setAttribute('aria-label', (open ? 'Ocultar' : 'Mostrar') + ' projetos do equipamento ' + toggle.dataset.unitCode);
+      toggle.querySelector('.material-symbols-outlined').textContent = open ? 'expand_less' : 'expand_more';
+    }
+    row.hidden = !open || !parent || parent.hidden;
+    var html = open ? farmaciaUnitProjectsContent(unitId) : '';
+    if (row.firstElementChild.innerHTML !== html) row.firstElementChild.innerHTML = html;
+  });
+}
+
 function farmaciaOpenCatalogChange(unitId, probeId, action) {
   var data = farmaciaCurrentData();
   if (!data || !data.locationsCanManage || FARMACIA_STOCK.saving) return;
