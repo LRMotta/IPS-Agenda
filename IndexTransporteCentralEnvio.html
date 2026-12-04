@@ -705,11 +705,14 @@
     transpCentralAplicarOcupado();
   }
 
+  var TC_ROTULOS_OCUPADOS = new WeakMap();
+
   function transpCentralAplicarOcupado() {
     if (!transpCentralOcupado()) return;
     var botao = document.querySelector('#tcWizard [data-tc-act="' + TC_ENVIO.ocupado.acao + '"]');
     if (!botao || botao.getAttribute('aria-busy') === 'true') return;
-    botao.setAttribute('data-tc-rotulo', botao.innerHTML);
+    // Rotulo original guardado como nos (nao como texto HTML num atributo): volta igual, sem reinterpretar.
+    TC_ROTULOS_OCUPADOS.set(botao, Array.prototype.slice.call(botao.childNodes));
     if (botao.disabled) botao.setAttribute('data-tc-desativado', '1');
     botao.disabled = true;
     botao.setAttribute('aria-busy', 'true');
@@ -723,8 +726,12 @@
     TC_ENVIO.ocupado = null;
     var botao = document.querySelector('#tcWizard [data-tc-act="' + acao + '"][aria-busy="true"]');
     if (!botao) return;
-    botao.innerHTML = botao.getAttribute('data-tc-rotulo') || botao.innerHTML;
-    botao.removeAttribute('data-tc-rotulo');
+    var rotulo = TC_ROTULOS_OCUPADOS.get(botao);
+    TC_ROTULOS_OCUPADOS.delete(botao);
+    if (rotulo) {
+      while (botao.firstChild) botao.removeChild(botao.firstChild);
+      rotulo.forEach(function(no) { botao.appendChild(no); });
+    }
     botao.removeAttribute('aria-busy');
     botao.disabled = botao.getAttribute('data-tc-desativado') === '1';
     botao.removeAttribute('data-tc-desativado');
