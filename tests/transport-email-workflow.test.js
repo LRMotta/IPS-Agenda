@@ -173,6 +173,54 @@ test('email identificado sem anexo continua pendente e nao muda o status', () =>
   assert.match(pendentes[0].motivo, /sem documentação anexada/);
 });
 
+// 04/12: o envio sem anexo entrava no lock a cada ciclo (~7 s em produção) só para regravar a mesma evidência.
+test('email sem anexo ja registrado nao entra no lock de novo; mensagem ou anexos novos voltam a gravar', () => {
+  const rules = runFile('AgendaServerRules.gs').AgendaServerRules_;
+  const book = new FakeSpreadsheet({});
+  const agenda = new FakeSheet('Agenda', [
+    ['Status evento', 'Courier', 'Status courier', 'ID', 'AWB'],
+    ['Agendado', 'OCASA', 'Não Agendado', 'EVT-2', '620X41337652']
+  ]);
+  const enviadoEm = new Date(Date.now() + 60 * 1000);
+  const mensagem = {
+    getFrom: () => 'operador@example.invalid', getSubject: () => 'Agendamento',
+    getPlainBody: () => 'Ref. IPS: IPS-TRP-EVT-2-T1', getDate: () => enviadoEm,
+    getId: () => 'MSG-2', getAttachments: () => []
+  };
+  let locks = 0;
+  const server = transportServer({
+    book,
+    AgendaServerRules_: rules,
+    AGENDA_CFG: { col: { status: 1, id: 4 }, idx: { c1: { nome: 1, status: 2, awb: 4 }, c2: { nome: 3, status: 4 }, c3: { nome: 5, status: 6 } } },
+    getAgendaSheet_: () => agenda,
+    encontrarLinhaPorId: () => 2,
+    codexWithDocumentLock_: (_label, fn) => { locks++; return fn(); },
+    GmailApp: { search: () => [{ getMessages: () => [mensagem] }] }
+  });
+  server.transporteRegistrarDocumentacaoGerada_({ agendaId: 'EVT-2', slot: '1', courier: 'OCASA', awbDocumento: '620X41337652', rascunhoOk: true });
+  locks = 0;
+
+  const primeiro = server.transporteMonitorarEnviosPorEmail_();
+  assert.equal(primeiro.semAnexo, 1);
+  const locksPrimeiro = locks;
+  assert.ok(locksPrimeiro >= 1);
+  const gravado = server.transporteOperacoesRows_()[0];
+  assert.deepEqual([gravado.gmailMessageId, Number(gravado.anexos)], ['MSG-2', 0]);
+
+  const repetido = server.transporteMonitorarEnviosPorEmail_();
+  assert.deepEqual([repetido.semAnexo, repetido.enviados, locks], [1, 0, locksPrimeiro], 'sem lock quando nada muda');
+  assert.match(repetido.diagnostico.recusas.map((r) => r.motivo).join(' | '), /Anexos ausentes ou insuficientes/);
+  assert.equal(agenda.rows[1][2], 'Não Agendado');
+
+  // Mesma mensagem agora com 1 anexo (ainda abaixo do mínimo da OCASA): a evidência muda e é gravada sob lock.
+  mensagem.getAttachments = () => [{ getName: () => 'CE.pdf', getSize: () => 10, getContentType: () => 'application/pdf' }];
+  server.transporteMensagemAnexos_ = (m) => m.getAttachments();
+  const comAnexo = server.transporteMonitorarEnviosPorEmail_();
+  assert.ok(locks > locksPrimeiro, 'anexos novos entram no lock');
+  assert.equal(comAnexo.semAnexo, 1);
+  assert.equal(Number(server.transporteOperacoesRows_()[0].anexos), 1);
+});
+
 test('DHL sem anexo confirma o envio, promove para Agendado e sai das pendencias', () => {
   const rules = runFile('AgendaServerRules.gs').AgendaServerRules_;
   const book = new FakeSpreadsheet({});
@@ -792,7 +840,7 @@ test('monitor revalida exigencia de anexo dentro do lock e confirma flush/cache/
   let locked = false;
   const events = [];
   server.codexWithDocumentLock_ = (_label, fn) => { locked = true; try { return fn(); } finally { locked = false; } };
-  server.agendaInvalidateDateIndexCache_ = () => { assert.equal(locked, true); events.push('invalidate'); };
+  server.agendaInvalidateWindowCache_ = () => { assert.equal(locked, true); events.push('invalidate'); };
   server.codexWriteAuditChangesBatch_ = entries => { assert.equal(locked, true); assert.equal(entries.length, 1); events.push('audit'); };
   server.codexWriteAuditChanges_ = () => { throw new Error('auditoria individual proibida quando existe lote'); };
   server.SpreadsheetApp.flush = () => { assert.equal(locked, true); assert.equal(agenda.rows[1][2], 'Agendado'); assert.ok(server.transporteOperacoesRows_()[0].emailEnviadoEm); events.push('flush'); };

@@ -486,6 +486,7 @@ function buscarAgendaEventoPorIdTransp_(idAgenda, slot, leitura) {
     if (typeof codexLinhaPorIdLembrar_ === 'function' && String(proprio.valores[AGENDA_CFG.idx.id]) === String(idAgenda)) codexLinhaPorIdLembrar_(sh, idAgenda, proprio.linha);
     if (leitura) { leitura.sheet = sh; leitura.linha = proprio.linha; }
     var eventoProprio = transporteEventoComOrigens_(locais.map(function(local) { return local.valores; }), proprio.valores, proprio.linha, slot);
+    if (typeof transporteEnvioTransportesVisita_ === 'function') eventoProprio.transportesVisita = transporteEnvioTransportesVisita_(proprio.valores);
     lap('rar_origens');
     return eventoProprio;
   }
@@ -498,7 +499,9 @@ function buscarAgendaEventoPorIdTransp_(idAgenda, slot, leitura) {
     if (String(rows[i][AGENDA_CFG.idx.id] || '').trim() !== String(idAgenda).trim()) continue;
     if (typeof codexLinhaPorIdLembrar_ === 'function' && String(rows[i][AGENDA_CFG.idx.id]) === String(idAgenda)) codexLinhaPorIdLembrar_(sh, idAgenda, i + 2);
     if (leitura) { leitura.sheet = sh; leitura.linha = i + 2; }
-    return transporteEventoComOrigens_(rows, rows[i], i + 2, slot);
+    var eventoLido = transporteEventoComOrigens_(rows, rows[i], i + 2, slot);
+    if (typeof transporteEnvioTransportesVisita_ === 'function') eventoLido.transportesVisita = transporteEnvioTransportesVisita_(rows[i]);
+    return eventoLido;
   }
   throw new Error('Evento da Agenda nao encontrado: ' + idAgenda);
 }
@@ -651,17 +654,27 @@ function transporteOperacaoAgendaId_(value, referencia, slot) {
   return Number(original) === value ? original : id;
 }
 
-function transporteOperacoesRows_() {
-  var sh = transporteOperacoesSheet_(false);
-  if (!sh) return [];
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2) return [];
-  // O legado conserva a leitura original; metadados exigem cabecalhos no mesmo bloco.
-  var width = Math.min(sh.getLastColumn(), TRANSPORTE_OPERACOES_HEADERS_.length);
-  var withMetadataHeaders = width > 17;
-  var values = sh.getRange(withMetadataHeaders ? 1 : 2, 1, lastRow - (withMetadataHeaders ? 0 : 1), width).getValues();
-  var headers = withMetadataHeaders ? values[0] : [];
-  return (withMetadataHeaders ? values.slice(1) : values).map(function(row, index) {
+// lidas: a aba inteira (cabecalho + linhas, ja completadas ate a largura) vinda de uma leitura em lote; sem ela, le a aba.
+function transporteOperacoesRows_(lidas) {
+  var headers, dados;
+  if (lidas) {
+    if (lidas.length < 2) return [];
+    var largura = Math.min((lidas[0] || []).length, TRANSPORTE_OPERACOES_HEADERS_.length);
+    headers = largura > 17 ? lidas[0] : [];
+    dados = lidas.slice(1).map(function(row) { return row.slice(0, largura); });
+  } else {
+    var sh = transporteOperacoesSheet_(false);
+    if (!sh) return [];
+    var lastRow = sh.getLastRow();
+    if (lastRow < 2) return [];
+    // O legado conserva a leitura original; metadados exigem cabecalhos no mesmo bloco.
+    var width = Math.min(sh.getLastColumn(), TRANSPORTE_OPERACOES_HEADERS_.length);
+    var withMetadataHeaders = width > 17;
+    var values = sh.getRange(withMetadataHeaders ? 1 : 2, 1, lastRow - (withMetadataHeaders ? 0 : 1), width).getValues();
+    headers = withMetadataHeaders ? values[0] : [];
+    dados = withMetadataHeaders ? values.slice(1) : values;
+  }
+  return dados.map(function(row, index) {
     return {
       row: index + 2,
       agendaId: transporteOperacaoAgendaId_(row[0], row[2], row[1]),
@@ -1103,6 +1116,30 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
   if (!Object.keys(encontrados).length) {
     return { ok: true, verificados: pendentes.length, enviados: 0, semAnexo: 0 };
   }
+  // 04/12: um envio identificado sem o minimo de anexos entrava no lock a cada ciclo (~7 s de document lock) so para
+  // regravar a mesma evidencia. Se todo e-mail achado e esse caso, com mensagem e anexos ja gravados, nada muda: sem
+  // lock. So Ultima_Verificacao deixa de ser renovada (nenhuma regra a le).
+  var semMudanca = [];
+  var todosSemMudanca = pendentes.every(function(item) {
+    var match = encontrados[item.referencia.toUpperCase()];
+    if (!match) return true;
+    if (item.confirmacaoManual || item.reprocessar) return false;
+    var gravadoEm = transporteOperacaoDate_(item.emailIdentificadoEm);
+    var achadoEm = transporteOperacaoDate_(match.date);
+    var igual = match.anexos.length < anexosMinimos(item.courier) && !transporteOperacaoDate_(item.emailEnviadoEm) &&
+      item.gmailMessageId === String(match.messageId || '') && Number(item.anexos) === match.anexos.length &&
+      !!gravadoEm && !!achadoEm && gravadoEm.getTime() === achadoEm.getTime();
+    if (igual) semMudanca.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId });
+    return igual;
+  });
+  if (todosSemMudanca) {
+    transporteMeasurePerformance_(MONITOR_OP, 'sem_mudanca', { rowCount: semMudanca.length }, function() {});
+    diagnostico.recusas = diagnostico.recusas.concat(semMudanca.map(function(item) {
+      return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' });
+    }));
+    return { ok: true, verificados: pendentes.length, enviados: 0, semAnexo: semMudanca.length, naoPromovidos: 0,
+      itens: [], itensSemAnexo: semMudanca, itensNaoPromovidos: [] };
+  }
   return codexWithDocumentLock_(MONITOR_OP, function() {
     return transporteMeasurePerformance_(MONITOR_OP, 'lock_total', { rowCount: Object.keys(encontrados).length }, function() {
     // Configuracao pode mudar durante a busca Gmail; revalida por fase.
@@ -1221,7 +1258,7 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
     diagnostico.recusas = diagnostico.recusas.concat(naoPromovidos, semAnexo.map(function(item) { return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' }); }));
     if (statusCells.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_status', { rowCount: statusCells.length }, function() {
       agenda.getRangeList(statusCells).setValue('Agendado');
-      if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+      if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
     });
     if (audits.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_auditoria', { rowCount: audits.length }, function() {
       if (typeof codexWriteAuditChangesBatch_ === 'function') codexWriteAuditChangesBatch_(audits);
@@ -4983,7 +5020,7 @@ function transporteMarcarDocsGeradosAgenda_(payload, result, lap) {
   if (!awb || awb !== normalizarAwbCourier_(values[idx.awb])) return null;
   if (normText_(payload.courier) !== normText_(values[idx.nome])) return null;
   agenda.getRange(linha, idx.status + 1).setValue('Docs gerados');
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
   lap('st_escrita');
   if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'gerarPdfTransporte', idAgenda,
     [{ field: 'Transporte ' + slot + ' - Status', oldValue: statusAnterior, newValue: 'Docs gerados' }], 'PDF confirmado no Drive');
@@ -5004,7 +5041,7 @@ function transporteMarcarDocsGeradosBackup2_(payload, idAgenda) {
   if (!awb || awb !== normalizarAwbCourier_(backup.awb) || normText_(payload.courier) !== normText_(backup.nome)) return null;
   backup.status = 'Docs gerados';
   agendaBackup2Write_(agenda, linha, backup);
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
   if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'gerarPdfTransporte', idAgenda,
     [{ field: 'Backup II - Status', oldValue: statusAnterior, newValue: backup.status }], 'PDF confirmado no Drive');
   return { atualizado: true, idAgenda: idAgenda, slot: 'backup2', awb: payload.awb, campos: ['Backup II - Status'] };
@@ -7630,9 +7667,10 @@ function transporteCaixaDoModelo_(ss) {
 }
 
 // chaveProjeto: so as regras desse projeto, sem ler Courier e LabCentral quando ele nao tem regra.
-function transporteCaixasRegras_(chaveProjeto) {
-  if (typeof getCodexSheetDataByName_ !== 'function') return [];
-  var rows = getCodexSheetDataByName_('Projetos') || [];
+// fontes: { projetos, couriers, labs } ja lidos em lote (Para fazer do Transporte); sem elas, le cada aba.
+function transporteCaixasRegras_(chaveProjeto, fontes) {
+  if (!fontes && typeof getCodexSheetDataByName_ !== 'function') return [];
+  var rows = (fontes ? fontes.projetos : getCodexSheetDataByName_('Projetos')) || [];
   var column = (rows[0] || []).map(transporteParticipantKey_).indexOf(transporteParticipantKey_('Caixas especiais transporte (JSON)'));
   if (column < 0) return [];
   var projects = rows.slice(1).filter(function(row) { return row[0] !== '' && row[0] !== undefined && row[0] !== null && String(row[column] || '').trim(); });
@@ -7642,8 +7680,8 @@ function transporteCaixasRegras_(chaveProjeto) {
     });
   }
   if (!projects.length) return [];
-  var couriers = getAgendaCourierRows_();
-  var labs = getProjetoCaixasLaboratorios_();
+  var couriers = fontes ? fontes.couriers : getAgendaCourierRows_();
+  var labs = fontes ? fontes.labs : getProjetoCaixasLaboratorios_();
   var result = [];
   projects.forEach(function(row) {
     var project = { projetoId: String(row[0]), nomeAbreviado: String(row[1] || ''), codigo: String(row[2] || '') };

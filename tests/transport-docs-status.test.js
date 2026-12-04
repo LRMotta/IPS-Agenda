@@ -11,7 +11,7 @@ function fixture(status = 'Não agendado', awb = '123') {
     AgendaServerRules_: { isCancelled: v => v === 'Cancelado', courierStatusKey: v => String(v).normalize('NFD').replace(/[\u0300-\u036f\s]/g, '').toLowerCase() },
     normText_: v => String(v || '').toLowerCase(), normalizarAwbCourier_: v => String(v || ''),
     getAgendaSheet_: () => ({ getLastColumn: () => 4, getRange: (_line, col, count) => count ? { getDisplayValues: () => [row] } : { setValue: v => { row[col - 1] = v; } } }),
-    encontrarLinhaPorId: () => 2, agendaInvalidateDateIndexCache_: () => { invalidations++; }
+    encontrarLinhaPorId: () => 2, agendaInvalidateWindowCache_: () => { invalidations++; }
   });
   return { row, s, sync: result => s.transporteMarcarDocsGeradosAgenda_({ idAgenda: 'EVENT', agendaSlot: '1', awb: '123', courier: 'DHL' }, result), invalidations: () => invalidations };
 }

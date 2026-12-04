@@ -57,7 +57,7 @@ test('entrada Pendencias paralela ao bootstrap e aniversarios sob demanda na Age
         await page.addScriptTag({ content: readProjectFile('SharedAccessRules.html').replace(/^\s*<script>\s*/i, '').replace(/\s*<\/script>\s*$/i, '') });
         await page.addScriptTag({ content: core.slice(core.indexOf('function applyAppBootstrapData('), core.indexOf('function renderAppVersion(')) });
         await page.addScriptTag({ content: core.slice(core.indexOf('function startCodexAppOnce('), core.indexOf('function navegarParaRotaWebApp(')) });
-        await page.addScriptTag({ content: core.slice(core.indexOf('function irPara('), core.indexOf('function transporteLoadingHtml(')) });
+        await page.addScriptTag({ content: core.slice(core.indexOf('function irPara('), core.indexOf('function abrirTransporteModulo(')) });
         await page.addScriptTag({ content: readProjectFile('IndexPendenciasScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, '') });
         await page.evaluate(() => window.startCodexAppOnce());
         assert.equal(await page.title(), 'Pendencias — teste local');

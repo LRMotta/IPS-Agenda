@@ -139,11 +139,12 @@ function transporteEnvioGerarPeticao_(registro, request) {
   if (request.record.peticao && request.record.peticao.fileId) return request.record.peticao;
   try {
     var form = transportePeticaoGerar_(registro);
-    if (!form.ok) return { erro: 'Petição de fiscalização não gerada: ' + form.erros.join(' ') };
+    // O mesmo formulario e o do passo ANVISA: vai na resposta da geracao (fora do checkpoint) e a tela nao o pede de novo.
+    if (!form.ok) return { erro: 'Petição de fiscalização não gerada: ' + form.erros.join(' '), form: form };
     var arquivo = transportePdfDestinationFolder_(registro.protocolo).createFile(transportePeticaoPdfBlob_(registro, form));
     var peticao = { fileId: String(arquivo.getId()), fileName: String(arquivo.getName ? arquivo.getName() : '') };
     transporteGenerationCheckpoint_({ peticao: peticao });
-    return peticao;
+    return Object.assign({ form: form }, peticao);
   } catch (erro) {
     return { erro: 'Petição de fiscalização não gerada: ' + String(erro && erro.message || erro) };
   }
@@ -223,8 +224,8 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
   var posse = transporteEnvioReivindicar_(agendaId, slot, usuario);
   lap('reivindicar');
   if (!posse.ok) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_EM_PREPARO', 'Este transporte está sendo preparado por outra pessoa agora.', { emPreparoPor: posse.emPreparoPor });
-  var lido = transporteRegistroLer_(agendaId, slot);
-  lap('ler_registro');
+  // A linha ja foi lida dentro do lock da reivindicacao: sem segunda leitura da aba (como em transporteEnvioAbrir_).
+  var lido = { registro: posse.registro || null, passo: posse.passo || '', versao: posse.versao };
   if (!lido.registro) throw new Error('Abra o envio antes de gerar os documentos.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
   var registro = JSON.parse(JSON.stringify(lido.registro));
@@ -356,7 +357,12 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
     resultado.versao = gravado.versao;
     resultado.passo = proximoPasso;
     if (rascunho.ok || rascunho.skipped) transporteGenerationCheckpoint_({ phase: 'COMPLETE', result: resultado, pdf: null, draft: null });
-    return transporteEnvioRespostaGerar_(Object.assign({ ok: true }, resultado));
+    var resposta = Object.assign({ ok: true }, resultado);
+    // Formulario ANVISA ja montado para a peticao (so nesta execucao; numa retomada a tela o busca como antes).
+    if (proximoPasso === 'anvisa' && peticao && peticao.form) {
+      resposta.anvisa = Object.assign({ ok: !!peticao.form.ok, versao: gravado.versao }, peticao.form);
+    }
+    return transporteEnvioRespostaGerar_(resposta);
   } finally {
     TRANSPORTE_GENERATION_REQUEST_ = null;
     TRANSPORTE_GENERATION_WARNINGS_ = null;
@@ -373,8 +379,8 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
     if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
     var aguardando = Object.assign({}, lido.registro, { fasePinex: 'resposta' });
     transporteEnvioMarcarPasso_(aguardando, 'pinex_numeros');
-    var gravado = transporteRegistroGravar_(agendaId, slot, aguardando, { versaoEsperada: lido.versao, usuario: usuario, passo: 'pinex_numeros' });
-    transporteEnvioLiberar_(agendaId, slot, usuario);
+    // A mesma escrita encerra o preparo: sem outro lock so para liberar.
+    var gravado = transporteRegistroGravar_(agendaId, slot, aguardando, { versaoEsperada: lido.versao, usuario: usuario, passo: 'pinex_numeros', liberarPreparo: true });
     return { ok: true, versao: gravado.versao, aguardaPinex: true };
   }
   // Envio internacional antes da GRU e do extrato (ou sem o formulario ANVISA concluido): nao ha o que enviar ainda.
@@ -384,9 +390,45 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   // "Pronto, enviei" encerra o aviso de documentos desatualizados: o e-mail novo seguiu para a courier.
   var resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, 'concluido', usuario, function(registro) {
     TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_.forEach(function(campo) { delete registro[campo]; });
+  }, { lido: lido, liberarPreparo: true });
+  // PINEX com os numeros: nao ha operacao para o monitor de e-mails (a resposta e manual na conversa do Gmail), entao
+  // o "Pronto, enviei" e o unico sinal do envio e promove a Agenda. Sem isso a tarefa ficava presa em "e-mail nao identificado".
+  var aviso = '';
+  var agendaAtualizada = false;
+  if (lido.registro && transporteEnvioFamiliaPinex_(lido.registro.courier) && transporteNorm_(lido.registro.courier).indexOf('agendamento') < 0) {
+    try {
+      agendaAtualizada = transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario) === true;
+    } catch (erroAgenda) {
+      Logger.log('PINEX: status Agendado nao gravado na Agenda.');
+      aviso = 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.';
+    }
+  }
+  var fim = { ok: true, versao: resposta.versao };
+  if (aviso) fim.aviso = aviso;
+  if (agendaAtualizada) fim.agendaAtualizada = true;
+  return fim;
+}
+
+// Promove o transporte PINEX a Agendado na Agenda (so a partir de nao agendado, pendente ou docs gerados, com a
+// courier da linha ainda PINEX). Devolve true se gravou.
+function transporteEnvioPinexMarcarAgendado_(agendaId, slot, usuario) {
+  var idx = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[String(slot)];
+  if (!idx) return false;
+  return codexWithDocumentLock_('transporteEnvioPinexAgendado', function() {
+    var agenda = getAgendaSheet_();
+    var linha = encontrarLinhaPorId(agenda, agendaId);
+    if (!linha) return false;
+    var values = agenda.getRange(linha, 1, 1, agenda.getLastColumn()).getDisplayValues()[0];
+    if (AgendaServerRules_.isCancelled(values[AGENDA_CFG.col.status - 1])) return false;
+    if (!transporteEnvioFamiliaPinex_(values[idx.nome])) return false;
+    var statusAnterior = String(values[idx.status] || '').trim();
+    if (['naoagendado', 'pendente', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(statusAnterior)) < 0) return false;
+    agenda.getRange(linha, idx.status + 1).setValue('Agendado');
+    if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
+    if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'concluirEnvioTransporte', agendaId,
+      [{ field: 'Transporte ' + slot + ' - Status', oldValue: statusAnterior, newValue: 'Agendado' }], 'PINEX: "Pronto, enviei" no passo a passo');
+    return true;
   });
-  transporteEnvioLiberar_(agendaId, slot, usuario);
-  return { ok: true, versao: resposta.versao };
 }
 
 /** "Sair e continuar depois": guarda o passo e libera o preparo para a outra pessoa poder assumir. */
@@ -395,10 +437,12 @@ function sairEnvioTransporte(agendaId, slot, versao, passo) {
   var usuario = transporteEnvioUsuario_(access);
   var resposta;
   try {
-    resposta = salvarTransporteEnvio(agendaId, slot, versao, {}, passo);
-  } finally {
+    // Nucleo direto (a RPC salvarTransporteEnvio refaria a autorizacao); a mesma escrita encerra o preparo.
+    resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, passo, usuario, null, { liberarPreparo: true });
+  } catch (erro) {
     // Mesmo sem conseguir guardar o passo, quem saiu nao fica como dono do preparo.
     transporteEnvioLiberar_(agendaId, slot, usuario);
+    throw erro;
   }
   return { ok: true, versao: resposta.versao, passo: resposta.passo };
 }

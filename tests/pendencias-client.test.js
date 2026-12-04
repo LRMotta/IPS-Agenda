@@ -72,17 +72,13 @@ test('primeira carga mostra nove categorias sem contagens falsas nem acoes antes
   assert.match(grid.innerHTML, /Kit recebido/);
 });
 
-test('courier nao agendada abre Transporte com slot correto e transicao, sem exigir AWB na Agenda', () => {
+test('courier nao agendada abre o passo a passo do Transporte novo com slot correto, sem exigir AWB na Agenda', () => {
   const { context } = fixture();
   const calls = [];
-  const targetWindow = {};
-  context.prepararJanelaTransporte = args => { calls.push(['transition', args]); return targetWindow; };
-  context.abrirTransporteModulo = (target, args) => calls.push(['open', target, args]);
+  context.abrirTransporteModulo = () => { throw new Error('Modulo antigo nao deve abrir pelas Pendencias'); };
+  context.transpCentralAbrirEnvioPelaAgenda = (agendaId, slot) => calls.push([agendaId, slot]);
   context.pendenciaTransporteAction({ agendaId: 'EVT-1', slot: 'Transporte II', participante: 'Teste', projeto: 'P' })();
-  assert.equal(calls[0][0], 'transition');
-  assert.equal(calls[1][1], targetWindow);
-  assert.equal(calls[1][2].agendaId, 'EVT-1');
-  assert.equal(calls[1][2].slot, '2');
+  assert.deepEqual(calls, [['EVT-1', '2']]);
   assert.equal(context.pendenciasEstaoDesatualizadas(), true);
 });
 

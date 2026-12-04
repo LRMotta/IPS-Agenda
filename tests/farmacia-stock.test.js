@@ -750,8 +750,28 @@ test('recebimento valida data, documento, produto, kit e localização antes de 
   assert.equal(f.sheet().writes,writes);
   f.server.registrarRecebimentoFarmacia(f.receipt());
   assert.throws(()=>f.server.registrarRecebimentoFarmacia({...f.receipt(),requestId:'receipt-request-newid'}),/já foi registrado/);
-  assert.throws(()=>f.server.registrarInventarioInicialFarmacia({...f.initial(f.productId),data:{...f.initial(f.productId).data,lot:'L2'}}),/já possui/);
   assert.equal(f.stock().positions.length,1);
+});
+
+test('inventário inicial convive com recebimento do mesmo lote e posição; segundo inventário continua recusado', () => {
+  const f=lifecycleFixture(), received=f.server.registrarRecebimentoFarmacia(f.receipt());
+  // GZBO 04/12: a remessa de 02/12 entrou antes do inventário do estoque que já estava no IPS, mesmo lote e posição.
+  const counted=f.initial(f.productId,{requestId:'initial-beside-receipt'}); counted.data.lot='L2';
+  const initial=f.server.registrarInventarioInicialFarmacia(counted);
+  let stock=f.stock();
+  assert.equal(stock.positions.length,2);
+  assert.equal(stock.positions.map(item=>item.origin).sort().join(),'initial,receipt');
+  assert.equal(stock.positions.find(item=>item.id===initial.id).physical,10);
+  assert.equal(stock.positions.find(item=>item.id===received.id).physical,10);
+  const writes=f.sheet().writes;
+  assert.throws(()=>f.server.registrarInventarioInicialFarmacia({...counted,requestId:'initial-beside-receipt-2'}),/já possui inventário inicial/);
+  assert.equal(f.sheet().writes,writes);
+  // As duas entradas seguem corrigíveis (validade) sem acusar a outra como saldo duplicado.
+  const action=(entityId,requestId)=>({studyId:'P1',restricted:false,requestId,type:'INITIAL_EDIT',data:{entityId,revision:entityId,reason:'Validade digitada incorretamente',data:{lot:'L2',expiry:'2027-02-28',note:''}}});
+  f.server.alterarRegistroFarmacia(action(received.id,'receipt-expiry-edit-01'));
+  f.server.alterarRegistroFarmacia(action(initial.id,'initial-expiry-edit-01'));
+  stock=f.stock();
+  assert.equal(stock.positions.map(item=>item.expiry).join(),'2027-02-28,2027-02-28');
 });
 
 test('recebimento sem movimentações aceita correção de lote e validade; exclusão e lote movimentado continuam bloqueados', () => {
@@ -808,7 +828,9 @@ test('transferência integral altera localização atual e preserva origem, situ
   assert.equal(stock.movements[1].data.location,'Armário 1 → Prateleira 2');
   assert.equal(f.server.registrarMovimentacaoFarmacia(request).repeated,true); assert.equal(f.sheet().writes,writes);
   assert.throws(()=>f.server.registrarMovimentacaoFarmacia({...request,data:{...request.data,reason:'Outro'}}),/outros dados/);
-  assert.throws(()=>f.server.registrarInventarioInicialFarmacia({...f.initial(f.productId),data:{...f.initial(f.productId).data,lot:'L2',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}}}),/já possui/);
+  // O recebimento transferido continua sendo recebimento: o estoque anterior do mesmo lote pode ser inventariado ao lado.
+  f.server.registrarInventarioInicialFarmacia({...f.initial(f.productId),data:{...f.initial(f.productId).data,lot:'L2',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}}});
+  assert.equal(f.stock().positions.map(item=>item.origin).sort().join(),'initial,receipt');
 });
 
 test('movimentações e recebimentos revalidam ACL sob lock sem substituir permissões por perfil geral', () => {

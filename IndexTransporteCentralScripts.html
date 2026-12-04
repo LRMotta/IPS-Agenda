@@ -17,6 +17,20 @@
     });
   }
 
+  // Teclado nas abas (padrão de tablist): só a aba ativa recebe o Tab; setas, Home e End trocam de aba e levam o foco.
+  document.addEventListener('keydown', function(evento) {
+    var atual = evento.target && evento.target.closest ? evento.target.closest('#tcTabs [role="tab"]') : null;
+    if (!atual) return;
+    var abas = Array.prototype.slice.call(document.querySelectorAll('#tcTabs [role="tab"]')).filter(function(b) { return !b.hidden; });
+    var i = abas.indexOf(atual);
+    var destino = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: abas.length - 1 }[evento.key];
+    if (destino === undefined || !abas.length) return;
+    evento.preventDefault();
+    var alvo = abas[(destino + abas.length) % abas.length];
+    alvo.click();
+    alvo.focus();
+  });
+
   function transpCentralTextoMeta(tarefa) {
     var data = [tarefa.data, tarefa.hora].filter(Boolean).join(' ');
     return [tarefa.participante, tarefa.visita, tarefa.projeto, data].filter(Boolean).join(' · ');
@@ -82,7 +96,8 @@
     var etapa = transpCentralEtapaFila(tarefa);
     return (etapa.titulo ? '<span class="chip chip-orange tc-chip tc-tr-etapa tc-tr-etapa-tarefa"><span class="material-symbols-outlined" aria-hidden="true">priority_high</span>' + esc(etapa.titulo) + '</span>' : '') +
       transportes.map(function(t) {
-        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? ((t.marcadoEnviadoEm || t.marcadoEnviadoPor) ? 'Envio não identificado' : (TC_SITUACAO[t.situacao] || '')) : '';
+        var rotulo = etapa.porTransporte && t.situacao !== 'preparar' ? ((t.marcadoEnviadoEm || t.marcadoEnviadoPor)
+          ? (transpCentralAguardaMonitor(t.marcadoEnviadoEm) ? 'Aguardando o monitor' : 'Envio não identificado') : (TC_SITUACAO[t.situacao] || '')) : '';
         // Card de cima: caixa especial e AWB no fim da linha (na lista, a caixa vai nas etiquetas da tarefa).
         return transpCentralHtmlTransporteFila(tarefa, t, varios, rotulo, comAwb ? transpCentralChipCaixa(t.caixa) + transpCentralAwbHtml(t) : '');
       }).join('');
@@ -99,7 +114,13 @@
     var deTotal = rotuloPasso && tarefa.parouNoPassoTotal ? ' · ' + tarefa.parouNoPasso + ' de ' + tarefa.parouNoPassoTotal : '';
     if (tarefa.parouNoPasso) etiquetas.push('<span class="chip chip-orange tc-chip"><span class="material-symbols-outlined" aria-hidden="true">bookmark</span>Parou no passo ' + esc((rotuloPasso || tarefa.parouNoPasso) + deTotal) + '</span>');
     // "Pronto, enviei" no passo a passo, sem o e-mail identificado pelo monitor: o envio está em andamento, não por começar.
-    if (tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) {
+    if ((tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) && transpCentralAguardaMonitor(tarefa.marcadoEnviadoEm)) {
+      // Recém-marcado: o monitor de e-mails roda a cada 15 min; ainda não é motivo de alerta.
+      var marcadoAgora = transpCentralDataHora(tarefa.marcadoEnviadoEm);
+      etiquetas.push('<span class="chip chip-blue tc-chip" title="' + esc('O monitor de e-mails confere o envio no Gmail a cada 15 minutos. Se o e-mail não for encontrado em meia hora, a tarefa avisa.') + '">' +
+        '<span class="material-symbols-outlined" aria-hidden="true">schedule_send</span>Marcado como enviado' + esc((marcadoAgora ? ' em ' + marcadoAgora : '') + (tarefa.marcadoEnviadoPor ? ' por ' + tarefa.marcadoEnviadoPor : '')) +
+        ' · aguardando o monitor de e-mails</span>');
+    } else if (tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) {
       var quando = transpCentralDataHora(tarefa.marcadoEnviadoEm);
       etiquetas.push('<span class="chip chip-orange tc-chip" title="' + esc('O passo a passo foi concluído ("Pronto, enviei"), mas o e-mail enviado à courier ainda não foi encontrado. Confira no Gmail se o rascunho saiu, com os anexos.') + '">' +
         '<span class="material-symbols-outlined" aria-hidden="true">mark_email_unread</span>Marcado como enviado' + esc((quando ? ' em ' + quando : '') + (tarefa.marcadoEnviadoPor ? ' por ' + tarefa.marcadoEnviadoPor : '')) +
@@ -107,6 +128,15 @@
     }
     if (tarefa.comPessoa) etiquetas.push('<span class="chip chip-purple tc-chip"><span class="material-symbols-outlined" aria-hidden="true">person</span>Com ' + esc(tarefa.comPessoa) + ' agora</span>');
     return etiquetas.length ? '<div class="tc-badges">' + etiquetas.join('') + '</div>' : '';
+  }
+
+  // Marcado como enviado há menos de 30 min (dois ciclos do monitor de e-mails): ainda não é "e-mail não identificado".
+  var TC_CARENCIA_MONITOR_MS = 30 * 60 * 1000;
+  function transpCentralAguardaMonitor(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return false;
+    var passou = Date.now() - d.getTime();
+    return passou >= -60000 && passou < TC_CARENCIA_MONITOR_MS;
   }
 
   // "30/11 08:28" no fuso do negócio; texto vazio se a data não vier ou não for válida.
@@ -289,6 +319,12 @@
     status.classList.toggle('tc-canc-erro', !!erro);
   }
 
+  // O Transporte mudou a linha da Agenda (status, AWB, materiais): a Agenda guarda os eventos na tela por 3 min e
+  // mostraria o valor antigo. Limpa essa memória; a próxima abertura da Agenda lê de novo.
+  function transpCentralAgendaMudou() {
+    if (typeof invalidarAgendaEventosCliente_ === 'function') invalidarAgendaEventosCliente_();
+  }
+
   function transpCentralMarcarGru(alvo) {
     var partes = alvo.getAttribute('data-tc-gru').split('|');
     var item = transpCentralItemPeticionamento(partes[0], partes[1]);
@@ -323,6 +359,7 @@
       .withSuccessHandler(function(r) {
         TC_GRU.enviando = false;
         TC_GRU.feito = true;
+        transpCentralAgendaMudou(); // status volta a "Docs gerados"
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
         // Falha só no e-mail de aviso: a marcação valeu, mas a caixa fica aberta com o aviso, para não passar despercebido.
         if (r && r.aviso) {
@@ -728,6 +765,8 @@
           return;
         }
         TRANSP_CENTRAL_STATE.dados = resposta;
+        // A lista nova já reflete o que foi concluído: o registro da tela recomeça junto com ela.
+        if (typeof TC_FEITOS !== 'undefined') TC_FEITOS = {};
         TRANSP_CENTRAL_STATE.lidoEm = new Date();
         transpCentralAtualizarTs();
         transpCentralRender(resposta);
@@ -759,7 +798,26 @@
     if (getCurrentPage() !== 'transporte-central') TRANSP_CENTRAL_STATE.abrirEnvio = null;
   }
 
+  // Aba pedida no link (?pagina=transporte-central&aba=acompanhar, do e-mail de peticionamento): lida uma vez, na
+  // primeira abertura da tela. A URL vem do google.script.url (a página roda num iframe do Apps Script).
+  var TC_ABAS = ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups'];
+  var TC_ABA_DO_LINK_LIDA = false;
+
+  function transpCentralAbaDoLink() {
+    if (TC_ABA_DO_LINK_LIDA) return;
+    TC_ABA_DO_LINK_LIDA = true;
+    try {
+      google.script.url.getLocation(function(local) {
+        var aba = local && local.parameter ? String(local.parameter.aba || '') : '';
+        if (TC_ABAS.indexOf(aba) < 0 || getCurrentPage() !== 'transporte-central') return;
+        if (typeof TC_ENVIO !== 'undefined' && TC_ENVIO.aberto) return;
+        transpCentralAba(aba);
+      });
+    } catch (erro) { /* fora do Apps Script: fica a aba padrão */ }
+  }
+
   function carregarTransporteCentral() {
+    transpCentralAbaDoLink();
     var pedido = TRANSP_CENTRAL_STATE.abrirEnvio;
     TRANSP_CENTRAL_STATE.abrirEnvio = null;
     if (pedido) {

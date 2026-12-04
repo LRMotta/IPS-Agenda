@@ -166,6 +166,16 @@ function farmaciaProductsWithStock_(records) {
   return result;
 }
 
+// Inventário inicial convive na mesma posição com recebimentos do mesmo lote (estoque anterior + chegada
+// registrada antes do inventário); nunca com outro inventário inicial ou com entradas de outra origem.
+function farmaciaInitialBlockedBy_(entry, data) {
+  return entry.origin !== 'receipt' && farmaciaSamePosition_(entry, data);
+}
+
+function farmaciaInitialAndReceipt_(a, b) {
+  return [a.origin, b.origin].sort().join() === 'initial,receipt';
+}
+
 function farmaciaSamePosition_(a, b) {
   return farmaciaPositionKey_(a) === farmaciaPositionKey_(b) ||
     (a.productId === b.productId && a.lot === b.lot && a.kit === b.kit && a.location === b.location);
@@ -396,8 +406,8 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
         var product = products.find(function(item) { return item.id === data.productId; });
         var normalized = record.type === 'INITIAL' ? farmaciaInitialData_(data, product, true) : farmaciaReceiptData_(data, product, context.studyId === FARMACIA_COMMON_SCOPE_);
         if (JSON.stringify(normalized) !== record.dataJson || (data.kit && kits.has(data.kit)) ||
-            (record.type === 'INITIAL' && (positions.some(function(item) { return farmaciaSamePosition_(item, data); }) || records.some(function(item, index) {
-              return index < records.length - 1 && (item.type === 'INITIAL' || item.type === 'RECEIPT') && farmaciaSamePosition_(item.data, data);
+            (record.type === 'INITIAL' && (positions.some(function(item) { return farmaciaInitialBlockedBy_(item, data); }) || records.some(function(item, index) {
+              return index < records.length - 1 && item.type === 'INITIAL' && farmaciaSamePosition_(item.data, data);
             }))) ||
             (record.type === 'RECEIPT' && (receipts.get(farmaciaReceiptKey_(data)) || []).some(function(item) { return farmaciaSameReceipt_(item, data); }))) throw new Error('Entrada duplicada ou inválida.');
         if (data.kit) kits.add(data.kit);
@@ -581,9 +591,9 @@ function farmaciaWrite_(payload, type) {
     }
     if ((type === 'INITIAL' || type === 'RECEIPT') && ledger.records.some(function(record) {
       return (record.type === 'INITIAL' || record.type === 'RECEIPT') &&
-        ((type === 'INITIAL' && farmaciaSamePosition_(record.data, data)) || (data.kit && record.data.kit === data.kit));
+        ((type === 'INITIAL' && record.type === 'INITIAL' && farmaciaSamePosition_(record.data, data)) || (data.kit && record.data.kit === data.kit));
     })) throw new Error('Esta posição ou kit já possui inventário inicial. Não repita a contagem como nova entrada.');
-    if (type === 'INITIAL' && ledger.positions.some(function(position) { return farmaciaSamePosition_(position, data); })) throw new Error('Esta posição já possui saldo. Não repita a contagem como nova entrada.');
+    if (type === 'INITIAL' && ledger.positions.some(function(position) { return farmaciaInitialBlockedBy_(position, data); })) throw new Error('Esta posição já possui saldo. Não repita a contagem como nova entrada.');
     if (type === 'RECEIPT' && (ledger.records.some(function(record) {
       return record.type === 'RECEIPT' && farmaciaSameReceipt_(record.data, data);
     }) || ledger.positions.some(function(position) {

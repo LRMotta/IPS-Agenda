@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte */
+/* global document, window, transpCentralCarregar, transpCentralComecar, TC_ENVIO, transpCentralMarcarFeito, transpCentralProximoTransporte, transpCentralOutrasTarefas, transpCentralTarefa, transpCentralAcao */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -44,6 +44,7 @@ async function abrir(browser, width) {
     document.getElementById('page-transporte-central').classList.add('active');
   });
   await page.addScriptTag({ content: script('SharedAccessRules.html') });
+  await page.addScriptTag({ content: script('SharedCourierRules.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralScripts.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralEnvio.html') });
   return { page, erros };
@@ -111,6 +112,7 @@ test('passo a passo MARKEN: conferir, gerar, enviar e concluir', async () => {
       assert.equal(await page.evaluate(() => window.__rpc.length), 0);
       await page.fill('#tcCampo_agendadoPor', 'Ana');
       await page.locator('#tcCampo_horaEnvio').focus(); // sair do campo salva sozinho, sem mudar de passo
+      await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio'));
       assert.deepEqual((await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args)).slice(0, 4), ['a1', '1', 3, { agendadoPor: 'Ana' }]);
       await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'conferir' });
       await page.getByRole('button', { name: /Sim, está tudo certo/ }).click();
@@ -191,21 +193,27 @@ test('passo AWB com dica da última AWB; números da PINEX com aviso de data', a
     assert.match(await page.locator('.tc-dica').innerText(), /999888777666/);
     await page.getByRole('button', { name: /Salvar AWB/ }).click();
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /Informe a AWB/);
-    // AWB já usada: avisa antes de gravar; corrigir consulta de novo e só então grava.
+    // Formato errado: avisa na tela, sem chamar o servidor.
+    await page.fill('#tcCampo_awb', '1234');
+    await page.getByRole('button', { name: /Salvar AWB/ }).click();
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /AWB MARKEN deve ter 12 caracteres/);
+    assert.equal(await page.evaluate(() => window.__rpc.length), 0);
+    // AWB já usada: o próprio salvamento confere e devolve o aviso sem gravar (uma chamada só).
     await page.fill('#tcCampo_awb', '111111111111');
     await page.getByRole('button', { name: /Salvar AWB/ }).click();
-    const consulta = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'getTransporteAwbAviso').args[0]);
-    assert.deepEqual([consulta.awb, consulta.courier], ['111111111111', 'MARKEN']);
-    await responder(page, 'getTransporteAwbAviso', { awb: '111111111111', text: 'A AWB já foi utilizada em outro envio: Transporte I · Pessoa B.' });
+    assert.match(await page.locator('[data-tc-act="awb-ok"]').innerText(), /Salvando…/);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['salvarTransporteEnvio']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc[0].args), ['a1', '1', 3, { awb: '111111111111' }, 'gerar', { conferirAwb: true }]);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, salvo: false, versao: 3, awbAviso: 'A AWB já foi utilizada em outro envio: Transporte I · Pessoa B.' });
     assert.match(await page.locator('.tc-wiz-main').innerText(), /já foi utilizada em outro envio[\s\S]*Confira o número/);
     assert.equal(await page.locator('#tcCampo_awb').inputValue(), '111111111111');
-    assert.equal(await page.evaluate(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio')), false);
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /AWB/);
+    // Corrigida: confere de novo e, sem aviso, grava e segue.
     await page.fill('#tcCampo_awb', '123456789012');
     await page.getByRole('button', { name: /Usar esta AWB/ }).click();
-    await responder(page, 'getTransporteAwbAviso', null);
-    assert.match(await page.locator('.tc-wiz-side').innerText(), /AWB/);
-    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args), ['a1', '1', 3, { awb: '123456789012' }, 'gerar']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args), ['a1', '1', 3, { awb: '123456789012' }, 'gerar', { conferirAwb: true }]);
     await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'] });
+    assert.match(await page.locator('.tc-wiz-side').innerText(), /AWB/);
     assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 2 de 3 · Gerar/);
     await page.close();
 
@@ -335,6 +343,8 @@ test('editar materiais: editor, salvar na Agenda, nota e recusa; Corrigir reabre
     await page.getByRole('button', { name: 'Salvar materiais' }).click();
     const args = await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'editarMateriaisTransporteEnvio').args);
     assert.deepEqual(args, ['a1', '1', 3, [{ material: 'Soro', formula: '2x1,5', ensaio: '' }, { material: 'Plasma', formula: '1x2', ensaio: 'PK' }]]);
+    assert.match(await page.locator('[data-tc-act="materiais-salvar"]').innerText(), /Salvando…/);
+    assert.equal(await page.locator('[data-tc-act="materiais-salvar"]').isDisabled(), true);
     await responder(page, 'editarMateriaisTransporteEnvio', { ok: true, alterado: true, versao: 4, ajuste: { por: 'admin@example.invalid', em: '2026-11-09T10:00:00.000Z', anterior: 'Soro: 2 tubo(s), 2,00 mL' },
       registro: Object.assign(envio().registro, { materiais: [{ ativo: true, material: 'Soro', tubos: 2, total: 3, unit: 'mL' }, { ativo: true, material: 'Plasma', tubos: 1, total: 2, unit: 'mL' }] }) });
     assert.equal(await page.locator('.tc-mat-linha').count(), 0);
@@ -346,6 +356,7 @@ test('editar materiais: editor, salvar na Agenda, nota e recusa; Corrigir reabre
     await page.getByRole('button', { name: 'Salvar materiais' }).click();
     await page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'editarMateriaisTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('Fórmula inválida')); });
     assert.equal(await page.locator('#tcMatFormula0').inputValue(), 'abc');
+    assert.equal(await page.getByRole('button', { name: 'Salvar materiais' }).isEnabled(), true);
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /Fórmula inválida/);
     await page.getByRole('button', { name: 'Cancelar' }).click();
     assert.equal(await page.locator('.tc-mat-linha').count(), 0);
@@ -408,6 +419,12 @@ test('passo ANVISA: formulário no quadro isolado, bloqueios, concluir e fim com
     assert.equal(await concluir.isDisabled(), false);
     await concluir.click();
     assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'concluirAnvisaTransporteEnvio').args), ['a1', '1', 6]);
+    // ~30 s em produção: o botão fica ocupado e um segundo clique não manda outro pedido.
+    const ocupado = page.locator('[data-tc-act="anvisa-concluir"]');
+    assert.equal(await ocupado.isDisabled(), true);
+    assert.match(await ocupado.innerText(), /Concluindo…/);
+    await page.evaluate(() => transpCentralAcao('anvisa-concluir', null));
+    assert.equal(await page.evaluate(() => window.__rpc.filter((p) => p.rpc === 'concluirAnvisaTransporteEnvio').length), 1);
     await responder(page, 'concluirAnvisaTransporteEnvio', { ok: true, versao: 7, destinatarios: ['aline@example.invalid'] });
     assert.match(await page.locator('.tc-wiz-main').innerText(), /formulário ANVISA foi enviado por e-mail a quem peticiona[\s\S]*anexar e enviar à courier/);
     assert.deepEqual(erros, []);
@@ -456,6 +473,7 @@ test('Agenda alterada avisa; sair durante a geração não grava; preparo expira
     // Gravação com o preparo expirado: a tela retoma o preparo; se outra pessoa assumiu, fecha.
     await page.fill('#tcCampo_agendadoPor', 'Ana');
     await page.locator('#tcCampo_agendadoPor').press('Tab');
+    await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'salvarTransporteEnvio'));
     await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], perdeuPreparo: true });
     assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'renovarPreparoTransporteEnvio').args), ['a1', '1']);
     await responder(page, 'renovarPreparoTransporteEnvio', { ok: true, versao: 4 });
@@ -582,18 +600,19 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     assert.doesNotMatch(await p4.page.locator('#page-transporte-central').innerText(), /pobdigital/);
     await p4.page.fill('#tcCampo_awb', 'PK2AAA000001');
     await p4.page.getByRole('button', { name: /Salvar AWB/ }).click();
-    await responder(p4.page, 'getTransporteAwbAviso', { awb: 'PK2AAA000001', text: 'A AWB já foi utilizada em outro envio.' });
+    await responder(p4.page, 'salvarTransporteEnvio', { ok: true, salvo: false, versao: 3, awbAviso: 'A AWB já foi utilizada em outro envio.' });
+    // Mesma AWB de novo: a pessoa confirmou; grava sem conferir.
     await p4.page.getByRole('button', { name: /Usar esta AWB/ }).click();
-    assert.equal(await p4.page.evaluate(() => window.__rpc.some((p) => p.rpc === 'getTransporteAwbAviso')), false);
     assert.deepEqual(await p4.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: 'PK2AAA000001' }, 'gerar']);
     await p4.page.close();
-    // Falha da consulta não impede gravar: a geração confere a AWB de qualquer forma.
+    // Erro ao salvar: o botão volta e a AWB digitada fica.
     const p5 = await abrir(browser, 1280);
     await iniciar(p5.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', awb: '' }) }));
     await p5.page.fill('#tcCampo_awb', 'PK2AAA000002');
     await p5.page.getByRole('button', { name: /Salvar AWB/ }).click();
-    await p5.page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'getTransporteAwbAviso'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });
-    assert.deepEqual(await p5.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: 'PK2AAA000002' }, 'gerar']);
+    await p5.page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'salvarTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });
+    assert.equal(await p5.page.getByRole('button', { name: /Salvar AWB/ }).isEnabled(), true);
+    assert.equal(await p5.page.locator('#tcCampo_awb').inputValue(), 'PK2AAA000002');
     await p5.page.close();
     // Material fora da lista do editor aparece como está, não como o primeiro item.
     const p6 = await abrir(browser, 1280);
@@ -676,5 +695,165 @@ test('Gerar docs da Agenda: abre o passo a passo do transporte já agendado e vo
     assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 1 de 3 · Conferir/);
     assert.match(await page.evaluate(() => window.__msgs.join('|')), /mudaram na Agenda/);
     assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('Ir à próxima tarefa: pula visitas já concluídas nesta tela e recomeça quando a lista é relida', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    const t = (id, slots) => ({ agendaId: id, data: '02/10/2026', hora: '09:00', participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V' + id, titulo: 'Preparar o transporte',
+      prazoLabel: '', comPessoa: '', parouNoPasso: 0, transportes: slots.map((s) => ({ slot: s, slotRotulo: 'Transporte ' + 'I'.repeat(Number(s)), courier: 'MARKEN', temperatura: 'CONGELADO', destino: 'LAB X', situacao: 'preparar' })) });
+    const lista = Object.assign({}, TAREFAS, { tarefas: [t('a1', ['1']), t('b2', ['1'])] });
+    await page.evaluate(() => transpCentralCarregar(false));
+    await responder(page, 'getTransporteTarefas', lista);
+    // A visita a1 foi concluída nesta tela; a lista guardada ainda a traz.
+    const outras = await page.evaluate(() => {
+      TC_ENVIO.agendaId = 'b2'; TC_ENVIO.slot = '1';
+      transpCentralMarcarFeito('a1', '1');
+      return transpCentralOutrasTarefas().map((x) => x.agendaId);
+    });
+    assert.deepEqual(outras, [], 'b2 é a atual e a1 já foi feita: nada de voltar a ela');
+    // Lista relida: o registro da tela recomeça e a1 volta a contar se a lista a trouxer.
+    await page.evaluate(() => transpCentralCarregar(false));
+    await responder(page, 'getTransporteTarefas', lista);
+    assert.deepEqual(await page.evaluate(() => transpCentralOutrasTarefas().map((x) => x.agendaId)), ['a1']);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('envio aberto pela Agenda: Visita, Tipo e "Ir ao próximo transporte" vêm da abertura do envio', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => {
+      window.appConfirmNavigationIfDirty = () => true;
+      window.irPara = (pagina) => { window.__irPara = pagina; if (pagina === 'transporte-central') window.carregarTransporteCentral(); };
+      window.transpCentralAbrirEnvioPelaAgenda('a9', '1');
+    });
+    await responder(page, 'getTransporteEnvio', envio({ passo: 'enviar', registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }),
+      visitaEnvio: { visita: 'V7', transportes: [{ slot: '2', slotRotulo: 'Transporte II' }] } }));
+    const painel = await page.locator('.tc-wiz-side').innerText();
+    assert.match(painel, /Visita\s*V7/);
+    assert.match(painel, /Tipo\s*Transporte I\b/);
+    const fim = await page.evaluate(() => { const tarefa = transpCentralTarefa('a9'); return { slots: tarefa.transportes.map((x) => x.slot), proximo: (transpCentralProximoTransporte(tarefa, '1') || {}).slot }; });
+    assert.deepEqual(fim, { slots: ['1', '2'], proximo: '2' });
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('"Pronto, enviei" e "Salvar materiais" ocupados até a resposta; erro devolve o botão; aviso da PINEX aparece', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ passo: 'enviar', registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }) }));
+    const botao = page.locator('[data-tc-act="enviado"]');
+    assert.equal(await botao.isDisabled(), true, 'lista de marcar incompleta');
+    await page.evaluate(() => transpCentralAcao('enviado', null));
+    assert.match(await botao.innerText(), /Concluindo…/);
+    assert.equal(await botao.getAttribute('aria-busy'), 'true');
+    await page.evaluate(() => { transpCentralAcao('enviado', null); transpCentralAcao('sair', null); });
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['concluirEnvioTransporte']);
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /Aguarde: a gravação ainda está em andamento/);
+    // Erro: o botão volta como estava (desativado pela lista), sem redesenhar o passo.
+    await page.evaluate(() => { const [p] = window.__rpc.splice(0, 1); p.falha(new Error('Este transporte foi alterado por outra pessoa.')); });
+    assert.match(await botao.innerText(), /Pronto, enviei/);
+    assert.equal(await botao.getAttribute('aria-busy'), null);
+    assert.equal(await botao.isDisabled(), true);
+    // Nova tentativa: PINEX com a Agenda sem gravar avisa e segue para o fim.
+    await page.evaluate(() => transpCentralAcao('enviado', null));
+    await responder(page, 'concluirEnvioTransporte', { ok: true, versao: 4, aviso: 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.' });
+    assert.match(await page.evaluate(() => window.__msgs.join('|')), /status da Agenda não mudou para Agendado/);
+    assert.match(await page.locator('.tc-wiz-main').innerText(), /Tudo feito por agora|monitor de e-mails/);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('Conferir: campo editado e clique logo em seguida vão numa gravação só; valor igual ao gravado não salva', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ registro: Object.assign({}, envio().registro, { agendadoPor: 'Ana' }) }));
+    // Mesmo valor que já está gravado: nada vai ao servidor.
+    await page.fill('#tcCampo_horaEnvio', '13:00 - 15:00 ');
+    await page.locator('#tcCampo_agendadoPor').focus();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => window.__rpc.length), 0);
+    // Editar e clicar direto em "Sim, está tudo certo": uma chamada, com o campo e o passo seguinte.
+    await page.fill('#tcCampo_horaEnvio', '09:00 - 11:00');
+    await page.getByRole('button', { name: /Sim, está tudo certo/ }).click();
+    await page.waitForTimeout(700);
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['salvarTransporteEnvio']);
+    assert.deepEqual(await page.evaluate(() => window.__rpc[0].args), ['a1', '1', 3, { agendadoPor: 'Ana', horaEnvio: '09:00 - 11:00' }, 'gerar']);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'gerar' });
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /Passo 2 de 3 · Gerar/);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('Gerar → ANVISA: o formulário vem na resposta da geração e o passo abre sem pedir de novo', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await iniciar(page, envio({ passo: 'gerar', passos: ['conferir', 'gerar', 'anvisa'], internacional: true }));
+    await page.getByRole('button', { name: /Gerar documentos/ }).click();
+    await responder(page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, passo: 'anvisa', fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true, ce: { found: true, name: 'CE.pdf' },
+      anvisa: { ok: true, versao: 5, avisos: [], html: '<!doctype html><body><p id="formulario">PETIÇÃO DE FISCALIZAÇÃO</p></body>' } });
+    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    assert.match(await page.locator('.tc-wiz-progress').innerText(), /Formulário ANVISA/);
+    assert.match(await page.frameLocator('#tcAnvisaFrame').locator('#formulario').innerText(), /PETIÇÃO DE FISCALIZAÇÃO/);
+    assert.equal(await page.evaluate(() => window.__rpc.some((p) => p.rpc === 'getTransporteFormularioAnvisa')), false);
+    assert.deepEqual(erros, []);
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+test('sair pelo menu libera o preparo em segundo plano; "Corrigir" mantém o envio; a Agenda é avisada das mudanças', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => { window.__agendaLimpa = 0; window.invalidarAgendaEventosCliente_ = () => { window.__agendaLimpa++; }; window.__pagina = 'transporte-central'; window.getCurrentPage = () => window.__pagina; });
+    await iniciar(page);
+    // Campo editado e saída logo em seguida pelo menu: o campo é gravado e a saída espera a versão nova.
+    await page.fill('#tcCampo_agendadoPor', 'Ana');
+    await page.locator('#tcCampo_horaEnvio').focus();
+    await page.evaluate(() => { window.__pagina = 'agenda'; window.transpCentralAoSairDaPagina(); });
+    assert.equal(await page.locator('#tcWizard').isVisible(), false);
+    await responder(page, 'salvarTransporteEnvio', { ok: true, versao: 4, passos: ['conferir', 'gerar', 'enviar'], passo: 'conferir' });
+    await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'sairEnvioTransporte'));
+    assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'sairEnvioTransporte').args), ['a1', '1', 4, 'conferir']);
+    // De volta à página: abre a lista, não o passo a passo.
+    await page.evaluate(() => { window.__rpc.splice(0); window.__pagina = 'transporte-central'; window.carregarTransporteCentral(); });
+    assert.deepEqual(await page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['getTransporteTarefas']);
+    await page.close();
+
+    // "Corrigir" vai à Agenda e mantém o envio (o preparo continua com a pessoa).
+    const p2 = await abrir(browser, 1280);
+    await p2.page.evaluate(() => { window.__pagina = 'transporte-central'; window.getCurrentPage = () => window.__pagina; });
+    await iniciar(p2.page);
+    await p2.page.getByRole('button', { name: 'Corrigir' }).click();
+    await p2.page.evaluate(() => { window.__pagina = 'agenda'; window.transpCentralAoSairDaPagina(); });
+    assert.equal(await p2.page.evaluate(() => window.__rpc.some((p) => p.rpc === 'sairEnvioTransporte')), false);
+    await p2.page.evaluate(() => { window.__pagina = 'transporte-central'; window.carregarTransporteCentral(); });
+    assert.deepEqual(await p2.page.evaluate(() => window.__rpc.map((p) => p.rpc)), ['getTransporteEnvio']);
+    await p2.page.close();
+
+    // Gerar muda a Agenda (AWB e "Docs gerados"): a memória de eventos da Agenda é limpa.
+    const p3 = await abrir(browser, 1280);
+    await p3.page.evaluate(() => { window.__agendaLimpa = 0; window.invalidarAgendaEventosCliente_ = () => { window.__agendaLimpa++; }; });
+    await iniciar(p3.page, envio({ passo: 'gerar' }));
+    await p3.page.getByRole('button', { name: /Gerar documentos/ }).click();
+    await responder(p3.page, 'gerarDocumentosTransporteEnvio', { ok: true, versao: 5, fileName: 'x.pdf', fileUrl: 'https://drive.example.invalid/x', draftOk: true });
+    assert.equal(await p3.page.evaluate(() => window.__agendaLimpa), 1);
+    // "Pronto, enviei" de transporte que não é PINEX não muda a Agenda: nada a limpar.
+    await p3.page.evaluate(() => transpCentralAcao('enviado', null));
+    await responder(p3.page, 'concluirEnvioTransporte', { ok: true, versao: 6 });
+    assert.equal(await p3.page.evaluate(() => window.__agendaLimpa), 1);
+    await p3.page.close();
+    assert.deepEqual(erros.concat(p2.erros, p3.erros), []);
   } finally { await browser.close(); }
 });

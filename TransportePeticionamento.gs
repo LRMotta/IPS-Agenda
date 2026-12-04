@@ -64,10 +64,11 @@ function transportePeticionamentoSexo_(registro) {
   }
 }
 
-// Link direto do app para o agendamento do envio (mesmo padrao dos e-mails da Agenda).
-function transportePeticionamentoLink_(agendaId) {
+// Link do app para quem peticiona: Transporte, aba Acompanhar, onde fica o botao "GRU e extrato prontos"
+// (antes abria o evento na Agenda, que nao tem esse botao).
+function transportePeticionamentoLink_() {
   try {
-    return ScriptApp.getService().getUrl() + '?pagina=agenda&agendaId=' + encodeURIComponent(String(agendaId || '').trim());
+    return ScriptApp.getService().getUrl() + '?pagina=transporte-central&aba=acompanhar';
   } catch (erro) {
     return '';
   }
@@ -116,7 +117,7 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   var corpo = gerarHtmlCabecalhoEmail_('Peticionamento - Envio de Amostras', '#2c3e50') +
     '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA e a ' +
     escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada.</p>' + tabela +
-    (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o envio no app</a></p>' : '') +
+    (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o Transporte no app (aba Acompanhar)</a></p>' : '') +
     '<p>Depois de salvar a GRU e o extrato na pasta do envio, marque <b>GRU e extrato prontos</b> no app.</p>';
   return corpo + gerarRodapeEmailAgenda_('Solicitado por', { getEmail: function() { return opcoes.solicitante || ''; } }) + '</div>';
 }
@@ -137,7 +138,7 @@ function transportePeticionamentoDefinirStatusAgenda_(agendaId, slot, novoStatus
   }
   if (anterior === novoStatus) return { alterado: false, anterior: anterior };
   celula.setValue(novoStatus);
-  if (typeof agendaInvalidateDateIndexCache_ === 'function') agendaInvalidateDateIndexCache_();
+  // So status: o indice de datas (coluna Data) nao muda; basta a janela da Agenda.
   if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_();
   codexWriteAuditChanges_('Agenda', 'peticionamentoTransporte', agendaId, [{ field: 'Transporte ' + slot + ' - Status', oldValue: anterior, newValue: novoStatus }], motivo);
   return { alterado: true, anterior: anterior };
@@ -177,7 +178,7 @@ function anexarInvoiceAssinadaTransporteEnvio(agendaId, slot, versao, arquivo) {
   var lido = transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de anexar a invoice.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
-  transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  transporteEnvioConferirDonoLido_(lido, usuario, agora);
   var registro = JSON.parse(JSON.stringify(lido.registro));
   if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há peticionamento.');
   if (registro.peticionamentoEnviadoEm) throw new Error('O e-mail de peticionamento já foi enviado com a invoice. Ela não pode mais ser trocada aqui.');
@@ -235,7 +236,7 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
   lap('registro_leitura');
   if (!lido.registro) throw new Error('Abra o envio antes de concluir o formulário ANVISA.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
-  transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  transporteEnvioConferirDonoLido_(lido, usuario, agora);
   lap('dono_conferido');
   var registro = JSON.parse(JSON.stringify(lido.registro));
   if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há formulário ANVISA.');
@@ -332,6 +333,10 @@ function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
   var usuario = transporteEnvioUsuario_(access);
   lap('acesso');
   var resultado;
+  // Execucao autorizada acima: cadastros (LabCentral, Projetos) lidos uma vez, sem refazer a autorizacao (getLabCentral
+  // relia a aba Users). Memoria descartada ao sair, como em gerarDocumentosTransporteEnvio.
+  var memoAnterior = TRANSPORTE_ABERTURA_MEMO_;
+  TRANSPORTE_ABERTURA_MEMO_ = {};
   try {
     resultado = transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, { lap: lap });
   } catch (erro) {
@@ -342,6 +347,8 @@ function concluirAnvisaTransporteEnvio(agendaId, slot, versao) {
         String(erro.message || erro) + ' Clique de novo em concluir; o e-mail não será reenviado.' };
     }
     throw erro;
+  } finally {
+    TRANSPORTE_ABERTURA_MEMO_ = memoAnterior;
   }
   transporteEnvioLiberar_(agendaId, slot, usuario);
   lap('preparo_liberado');
@@ -353,7 +360,15 @@ function getTransporteFormularioAnvisa(agendaId, slot) {
   transporteAssertOperador_();
   var lido = transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de ver o formulário ANVISA.');
-  var form = transportePeticaoGerar_(lido.registro);
+  // Autorizada acima: LabCentral lido direto, sem a releitura de Users de getLabCentral (ver concluirAnvisaTransporteEnvio).
+  var memoAnterior = TRANSPORTE_ABERTURA_MEMO_;
+  TRANSPORTE_ABERTURA_MEMO_ = {};
+  var form;
+  try {
+    form = transportePeticaoGerar_(lido.registro);
+  } finally {
+    TRANSPORTE_ABERTURA_MEMO_ = memoAnterior;
+  }
   return Object.assign({ ok: form.ok, versao: lido.versao }, form);
 }
 

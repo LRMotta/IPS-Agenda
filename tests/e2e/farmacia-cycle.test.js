@@ -349,6 +349,7 @@ test('material do patrocinador sem uso definido: aviso na guia, atalho para o ca
     await page.locator('#farmaciaModal-recordAction [type="submit"]').click();
     const payload=await page.evaluate(()=>window.pending.at(-1).args[0]);
     assert.equal(payload.type,'PRODUCT_EDIT');assert.equal(payload.data.data.materialUse,'participant');
+assert.equal(JSON.stringify(payload.data.data.storage),JSON.stringify({min:2,max:8,instructions:''}),'a edição reenvia a conservação exibida no formulário');
     // Sem o nível Responsável não há atalho; a orientação aponta quem corrige.
     await page.evaluate(d=>{FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;FARMACIA_STOCK.saving=false;document.getElementById('farmaciaModal-recordAction').classList.remove('open');d.farmaciaAccess='operate';FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);farmaciaCycleNavigate('dispense');},data);
     assert.match(await page.locator('#farmaciaCyclePane .farmacia-material-notice').textContent(),/Peça ao Responsável pela Farmácia/);

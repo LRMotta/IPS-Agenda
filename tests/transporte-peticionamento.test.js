@@ -255,8 +255,8 @@ test('o e-mail leva o sexo do cadastro do participante e o link do envio no app;
   s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v);
   const html = s.enviados[0].htmlBody;
   assert.match(html, /Sexo<\/b><\/td><td[^>]*>Feminino/);
-  assert.match(html, /href="https:\/\/app\.example\.invalid\/exec\?pagina=agenda&amp;agendaId=ab12cd34"/);
-  assert.match(html, />Abrir o envio no app<\/a>/);
+  assert.match(html, /href="https:\/\/app\.example\.invalid\/exec\?pagina=transporte-central&amp;aba=acompanhar"/);
+  assert.match(html, />Abrir o Transporte no app \(aba Acompanhar\)<\/a>/);
   // Participante não encontrado ou coluna ausente: nunca inferido.
   assert.equal(s.transportePeticionamentoSexo_(registro({ paciente: 'Outra Pessoa' })), '');
   s.participanteColumnMap_ = () => ({});
@@ -531,6 +531,64 @@ test('"GRU e extrato prontos": lê só a linha do envio e a célula do status, e
   assert.ok(leiturasMarcacao.every(([, coluna, n, w]) => n === 1 || (coluna === 1 && w === 1)), 'nenhuma leitura de várias linhas além da coluna das chaves: ' + JSON.stringify(leiturasMarcacao));
   assert.ok(larguraAgenda.every((w) => w === 1), 'só células da Agenda, nunca a linha inteira');
   assert.deepEqual(etapas, ['acesso', 'document_lock', 'registro_leitura', 'status_conferido', 'registro_gravado', 'status_agenda_auditoria', 'aviso_email']);
+});
+
+// 04/12: o dono do preparo é conferido na linha já lida (sem reler a aba); outra pessoa com preparo ativo continua recusada.
+test('ANVISA e invoice: preparo de outra pessoa recusa sem nada sair; o dono não relê a aba para conferir', () => {
+  const s = servidor();
+  const v = preparar(s);
+  s.transporteEnvioLiberar_('ab12cd34', '1', ADMIN);
+  assert.equal(s.transporteEnvioReivindicar_('ab12cd34', '1', LUIZ).ok, true);
+  assert.throws(() => s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v), (erro) => erro.code === 'TRANSPORTE_REGISTRO_EM_PREPARO');
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { tipo: 'application/pdf', base64: 'JVBERg==' }),
+    (erro) => erro.code === 'TRANSPORTE_REGISTRO_EM_PREPARO');
+  assert.equal(s.enviados.length, 0);
+  // Dono ativo: a conferência não faz leituras próprias da aba (só a leitura do registro e as da gravação).
+  const s2 = servidor();
+  const v2 = preparar(s2);
+  const aba = s2.book.getSheetByName('Transporte_Registros');
+  const getRangeAba = aba.getRange.bind(aba);
+  const etapa = { atual: '', leituras: {} };
+  s2.codexLogPerformance_ = (operacao, nome) => { if (operacao === 'concluirAnvisaTransporteEnvio') etapa.atual = nome; };
+  aba.getRange = (...args) => { etapa.leituras[etapa.atual] = (etapa.leituras[etapa.atual] || 0) + 1; return getRangeAba(...args); };
+  assert.equal(plano(s2.concluirAnvisaTransporteEnvio('ab12cd34', '1', v2)).ok, true);
+  assert.equal(etapa.leituras.registro_leitura || 0, 0, 'entre a leitura do registro e a conferência do dono: ' + JSON.stringify(etapa.leituras));
+});
+
+// 04/12: sem a memória da execução, o LabCentral do formulário vinha de getLabCentral(), que refaz a autorização e relê Users.
+test('ANVISA e prévia do formulário leem os cadastros com a memória da execução, descartada ao sair', () => {
+  const s = servidor();
+  const v = preparar(s);
+  const labOriginal = s.transporteLabCentralByDestino_;
+  const comMemo = [];
+  s.transporteLabCentralByDestino_ = (destino) => { comMemo.push(s.TRANSPORTE_ABERTURA_MEMO_ !== null); return labOriginal(destino); };
+  assert.equal(plano(s.getTransporteFormularioAnvisa('ab12cd34', '1')).ok, true);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  // Falha no meio também descarta a memória.
+  s.transporteLabCentralByDestino_ = () => { throw new Error('cadastro indisponível'); };
+  assert.throws(() => s.getTransporteFormularioAnvisa('ab12cd34', '1'), /cadastro indisponível/);
+  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null);
+  assert.ok(comMemo.length >= 2 && comMemo.every(Boolean), JSON.stringify(comMemo));
+});
+
+// 04/12: troca de status não muda a coluna Data. Invalidar o índice de datas lia todas as ScriptProperties sob lock.
+test('troca de status do transporte invalida só a janela da Agenda, não o índice de datas', () => {
+  const s = servidor();
+  const v = preparar(s);
+  const chamadas = { datas: 0, janela: 0 };
+  s.agendaInvalidateDateIndexCache_ = () => { chamadas.datas++; };
+  s.agendaInvalidateWindowCache_ = () => { chamadas.janela++; };
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
+  assert.equal(s.statusCelula(), 'Aguardando peticionamento');
+  assert.deepEqual(chamadas, { datas: 0, janela: 1 });
+  const fonte = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'TransporteCodexConfig.gs'), 'utf8');
+  for (const nome of ['transporteMarcarDocsGeradosAgenda_', 'transporteMarcarDocsGeradosBackup2_']) {
+    const inicio = fonte.indexOf('function ' + nome + '(');
+    const corpo = fonte.slice(inicio, fonte.indexOf('\nfunction ', inicio + 10));
+    assert.ok(inicio >= 0 && /agendaInvalidateWindowCache_\(\)/.test(corpo) && !/agendaInvalidateDateIndexCache_/.test(corpo), nome);
+  }
 });
 
 // 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.

@@ -6567,7 +6567,12 @@ function gravarProjetoLinha_(aba, headers, rowNumber, inicial, campos) {
 function getProjetoCaixasLaboratorios_() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('LabCentral');
   if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getDataRange().getValues().slice(1).filter(function(row) { return row[0] && row[1]; }).map(function(row) {
+  return projetoCaixasLaboratoriosDeValores_(sheet.getDataRange().getValues());
+}
+
+// Aba LabCentral inteira (cabecalho + linhas) -> laboratorios das regras de caixa; tambem usada pela leitura em lote.
+function projetoCaixasLaboratoriosDeValores_(values) {
+  return (values || []).slice(1).filter(function(row) { return row[0] && row[1]; }).map(function(row) {
     return { id: String(row[0]), nome: String(row[1]), nomeAbreviado: String(row[1]), nomeCompleto: String(row[2] || '') };
   });
 }

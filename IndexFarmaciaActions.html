@@ -63,7 +63,13 @@ function farmaciaOpenRecordAction(kind, id, action) {
       return '<option value="' + esc(option.value) + '"' + (option.value === record.unit ? ' selected' : '') + '>' + esc(option.textContent) + '</option>';
     }).join('');
     var unitField = '<div class="field full"><label class="field-label" for="farmaciaAction-unit">Unidade de controle</label><select class="f-input f-select" id="farmaciaAction-unit" name="unit" required aria-describedby="farmaciaAction-unitHelp"' + (unitLocked ? ' disabled' : '') + '>' + unitOptions + '</select><div class="field-help" id="farmaciaAction-unitHelp">' + unitHelp + '</div></div>';
-    fields = categoryField + materialUseField + input('name','Nome ou descrição do produto',record.name) + input('brand','Marca do produto (opcional)',record.brand,'text',120,true) + barcodeField + dosageFormField + strengthField + routeField + input('presentation','Apresentação / embalagem',record.presentation) + '<p class="profile-helper full">Informe o que identifica o produto e a embalagem controlada no estoque.</p>' + unitField;
+    // Conservação corrigível a qualquer momento: o alerta de faixa é recalculado na leitura a partir do produto.
+    var storage = record.storage || {}, temp = function(value) { return value === null || value === undefined ? '' : String(value); };
+    var storageFields = '<div class="section-label full">Conservação</div>' +
+      '<div class="field"><label class="field-label" for="farmaciaAction-storageMin">Conservação mínima (°C, opcional)</label><input class="f-input" id="farmaciaAction-storageMin" name="storageMin" type="number" min="-200" max="100" step="0.1" value="' + esc(temp(storage.min)) + '"></div>' +
+      '<div class="field"><label class="field-label" for="farmaciaAction-storageMax">Conservação máxima (°C, opcional)</label><input class="f-input" id="farmaciaAction-storageMax" name="storageMax" type="number" min="-200" max="100" step="0.1" value="' + esc(temp(storage.max)) + '"></div>' +
+      '<div class="field full"><label class="field-label" for="farmaciaAction-storageInstructions">Instruções de conservação</label><textarea class="f-input" id="farmaciaAction-storageInstructions" name="storageInstructions" maxlength="500" placeholder="Ex.: proteger da luz ou não congelar">' + esc(storage.instructions || '') + '</textarea><div class="field-help">Obrigatórias quando nenhuma faixa de temperatura for informada.</div></div>';
+    fields = categoryField + materialUseField + input('name','Nome ou descrição do produto',record.name) + input('brand','Marca do produto (opcional)',record.brand,'text',120,true) + barcodeField + dosageFormField + strengthField + routeField + input('presentation','Apresentação / embalagem',record.presentation) + '<p class="profile-helper full">Informe o que identifica o produto e a embalagem controlada no estoque.</p>' + unitField + storageFields;
   } else if (!deleting) fields = farmaciaEntryLotFieldsHtml(record, input) + '<div class="field full"><label class="field-label" for="farmaciaAction-note">Observação</label><textarea class="f-input" id="farmaciaAction-note" name="note" maxlength="500">' + esc(record.note || '') + '</textarea></div>';
   if (!viewing) fields += '<div class="field full"><label class="field-label" for="farmaciaAction-reason">Motivo da ' + (deleting ? 'exclusão' : 'correção') + '</label><textarea class="f-input" id="farmaciaAction-reason" name="reason" maxlength="500" required></textarea></div>';
   if (deleting) fields += '<label class="farmacia-confirm"><input type="checkbox" name="confirmed" required><span>Confirmo a exclusão deste cadastro incorreto. O histórico será preservado.</span></label>';
@@ -83,6 +89,10 @@ function farmaciaSaveRecordAction(event, form) {
   var data = {entityId:snapshot.record.id,revision:snapshot.record.revision || snapshot.record.id,reason:form.elements.reason.value};
   if (!deleting) data.data = product ? Object.assign({}, snapshot.record, {category:form.elements.category.value,name:form.elements.name.value,presentation:form.elements.presentation.value}) : {lot:form.elements.lot.value,expiry:form.elements.expiry.value,note:form.elements.note.value};
   if (!deleting && product) ['barcode','dosageForm','strength','route','unit','brand'].forEach(function(key) { data.data[key] = form.elements[key].value; });
+  if (!deleting && product) {
+    var temperature = function(input) { return input.value === '' ? null : input.valueAsNumber; };
+    data.data.storage = {min:temperature(form.elements.storageMin),max:temperature(form.elements.storageMax),instructions:form.elements.storageInstructions.value};
+  }
   // Uso do material só acompanha material; ao virar medicamento, sai do cadastro.
   if (!deleting && product) { if (data.data.category === 'material') data.data.materialUse = form.elements.materialUse.value; else delete data.data.materialUse; }
   var payload = {studyId:snapshot.studyId,restricted:snapshot.restricted,requestId:snapshot.requestId,

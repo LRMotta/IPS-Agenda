@@ -52,7 +52,8 @@ test('Transporte (piloto): admin no servidor e no cliente, includes na ordem e p
 
   const servidor = readProjectFile('TransporteTarefas.gs');
   const corpo = servidor.slice(servidor.indexOf('function getTransporteTarefas('));
-  assert.match(corpo, /^function getTransporteTarefas\(request\) \{\s*var access = codexAssertCanRead_\(\);/);
+  // Autoriza antes de qualquer leitura; o argumento so recebe a leitura de Users da propria autorizacao.
+  assert.match(corpo, /^function getTransporteTarefas\(request\) \{\s*var inicioAcesso = Date\.now\(\), leituraAcesso = \{\};\s*var access = codexAssertCanRead_\(leituraAcesso\);/);
   assert.ok(funcoesPublicas().has('getTransporteTarefas'));
   assert.ok(readProjectFile('IndexTransporteCentralScripts.html').includes('.getTransporteTarefas('));
 

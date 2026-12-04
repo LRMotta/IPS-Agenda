@@ -186,10 +186,31 @@ function transporteEnvioMesclarLocais_(novo, antigo) {
  * Registro do envio montado so com a Agenda e os cadastros (mesmos passos do pre-preenchimento
  * pela Agenda, sem gravar na planilha de Transporte).
  */
+// Transportes da visita que ainda faltam (preparar ou enviar), da mesma linha lida da Agenda. So para a tela do passo a
+// passo saber a visita e o proximo transporte quando o envio nao vem do Para fazer (Agenda, Acompanhar). Nao e gravado.
+function transporteEnvioTransportesVisita_(row) {
+  try {
+    var i = AGENDA_CFG.idx;
+    return TRANSPORTE_TAREFAS_SLOTS_.filter(function(slot) {
+      var cfg = i[slot[2]];
+      if (!cfg || !isCourierNomeValidoAgenda_(String(row[cfg.nome] || '').trim())) return false;
+      return ['', 'naoagendado', 'pendente', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(String(row[cfg.status] || ''))) >= 0;
+    }).map(function(slot) { return { slot: slot[0], slotRotulo: slot[1] }; });
+  } catch (erro) {
+    // Auxiliar da tela: a abertura do envio nao depende dele.
+    Logger.log('Transportes da visita nao calculados.');
+    return [];
+  }
+}
+
 function transporteEnvioMontarRegistro_(agendaId, slot) {
   // Subetapas de montar_agenda no log ([CODEX_PERF] getTransporteEnvio).
   var lap = transporteLapStart_('getTransporteEnvio');
   var contexto = montarContextoTransporteParaTransp_(agendaId, slot);
+  // Visita e transportes dela para a tela (fora do registro gravado), so na abertura do envio.
+  if (TRANSPORTE_ABERTURA_MEMO_ && contexto.evento) {
+    TRANSPORTE_ABERTURA_MEMO_.visitaEnvio = { visita: String(contexto.evento.visita || '').trim(), transportes: contexto.evento.transportesVisita || [] };
+  }
   lap('m_contexto');
   var payload = montarPayloadTransporteCodex(contexto.payload);
   lap('m_payload');
@@ -385,7 +406,9 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
     ok: true, registro: registro, versao: versao, passo: passoInicial, passos: transporteEnvioPassos_(registro),
     internacional: transporteEnvioInternacional_(registro), avisos: transporteEnvioAvisos_(registro).concat(transporteEnvioAvisoLastCall_(registro, passoInicial), avisosAgenda),
     // Os documentos anteriores, se existem, foram feitos com outros dados: o token de geracao foi descartado acima.
-    dadosAtualizados: dadosAtualizados
+    dadosAtualizados: dadosAtualizados,
+    // Visita e transportes que faltam nela, para a tela quando o envio nao vem do Para fazer (null sem leitura da Agenda).
+    visitaEnvio: (TRANSPORTE_ABERTURA_MEMO_ && TRANSPORTE_ABERTURA_MEMO_.visitaEnvio) || null
   };
 }
 
@@ -406,20 +429,38 @@ var TRANSPORTE_ENVIO_PASSOS_VALIDOS_ = ['conferir', 'awb', 'pinex_numeros', 'ger
  * Salva campos preenchidos pela pessoa e o passo atual. versao = a que a tela recebeu; conflito
  * recusa. campos: somente os de TRANSPORTE_ENVIO_CAMPOS_LOCAIS_ e a AWB (enquanto a Agenda nao tem).
  */
-function salvarTransporteEnvio(agendaId, slot, versao, campos, passo) {
+// opcoes.conferirAwb: passo AWB. Antes de gravar, confere se a AWB ja e de outro envio; se for, devolve o aviso
+// (awbAviso) sem gravar, e a pessoa corrige ou confirma (nova chamada sem a conferencia). Uma chamada no caso comum,
+// no lugar de getTransporteAwbAviso + salvar. A geracao continua recusando AWB duplicada.
+function salvarTransporteEnvio(agendaId, slot, versao, campos, passo, opcoes) {
   var access = transporteAssertOperador_();
   var usuario = transporteEnvioUsuario_(access);
-  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario);
+  var lido = null;
+  if (opcoes && opcoes.conferirAwb && campos && String(campos.awb || '').trim()) {
+    lido = transporteRegistroLer_(agendaId, slot);
+    var aviso = null;
+    try {
+      if (lido.registro) aviso = transporteAwbAviso_(Object.assign({}, lido.registro, { awb: String(campos.awb).trim() }));
+    } catch (erroAviso) {
+      // O aviso e uma ajuda: sem ele, a AWB e gravada e a geracao faz a conferencia de sempre.
+      Logger.log('Aviso de AWB nao conferido.');
+    }
+    if (aviso && aviso.text) return { ok: true, salvo: false, awbAviso: String(aviso.text), versao: lido.versao };
+  }
+  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, null, lido ? { lido: lido } : null);
   return { ok: true, versao: salvo.versao, passo: salvo.passo, passos: salvo.passos, perdeuPreparo: salvo.perdeuPreparo };
 }
 
 // Nucleo de salvarTransporteEnvio, tambem usado pelas rotas do servidor (resposta da PINEX, sair, concluir).
 // antesDeGravar(registro) (opcional): ultima conferencia do registro ja mesclado; lanca para nao gravar nada.
-function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, antesDeGravar) {
+// extras (opcional): { lido: a linha que a rota acabou de ler, para nao reler a aba (a versao e conferida na gravacao);
+// liberarPreparo: encerra o preparo na mesma escrita, sem o lock de transporteEnvioLiberar_ }.
+function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, antesDeGravar, extras) {
+  extras = extras || {};
   campos = campos && typeof campos === 'object' ? campos : {};
   if (passo === null) passo = undefined; // google.script.run entrega null no lugar de undefined
   if (passo !== undefined && passo !== null && TRANSPORTE_ENVIO_PASSOS_VALIDOS_.indexOf(String(passo)) < 0) throw new Error('Passo inválido.');
-  var lido = transporteRegistroLer_(agendaId, slot);
+  var lido = extras.lido || transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de salvar.');
   var registro = Object.assign({}, lido.registro);
   TRANSPORTE_ENVIO_CAMPOS_TELA_.forEach(function(campo) {
@@ -435,7 +476,8 @@ function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, 
   if (passo !== undefined) transporteEnvioMarcarPasso_(registro, passo);
   if (registro.solicitarCaixa) registro.solicitarCaixa = transporteNormalizeSimNao_(registro.solicitarCaixa, transporteDefaultSolicitarCaixa_(registro.courier));
   if (typeof antesDeGravar === 'function') antesDeGravar(registro);
-  var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: versao, usuario: usuario, passo: passo === undefined ? undefined : String(passo) });
+  var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: versao, usuario: usuario, passo: passo === undefined ? undefined : String(passo),
+    liberarPreparo: !!extras.liberarPreparo });
   // registro: so para as rotas do servidor, que assim nao releem a aba depois de gravar.
   return { ok: true, versao: gravado.versao, passo: gravado.passo, passos: transporteEnvioPassos_(registro), perdeuPreparo: gravado.perdeuPreparo, registro: registro };
 }

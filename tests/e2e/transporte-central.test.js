@@ -601,3 +601,50 @@ test('"Pronto, enviei" sem o e-mail identificado: etiqueta com quem marcou e qua
     assert.deepEqual(erros, []);
   } finally { await browser.close(); }
 });
+
+test('marcado como enviado há poucos minutos: etiqueta neutra "aguardando o monitor", sem o alerta de e-mail não identificado', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const agora = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const tarefa = (id, extra) => Object.assign({ agendaId: id, data: '02/12/2026', hora: '07:30', participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V4',
+    titulo: 'Conferir o envio do pedido de coleta', prazoLabel: '', parouNoPasso: 0,
+    transportes: [{ slot: '1', slotRotulo: 'Transporte I', courier: 'Marken', temperatura: 'Ambiente', destino: 'IQVIA (VALENCIA)', awb: '620X1', situacao: 'enviar_doc' }] }, extra);
+  const resposta = { ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, tarefas: [
+    tarefa('r1', { marcadoEnviadoEm: agora, marcadoEnviadoPor: 'Ana', aguardandoEnvio: true })] };
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    await page.evaluate(() => transpCentralCarregar(false));
+    await page.evaluate((r) => window.__pedidos[0].ok(r), resposta);
+    const etiquetas = await page.locator('.tc-next .tc-badges').innerText();
+    assert.match(etiquetas, /Marcado como enviado em .* por Ana · aguardando o monitor de e-mails/);
+    assert.doesNotMatch(etiquetas, /não identificado/);
+    assert.equal(await page.locator('.tc-next .tc-badges .chip-blue').count(), 1);
+    assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('abas: setas, Home e End trocam de aba e levam o foco; aba pedida no link abre na primeira carga', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const { page, erros } = await abrir(browser, 1280);
+    // Link do e-mail de peticionamento: ?pagina=transporte-central&aba=acompanhar.
+    await page.evaluate(() => { window.google.script.url = { getLocation: (cb) => cb({ parameter: { aba: 'acompanhar' } }) }; window.carregarTransporteCentral(); });
+    assert.equal(await page.locator('#tcTabAcompanhar').getAttribute('aria-selected'), 'true');
+    // Só na primeira carga: depois, a escolha da pessoa prevalece.
+    await page.evaluate(() => { window.transpCentralAba('fazer'); window.carregarTransporteCentral(); });
+    assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
+    await page.locator('#tcTabFazer').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#tcTabAcompanhar').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabAcompanhar');
+    await page.keyboard.press('End');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabBackups');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabFazer', 'volta ao início');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tcTabBackups');
+    await page.keyboard.press('Home');
+    assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#tcPanelFazer').isHidden(), false);
+    assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
