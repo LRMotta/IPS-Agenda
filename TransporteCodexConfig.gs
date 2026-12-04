@@ -5365,6 +5365,8 @@ function transportePdfDownloadPermitido_(file) {
   if (transporteOperacoesRows_().some(function(item) { return item.pdfId === fileId; })) return true;
   // Descobre a pasta sem cria-la. PINEX/Backup/manual usam subpastas por protocolo.
   var roots = Object.create(null);
+  var centralId = transporteDocsPastaCentralId_();
+  if (centralId) roots[centralId] = true;
   var folders = DriveApp.getRootFolder().getFoldersByName('Documentação para Transporte de Amostras');
   while (folders.hasNext()) roots[folders.next().getId()] = true;
   if (!Object.keys(roots).length) return false;
@@ -7260,14 +7262,47 @@ function transportePdfDestinationFolder_(protocolo) {
   return TRANSPORTE_PDF_PASTA_EXECUCAO_[chave];
 }
 
+// Pasta central dos documentos de transporte (propriedade do script, com ID ou link da pasta). Todos que geram
+// documentos precisam editar a pasta: o app roda como quem acessa.
+var TRANSPORTE_DOCS_PASTA_PROP_ = 'TRANSPORTE_DOCS_PASTA_ID';
+// Aviso da execucao quando a pasta central nao pode ser usada e os documentos vao ao Meu Drive de quem gerou.
+var TRANSPORTE_DOCS_PASTA_AVISO_ = '';
+
+function transporteDocsPastaCentralId_() {
+  var valor;
+  try {
+    valor = typeof PropertiesService !== 'undefined' ? String(PropertiesService.getScriptProperties().getProperty(TRANSPORTE_DOCS_PASTA_PROP_) || '').trim() : '';
+  } catch (erroPropriedade) {
+    return '';
+  }
+  if (!valor) return '';
+  var url = valor.match(/\/folders\/([A-Za-z0-9_-]{10,})/);
+  if (url) return url[1];
+  return /^[A-Za-z0-9_-]{10,}$/.test(valor) ? valor : '';
+}
+
+function transportePdfSubpasta_(parent, protocolo) {
+  var subName = String(protocolo || 'PASTA_PADRAO').trim() || 'PASTA_PADRAO';
+  var subFolders = parent.getFoldersByName(subName);
+  return subFolders.hasNext() ? subFolders.next() : parent.createFolder(subName);
+}
+
 function transportePdfDestinationFolderBuscar_(protocolo) {
+  var centralId = transporteDocsPastaCentralId_();
+  if (centralId) {
+    try {
+      return transportePdfSubpasta_(DriveApp.getFolderById(centralId), protocolo);
+    } catch (erroCentral) {
+      // Sem acesso de edicao a pasta central: o envio nao para; os documentos vao ao Meu Drive e a tela avisa.
+      Logger.log('Pasta central de transporte indisponivel: ' + String(erroCentral && erroCentral.message || erroCentral));
+      TRANSPORTE_DOCS_PASTA_AVISO_ = 'Voc\u00ea n\u00e3o tem acesso de edi\u00e7\u00e3o \u00e0 pasta central "Transporte de Amostras" no Drive. Os documentos foram salvos no seu Meu Drive. Pe\u00e7a acesso a quem administra o app.';
+    }
+  }
   var root = DriveApp.getRootFolder();
   var folderName = 'Documenta\u00e7\u00e3o para Transporte de Amostras';
   var folders = root.getFoldersByName(folderName);
   var parent = folders.hasNext() ? folders.next() : root.createFolder(folderName);
-  var subName = String(protocolo || 'PASTA_PADRAO').trim() || 'PASTA_PADRAO';
-  var subFolders = parent.getFoldersByName(subName);
-  return subFolders.hasNext() ? subFolders.next() : parent.createFolder(subName);
+  return transportePdfSubpasta_(parent, protocolo);
 }
 
 function transporteShareGeneratedPdfWithActiveUser_(pdfFile, folder) {

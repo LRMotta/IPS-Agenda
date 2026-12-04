@@ -292,7 +292,8 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
       draftPeticao: rascunho.ok ? String(rascunho.peticaoAnexada || '') : '',
       peticaoFileId: peticao && peticao.fileId ? peticao.fileId : '', peticaoFileName: peticao && peticao.fileName ? peticao.fileName : '',
       peticaoWarning: peticao && peticao.erro ? peticao.erro : '',
-      ce: transporteEnvioCeStatus_(registro.protocolo)
+      ce: transporteEnvioCeStatus_(registro.protocolo),
+      pastaAviso: typeof TRANSPORTE_DOCS_PASTA_AVISO_ === 'string' ? TRANSPORTE_DOCS_PASTA_AVISO_ : ''
     });
     lap('ce_status');
     // Assunto e destinatarios ficam no registro: o passo Enviar aponta o rascunho certo mesmo em outro dia ou computador.
