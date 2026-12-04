@@ -533,6 +533,28 @@ test('"GRU e extrato prontos": lê só a linha do envio e a célula do status, e
   assert.deepEqual(etapas, ['acesso', 'document_lock', 'registro_leitura', 'status_conferido', 'registro_gravado', 'status_agenda_auditoria', 'aviso_email']);
 });
 
+// 04/12: o dono do preparo é conferido na linha já lida (sem reler a aba); outra pessoa com preparo ativo continua recusada.
+test('ANVISA e invoice: preparo de outra pessoa recusa sem nada sair; o dono não relê a aba para conferir', () => {
+  const s = servidor();
+  const v = preparar(s);
+  s.transporteEnvioLiberar_('ab12cd34', '1', ADMIN);
+  assert.equal(s.transporteEnvioReivindicar_('ab12cd34', '1', LUIZ).ok, true);
+  assert.throws(() => s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v), (erro) => erro.code === 'TRANSPORTE_REGISTRO_EM_PREPARO');
+  assert.throws(() => s.anexarInvoiceAssinadaTransporteEnvio('ab12cd34', '1', v, { tipo: 'application/pdf', base64: 'JVBERg==' }),
+    (erro) => erro.code === 'TRANSPORTE_REGISTRO_EM_PREPARO');
+  assert.equal(s.enviados.length, 0);
+  // Dono ativo: a conferência não faz leituras próprias da aba (só a leitura do registro e as da gravação).
+  const s2 = servidor();
+  const v2 = preparar(s2);
+  const aba = s2.book.getSheetByName('Transporte_Registros');
+  const getRangeAba = aba.getRange.bind(aba);
+  const etapa = { atual: '', leituras: {} };
+  s2.codexLogPerformance_ = (operacao, nome) => { if (operacao === 'concluirAnvisaTransporteEnvio') etapa.atual = nome; };
+  aba.getRange = (...args) => { etapa.leituras[etapa.atual] = (etapa.leituras[etapa.atual] || 0) + 1; return getRangeAba(...args); };
+  assert.equal(plano(s2.concluirAnvisaTransporteEnvio('ab12cd34', '1', v2)).ok, true);
+  assert.equal(etapa.leituras.registro_leitura || 0, 0, 'entre a leitura do registro e a conferência do dono: ' + JSON.stringify(etapa.leituras));
+});
+
 // 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.
 test('concluir o ANVISA registra as etapas no log, na ordem', () => {
   const s = servidor();

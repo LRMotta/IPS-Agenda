@@ -302,6 +302,17 @@ function transporteEnvioConferirDono_(agendaId, slot, usuario, agora) {
   return atual;
 }
 
+// Mesma recusa de transporteEnvioConferirDono_, sobre a linha que a RPC acabou de ler (sem reler a aba). So vale fora
+// do lock, como conferencia previa: a gravacao (transporteRegistroGravar_) confere o dono de novo dentro do lock.
+function transporteEnvioConferirDonoLido_(lido, usuario, agora) {
+  var quem = transporteRegistroUsuario_(usuario);
+  if (!quem) throw new Error('Usuário do preparo não identificado.');
+  var dono = transporteRegistroDonoAtivo_(lido, agora);
+  if (dono && dono.por !== quem) {
+    throw transporteRegistroErro_('TRANSPORTE_REGISTRO_EM_PREPARO', 'Este transporte está sendo preparado por outra pessoa agora.', { emPreparoPor: dono.por });
+  }
+}
+
 /**
  * Reserva de AWB do envio, em lock curto e fora da geracao de PDF/rascunho.
  * Usa a AWB do registro GRAVADO (nunca a do navegador) e recusa se outra pessoa preparar o envio.

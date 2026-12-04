@@ -279,6 +279,29 @@ test('concluir e sair guardam o passo e liberam o preparo para outra pessoa', ()
   assert.deepEqual([lido.passo, lido.emPreparoPor], ['concluido', '']);
 });
 
+// 04/12: Transporte_Registros guarda o JSON de todos os envios. Gerar reaproveita a linha lida na reivindicação e
+// "Pronto, enviei" passa adiante a linha já lida: nenhuma das duas relê a aba inteira à toa.
+test('gerar não relê a aba de registros; "Pronto, enviei" a lê uma vez só', () => {
+  const s = servidor();
+  const v = abrir(s).versao;
+  const aba = s.book.getSheetByName('Transporte_Registros');
+  const getRangeAba = aba.getRange.bind(aba);
+  let inteiras = 0;
+  aba.getRange = (linha, coluna, n, w) => { if (linha === 1 && n > 1) inteiras++; return getRangeAba(linha, coluna, n, w); };
+  const r = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', v, TOKEN));
+  assert.equal(r.ok, true);
+  assert.equal(inteiras, 0, 'gerar');
+  inteiras = 0;
+  const fim = plano(s.concluirEnvioTransporte('ab12cd34', '1', r.versao));
+  assert.equal(fim.ok, true);
+  assert.equal(inteiras, 1, 'concluir');
+  aba.getRange = getRangeAba;
+  const lido = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.deepEqual([lido.passo, lido.versao, lido.emPreparoPor], ['concluido', fim.versao, '']);
+  // Versão antiga continua recusada com a linha reaproveitada.
+  assert.throws(() => s.concluirEnvioTransporte('ab12cd34', '1', r.versao), (erro) => erro.code === 'TRANSPORTE_REGISTRO_VERSAO');
+});
+
 test('reabrir depois de conferir: a Agenda alterada volta ao Conferir com os dados novos; sem mudança, segue no Gerar', () => {
   const s = servidor();
   const aberto = abrir(s);

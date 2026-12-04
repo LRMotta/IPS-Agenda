@@ -223,8 +223,8 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
   var posse = transporteEnvioReivindicar_(agendaId, slot, usuario);
   lap('reivindicar');
   if (!posse.ok) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_EM_PREPARO', 'Este transporte está sendo preparado por outra pessoa agora.', { emPreparoPor: posse.emPreparoPor });
-  var lido = transporteRegistroLer_(agendaId, slot);
-  lap('ler_registro');
+  // A linha ja foi lida dentro do lock da reivindicacao: sem segunda leitura da aba (como em transporteEnvioAbrir_).
+  var lido = { registro: posse.registro || null, passo: posse.passo || '', versao: posse.versao };
   if (!lido.registro) throw new Error('Abra o envio antes de gerar os documentos.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
   var registro = JSON.parse(JSON.stringify(lido.registro));
@@ -384,7 +384,7 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   // "Pronto, enviei" encerra o aviso de documentos desatualizados: o e-mail novo seguiu para a courier.
   var resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, 'concluido', usuario, function(registro) {
     TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_.forEach(function(campo) { delete registro[campo]; });
-  });
+  }, lido);
   transporteEnvioLiberar_(agendaId, slot, usuario);
   return { ok: true, versao: resposta.versao };
 }

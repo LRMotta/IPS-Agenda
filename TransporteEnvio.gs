@@ -415,11 +415,12 @@ function salvarTransporteEnvio(agendaId, slot, versao, campos, passo) {
 
 // Nucleo de salvarTransporteEnvio, tambem usado pelas rotas do servidor (resposta da PINEX, sair, concluir).
 // antesDeGravar(registro) (opcional): ultima conferencia do registro ja mesclado; lanca para nao gravar nada.
-function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, antesDeGravar) {
+// lidoPrevio (opcional): a linha que a rota acabou de ler, para nao reler a aba; a versao e conferida na gravacao.
+function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, antesDeGravar, lidoPrevio) {
   campos = campos && typeof campos === 'object' ? campos : {};
   if (passo === null) passo = undefined; // google.script.run entrega null no lugar de undefined
   if (passo !== undefined && passo !== null && TRANSPORTE_ENVIO_PASSOS_VALIDOS_.indexOf(String(passo)) < 0) throw new Error('Passo inválido.');
-  var lido = transporteRegistroLer_(agendaId, slot);
+  var lido = lidoPrevio || transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de salvar.');
   var registro = Object.assign({}, lido.registro);
   TRANSPORTE_ENVIO_CAMPOS_TELA_.forEach(function(campo) {

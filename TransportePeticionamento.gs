@@ -177,7 +177,7 @@ function anexarInvoiceAssinadaTransporteEnvio(agendaId, slot, versao, arquivo) {
   var lido = transporteRegistroLer_(agendaId, slot);
   if (!lido.registro) throw new Error('Abra o envio antes de anexar a invoice.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
-  transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  transporteEnvioConferirDonoLido_(lido, usuario, agora);
   var registro = JSON.parse(JSON.stringify(lido.registro));
   if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há peticionamento.');
   if (registro.peticionamentoEnviadoEm) throw new Error('O e-mail de peticionamento já foi enviado com a invoice. Ela não pode mais ser trocada aqui.');
@@ -235,7 +235,7 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
   lap('registro_leitura');
   if (!lido.registro) throw new Error('Abra o envio antes de concluir o formulário ANVISA.');
   if (lido.versao !== Number(versao)) throw transporteRegistroErro_('TRANSPORTE_REGISTRO_VERSAO', 'Este transporte foi alterado por outra pessoa. Recarregue antes de continuar.');
-  transporteEnvioConferirDono_(agendaId, slot, usuario, agora);
+  transporteEnvioConferirDonoLido_(lido, usuario, agora);
   lap('dono_conferido');
   var registro = JSON.parse(JSON.stringify(lido.registro));
   if (!transporteEnvioInternacional_(registro)) throw new Error('Este envio não é internacional: não há formulário ANVISA.');
