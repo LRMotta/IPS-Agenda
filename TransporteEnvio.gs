@@ -111,6 +111,41 @@ function transporteEnvioInternacional_(registro) {
   return false;
 }
 
+/* ---------- Guia da OCASA (leitura e conferencia em TransporteGuiaOcasa.gs) ---------- */
+
+var TRANSPORTE_GUIA_AWB_RE_ = /^PK2[A-Z0-9]{9}$/;
+
+// guiaChave: os dados com que a guia foi conferida; guiaConferida: sim (PDF lido), parcial (so o assunto do e-mail) ou nao.
+var TRANSPORTE_ENVIO_CAMPOS_GUIA_ = ['guiaChave', 'guiaConferida', 'guiaArquivoId', 'guiaArquivoNome'];
+
+// A conferencia vale para estes dados: se a Agenda muda um deles, a guia e conferida de novo.
+function transporteGuiaChave_(registro) {
+  return [codexCourierNormalizeAwb_(registro.awb, 'OCASA'), transporteNorm_(registro.protocolo), transporteNormalizeTemperaturaFromCodex_(registro.temperatura),
+    transporteNorm_(registro.destino), String(registro.dataEnvio || '').slice(0, 10)].join('|');
+}
+
+// OCASA antes dos documentos, com AWB digital ainda nao conferida com a guia (ou sem AWB). AWB antiga (T1234567) nao tem guia digital.
+function transporteGuiaPendente_(registro) {
+  if (!registro || transporteNormalizeCourierFromCodex_(registro.courier) !== 'OCASA' || registro.pdfArquivoId) return false;
+  var awb = codexCourierNormalizeAwb_(registro.awb, 'OCASA');
+  if (!awb) return true;
+  return TRANSPORTE_GUIA_AWB_RE_.test(awb) && registro.guiaChave !== transporteGuiaChave_(registro);
+}
+
+// Trocar a AWB aqui ou na Agenda nao avisa a OCASA sobre a guia ja gerada no site dela: guarda a anterior em guiasTrocadas
+// ate a pessoa dizer que resolveu.
+function transporteGuiaMarcarTroca_(novo, anterior) {
+  if (!novo || !anterior) return novo;
+  var ocasa = transporteNormalizeCourierFromCodex_(novo.courier) === 'OCASA';
+  var atual = ocasa ? codexCourierNormalizeAwb_(novo.awb, 'OCASA') : '';
+  var lista = String(novo.guiasTrocadas || '').split(',').filter(Boolean);
+  if (transporteNormalizeCourierFromCodex_(anterior.courier) === 'OCASA') lista.push(codexCourierNormalizeAwb_(anterior.awb, 'OCASA'));
+  lista = lista.filter(function(awb, i) { return TRANSPORTE_GUIA_AWB_RE_.test(awb) && awb !== atual && lista.indexOf(awb) === i; });
+  if (lista.length) novo.guiasTrocadas = lista.join(',');
+  else delete novo.guiasTrocadas;
+  return novo;
+}
+
 /**
  * Passos na ordem: Conferir -> [AWB ou Numeros PINEX, se faltar] -> Gerar -> Enviar.
  * (O passo ANVISA dos envios internacionais entra com o formulario, na Etapa 8.)
@@ -121,6 +156,8 @@ function transporteEnvioPassos_(registro) {
   // Aguardando a resposta da PINEX: o primeiro passo é colar os números.
   if (registro.fasePinex === 'resposta') return ['pinex_numeros', 'conferir', 'gerar', 'enviar'];
   var precisaAwb = courier !== 'PINEX (Agendamento)' && codexCourierRequiresAwb_(registro.courier) && !String(registro.awb || '').trim();
+  // OCASA: o passo AWB tambem confere a guia de uma AWB que veio da Agenda.
+  if (transporteGuiaPendente_(registro)) precisaAwb = true;
   if (courier === 'PINEX' && (precisaAwb || !String(registro.pinexColeta || '').trim())) passos.push('pinex_numeros');
   else if (precisaAwb) passos.push('awb');
   passos.push('gerar');
@@ -140,7 +177,7 @@ function transporteEnvioPassos_(registro) {
 var TRANSPORTE_ENVIO_CAMPOS_LOCAIS_ = ['agendadoPor', 'pinexAgendadoPor', 'responsavelEntrega', 'horaEnvio', 'solicitarCaixa',
   'pinexColeta', 'pinexProtocolo', 'observacoes', 'fasePinex', 'passoNumero', 'passoTotal', 'peticionamentoEnviadoEm', 'peticionamentoEnviadoPor', 'gruPronta', 'gruProntaEm', 'gruProntaPor',
   'geracaoToken', 'rascunhoAssunto', 'rascunhoDestinatarios', 'rascunhoCe', 'rascunhoPeticao', 'pdfArquivoId', 'pdfArquivoNome', 'ceArquivoId', 'ceArquivoNome', 'peticaoArquivoId', 'peticaoArquivoNome',
-  'invoiceAssinadaId', 'invoiceAssinadaNome', 'envioDesatualizadoEm', 'envioDesatualizadoPasso'];
+  'invoiceAssinadaId', 'invoiceAssinadaNome', 'envioDesatualizadoEm', 'envioDesatualizadoPasso', 'guiasTrocadas'].concat(TRANSPORTE_ENVIO_CAMPOS_GUIA_);
 
 // A Agenda mudou depois do passo Enviar: o e-mail que talvez ja tenha ido a courier traz os documentos anteriores.
 // Fica no registro ate "Pronto, enviei" e nao entra no token da geracao (nao e dado do documento).
@@ -381,7 +418,7 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
       montado = transporteEnvioAplicarFasePinex_(montado, lido.registro);
       lap('fase_pinex');
     }
-    registro = montado;
+    registro = transporteGuiaMarcarTroca_(montado, lido.registro);
     if (!lido.passo && registro.fasePinex === 'resposta') passoInicial = 'pinex_numeros';
     // Ja conferido (ou com documentos) e a Agenda mudou: a pessoa confere de novo e os documentos sao refeitos.
     if (lido.registro && ['gerar', 'anvisa', 'enviar', 'concluido'].indexOf(lido.passo) >= 0 &&
@@ -395,6 +432,8 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
         registro.envioDesatualizadoPasso = lido.passo;
       }
     }
+    // Parado no Gerar sem a guia da OCASA conferida (a AWB mudou, ou o preparo e anterior a esta conferencia).
+    if (passoInicial === 'gerar' && transporteGuiaPendente_(registro)) passoInicial = 'awb';
     if (!lido.registro || dadosAtualizados || JSON.stringify(lido.registro) !== JSON.stringify(registro)) {
       transporteEnvioMarcarPasso_(registro, passoInicial);
       var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: lido.versao, usuario: usuario, passo: passoInicial });
@@ -470,7 +509,10 @@ function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, 
     registro.awb = codexCourierNormalizeAwb_(registro.awb, registro.courier) || registro.awb;
     registro.pinexAwb = registro.awb;
     if (registro.awb) codexCourierAssertDocumentAwb_(registro.awb, registro.courier);
+    transporteGuiaMarcarTroca_(registro, lido.registro);
   }
+  // "Já resolvi" no aviso da guia trocada: a tela so apaga a lista, nunca a escreve.
+  if (campos.guiasTrocadas !== undefined) delete registro.guiasTrocadas;
   if (registro.pinexColeta && !/^\d{5,6}$/.test(registro.pinexColeta)) throw new Error('PINEX COL. N° deve conter 5 ou 6 dígitos.');
   transporteEnvioAplicarFasePinex_(registro, lido.registro);
   if (passo !== undefined) transporteEnvioMarcarPasso_(registro, passo);

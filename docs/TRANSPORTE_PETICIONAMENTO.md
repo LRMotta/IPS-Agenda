@@ -13,6 +13,8 @@ Vale para OCASA com laboratório fora do Brasil e para PINEX (fase de documentos
    a data do envio fica no registro (`peticionamentoEnviadoEm`), então repetir não reenvia. O e-mail mostra só o
    transporte peticionado (número, courier, destino, temperatura, AWB e material), sem os outros transportes do
    agendamento: no mesmo dia pode haver outro transporte para a mesma courier e o mesmo destino, com outra AWB.
+   Na OCASA, a guia (AWB) guardada no passo AWB vai anexa; sem ela, o e-mail sai e diz que a guia não está anexada
+   (ver `TRANSPORTE_GUIA_OCASA.md`).
 3. Um autorizado salva a GRU e o extrato na pasta do envio, no servidor (o app não acessa o servidor), e marca
    **GRU e extrato prontos** em Acompanhar. O status volta a "Docs gerados" e a tarefa vira
    "Anexar a GRU e o extrato e enviar à courier".

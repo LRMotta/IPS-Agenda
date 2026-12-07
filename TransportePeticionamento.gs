@@ -83,7 +83,7 @@ function transportePeticionamentoAssunto_(registro) {
 
 /**
  * Corpo do e-mail de peticionamento. Data e dia da semana sao os do TRANSPORTE (nao os da visita).
- * linhaAgenda: linha da Agenda (para a logistica); opcoes: { sexo, link, solicitante }.
+ * linhaAgenda: linha da Agenda (para a logistica); opcoes: { sexo, link, solicitante, guia (a guia da OCASA vai anexa) }.
  */
 function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   opcoes = opcoes || {};
@@ -115,8 +115,9 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
     return '<tr><td style="padding:4px 8px;border:1px solid #ddd"><b>' + escHtmlServer_(l[0]) + '</b></td><td style="padding:4px 8px;border:1px solid #ddd">' + escHtmlServer_(l[1]) + '</td></tr>';
   }).join('') + '</table>';
   var corpo = gerarHtmlCabecalhoEmail_('Peticionamento - Envio de Amostras', '#2c3e50') +
-    '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA e a ' +
-    escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada.</p>' + tabela +
+    '<p>Há um envio internacional aguardando o peticionamento (GRU e extrato). Seguem em anexo o formulário da ANVISA' +
+    (opcoes.guia ? ', a ' : ' e a ') + escHtmlServer_(transporteInvoiceNome_(registro)) + ' assinada' + (opcoes.guia ? ' e a guia (AWB) da OCASA' : '') + '.</p>' +
+    (!opcoes.guia && transporteNormalizeCourierFromCodex_(registro.courier) === 'OCASA' ? '<p><b>A guia (AWB) da OCASA não está anexada.</b> Confira o número da AWB antes de peticionar.</p>' : '') + tabela +
     (opcoes.link ? '<p><a href="' + escHtmlServer_(opcoes.link) + '">Abrir o Transporte no app (aba Acompanhar)</a></p>' : '') +
     '<p>Depois de salvar a GRU e o extrato na pasta do envio, marque <b>GRU e extrato prontos</b> no app.</p>';
   return corpo + gerarRodapeEmailAgenda_('Solicitado por', { getEmail: function() { return opcoes.solicitante || ''; } }) + '</div>';
@@ -256,15 +257,18 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
     lap('linha_agenda');
     var pdf = transportePeticaoPdfBlob_(registro, form);
     lap('pdf');
+    // OCASA: a guia original segue junto, para quem peticiona comparar com o formulario.
+    var guia = transporteNormalizeCourierFromCodex_(registro.courier) === 'OCASA' ? transporteGuiaBlobPeticionamento_(registro) : null;
+    lap('guia_drive');
     var sexo = opcoes.sexo !== undefined ? opcoes.sexo : transportePeticionamentoSexo_(registro);
     lap('sexo_participante');
     var mensagem = {
       to: destinatarios.join(','), subject: transportePeticionamentoAssunto_(registro),
       htmlBody: transportePeticionamentoHtml_(registro, linhaAgenda, {
-        sexo: sexo,
+        sexo: sexo, guia: !!guia,
         link: opcoes.link !== undefined ? opcoes.link : transportePeticionamentoLink_(agendaId), solicitante: usuario
       }),
-      attachments: [pdf, invoice], name: 'IPS | UCS'
+      attachments: guia ? [pdf, invoice, guia] : [pdf, invoice], name: 'IPS | UCS'
     };
     lap('email_html');
     // Reserva a intencao de envio no registro, sob lock curto: duas chamadas simultaneas nao enviam dois e-mails.
