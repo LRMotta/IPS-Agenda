@@ -1214,9 +1214,8 @@
       .withSuccessHandler(function(res) {
         var origemSalva = null;
         if (res && res.ok && !res.erro && !res.conflito && res.origem && res.destino) {
+          agendaMostrarSalvosERecarregar_([res.origem, res.destino]);
           origemSalva = agendaStoreEventoLocal_(res.origem);
-          agendaStoreEventoLocal_(res.destino);
-          agendaRecarregarJanelaAtual_();
         }
         if (origemId !== _agendaEditId || editRequestId !== _agendaEditOpenRequestId) return;
         if (!formularioAtual()) {
@@ -3334,7 +3333,7 @@
       args: [payload],
       onSuccess: function(res) {
         if (!agendaMutationContextAtual_(mutationContext)) {
-          if (res && !res.erro && !res.conflito && !res.visitaMesmaData) agendaRecarregarJanelaAtual_();
+          if (res && !res.erro && !res.conflito && !res.visitaMesmaData) agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         setAgendaButtonState(btn, false);
@@ -3361,7 +3360,7 @@
           var pendingMsg = 'A parte enviada foi salva e as atualizações simultâneas foram preservadas. Há novas alterações nesta tela que ainda precisam ser salvas.';
           setAgendaStatus(pendingMsg, '');
           snack(pendingMsg);
-          agendaRecarregarJanelaAtual_();
+          agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         var periodoLabel = res && res.tipo ? res.tipo : 'Evento';
@@ -3382,7 +3381,7 @@
         if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('agendaCreatePanel');
         limparAgendaForm();
         fecharAgendaModal();
-        agendaRecarregarJanelaAtual_();
+        agendaMostrarSalvosERecarregar_([res && res.evento]);
       },
       onFailure: function(e) {
         if (!agendaMutationContextAtual_(mutationContext)) return;
@@ -3568,7 +3567,7 @@
           agendaConflictDraftSave_();
           var pendingMsg = 'O agendamento foi salvo com as atualizações simultâneas. Você fez novas alterações nesta tela; salve-as antes de abrir o Transporte.';
           snack(pendingMsg);
-          agendaRecarregarJanelaAtual_();
+          agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         var mesmoRegistro = dados.id === _agendaEditId && editRequestId === _agendaEditOpenRequestId;
@@ -3584,7 +3583,7 @@
           }
           if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('agendaCreatePanel');
         }
-        agendaRecarregarJanelaAtual_();
+        agendaMostrarSalvosERecarregar_([res && res.evento]);
         // Outro agendamento aberto no modal durante o salvamento: não fecha a edição de outro registro.
         if (!mesmoRegistro) {
           snack('Agendamento salvo. Use Gerar docs neste transporte para abrir o passo a passo.');
@@ -4448,6 +4447,11 @@
   var _agendaEventos = [];
   var _agendaView = 'lista';
   var _agendaWeekOffset = 0;
+  // Semana pedida que ainda nao chegou do servidor: { offset, afterRender }. A tela segue na anterior.
+  var _agendaNavPendente = null;
+  // Antes da primeira carga, dia sem evento nao significa dia livre.
+  var _agendaCarregada = false;
+  var _agendaCargaErro = '';
   var _agendaFocarHojeAposCarga = false;
   var _agendaKitsBaixados = false;
   var _agendaAbrirAposCarga = '';
@@ -4804,6 +4808,7 @@
     agendaWindowMemoryCacheClear_();
     _agendaEventosRequestId++;
     _agendaBootstrapInFlightRequestId = 0;
+    agendaCancelarNavegacao_();
   }
 
   function agendaWindowMemoryCacheClear_() {
@@ -4863,11 +4868,16 @@
     return 'invalid_payload';
   }
 
+  function agendaCompararDataHora_(a, b) {
+    return (a.dataIso + ' ' + (a.hora || '')).localeCompare(b.dataIso + ' ' + (b.hora || ''));
+  }
+
   function agendaAplicarEventos_(rows, scope, range, truncated, loadedAt) {
-    _agendaEventos = (rows || []).map(agendaNormalizeRow).sort(function(a, b) {
-      return (a.dataIso + ' ' + (a.hora || '')).localeCompare(b.dataIso + ' ' + (b.hora || ''));
-    });
+    _agendaEventos = (rows || []).map(agendaNormalizeRow).sort(agendaCompararDataHora_);
+    _agendaCarregada = true;
+    _agendaCargaErro = '';
     agendaSetEventosScope_(scope, range, truncated);
+    agendaConcluirNavegacao_();
     _agendaEventosPorId = {};
     _agendaEventos.forEach(agendaStoreEventoLocal_);
     setAgendaEventosLoadedAtState(loadedAt || Date.now());
@@ -4919,7 +4929,9 @@
       lista.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">hourglass_empty</span>Carregando agenda...</div>';
     }
     agendaUpdatePeriod();
-    var targetWeekOffset = Number(options.targetWeekOffset == null ? _agendaWeekOffset : options.targetWeekOffset);
+    // Uma recarga durante a troca de semana assume o destino: carregar a semana anterior perderia o pedido.
+    var semanaAtual = _agendaNavPendente ? _agendaNavPendente.offset : _agendaWeekOffset;
+    var targetWeekOffset = Number(options.targetWeekOffset == null ? semanaAtual : options.targetWeekOffset);
     var requestedRange = agendaWindowForWeekOffset_(targetWeekOffset);
     var requestId = ++_agendaEventosRequestId;
     function concluirBootstrap() {
@@ -4996,6 +5008,10 @@
     var requestId = ++_agendaEventosRequestId;
     var lista = document.getElementById('agendaViewLista');
     if (lista && !options.silent) lista.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">hourglass_empty</span>Carregando agenda...</div>';
+    if (_agendaCargaErro) {
+      _agendaCargaErro = '';
+      renderAgendaOperacional();
+    }
     agendaUpdatePeriod();
     function finalizarSucesso() {
       if (typeof callback === 'function') callback();
@@ -5014,6 +5030,11 @@
       .withFailureHandler(function(e) {
         if (requestId !== _agendaEventosRequestId) { finalizarTentativa(); return; }
         if (lista && !options.silent) lista.innerHTML = '<div class="ag-empty" style="color:#e53935"><span class="material-symbols-outlined">error</span>' + esc(appErrorMessage(e)) + '</div>';
+        if (!_agendaCarregada && !_agendaEventos.length) {
+          _agendaCargaErro = appErrorMessage(e) || 'Não foi possível carregar a Agenda.';
+          renderAgendaOperacional();
+        }
+        if (_agendaNavPendente) agendaCancelarNavegacao_('Não foi possível carregar a semana. A tela continua no período anterior.');
         finalizarTentativa();
       })
       .getAgendaEventos(5000);
@@ -5021,6 +5042,67 @@
 
   function agendaRecarregarJanelaAtual_(callback, options) {
     carregarAgendaEventos(true, callback, options || {});
+  }
+
+  // A janela completa o cadastro do participante; a linha salva pode vir sem esses campos.
+  // So aproveita o registro anterior quando a identidade continua a mesma.
+  function agendaCompletarComAnterior_(novo, anterior) {
+    var campos = ['participante', 'projeto', 'participanteCadastroId', 'idParticipante', 'braco'];
+    if (!anterior || normAgenda(novo.tipo) !== normAgenda(anterior.tipo)) return;
+    var mesmaIdentidade = campos.slice(0, 4).every(function(campo) {
+      return !novo[campo] || !anterior[campo] || normAgenda(novo[campo]) === normAgenda(anterior[campo]);
+    });
+    if (!mesmaIdentidade || !(novo.participante || novo.participanteCadastroId)) return;
+    campos.forEach(function(campo) { novo[campo] = novo[campo] || anterior[campo] || ''; });
+  }
+
+  // Mostra os registros devolvidos pela gravacao sem esperar a recarga. Devolve false quando
+  // nao ha registro ou a Agenda ainda nao foi carregada (um item isolado pareceria a lista toda).
+  function agendaAplicarEventosSalvos_(registros) {
+    var salvos = (registros || []).filter(function(r) { return r && r.id; });
+    if (!salvos.length) return false;
+    var carregada = _agendaEventos.length > 0 || _agendaEventosLoadedAt > 0;
+    var refazerBusca = false;
+    var mostrou = false;
+    salvos.forEach(function(salvo) {
+      var id = String(salvo.id);
+      function mesmoId(r) { return String(r.id || '') === id; }
+      agendaCompletarComAnterior_(salvo, _agendaEventos.find(mesmoId) || _agendaEventosPorId[id]);
+      salvo = agendaStoreEventoLocal_(salvo);
+      // Sem data nao ha dia onde mostrar: fica so no indice ate a recarga.
+      if (!salvo.dataIso) return;
+      if (carregada) {
+        mostrou = true;
+        _agendaEventos = _agendaEventos.filter(function(r) { return !mesmoId(r); });
+        if (!_agendaEventosRange || (salvo.dataIso >= _agendaEventosRange.inicio && salvo.dataIso < _agendaEventosRange.fim)) {
+          _agendaEventos.push(salvo);
+        }
+      }
+      ['proximos', 'anteriores'].forEach(function(direcao) {
+        var secao = _agendaHistoricoSecoes[direcao];
+        secao.items = secao.items.map(function(r) {
+          if (!mesmoId(r)) return r;
+          // Com outra data, o item pode trocar de secao: a busca precisa ser refeita.
+          if (r.dataIso !== salvo.dataIso || r.hora !== salvo.hora) refazerBusca = true;
+          return salvo;
+        });
+      });
+    });
+    _agendaEventos.sort(agendaCompararDataHora_);
+    agendaHistoricoAtualizarEventos_();
+    if (refazerBusca && !_agendaHistoricoLoading && _agendaHistoricoQuery) {
+      if (_agendaView === 'lista') agendaCarregarHistorico(_agendaHistoricoQuery);
+      else _agendaHistoricoQuery = ''; // Na Semana, a busca e refeita ao voltar para a Lista.
+    }
+    if (mostrou) renderAgendaOperacional();
+    return mostrou;
+  }
+
+  // A recarga continua: a gravacao pode ter mudado outras linhas (vinculos de Backup, ordem).
+  // Ela tambem descarta respostas de cargas iniciadas antes da gravacao.
+  function agendaMostrarSalvosERecarregar_(registros) {
+    if (agendaAplicarEventosSalvos_(registros)) agendaRecarregarJanelaAtual_(null, { silent: true });
+    else agendaRecarregarJanelaAtual_();
   }
 
   function recarregarAgendaJanelaAtual() {
@@ -5036,7 +5118,7 @@
   }
 
   function agendaOnSearchInput() {
-    if (_agendaSearchTimer) clearTimeout(_agendaSearchTimer);
+    agendaCancelarEsperaBusca_();
     // Invalida inclusive durante o debounce e ao apagar o texto.
     _agendaHistoricoRequestId++;
     var query = String((document.getElementById('agendaBusca') || {}).value || '').trim();
@@ -5049,16 +5131,46 @@
       renderAgendaOperacional();
       return;
     }
-    _agendaHistoricoLoading = true;
+    // A Semana filtra os eventos ja carregados; o historico so e consultado na Lista.
+    _agendaHistoricoLoading = _agendaView === 'lista' && query.length >= 2;
     renderAgendaOperacional();
-    if (query.length < 2) {
-      _agendaHistoricoLoading = false;
-      renderAgendaOperacional();
-      return;
-    }
+    if (!_agendaHistoricoLoading) return;
     _agendaSearchTimer = setTimeout(function() {
+      _agendaSearchTimer = null;
       agendaCarregarHistorico(query);
     }, 350);
+  }
+
+  function agendaCancelarEsperaBusca_() {
+    if (!_agendaSearchTimer) return false;
+    clearTimeout(_agendaSearchTimer);
+    _agendaSearchTimer = null;
+    return true;
+  }
+
+  function agendaBuscaTexto_() {
+    return String((document.getElementById('agendaBusca') || {}).value || '').trim();
+  }
+
+  // Com uma letra so, a Lista continua mostrando a semana.
+  function agendaBuscaHistoricaAtiva_() {
+    return _agendaView === 'lista' && agendaBuscaTexto_().length >= 2;
+  }
+
+  // O mesmo campo busca no historico (Lista) ou filtra a semana aberta (Semana).
+  function agendaAtualizarCampoBusca_() {
+    var semana = _agendaView === 'semana';
+    var rotulo = semana ? 'Filtrar a semana' : 'Buscar no histórico';
+    var input = document.getElementById('agendaBusca');
+    if (input) {
+      input.placeholder = rotulo + ': participante, projeto, visita, courier...';
+      input.setAttribute('aria-label', semana ? 'Filtrar a semana exibida' : 'Buscar no histórico da Agenda');
+    }
+    var btn = document.getElementById('agendaBtnBuscaToggle');
+    if (btn) {
+      btn.title = rotulo;
+      btn.setAttribute('aria-label', rotulo);
+    }
   }
 
   function agendaHistoricoSecoesVazias_() {
@@ -5794,6 +5906,11 @@
     el.value = match || text;
   }
 
+  function agendaAposCancelamento_(res) {
+    snack('Agendamento cancelado.');
+    agendaMostrarSalvosERecarregar_([res && res.evento]);
+  }
+
   function cancelarAgendaEvento(id) {
     if (!id) return;
     var evento = agendaFindEventoLocal_(id) || {};
@@ -5804,7 +5921,7 @@
         acao: 'Cancelar agendamento',
         onConfirm: function() {
           google.script.run
-            .withSuccessHandler(function() { agendaRecarregarJanelaAtual_(); })
+            .withSuccessHandler(agendaAposCancelamento_)
             .withFailureHandler(function(e) { snackErro(e); })
             .cancelarAgendaEvento(id, null);
         }
@@ -5819,7 +5936,7 @@
         abrirAgendaCancelamentoMotivo({
           onConfirm: function(motivo) {
             google.script.run
-              .withSuccessHandler(function() { agendaRecarregarJanelaAtual_(); })
+              .withSuccessHandler(agendaAposCancelamento_)
               .withFailureHandler(function(e) { snackErro(e); })
               .cancelarAgendaEvento(id, motivo);
           }
@@ -5861,6 +5978,13 @@
     if (b1) b1.classList.toggle('active', v === 'lista');
     if (b2) b2.classList.toggle('active', v === 'semana');
     if (bp) bp.style.display = v === 'semana' ? '' : 'none';
+    agendaAtualizarCampoBusca_();
+    // Sair da Lista durante a espera da digitacao dispensa a consulta ao historico.
+    if (v === 'semana' && agendaCancelarEsperaBusca_()) _agendaHistoricoLoading = false;
+    if (agendaBuscaHistoricaAtiva_() && !_agendaHistoricoLoading && normAgenda(agendaBuscaTexto_()) !== normAgenda(_agendaHistoricoQuery)) {
+      agendaCarregarHistorico(agendaBuscaTexto_());
+      return;
+    }
     renderAgendaOperacional();
   }
 
@@ -5903,7 +6027,9 @@
   }
 
   function agendaNavWeek(delta) {
-    agendaNavigateToWeekOffset_(_agendaWeekOffset + Number(delta || 0));
+    // Cliques seguidos contam a partir da semana ja pedida.
+    var base = _agendaNavPendente ? _agendaNavPendente.offset : _agendaWeekOffset;
+    agendaNavigateToWeekOffset_(base + Number(delta || 0));
   }
 
   function agendaGoToday() {
@@ -5913,11 +6039,14 @@
   }
 
   function agendaEntrarNoHoje_() {
-    _agendaWeekOffset = 0;
     var input = document.getElementById('agendaGoDateInput');
     if (input) input.value = agendaHojeIso_();
     _agendaFocarHojeAposCarga = true;
-    if (!(_agendaEventosLoadedAt || STATE.agenda.eventsLoadedAt)) return;
+    if (!(_agendaEventosLoadedAt || STATE.agenda.eventsLoadedAt)) {
+      _agendaNavPendente = null;
+      _agendaWeekOffset = 0;
+      return;
+    }
     _agendaFocarHojeAposCarga = false;
     agendaNavigateToWeekOffset_(0, agendaScrollToToday);
   }
@@ -5974,20 +6103,55 @@
 
   function agendaNavigateToWeekOffset_(targetWeekOffset, afterRender) {
     targetWeekOffset = Number(targetWeekOffset || 0);
-    function applyNavigation() {
-      _agendaWeekOffset = targetWeekOffset;
+    var porJanela = agendaWindowedLoadingAtivo_();
+    _agendaNavPendente = { offset: targetWeekOffset, afterRender: afterRender };
+    if (agendaWindowContainsWeekOffset_(targetWeekOffset) || (!porJanela && _agendaEventosScope !== 'window')) {
+      if (porJanela) _agendaEventosRequestId++;
+      agendaConcluirNavegacao_();
       renderAgendaOperacional();
-      if (typeof afterRender === 'function') setTimeout(afterRender, 0);
-    }
-    if (!agendaWindowedLoadingAtivo_() || agendaWindowContainsWeekOffset_(targetWeekOffset)) {
-      if (agendaWindowedLoadingAtivo_()) _agendaEventosRequestId++;
-      applyNavigation();
       return;
     }
-    carregarAgendaEventosPorJanela_(false, applyNavigation, {
-      silent: true,
-      targetWeekOffset: targetWeekOffset
+    if (porJanela) {
+      carregarAgendaEventosPorJanela_(false, null, { silent: true, targetWeekOffset: targetWeekOffset });
+      return;
+    }
+    // Carga por janela desligada na sessao, mas so ha uma janela na memoria: fora dela nada foi lido.
+    agendaUpdatePeriod();
+    if (!_agendaFallbackCargaEmAndamento) carregarAgendaEventos(true, null, { silent: true });
+  }
+
+  // Chamado com os eventos do destino ja disponiveis; quem chama renderiza em seguida.
+  function agendaConcluirNavegacao_() {
+    var nav = _agendaNavPendente;
+    if (!nav) return;
+    _agendaNavPendente = null;
+    _agendaWeekOffset = nav.offset;
+    if (typeof nav.afterRender === 'function') setTimeout(nav.afterRender, 0);
+  }
+
+  function agendaCancelarNavegacao_(mensagem) {
+    if (!_agendaNavPendente) return;
+    _agendaNavPendente = null;
+    agendaUpdatePeriod();
+    if (mensagem) snackErro(mensagem);
+  }
+
+  // Enquanto a semana pedida nao chega, a anterior fica esmaecida e sem acoes.
+  function agendaMarcarEsperaSemana_(esperando) {
+    ['agendaViewLista', 'agendaViewSemana'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (!el || !el.classList) return;
+      el.classList.toggle('ag-view-waiting', esperando);
+      el.inert = esperando;
+      el.setAttribute('aria-busy', esperando ? 'true' : 'false');
     });
+  }
+
+  function agendaPlaceholderCargaHtml_() {
+    if (_agendaCarregada || _agendaEventos.length) return '';
+    return _agendaCargaErro
+      ? '<div class="ag-empty" style="color:#e53935"><span class="material-symbols-outlined">error</span>' + esc(_agendaCargaErro) + '</div>'
+      : '<div class="ag-empty"><span class="material-symbols-outlined">hourglass_empty</span>Carregando agenda...</div>';
   }
 
   function agendaWeekStartForOffset_(weekOffset) {
@@ -6004,31 +6168,31 @@
   }
 
   function agendaUpdatePeriod() {
+    var buscando = agendaBuscaHistoricaAtiva_();
+    agendaMarcarEsperaSemana_(!!_agendaNavPendente && !buscando);
     var el = document.getElementById('agendaPeriodo');
     if (!el) return;
-    var q = normAgenda((document.getElementById('agendaBusca') || {}).value || '');
-    if (q && _agendaView === 'lista') {
+    if (buscando) {
       el.textContent = 'Resultados da busca';
       return;
     }
-    var a = agendaWeekStart();
+    var a = _agendaNavPendente ? agendaWeekStartForOffset_(_agendaNavPendente.offset) : agendaWeekStart();
     var b = new Date(a); b.setDate(a.getDate() + 6);
-    el.textContent = agendaFmtShort(a) + ' - ' + agendaFmtShort(b);
+    el.textContent = agendaFmtShort(a) + ' - ' + agendaFmtShort(b) + (_agendaNavPendente ? ' · Carregando…' : '');
   }
 
   function agendaRowsFiltradas() {
     var ini = agendaWeekStart();
     var fim = new Date(ini); fim.setDate(ini.getDate() + 7);
-    var q = normAgenda((document.getElementById('agendaBusca') || {}).value || '');
-    var source = q && _agendaView === 'lista' ? _agendaHistoricoEventos : _agendaEventos;
-    return source.filter(function(r) {
+    // A busca historica ja vem filtrada pelo servidor, que tambem casa pelo cadastro do participante.
+    if (agendaBuscaHistoricaAtiva_()) {
+      return _agendaHistoricoEventos.filter(function(r) { return !!agendaDateFromIso(r.dataIso); });
+    }
+    var q = _agendaView === 'semana' ? normAgenda(agendaBuscaTexto_()) : '';
+    return _agendaEventos.filter(function(r) {
       var d = agendaDateFromIso(r.dataIso);
-      if (!d) return false;
-      if (!q || _agendaView !== 'lista') {
-        if (d < ini || d >= fim) return false;
-      }
-      // A busca historica ja vem filtrada pelo servidor, que tambem casa pelo cadastro do participante.
-      return !q || source === _agendaHistoricoEventos || normAgenda(r._search).indexOf(q) > -1;
+      if (!d || d < ini || d >= fim) return false;
+      return !q || normAgenda(r._search).indexOf(q) > -1;
     });
   }
 
@@ -6037,20 +6201,22 @@
     var el = document.getElementById('agendaViewLista');
     if (!el) return;
     var rows = agendaRowsFiltradas();
-    var q = normAgenda((document.getElementById('agendaBusca') || {}).value || '');
+    var texto = agendaBuscaTexto_();
+    var buscando = agendaBuscaHistoricaAtiva_();
     var html = '';
-    if (q) {
-      var rawQuery = String((document.getElementById('agendaBusca') || {}).value || '').trim();
-      if (rawQuery.length < 2) {
-        el.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">manage_search</span>Digite pelo menos 2 caracteres para pesquisar no historico.</div>';
-        return;
-      }
-      if (_agendaHistoricoLoading || normAgenda(_agendaHistoricoQuery) !== q) {
+    if (buscando) {
+      if (_agendaHistoricoLoading || normAgenda(_agendaHistoricoQuery) !== normAgenda(texto)) {
         el.innerHTML = '<div class="ag-empty"><span class="material-symbols-outlined">hourglass_empty</span>Pesquisando historico...</div>';
         return;
       }
       html += agendaHistoricoResultadosHtml_(rows);
     } else {
+      if (texto) html += '<div class="ag-search-hint" role="status"><span class="material-symbols-outlined" aria-hidden="true">manage_search</span>Digite mais uma letra para buscar no histórico.</div>';
+      var placeholder = agendaPlaceholderCargaHtml_();
+      if (placeholder) {
+        el.innerHTML = html + placeholder;
+        return;
+      }
       for (var i = 0; i < 7; i++) {
         var d = agendaWeekStart(); d.setDate(d.getDate() + i);
         var iso = agendaIso(d);
@@ -6068,7 +6234,7 @@
           : '';
       }
     }
-    if (!q && _agendaEventosTruncated) html += '<div class="ag-empty">Exibindo os primeiros 200 eventos desta semana. Refine o periodo ou use a pesquisa historica.</div>';
+    if (!buscando && _agendaEventosTruncated) html += '<div class="ag-empty">Exibindo os primeiros 200 eventos desta semana. Refine o periodo ou use a pesquisa historica.</div>';
     el.innerHTML = html;
   }
 
@@ -6295,6 +6461,11 @@
     agendaCloseActionMenus();
     var grid = document.getElementById('agendaWeekGrid');
     if (!grid) return;
+    var placeholder = agendaPlaceholderCargaHtml_();
+    if (placeholder) {
+      grid.innerHTML = placeholder;
+      return;
+    }
     var rows = agendaRowsFiltradas();
     var todayIso = agendaHojeIso_();
     var html = '';
@@ -6442,6 +6613,11 @@
   }
 
   function imprimirAgendaSemana() {
+    if (_agendaNavPendente || agendaPlaceholderCargaHtml_()) {
+      snackErro('Aguarde a semana carregar para imprimir.');
+      return;
+    }
+    var filtro = agendaBuscaTexto_();
     var ini = agendaWeekStart();
     var fim = new Date(ini); fim.setDate(ini.getDate() + 6);
     var rows = agendaRowsFiltradas().filter(function(r) {
@@ -6449,7 +6625,7 @@
     });
     var html = agendaPrintShell({
       title: 'Agenda semanal',
-      subtitle: agendaFmtShort(ini) + ' - ' + agendaFmtShort(fim),
+      subtitle: agendaFmtShort(ini) + ' - ' + agendaFmtShort(fim) + (filtro ? ' · Semana filtrada por "' + filtro + '"' : ''),
       body: agendaPrintResumoHtml(rows) + agendaPrintSemanaHtml(rows, ini),
       landscape: true
     });

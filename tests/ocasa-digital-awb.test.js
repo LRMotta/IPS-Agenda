@@ -27,6 +27,7 @@ test('Agenda revalida OCASA antes da reserva de AWB nos tres slots', () => {
   const s = runFiles(['WebApp.gs']);
   let reservations = 0;
   s.agendaAwbContexto_ = () => ({ current: {} });
+  s.agendaAwbHistorico_ = () => []; // Sem AWB_Utilizadas, a edicao segue com o contexto completo.
   s.agendaAwbRegistro_ = () => ({});
   s.agendaAwbReservar_ = () => { reservations++; return []; };
   for (const slot of [1, 2, 3]) {

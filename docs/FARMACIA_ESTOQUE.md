@@ -45,14 +45,13 @@ A classe **Informações restritas** só pode ser consultada com a concessão ad
 no estudo e tem registros separados por estudo e classe na mesma base; trocar estudo/classe limpa dados
 e formulários anteriores e descarta respostas obsoletas.
 
-- `read` consulta. `operate` também registra recebimentos e as operações de rotina do ciclo
-  (FARMACIA_CICLO.md). Só `manage` cadastra produtos, confirma inventário inicial, libera, bloqueia
-  ou transfere saldo, faz destinação final e correções. Admin não substitui essas concessões.
-- O comum usa concessão própria em Users K, **Acesso ao estoque comum da Farmácia**:
-  `none/read/operate/manage`. Não depende de I/J nem concede estudos, e não tem
-  classe restrita. Campo ausente/inválido ou cabeçalho alheio nega acesso. Só Admin
-  altera K, com snapshot `farmaciaCommonOriginal` revalidado sob lock; payload legado
-  que omite a concessão preserva K. Perfil próprio e carga rápida não alteram K.
+- O acesso é único, **Farmacêutico(a) Sim ou Não** (Users L), e Sim concede `manage` no Geral e na
+  classe padrão de todos os estudos. A classe restrita depende de liberação por estudo (Users J);
+  o Geral não tem classe restrita. Admin não substitui essa concessão. Regras, colunas e níveis
+  internos em [FARMACIA_ACESSO.md](FARMACIA_ACESSO.md).
+- As guardas do servidor seguem por nível: `read` consulta; `operate` também registra recebimentos
+  e as operações de rotina do ciclo (FARMACIA_CICLO.md); só `manage` cadastra produtos, confirma
+  inventário inicial, libera, bloqueia ou transfere saldo, faz destinação final e correções.
 - `@IPS_COMMON` é identidade reservada do escopo comum nas RPCs e no ledger, jamais
   um ID válido de Projetos ou de concessão por estudo. Os endpoints continuam
   `getFarmaciaEstudo`, `getFarmaciaEstoque`, `cadastrarProdutoFarmacia` e
@@ -194,7 +193,7 @@ Cada registro mantém ID, estudo (Estudo_JSON), classe (Restrito), requestId,
 instante, autor e payload JSON. A autorização precede a leitura. O replay filtra
 estudo e classe antes de interpretar payloads; vínculos a outro contexto são
 recusados. RequestId é idempotente por estudo/classe. O comum usa uma aba independente,
-com identidade @IPS_COMMON e concessão própria, sem classe restrita.
+com identidade @IPS_COMMON e guarda própria no servidor, sem classe restrita.
 Leituras não criam abas nem cabeçalhos; a primeira escrita válida cria o schema
 sob lock, preservando outras abas.
 
@@ -203,7 +202,7 @@ IDs longos ou com caracteres especiais usam SHA-256 para gerar um nome válido.
 FARMACIA_STORAGE_V1 não participa do armazenamento. A instalação começa vazia,
 conforme a regra solicitada: sem migração nem leitura de arquivos externos.
 
-As concessões por estudo e classe permanecem no servidor. O app executa com a
+A autorização por estudo e classe permanece no servidor. O app executa com a
 conta de quem acessa, que precisa do acesso adequado apenas ao arquivo principal.
 O compartilhamento direto do arquivo permite ler suas abas, inclusive registros
 restritos: o Sheets não oferece sigilo de leitura por aba. Proteção de edição não
@@ -235,7 +234,7 @@ payload JSON, preservando o histórico e evitando interpretação de texto como 
 Abas existentes com estrutura divergente são recusadas, sem sobrescrever dados.
 O catálogo pode ser lido por todos os usuários ativos autenticados do app, mesmo
 sem concessão de Farmácia ou projeto. O menu de Farmácia permanece disponível para
-eles; Estoque e Produtos aparecem somente com suas concessões específicas.
+eles, com Produtos; Estoque e Notas fiscais aparecem somente para Farmacêutico(a).
 Farmácia, Equipamentos e Sondas já estão presentes no HTML inicial, antes do retorno
 do perfil; o grupo lateral segue o mesmo comportamento expansível dos demais menus.
 Estoque e Produtos começam ocultos. A visibilidade da navegação não autoriza RPCs:

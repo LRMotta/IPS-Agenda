@@ -1447,6 +1447,14 @@
         </select>
         <p class="profile-helper" id="userAdminFarmaceuticoHelp">Sim libera a Farmácia completa: estoque Geral (Farmácia) e estoques não restritos de todos os estudos, inclusive encerrados e os cadastrados no futuro.</p>
       </div>
+      <div style="margin-top:14px">
+        <label class="field-label" for="userAdminRegulatorio">Edita o Regulatório</label>
+        <select id="userAdminRegulatorio" class="f-input f-select" aria-describedby="userAdminRegulatorioHelp">
+          <option value="nao">Não</option>
+          <option value="sim">Sim</option>
+        </select>
+        <p class="profile-helper" id="userAdminRegulatorioHelp">Todos consultam o Regulatório. Sim permite alterar fichas, cartas, emendas e relatórios. O perfil Somente leitura não altera, mesmo com Sim.</p>
+      </div>
       <div class="form-section" id="userAdminFarmaciaRestritosSection" style="margin-top:14px" hidden>
         <div class="section-label">Estoques restritos (blinded) liberados</div>
         <p class="profile-helper">Fechados por padrão. Marque somente os estudos em que esta pessoa atua sem cegamento. Isso não executa quebra de cegamento.</p>
@@ -1461,6 +1469,27 @@
       <button class="btn-save" id="btnSalvarUsuarioAdmin" onclick="salvarUsuarioAdminApp()">
         <span class="material-symbols-outlined" aria-hidden="true">save</span> Salvar usuário
       </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL REGULATÓRIO (conteúdo montado em IndexRegulatorioScripts) ══ -->
+<div class="modal-overlay" id="modalRegulatorio" data-accessible-dialog inert onclick="fecharModalSeClicouFora(event,'modalRegulatorio')">
+  <div class="modal-box" role="dialog" aria-labelledby="regModalTitulo" tabindex="-1">
+    <div class="modal-header">
+      <div class="modal-header-icon"><span class="material-symbols-outlined" aria-hidden="true">gavel</span></div>
+      <div>
+        <div class="modal-header-title" id="regModalTitulo">Regulatório</div>
+        <div class="modal-header-sub" id="regModalSub"></div>
+      </div>
+      <button class="modal-close" onclick="fecharOverlay('modalRegulatorio')" type="button" aria-label="Fechar janela">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div id="regModalCorpo"></div>
+      <div class="status-msg" id="regModalStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="reg-acoes" id="regModalAcoes"></div>
     </div>
   </div>
 </div>

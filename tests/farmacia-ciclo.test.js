@@ -452,6 +452,15 @@ test('memorando de devolução grava vários lotes numa escrita, numera, guarda 
   const disposal=f.stock().movements.at(-1).data;assert.equal(disposal.company,'Empresa licenciada');assert.equal(disposal.certificate,'');assert.equal(disposal.awb,undefined);
 });
 
+test('numeração do memorando passa de 999 no ano sem truncar nem repetir',()=>{
+  const f=fixture(),pad=n=>String(n).padStart(3,'0');
+  const ledger=count=>({records:Array.from({length:count},(_,i)=>({type:'LIFECYCLE',data:{memoNumber:'MEM-2026-'+pad(i+1)}}))});
+  for(const [count,expected] of [[0,'001'],[9,'010'],[998,'999'],[999,'1000'],[1000,'1001']])
+    assert.equal(f.server.farmaciaDestinationMemoNumber_(ledger(count),false,'2026-10-26'),'MEM-2026-'+expected);
+  assert.equal(f.server.farmaciaDestinationMemoNumber_(ledger(1000),true,'2026-10-26'),'MEM-R-2026-001');
+  assert.equal(f.server.farmaciaDestinationMemoNumber_(ledger(1000),false,'2027-01-04'),'MEM-2027-001');
+});
+
 test('memorando valida todos os itens antes de gravar e exige o Responsável',()=>{
   const f=fixture(),second=secondLot(f);
   f.movement({action:'block',from:'available',quantity:20});

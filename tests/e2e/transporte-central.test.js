@@ -195,8 +195,8 @@ const COMPLETA = {
     { chave: '12/10/2026', rotulo: 'Semana de 12/10 a 18/10', itens: [ITEM({ agendaId: 's1', data: '16/10/2026', viraTarefaEm: '09/10/2026' }), ITEM({ agendaId: 's2', data: '16/10/2026', viraTarefaEm: '09/10/2026' })] },
     { chave: '19/10/2026', rotulo: 'Semana de 19/10 a 25/10', itens: [ITEM({ agendaId: 's3', data: '19/10/2026', viraTarefaEm: '12/10/2026' })] }] },
   acompanhar: {
-    confirmacao: [ITEM({ agendaId: 'c1', prazoLabel: 'Em 3h', envioSemVinculo: true })],
-    pinex: [ITEM({ agendaId: 'p1', courier: 'PINEX (Agendamento)', awb: '' })],
+    confirmacao: [ITEM({ agendaId: 'c1', prazoLabel: 'Em 3h', envioSemVinculo: true, podeCancelar: true })],
+    pinex: [ITEM({ agendaId: 'p1', courier: 'PINEX (Agendamento)', awb: '', podeCancelar: true })],
     transito: [ITEM({ agendaId: 't1', slot: '2', slotRotulo: 'Transporte II', courier: 'DHL', awb: '222', trackingUrl: 'https://rastreio.example.invalid/222', diasDesdeEnvio: 3 }),
       ITEM({ agendaId: 't2', courier: 'MARKEN', awb: '333', trackingUrl: '', diasDesdeEnvio: 1 })] },
   backups: [ITEM({ agendaId: 'b1', slotRotulo: 'Backup', prazoLabel: 'Atrasada', awb: '' }), ITEM({ agendaId: 'b2', slotRotulo: 'Backup II', awb: '' })]
@@ -411,6 +411,15 @@ test('Confirmadas: ordem da aba, Marcar como enviada e Cancelar com caixas de co
       assert.equal(await page.locator('#tcTabConfirmadas').innerText(), 'Confirmadas (3)');
       assert.deepEqual(await page.locator('.tc-tab').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-tab'))),
         ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups']);
+      // Acompanhar: o mesmo Cancelar para quem aguarda a courier ou a PINEX, com a mesma caixa.
+      await page.evaluate(() => transpCentralAba('acompanhar'));
+      for (const [n, id] of ['c1', 'p1'].entries()) {
+        await page.locator('#tcAcompanhar [data-tc-cancelar="' + id + '|1"]').click();
+        assert.equal(await page.locator('#modalCancelarTransporteCentral').evaluate((el) => el.classList.contains('open')), true);
+        assert.deepEqual(await page.evaluate((k) => [window.__rpc[k].rpc, window.__rpc[k].args], n + 1), ['getTransporteCancelamento', [id, '1']]);
+        await page.evaluate(() => transpCentralFecharCancelamento());
+      }
+      await page.evaluate(() => { window.__rpc.length = 1; });
       await page.evaluate(() => transpCentralAba('confirmadas'));
       assert.equal(await page.locator('#tcPanelConfirmadas').isVisible(), true);
       assert.equal(await page.locator('#tcConfirmadas .urgent, #tcConfirmadas .chip-red').count(), 0, 'sem destaque vermelho de prazo');

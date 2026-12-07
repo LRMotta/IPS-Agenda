@@ -158,6 +158,53 @@ test('falha no envio não grava Cancelado; nova tentativa com o marcador já na 
   assert.equal(row[i.c1.status], 'Cancelado');
 });
 
+test('Agendado (aba Acompanhar): cancela respondendo ao próprio pedido, com o texto de coleta solicitada', () => {
+  const { s, row, i, enviados, auditorias } = cenario(({ row: r, i: idx, mensagens }) => { r[idx.c1.status] = 'Agendado'; mensagens.length = 1; });
+  const p = plano(s.getTransporteCancelamento('ag1', '1'));
+  assert.equal(p.mensagemId, 'm1');
+  assert.deepEqual(p.destinatarios, ['coleta@marken.example']);
+  assert.match(p.texto, /cancelamento da coleta solicitada para 06\/10\/2026/);
+  assert.equal(plano(s.cancelarTransporteConfirmado('ag1', '1', 'm1')).emailEnviado, true);
+  assert.equal(enviados[0].id, 'm1');
+  assert.equal(row[i.c1.status], 'Cancelado');
+  assert.deepEqual(plano(auditorias[0][3]), [{ field: 'Transporte I - Status', oldValue: 'Agendado', newValue: 'Cancelado' }]);
+});
+
+test('PINEX aguardando os números: cancela em "Docs gerados"; nas demais couriers esse status é recusado', () => {
+  const pinex = cenario(({ s: srv, row, i, mensagens, thread }) => {
+    row[i.c1.nome] = 'Pinex'; row[i.c1.status] = 'Docs gerados'; row[i.c1.awb] = '';
+    mensagens.length = 0;
+    mensagens.push(mensagem('f1', { to: 'coleta@pinex.example', corpo: 'Formulário IPS-TRP-AG1-T1', thread }));
+    srv.getAgendaCourierRows_ = () => [{ nome: 'PINEX', email: 'coleta@pinex.example', emailAmbiente: '', emailCongelado: '' }];
+    srv.transporteOperacoesRows_ = () => [{ agendaId: 'ag1', slot: '1', courier: 'PINEX (Agendamento)', estado: 'INATIVA', gmailMessageId: 'f1' }];
+  });
+  assert.equal(plano(pinex.s.getTransporteCancelamento('ag1', '1')).mensagemId, 'f1');
+  assert.equal(plano(pinex.s.cancelarTransporteConfirmado('ag1', '1', 'f1')).ok, true);
+  assert.equal(pinex.row[pinex.i.c1.status], 'Cancelado');
+  const marken = cenario(({ row, i }) => { row[i.c1.status] = 'Docs gerados'; });
+  assert.equal(plano(marken.s.cancelarTransporteConfirmado('ag1', '1', 'm2')).conflito, true);
+  assert.equal(marken.enviados.length, 0);
+});
+
+test('coleta pedida de novo depois de um cancelamento: o e-mail antigo não dispensa o novo', () => {
+  const { s, row, i, enviados, mensagens, thread } = cenario(({ row: r, i: idx }) => { r[idx.c1.status] = 'Agendado'; });
+  mensagens.push(mensagem('m4', { corpo: 'Cancelamento IPS: ag1:1', data: new Date(2026, 9, 1, 16), thread }));
+  // A resposta da courier ao cancelamento não é um pedido novo.
+  mensagens.push(mensagem('m5', { from: 'coleta@marken.example', to: 'eu@ucs.example', corpo: 'Cancelado', data: new Date(2026, 9, 1, 17), thread }));
+  assert.equal(plano(s.getTransporteCancelamento('ag1', '1')).jaEnviado, true);
+  mensagens.push(mensagem('m6', { from: 'colega@ucs.example', cc: 'eu@ucs.example', corpo: 'Novo pedido IPS-TRP-AG1-T1', data: new Date(2026, 9, 2, 8), thread }));
+  assert.equal(plano(s.getTransporteCancelamento('ag1', '1')).mensagemId, 'm6');
+  assert.equal(plano(s.cancelarTransporteConfirmado('ag1', '1', 'm6')).emailEnviado, true);
+  assert.equal(enviados.length, 1);
+  assert.equal(row[i.c1.status], 'Cancelado');
+});
+
+test('Marcar como enviada continua só para Confirmado', () => {
+  const { s, row, i } = cenario(({ row: r, i: idx }) => { r[idx.c1.status] = 'Agendado'; r[idx.data] = '02/10/2026'; });
+  assert.equal(plano(s.marcarTransporteConfirmadoEnviado('ag1', '1', '123456')).conflito, true);
+  assert.equal(row[i.c1.status], 'Agendado');
+});
+
 test('sem conversa com a courier no Gmail de quem cancela: orienta cancelar pelo Gmail', () => {
   const { s, enviados } = cenario(({ s: srv, mensagens }) => {
     mensagens.length = 0;

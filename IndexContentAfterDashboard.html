@@ -794,7 +794,7 @@
             <input type="date" id="agendaGoDateInput" aria-label="Ir para uma data" onclick="this.value=''" onchange="agendaGoToDate(this.value)">
           </label>
           <button class="ag-tb-btn icon" title="Próxima semana" onclick="agendaNavWeek(1)"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
-          <span class="ag-period" id="agendaPeriodo">Semana atual</span>
+          <span class="ag-period" id="agendaPeriodo" aria-live="polite">Semana atual</span>
           <span class="ag-sep"></span>
           <button class="ag-tb-btn active" id="agendaBtnLista" onclick="agendaSetView('lista')"><span class="material-symbols-outlined" aria-hidden="true">view_agenda</span> Lista</button>
           <button class="ag-tb-btn" id="agendaBtnSemana" onclick="agendaSetView('semana')"><span class="material-symbols-outlined" aria-hidden="true">calendar_view_week</span> Semana</button>

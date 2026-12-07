@@ -37,7 +37,7 @@ function codexInitialPage_(value, estoque) {
   if (estoque && page === 'estoque-view') page = 'visualizacao';
   var allowed = estoque
     ? ['visualizacao', 'itens', 'pedidos', 'descartes', 'movimentacoes', 'relatorios']
-    : ['agenda', 'medicos', 'participantes', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'feriados', 'solicitantes', 'equipamentos', 'medicamentos', 'configuracoes', 'pendencias', 'dashboard', 'requisicao', 'estoque', 'farmacia', 'usuarios', 'audit-log', 'diagnostico', 'estoque-view'];
+    : ['agenda', 'medicos', 'participantes', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'feriados', 'solicitantes', 'equipamentos', 'medicamentos', 'configuracoes', 'pendencias', 'dashboard', 'requisicao', 'estoque', 'farmacia', 'regulatorio', 'usuarios', 'audit-log', 'diagnostico', 'estoque-view'];
   return allowed.indexOf(page) !== -1 ? page : (estoque ? 'itens' : 'agenda');
 }
 
@@ -887,7 +887,7 @@ function codexBirthdayParts_(value) {
   };
 }
 
-function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope) {
+function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope, includeRegulatorio) {
   if (!sheet) throw new Error('Aba Users não encontrada.');
   var specs = [
     { column: 5, letter: 'E', header: 'Aniversário (MM-DD)', aliases: ['anivers', 'birthday'] },
@@ -900,6 +900,7 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
   if (includeFarmaciaStudies) specs.push({ column: 10, letter: 'J', header: 'Estudos da Farmácia (JSON)', aliases: [] });
   if (includeFarmaciaCommon) specs.push({ column: 11, letter: 'K', header: 'Acesso ao estoque comum da Farmácia', aliases: [] });
   if (includeFarmaciaScope) specs.push({ column: 12, letter: 'L', header: FARMACIA_SCOPE_HEADER_, aliases: [] });
+  if (includeRegulatorio) specs.push({ column: 13, letter: 'M', header: REGULATORIO_ACCESS_HEADER_, aliases: [] });
   specs.forEach(function(spec) {
     var current = String(sheet.getRange(1, spec.column).getValue() || '').trim();
     if (!current) {
@@ -907,7 +908,7 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
           sheet.getRange(2, spec.column, sheet.getLastRow() - 1, 1).getValues().some(function(row) {
             return String(row[0] == null ? '' : row[0]).trim() !== '';
           })) {
-        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar o acesso à Farmácia.');
+        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar ' + (spec.column === 13 ? 'o acesso ao Regulatório.' : 'o acesso à Farmácia.'));
       }
       missing.push(spec);
       return;
@@ -1017,6 +1018,19 @@ var FARMACIA_SCOPE_ALL_ = 'todos';
 function codexUsersHasFarmaciaScopeColumn_(sheet) {
   return sheet.getLastColumn() >= 12 &&
     codexNormalizeTextForSort_(sheet.getRange(1, 12).getValue()) === codexNormalizeTextForSort_(FARMACIA_SCOPE_HEADER_);
+}
+
+// Regulatório: todos os usuários ativos consultam; somente "edita" sob o cabeçalho exato permite alterar.
+var REGULATORIO_ACCESS_HEADER_ = 'Acesso ao Regulatório';
+var REGULATORIO_ACCESS_EDIT_ = 'edita';
+
+function codexUsersHasRegulatorioColumn_(sheet) {
+  return !!sheet && sheet.getLastColumn() >= 13 &&
+    codexNormalizeTextForSort_(sheet.getRange(1, 13).getValue()) === codexNormalizeTextForSort_(REGULATORIO_ACCESS_HEADER_);
+}
+
+function codexReadRegulatorioEdita_(value) {
+  return String(value == null ? '' : value).trim().toLowerCase() === REGULATORIO_ACCESS_EDIT_;
 }
 
 // Somente o valor exato "todos" amplia o escopo; qualquer outro conteúdo mantém a lista explícita.
@@ -2162,6 +2176,7 @@ function getUsersAdminList() {
   var hasStudies = codexUsersHasFarmaciaStudiesColumn_(sh);
   var hasCommon = codexUsersHasFarmaciaCommonColumn_(sh);
   var hasScope = codexUsersHasFarmaciaScopeColumn_(sh);
+  var hasRegulatorio = codexUsersHasRegulatorioColumn_(sh);
   var farmaciaFlags = { hasStudies: hasStudies, hasScope: hasScope };
   var rows = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(8, sh.getLastColumn())).getValues();
   return rows.map(function(r, idx) {
@@ -2189,6 +2204,7 @@ function getUsersAdminList() {
       farmaciaStudiesOriginal: hasStudies ? String(r[9] || '') : '',
       farmaciaAllStudies: farmacia.farmaciaAllStudies,
       farmaciaScopeOriginal: hasScope ? String(r[11] == null ? '' : r[11]) : '',
+      regulatorioEdita: hasRegulatorio && codexReadRegulatorioEdita_(r[12]),
       role: codexNormalizeRole_(r[2]),
       ativo: codexNormalizeActive_(r[3]) ? 'Sim' : 'Não'
     };
@@ -2298,12 +2314,23 @@ function salvarUsuarioAdmin(payload) {
       commonAccess = farmaciaAccess;
       scopeValue = allStudies ? FARMACIA_SCOPE_ALL_ : '';
     }
-    // Valida E:L antes da primeira escrita.
-    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate);
+    // Regulatório: campo omitido preserva a coluna M.
+    var hasRegulatorioUpdate = Object.prototype.hasOwnProperty.call(payload, 'regulatorioEdita');
+    if (hasRegulatorioUpdate && typeof payload.regulatorioEdita !== 'boolean') throw new Error('Selecione se o usuário edita o Regulatório: Sim ou Não.');
+    var oldRegulatorio = codexUsersHasRegulatorioColumn_(sh) && codexReadRegulatorioEdita_(rowAnterior[12]);
+    if (hasRegulatorioUpdate && rowAnterior[0] && payload.regulatorioOriginal !== oldRegulatorio) {
+      throw new Error('O acesso ao Regulatório mudou. Reabra o usuário antes de salvar.');
+    }
+    var regulatorioEdita = hasRegulatorioUpdate ? payload.regulatorioEdita : oldRegulatorio;
+    // A coluna M só é criada quando alguém recebe ou perde o acesso.
+    var gravaRegulatorio = regulatorioEdita !== oldRegulatorio;
+    // Valida E:M antes da primeira escrita.
+    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, gravaRegulatorio);
     sh.getRange(rowIndex, 1, 1, 4).setValues([[email, name, role, ativo]]);
     codexSetUserBirthdaysAsText_(sh, rowIndex, [birthday]);
     sh.getRange(rowIndex, 6, 1, 3).setValues([[formacao, registroProfissional, podeSolicitarExames]]);
     if (hasFarmaciaUpdate) sh.getRange(rowIndex, 9, 1, 4).setValues([[farmaciaAccess, studiesJson, commonAccess, scopeValue]]);
+    if (gravaRegulatorio) sh.getRange(rowIndex, 13).setValue(regulatorioEdita ? REGULATORIO_ACCESS_EDIT_ : '');
     codexInvalidatePageLoadAclCache_();
     codexWriteAuditLog_('salvarUsuarioAdmin', 'Sistema', email);
     codexWriteAuditChanges_('Sistema', 'salvarUsuarioAdmin', email, [
@@ -2318,9 +2345,10 @@ function salvarUsuarioAdmin(payload) {
       { field: 'Usuário - Acesso à Farmácia', oldValue: accessOriginal, newValue: farmaciaAccess },
       { field: 'Usuário - Estudos da Farmácia', oldValue: studiesOriginal, newValue: studiesJson },
       { field: 'Usuário - Estoque comum da Farmácia', oldValue: commonOriginal, newValue: commonAccess },
-      { field: 'Usuário - Escopo dos estudos da Farmácia', oldValue: oldAllStudies ? 'Todos os estudos' : 'Selecionados', newValue: allStudies ? 'Todos os estudos' : 'Selecionados' }
+      { field: 'Usuário - Escopo dos estudos da Farmácia', oldValue: oldAllStudies ? 'Todos os estudos' : 'Selecionados', newValue: allStudies ? 'Todos os estudos' : 'Selecionados' },
+      { field: 'Usuário - Edita o Regulatório', oldValue: oldRegulatorio ? 'Sim' : 'Não', newValue: regulatorioEdita ? 'Sim' : 'Não' }
     ], rowAnterior[0] ? 'Alteração de usuário/permissão' : 'Cadastro de usuário/permissão');
-    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, teamBirthdays: codexGetTeamBirthdays_() };
+    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, regulatorioEdita: regulatorioEdita, teamBirthdays: codexGetTeamBirthdays_() };
   });
 }
 
@@ -2465,6 +2493,8 @@ function codexGetAllowedUsers_() {
       farmaciaCommonAccess: farmacia.farmaciaCommonAccess,
       farmaciaStudies: farmacia.farmaciaStudies,
       farmaciaAllStudies: farmacia.farmaciaAllStudies,
+      // Valor bruto da coluna M: o cabeçalho é conferido pelo próprio módulo (regAcesso_).
+      regulatorioValor: String(row[12] == null ? '' : row[12]).trim().slice(0, 20),
       role: codexNormalizeRole_(row[2]),
       active: codexNormalizeActive_(row[3])
     };
@@ -16137,7 +16167,7 @@ function atualizarAgendaEventoCompleto(dados) {
   if (carroSalvo !== dados.carroRequerido) {
     throw new Error('Não foi possível salvar a indicação de carro na Agenda.');
   }
-  agendaGravarTransportesDoEvento_(agenda, linha, dados, labCentral);
+  agendaGravarTransportesDoEvento_(agenda, linha, dados, labCentral, false, rowAnterior);
   lap('sv_transportes');
   var reservasCanceladas = 0;
   if (AgendaServerRules_.isCancelled(status)) {
@@ -16196,6 +16226,8 @@ function atualizarAgendaEventoCompleto(dados) {
     preservedFields: mergeResult && mergeResult.ok ? mergeResult.preserved : [],
     mergedEvent: mergeResult && mergeResult.ok && dados.transporteDocumentosSlot ? savedEvent : null,
     editMergeToken: savedMergeToken,
+    // Registro gravado, para a lista mostrar a mudança antes da recarga da janela.
+    evento: savedEvent,
     ok: true,
     id: dados.id,
     atualizado: true,
@@ -16247,7 +16279,9 @@ function cancelarAgendaEvento(id, cancelamento) {
     SpreadsheetApp.flush();
     agendaInvalidateWindowCache_();
   }
-  return { ok: true, id: id, status: 'Cancelado', reservasCanceladas: reservasCanceladas };
+  // A notificação pode ter alterado Controle: a lista recebe a linha final, com a versão atual.
+  rowAtual = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
+  return { ok: true, id: id, status: 'Cancelado', reservasCanceladas: reservasCanceladas, evento: agendaRowToObject_(rowAtual, linha) };
   });
 }
 
@@ -16680,7 +16714,8 @@ function _gravarLinhaEvento(agenda, d, dados, ss, performanceOperation, saveOpti
     throw new Error('Não foi possível salvar a indicação de carro na Agenda.');
   }
   agendaMeasureSaveStage_(performanceOperation, 'transport_fields', { rowCount: 1 }, function() {
-  agendaGravarTransportesDoEvento_(agenda, linhaNova, dados, labCentral, true);
+  // Linha recem-criada: ainda nao ha Backup gravado para consultar.
+  agendaGravarTransportesDoEvento_(agenda, linhaNova, dados, labCentral, true, []);
   });
   agendaMeasureSaveStage_(performanceOperation, 'format_row', { rowCount: 1 }, function() {
   agenda.getRange(linhaNova, 1, 1, AGENDA_CFG.lastCol)
@@ -16773,31 +16808,38 @@ function agendaFinalizarLoteMonitoria_(agenda, performanceOperation, count) {
   agendaInvalidateDateIndexCache_();
 }
 
-function agendaGravarTransportesDoEvento_(agenda, linha, dados, labCentral, skipBackupAwbSync) {
+// rowAnterior (opcional): linha lida neste lock antes das escritas. Cada releitura entre escritas obriga a
+// planilha a persistir as pendentes; o vinculo do Backup I e os dados do Backup II saem da linha ja lida.
+function agendaGravarTransportesDoEvento_(agenda, linha, dados, labCentral, skipBackupAwbSync, rowAnterior) {
   // Contato telefonico nao cria transporte nem sobrescreve dados de envios historicos.
   if (AgendaServerRules_.isPhoneContact(dados.tipo)) return;
-  agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c1, dados.courier1, { skipBackupAwbSync: skipBackupAwbSync === true });
-  agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c2, dados.courier2);
-  agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c3, dados.courier3);
-  // Payload legado que omite courier4 preserva o Transporte IV existente.
-  if (dados.courier4) agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c4, dados.courier4);
+  var awbGravada = [
+    agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c1, dados.courier1, { skipBackupAwbSync: skipBackupAwbSync === true }),
+    agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c2, dados.courier2),
+    agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c3, dados.courier3),
+    // Payload legado que omite courier4 preserva o Transporte IV existente.
+    dados.courier4 ? agendaSetCourierLinha_(agenda, linha, AGENDA_CFG.idx.c4, dados.courier4) : false
+  ].some(Boolean);
+  // Gravar AWB sincroniza vinculos de Backup, que podem estar nesta mesma linha: nesse caso, reler.
+  var rowBackup = awbGravada ? null : rowAnterior;
   var backupPermitido = AgendaServerRules_.formPolicy(dados.tipo).labChoiceAllowed && AgendaServerRules_.isLabCentral(labCentral);
   var backup = backupPermitido ? dados.backup : {};
-  agendaSetBackupLinha_(agenda, linha, backup);
+  agendaSetBackupLinha_(agenda, linha, backup, rowBackup);
   if (dados.backup2 || !backupPermitido) {
     var backup2 = backupPermitido ? Object.assign({}, dados.backup2) : { nome: '', temperatura: '', status: '', material: '', destino: '', matBioJson: '' };
     delete backup2.agendamento;
     delete backup2.agendamentos;
     delete backup2.awb; // AWB e vinculos sao derivados do envio persistido.
-    agendaBackup2Write_(agenda, linha, backup2);
+    agendaBackup2Write_(agenda, linha, backup2, rowBackup);
   }
   agendaSetTransporteExtraLinha_(agenda, linha, backupPermitido ? dados : Object.assign({}, dados, { backup: backup }));
 }
 
+// Devolve true quando gravou (ou limpou) a AWB do slot.
 function agendaSetCourierLinha_(agenda, linha, idx, courier, options) {
   options = options || {};
   // Transporte IV sem as colunas na planilha: nada a gravar.
-  if (!idx || idx.nome < 0) return;
+  if (!idx || idx.nome < 0) return false;
   courier = courier || {};
   var courierNome = courier.nome || courier.courier || '';
   var materialSummary = agendaMaterialSummaryFromJson_(courier.matBioJson || courier.materialJson, courier.material);
@@ -16828,6 +16870,7 @@ function agendaSetCourierLinha_(agenda, linha, idx, courier, options) {
       agendaAtualizarBackupAwbVinculado_(agenda, linha, awbSalva, slotBackupSync);
     }
   }
+  return shouldUpdateAwb;
 }
 
 function agendaMaterialSummaryFromJson_(matBioJson, fallback) {
@@ -17968,7 +18011,8 @@ function agendaAwbHistorico_(context) {
   return entries;
 }
 
-function agendaAwbContexto_(agenda) {
+// historicoLido (opcional): contexto cujo AWB_Utilizadas ja foi lido neste mesmo lock.
+function agendaAwbContexto_(agenda, historicoLido) {
   if (CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ > 0 && CODEX_AWB_CONTEXT_ && CODEX_AWB_CONTEXT_.agenda.getName() === agenda.getName()) return CODEX_AWB_CONTEXT_;
   var context = agendaAwbContextoNovo_(agenda);
   var backupEntries = [];
@@ -17978,8 +18022,14 @@ function agendaAwbContexto_(agenda) {
   var compartilhadas = n > 0 ? codexAgendaConsumirLinhas_(agenda, n + 1, ultimaColuna, width) : null;
   var rows = compartilhadas || (n > 0 ? agenda.getRange(2, 1, n, width).getValues() : []);
   rows.forEach(function(row) { agendaAwbContextoLinha_(context, backupEntries, row); });
+  var historico;
+  if (historicoLido) {
+    context.sheet = historicoLido.sheet;
+    context.persisted = historicoLido.persisted;
+    historico = historicoLido.entries;
+  } else historico = agendaAwbHistorico_(context);
   // Dados do envio de destino prevalecem sobre o espelho.
-  context.entries = context.entries.concat(backupEntries, agendaAwbHistorico_(context));
+  context.entries = context.entries.concat(backupEntries, historico);
   if (CODEX_DOCUMENT_LOCK_REENTRANT_DEPTH_ > 0) CODEX_AWB_CONTEXT_ = context;
   return context;
 }
@@ -17992,7 +18042,7 @@ function agendaAwbContexto_(agenda) {
  * de 1,2 s e a busca cerca de 1,8 s na Agenda inteira (medidos na versao 352).
  * Limite conhecido: a busca compara o texto exibido, sem normalizar. AWB antiga gravada de outra
  * forma (separadores, celula numerica formatada) so e vista pelo historico, que os salvamentos
- * da Agenda repoem com o contexto completo. Sem busca, com linhas demais ou com leitura
+ * da Agenda repoem com o contexto completo quando a AWB muda ou falta no historico. Sem busca, com linhas demais ou com leitura
  * compartilhada ja feita, usa o contexto completo. */
 var CODEX_AWB_FOCO_MAX_LINHAS_ = 25;
 
@@ -18256,6 +18306,40 @@ function agendaAwbReservar_(context, candidates, strict, previewOnly) {
   return warnings;
 }
 
+// AWB que o payload grava no slot: sem intencao explicita, a atual e preservada.
+function agendaAwbDoPayload_(courier, atual) {
+  var informada = Object.prototype.hasOwnProperty.call(courier, 'awb') && (Object.prototype.hasOwnProperty.call(courier, 'awbTouched')
+    ? courier.awbTouched === true
+    : String(courier.awb || '').trim() !== '');
+  return informada ? String(courier.awb || '').trim() : atual;
+}
+
+/* Edicao que conserva as AWBs do agendamento: basta o historico AWB_Utilizadas, que recebe toda AWB gravada
+ * pelo app. Sem outro envio com o mesmo numero nao existe conflito, qualquer que seja courier ou status.
+ * Havendo outro envio (aviso de duplicidade, reuso ou reativacao) ou faltando no historico alguma AWB desta
+ * linha, a decisao e a reposicao do historico continuam com o contexto completo da Agenda. */
+function agendaAwbHistoricoBasta_(historico, row) {
+  if (!historico.sheet) return false;
+  var linha = agendaAwbContextoNovo_(null);
+  var espelhos = [];
+  agendaAwbContextoLinha_(linha, espelhos, row);
+  var registradas = linha.entries.concat(espelhos).every(function(entry) {
+    return historico.persisted[normalizarAwbCourier_(entry.awb) + '|' + entry.owner];
+  });
+  if (!registradas) return false;
+  var donos = Object.create(null);
+  var repetida = linha.entries.some(function(entry) {
+    var key = normalizarAwbCourier_(entry.awb);
+    if (donos[key]) return true;
+    donos[key] = entry.owner;
+    return false;
+  });
+  return !repetida && !historico.entries.some(function(entry) {
+    var dono = donos[normalizarAwbCourier_(entry.awb)];
+    return dono && dono !== entry.owner;
+  });
+}
+
 function agendaAwbValidarPayload_(agenda, dados, id, rowAnterior, previewOnly) {
   var slots = [AGENDA_CFG.idx.c1, AGENDA_CFG.idx.c2, AGENDA_CFG.idx.c3, AGENDA_CFG.idx.c4];
   var hasAwb = slots.some(function(c, index) {
@@ -18268,12 +18352,27 @@ function agendaAwbValidarPayload_(agenda, dados, id, rowAnterior, previewOnly) {
     hasAwb = !!normalizarAwbCourier_(oldBackup2.awb) || oldBackup2.agendamentos.some(function(ref) { return normalizarAwbCourier_(ref.awb); });
   }
   if (!hasAwb) return [];
-  var context = agendaAwbContexto_(agenda);
+  var historico = null;
+  var awbsMantidas = rowAnterior && !previewOnly && !CODEX_AWB_CONTEXT_ && slots.every(function(c, index) {
+    var atual = String(rowAnterior[c.awb] || '').trim();
+    var courier = dados['courier' + (index + 1)] || {};
+    // O formato OCASA invalido segue para a validacao abaixo, que recusa a edicao.
+    return normalizarAwbCourier_(agendaAwbDoPayload_(courier, atual)) === normalizarAwbCourier_(atual) &&
+      codexCourierIsValidAwbEntry_(atual, courier.nome || courier.courier || rowAnterior[c.nome], { nome: rowAnterior[c.nome], awb: atual });
+  });
+  if (awbsMantidas) {
+    var lap = typeof transporteLapStart_ === 'function' ? transporteLapStart_('atualizarAgendaEventoCompleto') : function() {};
+    historico = agendaAwbContextoNovo_(agenda);
+    historico.entries = agendaAwbHistorico_(historico);
+    var basta = agendaAwbHistoricoBasta_(historico, rowAnterior);
+    lap(basta ? 'awb_so_historico' : 'awb_historico', historico.entries.length);
+    if (basta) return [];
+  }
+  var context = agendaAwbContexto_(agenda, historico);
   var candidates = slots.map(function(c, index) {
     var slot = index + 1, courier = dados['courier' + slot] || {};
     var entry = Object.assign({}, context.current[agendaAwbOwner_(id, slot)] || agendaAwbRegistro_(rowAnterior || [], slot));
-    var hasTouched = Object.prototype.hasOwnProperty.call(courier, 'awbTouched');
-    if (Object.prototype.hasOwnProperty.call(courier, 'awb') && (hasTouched ? courier.awbTouched === true : String(courier.awb || '').trim() !== '')) entry.awb = String(courier.awb || '').trim();
+    entry.awb = agendaAwbDoPayload_(courier, entry.awb);
     if (!codexCourierIsValidAwbEntry_(entry.awb, courier.nome || courier.courier || entry.courier,
       rowAnterior ? { nome: rowAnterior[c.nome], awb: rowAnterior[c.awb] } : null)) {
       throw new Error(codexCourierAwbValidationMessage_('OCASA'));
@@ -18458,10 +18557,11 @@ function agendaBackupFromRow_(row, backupSlot) {
   return out;
 }
 
-function agendaBackup2Write_(agenda, linha, backup2) {
+// rowAtual (opcional): linha ja lida neste lock, com o Backup II ainda inalterado.
+function agendaBackup2Write_(agenda, linha, backup2, rowAtual) {
   if (!backup2) return; // Payload legado omitido preserva o segundo envio.
   var column = AGENDA_CFG.col.backup2Dados || agendaResolveBackup2Column_(agenda, null, true);
-  var before = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
+  var before = rowAtual || agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
   var old = agendaBackup2FromRow_(before);
   var out = {};
   ['nome', 'temperatura', 'status', 'awb', 'material', 'destino', 'matBioJson'].forEach(function(key) {
@@ -18486,7 +18586,8 @@ function agendaBackupSetLink_(agenda, linha, backupSlot, status, refs) {
   }
 }
 
-function agendaSetBackupLinha_(agenda, linha, backup) {
+// rowAtual (opcional): linha ja lida neste lock, com o vinculo do Backup ainda inalterado.
+function agendaSetBackupLinha_(agenda, linha, backup, rowAtual) {
   backup = backup || {};
   var idx = AGENDA_CFG.idx.cb;
   var materialSummary = agendaMaterialSummaryFromJson_(backup.matBioJson || backup.materialJson, backup.material);
@@ -18501,7 +18602,9 @@ function agendaSetBackupLinha_(agenda, linha, backup) {
     'Adicionado à Agenda', 'Docs gerados', 'Agendado', 'Confirmado', 'Coletado', 'Enviado', 'Entregue'
   ].some(function(status) { return statusBackup === normText_(status); });
   if (!statusMantemReferencia) {
-    var oldRefs = agendaBackupAgendaRefsFromCell_(agenda.getRange(linha, AGENDA_CFG.col.backupAgendaRef).getValue());
+    var oldRefs = agendaBackupAgendaRefsFromCell_(rowAtual
+      ? rowAtual[AGENDA_CFG.idx.backupAgendaRef]
+      : agenda.getRange(linha, AGENDA_CFG.col.backupAgendaRef).getValue());
     if (oldRefs.some(function(ref) { return normalizarAwbCourier_(ref.awb); })) agendaAwbReservar_(agendaAwbContexto_(agenda), [], false);
     agenda.getRange(linha, AGENDA_CFG.col.backupAgendaRef).clearContent();
   }

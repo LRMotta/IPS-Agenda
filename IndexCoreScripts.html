@@ -20,6 +20,7 @@ var TITULOS = {
   farmacia:      { label:'Farmácia',             icon:'local_pharmacy' },
   'farmacia-notas': { label:'Notas fiscais de medicamentos', icon:'receipt_long' },
   'transporte-central': { label:'Transp. Amostras', icon:'flight_takeoff' },
+  regulatorio:   { label:'Regulatório',          icon:'gavel' },
   usuarios:      { label:'Usuários',             icon:'admin_panel_settings' },
   'audit-log':   { label:'Trilha de Auditoria',  icon:'manage_search' },
   diagnostico:   { label:'Diagnostico de Implantacao', icon:'monitor_heart' },
@@ -201,7 +202,7 @@ function appConfirmNavigationIfDirty(scopeId, onConfirm, onCancel) {
 function appEditableDirtyScope(target) {
   if (!target || !target.closest) return '';
   if (!target.matches('input, textarea, select, [contenteditable="true"]')) return '';
-  var scope = target.closest('#agendaCreatePanel, #page-requisicao, #modalReqPreload, #modalParticipante, #modalPrestador, #modalLabCentral, #modalFeriado, #modalCourier, #tcWizard, .farmacia-dialog');
+  var scope = target.closest('#agendaCreatePanel, #page-requisicao, #modalReqPreload, #modalParticipante, #modalPrestador, #modalLabCentral, #modalFeriado, #modalCourier, #tcWizard, #modalRegulatorio, .farmacia-dialog');
   if (scope && scope.id === 'modalParticipante' && scope.dataset.editing !== '1') return '';
   return scope ? scope.id : '';
 }
@@ -288,6 +289,7 @@ function applyAppBootstrapData(data) {
   // após invalidar as respostas vinculadas à identidade ainda desconhecida.
   if (getCurrentPage() === 'farmacia' && CURRENT_ACCESS.ok) carregarFarmacia();
   if (getCurrentPage() === 'transporte-central' && CURRENT_ACCESS.ok) carregarTransporteCentral();
+  if (getCurrentPage() === 'regulatorio' && CURRENT_ACCESS.ok) carregarRegulatorio();
 }
 
 var FARMACIA_REQUEST_ID = 0;
@@ -1343,6 +1345,7 @@ function irPara(pagina, options) {
     carregarFarmacia();
   }
   if (pagina === 'transporte-central') carregarTransporteCentral();
+  if (pagina === 'regulatorio') carregarRegulatorio();
   if (pagina === 'audit-log') carregarAuditLog();
   if (pagina === 'diagnostico') carregarDiagnosticoImplantacao(false);
   if (pagina === 'dashboard') {
@@ -1984,7 +1987,7 @@ function renderUsersAdmin(forceNow) {
   var qEl = document.getElementById('searchUsersAdmin');
   var q = norm(qEl ? qEl.value : '');
   var filtered = rows.filter(function(u) {
-    return !q || norm([u.name, u.firstName, u.email, u.birthdayLabel, u.formacao, u.registroProfissional, u.podeSolicitarExames, u.role, userAdminRoleLabel(u.role), u.ativo, 'farmacia ' + userFarmaciaResumo(u)].join(' ')).indexOf(q) >= 0;
+    return !q || norm([u.name, u.firstName, u.email, u.birthdayLabel, u.formacao, u.registroProfissional, u.podeSolicitarExames, u.role, userAdminRoleLabel(u.role), u.ativo, 'farmacia ' + userFarmaciaResumo(u), u.regulatorioEdita ? 'regulatorio edita' : ''].join(' ')).indexOf(q) >= 0;
   });
   var total = rows.length;
   var ativos = rows.filter(function(u) { return u.ativo === 'Sim'; }).length;
@@ -2012,7 +2015,7 @@ function renderUsersAdmin(forceNow) {
       '<td>' + esc(u.formacao || '—') + '<br><small style="color:#5f6b7c">' + esc(u.registroProfissional || '') + '</small></td>' +
       '<td><span class="chip ' + (u.birthdayLabel ? 'chip-purple' : '') + '">' + esc(u.birthdayLabel || '—') + '</span></td>' +
       '<td><span class="chip ' + (u.podeSolicitarExames === 'Sim' ? 'chip-green' : 'chip-red') + '">' + esc(u.podeSolicitarExames || 'Não') + '</span></td>' +
-      '<td><span class="chip ' + roleCls + '">' + esc(userAdminRoleLabel(u.role)) + '</span><br><small>Farmácia: ' + esc(userFarmaciaResumo(u)) + '</small></td>' +
+      '<td><span class="chip ' + roleCls + '">' + esc(userAdminRoleLabel(u.role)) + '</span><br><small>Farmácia: ' + esc(userFarmaciaResumo(u)) + '</small>' + (u.regulatorioEdita ? '<br><small>Regulatório: edita</small>' : '') + '</td>' +
       '<td><span class="chip ' + (ativo ? 'chip-green' : 'chip-red') + '">' + (ativo ? 'Ativo' : 'Inativo') + '</span></td>' +
       '<td><div class="action-btns">' +
         '<button class="icon-btn" title="Editar" onclick="abrirFormUsuarioAdmin(' + Number(u.rowIndex || 0) + ')"><span class="material-symbols-outlined">edit</span></button>' +
@@ -2035,6 +2038,9 @@ function abrirFormUsuarioAdmin(rowIndex) {
   document.getElementById('userAdminFarmaceutico').value = farmaciaModo;
   renderUserFarmaciaStudies(u);
   userAdminFarmaceuticoChanged();
+  var regulatorio = document.getElementById('userAdminRegulatorio');
+  regulatorio.value = u && u.regulatorioEdita ? 'sim' : 'nao';
+  regulatorio.setAttribute('data-original', regulatorio.value);
   document.getElementById('userAdminAtivo').value = u ? u.ativo : 'Sim';
   preencherSelectFormacaoPerfil('userAdminFormacao', u ? u.formacao : '');
   document.getElementById('userAdminRegistro').value = u ? (u.registroProfissional || '') : '';
@@ -2098,6 +2104,8 @@ function salvarUsuarioAdminApp() {
       birthdayMonth: document.getElementById('userAdminMes').value,
       role: document.getElementById('userAdminRole').value,
       ativo: document.getElementById('userAdminAtivo').value,
+      regulatorioEdita: document.getElementById('userAdminRegulatorio').value === 'sim',
+      regulatorioOriginal: document.getElementById('userAdminRegulatorio').getAttribute('data-original') === 'sim',
       formacao: document.getElementById('userAdminFormacao').value,
       registroProfissional: document.getElementById('userAdminRegistro').value,
       podeSolicitarExames: document.getElementById('userAdminPodeSolicitar').value

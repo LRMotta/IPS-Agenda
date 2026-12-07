@@ -11,7 +11,7 @@ const { installMaterialIcons } = require('../helpers/material-icons');
 
 const FUNCTIONS = ['applyDashboardPendingFilter_', 'bindTableRecordActions', 'formatDateBr', 'participanteNoGrupo_', 'participantesContarGrupo_',
   'participanteProjetoChave_', 'parPreencherFiltroProjeto_', 'parSetGrupo', 'parStatKeydown', 'parStatusFiltroAlterado', 'parLimparFiltros',
-  'parAtualizarFiltrosUi_', 'renderParticipantes', 'participantesParaListagemUnificada_', 'filtrarParticipantes', 'chipStatus',
+  'parAtualizarFiltrosUi_', 'renderParticipantes', 'participantePrioridadeListagem_', 'participantesParaListagemUnificada_', 'filtrarParticipantes', 'chipStatus',
   'participanteStatusDynamicClass', 'participanteProjetoCellHtml', 'participanteUltimaVisitaCellHtml', 'participanteDetalheItemHtml_',
   'toggleParticipanteDetalhe', 'renderTabelaPart', 'normalizarProjetoParticipante', 'encontrarProjetoParticipante',
   'participanteStatusEncerrado_', 'codexRunSearchFilter'];

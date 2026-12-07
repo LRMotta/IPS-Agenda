@@ -27,6 +27,11 @@ executam no servidor, sob o mesmo document lock. Criacao e edicao validam as AWB
 de gravar os dados do evento. A geracao valida antes de alterar o formulario e produzir
 PDF ou rascunho. O contexto em memoria vale somente durante o lock e e descartado ao sair.
 
+Na edicao da Agenda que conserva todas as AWBs do agendamento, a conferencia consulta
+somente `AWB_Utilizadas`. A Agenda inteira e lida quando alguma AWB muda, quando o
+historico tem outro envio com o mesmo numero (aviso, reuso ou reativacao) ou quando
+falta no historico alguma AWB da linha, que entao e reposta.
+
 `AWB_Utilizadas`, na planilha principal, e um historico permanente criado na escrita.
 Na primeira reserva sao preservadas as AWBs encontradas na Agenda e nas referencias de
 Backup; o formulario manual atual tambem e preservado antes de ser substituido ou limpo.

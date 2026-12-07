@@ -1253,6 +1253,34 @@ test('ciclo de vida: transferência envia o saldo físico integral para uma posi
   } finally {await browser.close();}
 });
 
+test('ciclo de vida: lote vencido só oferece transferência e saldo zerado não mostra movimentação', async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try {
+    const actions=page=>page.locator('#farmaciaMovementAction option').evaluateAll(items=>items.map(item=>item.value));
+    for (const [change,expected] of [
+      [{},['block','release','transfer']],
+      [{expired:true,available:0,pending:0,blocked:10},['transfer']],
+      [{physical:0,available:0,pending:0,blocked:0},null]
+    ]) {
+      const {page,errors}=await fixture(browser,1280);
+      const data=lifecycleData();
+      Object.assign(data.positions[0],change);
+      await openStock(page,data);
+      await page.evaluate(()=>window.farmaciaOpenPosition('IN1'));
+      assert.match(await page.locator('#farmaciaPositionDetail').innerText(),/Contagem inicial fictícia/);
+      assert.equal(await page.locator('#farmaciaMovementForm').count(),expected?1:0);
+      if (expected) assert.deepEqual(await actions(page),expected);
+      if (change.expired) {
+        assert.equal(await page.getByRole('button',{name:'Confirmar transferência',exact:true}).isVisible(),true);
+        assert.equal(await page.locator('#farmaciaMovementFromField').isVisible(),false);
+        assert.equal(await page.locator('#farmaciaMovementUnit').isVisible(),true);
+        assert.equal(await page.locator('#farmaciaMovementQuantity').inputValue(),'10');
+      }
+      assert.deepEqual(errors,[]); await page.close();
+    }
+  } finally {await browser.close();}
+});
+
 test('ciclo de vida: consulta de histórico não concede escrita e produto histórico não ganha origem presumida', async()=>{
   const browser=await loadPlaywright().chromium.launch({headless:true});
   try {

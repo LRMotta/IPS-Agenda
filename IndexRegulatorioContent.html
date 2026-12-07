@@ -1,0 +1,25 @@
+    <div class="page" id="page-regulatorio">
+      <div class="tc-wrap reg-wrap">
+        <div class="tc-head">
+          <button class="btn-refresh" type="button" id="regRefresh" onclick="carregarRegulatorio()">
+            <span class="material-symbols-outlined" aria-hidden="true">refresh</span><span class="btn-label">Atualizar</span>
+            <span class="dash-ts" id="regTs"></span>
+          </button>
+          <span class="reg-consulta" id="regConsulta" hidden>Somente consulta</span>
+        </div>
+        <div class="tc-tabs" id="regTabs" role="tablist" aria-label="Seções do Regulatório" onkeydown="regTabsTecla(event)">
+          <button type="button" class="tc-tab active" role="tab" id="regTabFazer" data-reg-tab="fazer" aria-selected="true" aria-controls="regPanel" onclick="regAba('fazer')">Para fazer</button>
+          <button type="button" class="tc-tab" role="tab" id="regTabEstudos" data-reg-tab="estudos" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('estudos')">Estudos</button>
+          <button type="button" class="tc-tab" role="tab" id="regTabCartas" data-reg-tab="cartas" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('cartas')">Cartas</button>
+          <button type="button" class="tc-tab" role="tab" id="regTabEmendas" data-reg-tab="emendas" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('emendas')">Emendas</button>
+        </div>
+        <p id="regStatus" class="sr-only" role="status" aria-live="polite"></p>
+        <section id="regPanel" role="tabpanel" aria-labelledby="regTabFazer">
+          <div class="reg-barra" id="regBarra" hidden>
+            <input type="search" class="f-input" id="regBusca" aria-label="Buscar" autocomplete="off" oninput="regRenderLista()">
+            <div class="reg-barra-acoes" id="regBarraAcoes"></div>
+          </div>
+          <div id="regLista" aria-busy="true"><div class="tc-empty">Carregando…</div></div>
+        </section>
+      </div>
+    </div>

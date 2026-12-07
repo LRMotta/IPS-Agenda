@@ -29,6 +29,8 @@ mesmo laboratório. A empresa do assunto do e-mail é a da conta, não a do dest
 
 ## Regras
 
+- Uma página aberta antes da versão 429 ainda mostra o campo de AWB antigo. O servidor recusa a ida ao Gerar sem a guia
+  conferida, sem gravar a AWB, e pede para atualizar a página (F5); só reabrir o envio não basta.
 - O Gerar recusa enquanto a guia estiver pendente. A conferência vale para AWB, estudo, temperatura, destino e data
   (`guiaChave`): se a Agenda muda um deles antes dos documentos, o passo AWB volta. AWB antiga (`T1234567`) e envios com
   documentos já gerados não pedem guia.

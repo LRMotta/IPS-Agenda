@@ -135,7 +135,7 @@ test('alterar ciclos invalida prévia em voo, ignora erro antigo e impede confir
 test('invalidação da Agenda limpa janelas, ambos timestamps e descarta resposta em voo', () => {
   const c = load('IndexAgendaScripts.html', ['setAgendaEventosLoadedAtState', 'agendaWindowMemoryCacheClear_', 'invalidarAgendaEventosCliente_'], {
     _agendaEventosLoadedAt: 123, STATE: { agenda: { eventsLoadedAt: 123 } },
-    _agendaWindowMemoryCache: { antiga: {} }, _agendaWindowMemoryCacheOrder: ['antiga'], _agendaEventosRequestId: 4, _agendaBootstrapInFlightRequestId: 4
+    _agendaWindowMemoryCache: { antiga: {} }, _agendaWindowMemoryCacheOrder: ['antiga'], _agendaEventosRequestId: 4, _agendaBootstrapInFlightRequestId: 4, agendaCancelarNavegacao_() {}
   });
   c.invalidarAgendaEventosCliente_();
   assert.equal(c._agendaEventosLoadedAt, 0); assert.equal(c.STATE.agenda.eventsLoadedAt, 0);
