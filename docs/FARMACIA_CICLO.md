@@ -170,7 +170,7 @@ comprar. Todo medicamento do Geral pode ser dispensado a qualquer participante d
   centro continua saindo pelo ajuste de quantidade.
 - **Operações:** só dispensação (pela guia) e retorno. Transporte e destinação final são
   recusados no Geral; perdas e vencidos seguem pelo ajuste (`registrarAjusteFarmacia`).
-  Permissão: `operate` ou `manage` na concessão do estoque comum (Users K).
+  Permissão: `operate` ou `manage` no Geral, que Farmacêutico(a) Sim já concede (FARMACIA_ACESSO.md).
 - **Participante:** `getFarmaciaParticipantes('@IPS_COMMON', false)` exige `operate` no Geral e
   lista os participantes de todos os estudos do catálogo, só com código e estudo
   (`studyId`, `studyLabel`), sem nome nem dados pessoais. A tela pede o estudo e depois o participante.

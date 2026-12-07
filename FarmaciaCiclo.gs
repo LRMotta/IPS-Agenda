@@ -525,7 +525,7 @@ function farmaciaDestinationMemoNumber_(ledger, restricted, occurredOn) {
     var number = item.type === 'LIFECYCLE' && item.data && item.data.memoNumber;
     if (number && number.indexOf(prefix) === 0) seen[number] = true;
   });
-  return prefix + ('00' + (Object.keys(seen).length + 1)).slice(-3);
+  return prefix + String(Object.keys(seen).length + 1).padStart(3, '0');
 }
 
 function registrarDestinacaoFarmacia(payload) {

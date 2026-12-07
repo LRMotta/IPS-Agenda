@@ -1,93 +1,89 @@
 # Farmácia: acesso geral, estudos e informações restritas
 
-Base de permissões independente de `admin`, `user` e `readonly`, com concessões
-explícitas por estudo e autorização adicional para informações restritas.
-O cadastro de produtos e inventário inicial está descrito em
-[FARMACIA_ESTOQUE.md](FARMACIA_ESTOQUE.md). Não há importação automática da planilha
-existente, dispensação, prescrição ou conteúdo de alocação de tratamento.
+O acesso tem um modelo único: **Farmacêutico(a) Sim ou Não**, independente dos perfis
+`admin`, `user` e `readonly`. A classe restrita (estudos cegos) exige ainda uma
+autorização por estudo. Produtos, estoque e ciclo estão descritos em
+[FARMACIA_ESTOQUE.md](FARMACIA_ESTOQUE.md) e [FARMACIA_CICLO.md](FARMACIA_CICLO.md).
 
 ## Administração
 
-Em Usuários, editar **Acesso à Farmácia**:
+Em **Usuários > Editar > Farmacêutico(a)**:
 
-| Valor persistido | Rótulo | Finalidade futura |
+| Valor | O que concede |
+| --- | --- |
+| Não | Nenhum estoque. Continuam abertos os catálogos de Produtos (classe padrão), Equipamentos e Sondas, como para toda a equipe |
+| Sim | Farmácia completa (`manage`): estoque **Geral (Farmácia)** e classe padrão de todos os estudos do catálogo, inclusive encerrados e os cadastrados depois |
+
+Contas novas começam em Não. Ser Admin não concede acesso farmacêutico. Um usuário
+`readonly` pode ser Farmacêutico(a) sem ganhar escrita nos outros módulos. Equipamentos e
+Sondas seguem o perfil geral, não esta opção. Apenas Admin altera a concessão; perfil
+próprio e carga rápida não a alteram. A auditoria registra autor, instante e valores
+anteriores/novos.
+
+## Estoques restritos (blinded)
+
+Com Farmacêutico(a) em Sim, o formulário mostra **Estoques restritos (blinded) liberados**,
+fechados por padrão. Marcar somente os estudos em que a pessoa atua sem cegamento, conforme
+definição da equipe responsável. Sim nunca abre a classe restrita por si só, nem para Admin.
+A opção não executa quebra de cegamento e não substitui a delegação e os procedimentos do
+estudo. Mudar para Não apaga também as liberações restritas.
+
+## Níveis internos
+
+As guardas do servidor continuam distinguindo três níveis, verificados em cada operação:
+
+| Nível | Operações |
+| --- | --- |
+| `read` | Consultar estoque, histórico e documentos |
+| `operate` | Também recebimentos, notas fiscais, dispensações, retornos/adesão e transportes |
+| `manage` | Também produtos, inventário inicial, liberar/bloquear/transferir, destinação final e correções |
+
+No modelo atual nenhum usuário recebe `read` ou `operate`: a permissão é `manage` ou
+`none`. Os níveis são mantidos como defesa em profundidade e não são opções do cadastro.
+A tela mostra `manage` como "Responsável pela Farmácia".
+
+## Armazenamento em `Users`
+
+| Coluna | Cabeçalho | Papel |
 | --- | --- | --- |
-| `none` | Sem acesso | Não abre estoques de estudos; acesso comum é independente |
-| `read` | Consulta | Consultar dados autorizados |
-| `operate` | Operação | Também registrar recebimentos, dispensações, retornos/adesão e transportes (saída e chegada) |
-| `manage` | Responsável pela Farmácia | Também cadastrar produtos e inventário inicial, liberar/bloquear/transferir, destinação final e correções |
+| I | `Acesso à Farmácia` | Derivada na gravação (`manage`/`none`); não é lida para autorizar |
+| J | `Estudos da Farmácia (JSON)` | Somente as concessões com `restricted: true` têm efeito |
+| K | `Acesso ao estoque comum da Farmácia` | Derivada na gravação, igual a I; não é lida para autorizar |
+| L | `Escopo dos estudos da Farmácia` | **Decide o acesso**: `todos` = Sim; qualquer outro conteúdo = Não |
 
-`operate` herda a consulta e a impressão dos documentos do ciclo. Destinação final,
-movimentações de situação do saldo (liberar, bloquear, transferir), cadastro de produto,
-inventário inicial e correções/exclusões lógicas continuam exclusivos de `manage`; a
-verificação ocorre no servidor, sob lock, para cada operação. O mesmo vale para o
-estoque comum, com sua concessão própria. Quem já tinha `operate` gravado passa a ter
-essas permissões de rotina assim que a versão com esta regra for publicada: confira os
-usuários nesse nível antes da publicação.
-
-Os três níveis autorizados abrem o índice com os estudos concedidos ao usuário.
-O nível geral aplica-se apenas nesses estudos. `none` bloqueia toda a Farmácia,
-preservando a seleção para evitar perda acidental. Nenhum estudo é concedido por padrão.
-Ser Admin não concede permissão farmacêutica automaticamente. Um usuário readonly
-pode receber uma permissão de Farmácia independente, sem ganhar escrita nos outros
-módulos. Apenas Admin altera essa concessão; perfil próprio e carga rápida não a
-alteram. A auditoria registra autor, instante e valores anteriores/novos pelo fluxo
-existente de administração de usuários.
-
-## Concessão por estudo
-
-Em **Usuários > Editar > Estudos autorizados na Farmácia**, selecionar cada estudo
-e, somente quando houver definição da equipe responsável, marcar **Informações
-restritas**. Selecionar um estudo não marca essa opção automaticamente. Nem Admin
-nem Responsável pela Farmácia têm acesso implícito a outros estudos ou a conteúdo
-restrito. A opção não executa quebra de cegamento e não substitui a definição de
-delegação e procedimentos do estudo pela equipe.
-
-O usuário autorizado pode selecionar um estudo e consultar seu próprio nível,
-a existência da autorização adicional e o estoque da classe escolhida, quando o
-armazenamento no arquivo principal estiver disponível. Não são retornados dados de
-participantes, braço ou alocação de tratamento.
-
-## Compatibilidade e armazenamento
-
-- Coluna opcional I de `Users`, com cabeçalho exato `Acesso à Farmácia`
-  (comparação sem acentos e sem distinção entre maiúsculas/minúsculas).
-- Contas sem valor reconhecido ou sem o cabeçalho ficam sem acesso, inclusive Admin.
-- Leituras não criam cabeçalhos. Só salvar usuário com o campo explicitamente
-  informado prepara I, validando E:I antes da primeira escrita. Coluna ocupada com
-  outro cabeçalho ou com dados sem cabeçalho bloqueia o salvamento sem sobrescrever
-  o conteúdo ou transformar valores antigos em concessões.
-- Clientes legados que omitam o campo preservam a permissão atual; contas novas
-  sem concessão ficam sem acesso. Nenhum lote migra permissões existentes.
-- O salvamento revalida Admin sob document lock e registra a mudança na auditoria.
-- Coluna opcional J de `Users`, com cabeçalho `Estudos da Farmácia (JSON)`. Contém
-  somente IDs e flags de autorização: `[{"studyId":"ID_ESTAVEL","restricted":false}]`.
-  Não contém informações clínicas. Até 200 estudos e 40.000 caracteres por célula.
-- JSON inválido, IDs vazios/coringas/duplicados, flags que não sejam booleanos ou
-  cabeçalho alheio negam a lista inteira. A escrita explícita rejeita payload inválido.
-- Campo omitido preserva J byte a byte. `[]` revoga os vínculos. Perfil próprio e
-  carga rápida não podem alterar J. Cabeçalhos E:J são validados antes das escritas.
-- O formulário envia o valor original de J. Se outra edição o alterou enquanto o
-  Admin preenchia ou aguardava o lock, o servidor exige reabrir o cadastro.
-- Vínculos com estudos removidos são apresentados como indisponíveis, preservados
-  e revogáveis. Não concedem dados nem podem receber elevação de autorização.
+- `codexFarmaciaPermissionsFromRow_` (`WebApp.gs`) é a fonte da regra. Sem `todos` em L não
+  há acesso, mesmo com níveis ou estudos do modelo antigo em I, J ou K.
+- Cabeçalhos são comparados sem acentos e sem distinguir maiúsculas. L ausente ou com outro
+  cabeçalho nega o acesso de todos; J ausente ou com outro cabeçalho nega só os restritos.
+- Leituras não criam cabeçalhos nem migram valores. Só salvar o usuário com a opção informada
+  prepara I:L, validando E:L antes da primeira escrita. Coluna ocupada com outro cabeçalho ou
+  com dados sem cabeçalho bloqueia o salvamento sem sobrescrever o conteúdo.
+- O servidor deriva I, J, K e L da opção Sim/Não. Níveis e concessões não restritas enviados
+  pelo cliente são ignorados. Payload que omite a opção preserva as quatro colunas.
+- J contém somente IDs e flags, sem informações clínicas:
+  `[{"studyId":"ID_ESTAVEL","restricted":true}]`, até 200 estudos e 40.000 caracteres. JSON
+  inválido, IDs vazios/coringas/duplicados ou flags não booleanas negam a lista inteira.
+- O formulário envia os valores originais de J e L. Se outra edição os alterou, o servidor
+  exige reabrir o cadastro. O salvamento revalida Admin sob document lock.
+- Liberações restritas de estudos removidos são preservadas e revogáveis, mas não concedem
+  dados nem podem ser criadas.
 - O catálogo lê apenas Projetos A:C, usa ID exato e exclui IDs duplicados. Não faz
   associação por nome, título de aba, código, posição da linha ou aproximação.
 
 ## Fronteira do servidor
 
 `getFarmaciaBootstrap` revalida o usuário ativo e sua permissão em cada consulta.
-Retorna apenas nível e identidade/rótulos dos estudos autorizados. O catálogo
-completo é retornado somente ao Admin pelo bootstrap administrativo. Não usa
-permissões do cliente nem cache como autoridade. Menu e rota também verificam
-o acesso. Respostas obsoletas são ignoradas ao reabrir, navegar, trocar estudo,
+Retorna o nível, os estudos com estoque autorizado e a lista de estudos para a consulta
+geral de Produtos, só com identidade e rótulos. Não usa permissões do cliente nem cache
+como autoridade. Menu e rota também verificam o acesso. Respostas obsoletas são ignoradas ao reabrir, navegar, trocar estudo,
 revalidar o índice ou alterar acesso.
 
 `codexAssertFarmaciaAccess_` é privado e distingue `read`, `operate` e `manage`.
-Com ID de estudo, exige concessão explícita e existência do ID no catálogo atual.
-Com terceiro argumento `true`, também exige `restricted: true` nesse vínculo.
+Com ID de estudo, exige Farmacêutico(a) Sim e existência do ID no catálogo atual.
+Com terceiro argumento `true`, também exige `restricted: true` para esse estudo em J.
+`codexAssertFarmaciaCommonAccess_` é a guarda do estoque Geral, sem classe restrita.
 `getFarmaciaEstudo(studyId)` usa a guarda e retorna somente o contexto mínimo
-da própria autorização. ID ausente, vazio, coringa ou não concedido é recusado.
+da própria autorização. ID ausente, vazio, coringa ou fora do catálogo é recusado.
 
 Antes do uso real, definir a política de cegamento e configurar os arquivos e suas
 permissões conforme FARMACIA_ESTOQUE.md. As concessões ficam na ACL `Users`, como os perfis atuais; esconder
@@ -96,22 +92,11 @@ em uma planilha compartilhada. Não colocar conteúdo restrito nesse armazenamen
 sem resolver suas permissões de acesso direto.
 
 Toda consulta de dados futura deve exigir ID de estudo; conteúdo restrito deve
-usar também a autorização adicional. Mutações revalidam nível e vínculo sob lock.
+usar também a autorização adicional. Mutações revalidam nível e autorização sob lock.
 A guarda sem estudo serve somente ao índice, não autoriza consulta global de dados.
 
 ## Validação local
 
 `npm.cmd run verify` e `npm.cmd run test:ui`. Os testes de Farmácia usam Users e RPCs
-simulados, rede bloqueada e dados fictícios. Não substituem validação de um futuro
-módulo farmacêutico com a equipe responsável. Publicação não faz parte desta etapa.
-
-## Estoque comum
-
-O estoque comum tem concessão independente em Users K, **Acesso ao estoque comum
-da Farmácia**, com `none`, `read`, `operate` e `manage`. Não concede estudos nem
-informações restritas. Um usuário com somente esta concessão pode abrir Farmácia.
-Admin configura o nível no formulário de usuário; campos omitidos são preservados,
-cabeçalho conflitante bloqueia gravação e alteração concorrente exige reabrir o formulário.
-O armazenamento é compartilhado com os estudos no arquivo principal, mantendo
-a autorização independente no WebApp; consulte
-[FARMACIA_ESTOQUE.md](FARMACIA_ESTOQUE.md). Alterações locais, sem migração real.
+simulados, rede bloqueada e dados fictícios; o modelo de acesso está em
+`tests/farmacia-access.test.js`. Não substituem a validação com a equipe responsável.
