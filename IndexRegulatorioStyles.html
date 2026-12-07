@@ -1,0 +1,57 @@
+  <style>
+    /* Regulatório: prefixo .reg-. Abas, cabeçalho e vazio reutilizam os componentes .tc- do Transporte. */
+    .reg-consulta { font-size: 12.5px; color: var(--text-muted); }
+    .reg-consulta[hidden], .reg-barra[hidden] { display: none; }
+    .reg-barra { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .reg-barra .f-input { max-width: 380px; }
+    .reg-barra-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    .reg-tabela { background: var(--surface); border: 1px solid #e8edf8; border-radius: var(--r-md); overflow: hidden; }
+    .reg-tabela td { overflow-wrap: anywhere; }
+    .reg-tabela td strong { font-weight: 600; }
+    .reg-tabela .reg-col-acao { text-align: right; white-space: nowrap; width: 1%; }
+    .reg-sub { display: block; font-size: 12px; color: var(--text-muted); }
+    .reg-nota { margin: 12px 2px; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+    .reg-cancelada td { color: var(--text-faint); }
+    .reg-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .reg-acoes:empty { display: none; }
+    .reg-acoes .btn-save { width: auto; flex: 1 1 180px; margin-top: 0; }
+    .reg-acoes .tc-acao { min-height: 46px; justify-content: center; flex: 1 1 150px; }
+    #modalRegulatorio .modal-box { max-width: 640px; }
+    #modalRegulatorio .modal-box.reg-larga { max-width: 860px; }
+    #modalRegulatorio textarea.f-input { height: auto; min-height: 72px; padding: 9px 12px; line-height: 1.45; resize: vertical; }
+    .reg-dica { margin: 5px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+    .reg-secao.section-label { margin: 22px 0 12px; }
+    .reg-dados { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 18px; margin: 0; }
+    .reg-dados dt { font-size: 11px; color: var(--text-muted); }
+    .reg-dados dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+    .reg-linha-tempo { list-style: none; margin: 0; padding: 0; }
+    .reg-linha-tempo li { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0f4f8; font-size: 13px; }
+    .reg-linha-tempo li:last-child { border-bottom: 0; }
+    .reg-linha-tempo time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .reg-totais { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .reg-totais th { text-align: left; padding: 6px 8px; font-size: 11px; color: var(--text-muted); font-weight: 600; }
+    .reg-totais td { padding: 5px 8px; border-top: 1px solid #f0f4f8; }
+    .reg-totais .reg-num { width: 104px; text-align: right; font-variant-numeric: tabular-nums; }
+    .reg-totais .f-input { height: 34px; text-align: right; }
+    .reg-avisos { margin: 12px 0 0; padding: 10px 12px 10px 28px; border-radius: var(--r-sm); background: #fff8e6; color: #7a4b00; font-size: 12.5px; line-height: 1.5; }
+    .reg-avisos:empty { display: none; }
+    .reg-resumo { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+    .reg-vinculo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+    .reg-rolagem { max-height: 260px; overflow: auto; border: 1px solid #e8edf8; border-radius: var(--r-sm); padding: 4px 12px; margin-top: 8px; }
+    @media (max-width: 760px) {
+      .reg-barra { flex-direction: column; align-items: stretch; }
+      .reg-barra .f-input { max-width: none; }
+      .reg-barra-acoes { margin-left: 0; }
+      .reg-tabela thead { display: none; }
+      .reg-tabela table, .reg-tabela tbody, .reg-tabela tr, .reg-tabela td { display: block; width: auto; }
+      .reg-tabela tr { padding: 10px 14px; border-bottom: 1px solid #e8edf8; }
+      .reg-tabela td, .reg-tabela td:first-child { padding: 3px 0; border: 0; }
+      .reg-tabela td[data-rotulo]::before { content: attr(data-rotulo) ': '; color: var(--text-muted); font-size: 12px; }
+      .reg-tabela td:empty { display: none; }
+      .reg-tabela .reg-col-acao { width: auto; text-align: left; padding-top: 8px; }
+      .reg-totais .reg-num { width: 70px; padding-left: 4px; padding-right: 4px; }
+      .reg-linha-tempo li { grid-template-columns: 80px minmax(0, 1fr); }
+      .reg-linha-tempo li .tc-link { grid-column: 2; justify-self: start; }
+      .reg-vinculo { grid-template-columns: 1fr; }
+    }
+  </style>

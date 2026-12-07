@@ -37,7 +37,7 @@ function codexInitialPage_(value, estoque) {
   if (estoque && page === 'estoque-view') page = 'visualizacao';
   var allowed = estoque
     ? ['visualizacao', 'itens', 'pedidos', 'descartes', 'movimentacoes', 'relatorios']
-    : ['agenda', 'medicos', 'participantes', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'feriados', 'solicitantes', 'equipamentos', 'medicamentos', 'configuracoes', 'pendencias', 'dashboard', 'requisicao', 'estoque', 'farmacia', 'usuarios', 'audit-log', 'diagnostico', 'estoque-view'];
+    : ['agenda', 'medicos', 'participantes', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'feriados', 'solicitantes', 'equipamentos', 'medicamentos', 'configuracoes', 'pendencias', 'dashboard', 'requisicao', 'estoque', 'farmacia', 'regulatorio', 'usuarios', 'audit-log', 'diagnostico', 'estoque-view'];
   return allowed.indexOf(page) !== -1 ? page : (estoque ? 'itens' : 'agenda');
 }
 
@@ -887,7 +887,7 @@ function codexBirthdayParts_(value) {
   };
 }
 
-function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope) {
+function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope, includeRegulatorio) {
   if (!sheet) throw new Error('Aba Users não encontrada.');
   var specs = [
     { column: 5, letter: 'E', header: 'Aniversário (MM-DD)', aliases: ['anivers', 'birthday'] },
@@ -900,6 +900,7 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
   if (includeFarmaciaStudies) specs.push({ column: 10, letter: 'J', header: 'Estudos da Farmácia (JSON)', aliases: [] });
   if (includeFarmaciaCommon) specs.push({ column: 11, letter: 'K', header: 'Acesso ao estoque comum da Farmácia', aliases: [] });
   if (includeFarmaciaScope) specs.push({ column: 12, letter: 'L', header: FARMACIA_SCOPE_HEADER_, aliases: [] });
+  if (includeRegulatorio) specs.push({ column: 13, letter: 'M', header: REGULATORIO_ACCESS_HEADER_, aliases: [] });
   specs.forEach(function(spec) {
     var current = String(sheet.getRange(1, spec.column).getValue() || '').trim();
     if (!current) {
@@ -907,7 +908,7 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
           sheet.getRange(2, spec.column, sheet.getLastRow() - 1, 1).getValues().some(function(row) {
             return String(row[0] == null ? '' : row[0]).trim() !== '';
           })) {
-        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar o acesso à Farmácia.');
+        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar ' + (spec.column === 13 ? 'o acesso ao Regulatório.' : 'o acesso à Farmácia.'));
       }
       missing.push(spec);
       return;
@@ -1017,6 +1018,19 @@ var FARMACIA_SCOPE_ALL_ = 'todos';
 function codexUsersHasFarmaciaScopeColumn_(sheet) {
   return sheet.getLastColumn() >= 12 &&
     codexNormalizeTextForSort_(sheet.getRange(1, 12).getValue()) === codexNormalizeTextForSort_(FARMACIA_SCOPE_HEADER_);
+}
+
+// Regulatório: todos os usuários ativos consultam; somente "edita" sob o cabeçalho exato permite alterar.
+var REGULATORIO_ACCESS_HEADER_ = 'Acesso ao Regulatório';
+var REGULATORIO_ACCESS_EDIT_ = 'edita';
+
+function codexUsersHasRegulatorioColumn_(sheet) {
+  return !!sheet && sheet.getLastColumn() >= 13 &&
+    codexNormalizeTextForSort_(sheet.getRange(1, 13).getValue()) === codexNormalizeTextForSort_(REGULATORIO_ACCESS_HEADER_);
+}
+
+function codexReadRegulatorioEdita_(value) {
+  return String(value == null ? '' : value).trim().toLowerCase() === REGULATORIO_ACCESS_EDIT_;
 }
 
 // Somente o valor exato "todos" amplia o escopo; qualquer outro conteúdo mantém a lista explícita.
@@ -2162,6 +2176,7 @@ function getUsersAdminList() {
   var hasStudies = codexUsersHasFarmaciaStudiesColumn_(sh);
   var hasCommon = codexUsersHasFarmaciaCommonColumn_(sh);
   var hasScope = codexUsersHasFarmaciaScopeColumn_(sh);
+  var hasRegulatorio = codexUsersHasRegulatorioColumn_(sh);
   var farmaciaFlags = { hasStudies: hasStudies, hasScope: hasScope };
   var rows = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(8, sh.getLastColumn())).getValues();
   return rows.map(function(r, idx) {
@@ -2189,6 +2204,7 @@ function getUsersAdminList() {
       farmaciaStudiesOriginal: hasStudies ? String(r[9] || '') : '',
       farmaciaAllStudies: farmacia.farmaciaAllStudies,
       farmaciaScopeOriginal: hasScope ? String(r[11] == null ? '' : r[11]) : '',
+      regulatorioEdita: hasRegulatorio && codexReadRegulatorioEdita_(r[12]),
       role: codexNormalizeRole_(r[2]),
       ativo: codexNormalizeActive_(r[3]) ? 'Sim' : 'Não'
     };
@@ -2298,12 +2314,23 @@ function salvarUsuarioAdmin(payload) {
       commonAccess = farmaciaAccess;
       scopeValue = allStudies ? FARMACIA_SCOPE_ALL_ : '';
     }
-    // Valida E:L antes da primeira escrita.
-    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate);
+    // Regulatório: campo omitido preserva a coluna M.
+    var hasRegulatorioUpdate = Object.prototype.hasOwnProperty.call(payload, 'regulatorioEdita');
+    if (hasRegulatorioUpdate && typeof payload.regulatorioEdita !== 'boolean') throw new Error('Selecione se o usuário edita o Regulatório: Sim ou Não.');
+    var oldRegulatorio = codexUsersHasRegulatorioColumn_(sh) && codexReadRegulatorioEdita_(rowAnterior[12]);
+    if (hasRegulatorioUpdate && rowAnterior[0] && payload.regulatorioOriginal !== oldRegulatorio) {
+      throw new Error('O acesso ao Regulatório mudou. Reabra o usuário antes de salvar.');
+    }
+    var regulatorioEdita = hasRegulatorioUpdate ? payload.regulatorioEdita : oldRegulatorio;
+    // A coluna M só é criada quando alguém recebe ou perde o acesso.
+    var gravaRegulatorio = regulatorioEdita !== oldRegulatorio;
+    // Valida E:M antes da primeira escrita.
+    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, gravaRegulatorio);
     sh.getRange(rowIndex, 1, 1, 4).setValues([[email, name, role, ativo]]);
     codexSetUserBirthdaysAsText_(sh, rowIndex, [birthday]);
     sh.getRange(rowIndex, 6, 1, 3).setValues([[formacao, registroProfissional, podeSolicitarExames]]);
     if (hasFarmaciaUpdate) sh.getRange(rowIndex, 9, 1, 4).setValues([[farmaciaAccess, studiesJson, commonAccess, scopeValue]]);
+    if (gravaRegulatorio) sh.getRange(rowIndex, 13).setValue(regulatorioEdita ? REGULATORIO_ACCESS_EDIT_ : '');
     codexInvalidatePageLoadAclCache_();
     codexWriteAuditLog_('salvarUsuarioAdmin', 'Sistema', email);
     codexWriteAuditChanges_('Sistema', 'salvarUsuarioAdmin', email, [
@@ -2318,9 +2345,10 @@ function salvarUsuarioAdmin(payload) {
       { field: 'Usuário - Acesso à Farmácia', oldValue: accessOriginal, newValue: farmaciaAccess },
       { field: 'Usuário - Estudos da Farmácia', oldValue: studiesOriginal, newValue: studiesJson },
       { field: 'Usuário - Estoque comum da Farmácia', oldValue: commonOriginal, newValue: commonAccess },
-      { field: 'Usuário - Escopo dos estudos da Farmácia', oldValue: oldAllStudies ? 'Todos os estudos' : 'Selecionados', newValue: allStudies ? 'Todos os estudos' : 'Selecionados' }
+      { field: 'Usuário - Escopo dos estudos da Farmácia', oldValue: oldAllStudies ? 'Todos os estudos' : 'Selecionados', newValue: allStudies ? 'Todos os estudos' : 'Selecionados' },
+      { field: 'Usuário - Edita o Regulatório', oldValue: oldRegulatorio ? 'Sim' : 'Não', newValue: regulatorioEdita ? 'Sim' : 'Não' }
     ], rowAnterior[0] ? 'Alteração de usuário/permissão' : 'Cadastro de usuário/permissão');
-    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, teamBirthdays: codexGetTeamBirthdays_() };
+    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, regulatorioEdita: regulatorioEdita, teamBirthdays: codexGetTeamBirthdays_() };
   });
 }
 
@@ -2465,6 +2493,8 @@ function codexGetAllowedUsers_() {
       farmaciaCommonAccess: farmacia.farmaciaCommonAccess,
       farmaciaStudies: farmacia.farmaciaStudies,
       farmaciaAllStudies: farmacia.farmaciaAllStudies,
+      // Valor bruto da coluna M: o cabeçalho é conferido pelo próprio módulo (regAcesso_).
+      regulatorioValor: String(row[12] == null ? '' : row[12]).trim().slice(0, 20),
       role: codexNormalizeRole_(row[2]),
       active: codexNormalizeActive_(row[3])
     };
