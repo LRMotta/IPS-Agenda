@@ -381,6 +381,11 @@
       .marcarGruExtratoProntosTransporte(item.agendaId, item.slot);
   }
 
+  // Cancelar (Acompanhar e Confirmadas): só de hoje em diante; abre a caixa com o e-mail, e o servidor revalida.
+  function transpCentralBotaoCancelar(it) {
+    return it.podeCancelar ? transpCentralBotao('vermelho', 'cancel', 'Cancelar', 'data-tc-cancelar="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'Cancelar o ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
+  }
+
   function transpCentralHtmlAcompanhar(dados) {
     var a = dados.acompanhar || {};
     var peticionamento = a.peticionamento || [];
@@ -392,12 +397,12 @@
     return transpCentralHtmlPeticionamento(peticionamento, !!dados.podePeticionar) +
       (confirmacao.length ? transpCentralHtmlSecaoAcompanhar({
         titulo: 'Aguardando confirmação da courier', icone: 'mark_email_unread', itens: confirmacao,
-        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Não há nada a fazer, salvo se a data chegar sem resposta.',
-        // Sem o e-mail do pedido vinculado, o app não cobra a courier sozinho nem cancela pela conversa.
+        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Não há nada a fazer, salvo se a data chegar sem resposta. Para cancelar, o app responde ao último e-mail da conversa.',
+        // Sem o e-mail do pedido vinculado, o app não cobra a courier sozinho (o cancelamento ainda procura pela referência e pela AWB).
         acaoTransporte: function(it) {
-          return it.envioSemVinculo ? '<span class="chip chip-orange tc-chip" title="' +
+          return (it.envioSemVinculo ? '<span class="chip chip-orange tc-chip" title="' +
             esc('O app não achou o e-mail do pedido de coleta com o documento atual (por exemplo, documentos gerados de novo depois do envio). A courier não será cobrada automaticamente: se a confirmação não chegar, cobre na própria conversa.') +
-            '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '';
+            '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '') + transpCentralBotaoCancelar(it);
         },
         acaoVisita: function(g) {
           return transpCentralBotao('neutro', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
@@ -405,10 +410,10 @@
       }) : '') +
       (pinex.length ? transpCentralHtmlSecaoAcompanhar({
         titulo: 'Aguardando resposta da PINEX', icone: 'forward_to_inbox', itens: pinex,
-        dica: 'O formulário de agendamento foi enviado. Quando a PINEX responder, cole a linha com os números.',
+        dica: 'O formulário de agendamento foi enviado. Quando a PINEX responder, cole a linha com os números. Para cancelar, o app responde ao último e-mail da conversa.',
         // A PINEX responde por e-mail com os números no título; colar a linha continua o mesmo transporte.
         acaoTransporte: function(it) {
-          return transpCentralBotao('primario', 'pin', 'Informar os números', 'data-tc-comecar="' + esc(it.agendaId) + '" data-tc-slot="' + esc(it.slot) + '"', 'Informar os números da PINEX: ' + it.participante);
+          return transpCentralBotao('primario', 'pin', 'Informar os números', 'data-tc-comecar="' + esc(it.agendaId) + '" data-tc-slot="' + esc(it.slot) + '"', 'Informar os números da PINEX: ' + it.participante) + transpCentralBotaoCancelar(it);
         }
       }) : '');
   }
@@ -455,8 +460,7 @@
           : '';
         // Enviada só a partir da data da visita; cancelar só de hoje em diante (as duas regras são revalidadas no servidor).
         var enviada = it.podeEnviar ? transpCentralBotao('verde', 'local_shipping', 'Marcar como enviada', 'data-tc-enviada="' + chave + '"', 'Marcar como enviada: ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
-        var cancelar = it.podeCancelar ? transpCentralBotao('vermelho', 'cancel', 'Cancelar', 'data-tc-cancelar="' + chave + '"', 'Cancelar o ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
-        return rastreio + enviada + cancelar;
+        return rastreio + enviada + transpCentralBotaoCancelar(it);
       }
     });
   }
@@ -548,7 +552,8 @@
   }
 
   function transpCentralAbrirCancelamento(agendaId, slot) {
-    var item = (((TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).confirmadas || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
+    var listas = (TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {};
+    var item = (listas.confirmadas || []).concat(listas.confirmacao || [], listas.pinex || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
     if (!item) { snackErro('Transporte não encontrado. Atualize a lista.'); return; }
     var requestId = ++TC_CANCELAMENTO.requestId;
     TC_CANCELAMENTO.item = item;

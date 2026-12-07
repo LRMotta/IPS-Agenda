@@ -231,10 +231,10 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
     } else if (familiaPinex && fase === 'resposta' && !passada && TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_.indexOf(status) >= 0) {
       // Como na tarefa: um registro parado em "resposta" nao esconde o transporte ja Confirmado (vai para Confirmadas).
       saida.pinex.push(Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
-        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto }));
+        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data }));
     } else if (status === 'agendado' && !passada) {
       var aguardando = Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
-        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto });
+        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data });
       // PINEX fica fora: o pedido dela e o Formulario, cobrado pelo proprio vinculo enquanto aguarda os numeros.
       if (!familiaPinex && enviosVinculados && !enviosVinculados[chavePinex]) aguardando.envioSemVinculo = true;
       saida.confirmacao.push(aguardando);

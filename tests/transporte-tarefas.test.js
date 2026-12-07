@@ -244,6 +244,7 @@ test('Acompanhar: confirmação da courier, PINEX e em trânsito, com as regras 
   ], { preparos: { 'c2|1': { passo: 'pinex_numeros', versao: 4, emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta' } } });
   assert.deepEqual(r.acompanhar.confirmacao.map((i) => [i.agendaId, i.slotRotulo, i.awb]), [['c1', 'Transporte I', '111']]);
   assert.deepEqual(r.acompanhar.pinex.map((i) => [i.agendaId, i.slot]), [['c2', '1']]);
+  assert.deepEqual([r.acompanhar.confirmacao[0].podeCancelar, r.acompanhar.pinex[0].podeCancelar], [true, true]);
   assert.deepEqual(r.tarefas.map((x) => [x.agendaId, x.titulo]), [['c2', 'Informar os números da PINEX']], 'também vira tarefa em Para fazer');
   assert.deepEqual(r.acompanhar.transito.map((i) => [i.agendaId, i.slot, i.slotRotulo, i.awb, i.trackingUrl]), [['c3', '1', 'Transporte I', '222', 'https://rastreio.example.invalid/222']]);
   // Enviada em 28/09 e hoje é 02/10: 4 dias corridos (a contagem da aba Em trânsito).

@@ -1,11 +1,13 @@
 /**
- * Acoes da aba "Confirmadas" da tela nova de Transporte: a courier confirmou a retirada, que ainda nao foi feita.
+ * Acoes da aba "Confirmadas" da tela nova de Transporte (a courier confirmou a retirada, que ainda nao foi feita) e
+ * cancelamento tambem na aba "Acompanhar" (coleta pedida, sem a resposta da courier ou da PINEX).
  *
  * Marcar como enviada: status "Enviado", so a partir da data da visita (mesma regra da edicao da Agenda).
  *
  * Cancelamento: a tela pede a previa (conversa, destinatarios e texto sugerido); a pessoa confirma na caixa; o servidor
  * responde a todos na ultima mensagem da conversa sobre o transporte e grava "Cancelado" no status do transporte.
- * So status Confirmado, de hoje em diante; "Coletado" fica fora (a amostra ja saiu).
+ * Status Confirmado ou Agendado (na PINEX, tambem os anteriores: o Formulario enviado nao muda o status), de hoje em
+ * diante; "Coletado" fica fora (a amostra ja saiu). A conversa com a courier no Gmail comprova que o pedido saiu.
  * O e-mail sai da caixa do Gmail de quem confirma: a conversa precisa estar nela.
  */
 var TRANSPORTE_CANCELAMENTO_BUSCA_DIAS_ = 120;
@@ -16,9 +18,16 @@ function transporteCancelamentoSlot_(slot) {
   return achado ? { slot: achado[0], rotulo: achado[1], cfg: AGENDA_CFG.idx[achado[2]] } : null;
 }
 
-// Status que pode ser cancelado por esta tela: Confirmado (nao "Coletado", que tambem e chave 'confirmado').
-function transporteCancelamentoStatusPermitido_(statusTexto) {
+// Retirada confirmada e ainda nao feita (nao "Coletado", que tambem e chave 'confirmado').
+function transporteConfirmadoStatus_(statusTexto) {
   return AgendaServerRules_.courierStatusKey(statusTexto) === 'confirmado' && normText_(statusTexto).indexOf('colet') < 0;
+}
+
+// Status que pode ser cancelado: Confirmado, Agendado e, na PINEX, os de quem aguarda os numeros do Formulario.
+function transporteCancelamentoStatusPermitido_(statusTexto, courier) {
+  if (transporteConfirmadoStatus_(statusTexto) || AgendaServerRules_.courierIsAwaitingConfirmation(statusTexto)) return true;
+  return transporteEnvioFamiliaPinex_(courier) &&
+    TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_.indexOf(AgendaServerRules_.courierStatusKey(statusTexto)) >= 0;
 }
 
 /**
@@ -37,8 +46,8 @@ function transporteCancelamentoDadosLinha_(row, slotInfo, hoje) {
   };
   if (AgendaServerRules_.isCancelled(normText_(row[i.status]))) return { erro: 'O agendamento foi cancelado. Atualize a lista.' };
   if (!isCourierNomeValidoAgenda_(dados.courier)) return { erro: 'Este transporte não tem courier.' };
-  if (!transporteCancelamentoStatusPermitido_(dados.status)) {
-    return { conflito: true, erro: 'O status deste transporte não é mais "Confirmado" (agora: ' + (dados.status || 'vazio') + '). Atualize a lista.' };
+  if (!transporteCancelamentoStatusPermitido_(dados.status, dados.courier)) {
+    return { conflito: true, erro: 'Com o status atual (' + (dados.status || 'vazio') + '), este transporte não pode ser cancelado por aqui. Atualize a lista.' };
   }
   var data = parseAgendaDateAny_(row[i.data]);
   if (!data) return { erro: 'A data deste envio não é válida na Agenda.' };
@@ -49,7 +58,9 @@ function transporteCancelamentoDadosLinha_(row, slotInfo, hoje) {
 
 function transporteCancelamentoTextoPadrao_(dados) {
   var quando = dados.data + (dados.hora ? ', às ' + dados.hora : '');
-  return 'Prezados,\n\nSolicitamos o cancelamento da coleta agendada para ' + quando + (dados.awb ? ' (AWB ' + dados.awb + ')' : '') +
+  // Sem a confirmacao da courier, a coleta foi so pedida.
+  var situacao = transporteConfirmadoStatus_(dados.status) ? 'agendada' : 'solicitada';
+  return 'Prezados,\n\nSolicitamos o cancelamento da coleta ' + situacao + ' para ' + quando + (dados.awb ? ' (AWB ' + dados.awb + ')' : '') +
     '. Pedimos, por gentileza, que desconsiderem a solicitação anterior e confirmem o cancelamento em resposta a este e-mail.\n\nAtenciosamente,';
 }
 
@@ -90,8 +101,10 @@ function transporteCancelamentoConversa_(dados, operacoes, config) {
   });
   var termos = ['"' + referencia + '"'].concat(dados.awb ? ['"' + dados.awb.replace(/"/g, '') + '"'] : []);
   GmailApp.search('{' + termos.join(' ') + '} newer_than:' + TRANSPORTE_CANCELAMENTO_BUSCA_DIAS_ + 'd', 0, 10).forEach(function(t) { threads[t.getId()] = t; });
+  var dominio = conta.split('@')[1] || '';
   var melhor = null;
   var jaEnviado = null;
+  var ultimaDaEquipe = null;
   Object.keys(threads).forEach(function(id) {
     threads[id].getMessages().forEach(function(m) {
       if (m.isDraft() || m.isInTrash()) return;
@@ -101,10 +114,15 @@ function transporteCancelamentoConversa_(dados, operacoes, config) {
       }
       var destinatarios = transporteCancelamentoDestinatarios_(m, own);
       if (!destinatarios.some(function(email) { return couriers.indexOf(email) >= 0; })) return;
+      var de = courierLembreteEmails_(m.getFrom())[0] || '';
+      var daEquipe = own.indexOf(de) >= 0 || (!!dominio && de.split('@')[1] === dominio);
+      if (daEquipe && (!ultimaDaEquipe || m.getDate() > ultimaDaEquipe)) ultimaDaEquipe = m.getDate();
       if (!melhor || m.getDate() > melhor.mensagem.getDate()) melhor = { mensagem: m, destinatarios: destinatarios };
     });
   });
-  if (jaEnviado) return { jaEnviado: jaEnviado, own: own };
+  // E-mail da equipe a courier depois do cancelamento: a coleta foi pedida de novo no mesmo transporte, e o
+  // cancelamento antigo nao vale para o pedido novo.
+  if (jaEnviado && !(ultimaDaEquipe && ultimaDaEquipe > jaEnviado.getDate())) return { jaEnviado: jaEnviado, own: own };
   if (!melhor) {
     return { erro: 'Não encontrei, no seu Gmail, a conversa deste transporte com a ' + dados.courier + '. Cancele pelo Gmail e mude o status na Agenda.' };
   }
@@ -253,7 +271,7 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
     var status = String(atual.row[c.status] || '').trim();
     var awbAtual = String(atual.row[c.awb] || '').trim();
     if (AgendaServerRules_.isCancelled(normText_(atual.row[i.status]))) return { erro: 'O agendamento foi cancelado. Atualize a lista.' };
-    if (!transporteCancelamentoStatusPermitido_(status)) {
+    if (!transporteConfirmadoStatus_(status)) {
       return { conflito: true, erro: 'O status deste transporte não é mais "Confirmado" (agora: ' + (status || 'vazio') + '). Atualize a lista.' };
     }
     if (normalizarAwbCourier_(awbAtual) !== normalizarAwbCourier_(awb)) {
