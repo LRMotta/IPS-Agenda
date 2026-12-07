@@ -16226,6 +16226,8 @@ function atualizarAgendaEventoCompleto(dados) {
     preservedFields: mergeResult && mergeResult.ok ? mergeResult.preserved : [],
     mergedEvent: mergeResult && mergeResult.ok && dados.transporteDocumentosSlot ? savedEvent : null,
     editMergeToken: savedMergeToken,
+    // Registro gravado, para a lista mostrar a mudança antes da recarga da janela.
+    evento: savedEvent,
     ok: true,
     id: dados.id,
     atualizado: true,
@@ -16277,7 +16279,9 @@ function cancelarAgendaEvento(id, cancelamento) {
     SpreadsheetApp.flush();
     agendaInvalidateWindowCache_();
   }
-  return { ok: true, id: id, status: 'Cancelado', reservasCanceladas: reservasCanceladas };
+  // A notificação pode ter alterado Controle: a lista recebe a linha final, com a versão atual.
+  rowAtual = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
+  return { ok: true, id: id, status: 'Cancelado', reservasCanceladas: reservasCanceladas, evento: agendaRowToObject_(rowAtual, linha) };
   });
 }
 

@@ -1062,6 +1062,7 @@ function agendaCancellationContext(sheet) {
     verificarNotificacoes_: () => { calls.notifications++; },
     codexWriteAuditChanges_: () => { calls.audits++; },
     agendaAuditChangesFromRows_: () => [{ field: 'Status' }],
+    agendaRowToObject_: (row, rowIndex) => ({ id: row[0], status: row[1], rowIndex }),
     Session: { getActiveUser: () => ({ getEmail: () => 'teste@example.invalid' }) }
   });
   vm.runInContext(helpers + '\n' + cancellation, context);

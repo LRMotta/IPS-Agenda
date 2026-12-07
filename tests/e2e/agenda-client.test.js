@@ -1147,6 +1147,32 @@ test('vinculo do Backup I preserva edicoes do Backup II feitas durante a RPC', a
   });
 });
 
+test('cancelamento e edicao salvos aparecem na lista antes da resposta da recarga', async () => {
+  await scenario(async page => {
+    const result = await page.evaluate(() => {
+      const row = (id, dataIso, extra) => ({ id, rowIndex: 2, dataIso, hora: '09:00', tipo: 'Visita', status: 'Agendado', participante: 'Pessoa ' + id, projeto: 'Estudo AB', visita: 'V1', ...extra });
+      window._agendaView = 'lista';
+      window._agendaWeekOffset = 0;
+      window.agendaAplicarEventos_([row('X', '2026-10-01'), row('Y', '2026-10-01')], 'window', { inicio: '2026-09-21', fim: '2026-10-12' }, false);
+      window.renderAgendaOperacional();
+      const text = () => document.getElementById('agendaViewLista').textContent;
+      const before = text();
+      const refreshes = window.refreshes;
+      window.agendaAposCancelamento_({ ok: true, evento: row('X', '2026-10-01', { status: 'Cancelado' }) });
+      const cancelled = text();
+      window.agendaMostrarSalvosERecarregar_([row('Y', '2026-10-02', { visita: 'Visita remarcada' })]);
+      return { before, cancelled, edited: text(), refreshes: window.refreshes - refreshes, message: window.notifications.at(-1) };
+    });
+    assert.match(result.before, /Pessoa X/);
+    assert.doesNotMatch(result.before, /cancelad/i);
+    assert.match(result.cancelled, /cancelad/i);
+    assert.match(result.edited, /Visita remarcada/);
+    assert.equal(result.edited.split('Pessoa Y').length, result.before.split('Pessoa Y').length, 'o registro nao fica duplicado');
+    assert.equal(result.refreshes, 2);
+    assert.equal(result.message, 'Agendamento cancelado.');
+  });
+});
+
 test('conflito ao vincular backup nao reabre formulario com edicoes novas durante a RPC ou fetch', async () => {
   for (const changeDuringFetch of [false, true]) {
     await scenario(async page => {

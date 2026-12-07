@@ -3089,8 +3089,10 @@ test('mutacoes recarregam o escopo corrente sem cache e Transporte avisa a Agend
   assert.match(refresh, /carregarAgendaEventos\(true, callback, options \|\| \{\}\)/);
   assert.match(windowLoad, /if \(forcar === true\) \{[\s\S]*agendaWindowMemoryCacheClear_\(\)/);
   assert.match(publicRefresh, /agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)/);
-  assert.match(save, /agendaRecarregarJanelaAtual_\(\)/);
-  assert.match(cancel, /withSuccessHandler\(function\(\) \{ agendaRecarregarJanelaAtual_\(\); \}\)/);
+  assert.match(save, /agendaMostrarSalvosERecarregar_\(\[res && res\.evento\]\)/);
+  assert.match(cancel, /withSuccessHandler\(agendaAposCancelamento_\)/);
+  assert.match(functionBody(client, 'agendaAposCancelamento_'), /agendaMostrarSalvosERecarregar_/);
+  assert.match(functionBody(client, 'agendaMostrarSalvosERecarregar_'), /agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)[\s\S]*agendaRecarregarJanelaAtual_\(\)/);
   assert.match(requestUpdate, /aplicarStatusRequisicaoAgendaLocal\([\s\S]*agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)/);
   assert.match(functionBody(transport, 'refreshAgendaInOpener'), /transportAgendaContext\(\)\.id[\s\S]*openerWin\.recarregarAgendaJanelaAtual\(\)/);
   assert.match(transportSave, /refreshAgendaInOpener\(\)/);

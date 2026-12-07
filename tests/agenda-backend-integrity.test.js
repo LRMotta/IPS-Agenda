@@ -218,8 +218,12 @@ test('cancelamento invalida snapshot repovoado durante a notificação antes de 
     assert.equal(f.server.agendaWindowCachePut_(duringNotificationKey, { items: [{ id: 'A', controle: 'Notificado' }] }), true);
     f.sheet.getRange(2, f.cfg.col.controle).setValue('Cancelado');
   };
-  f.server.cancelarAgendaEvento('A', { categoria: 'Participante', motivo: 'Desistência' });
+  const result = f.server.cancelarAgendaEvento('A', { categoria: 'Participante', motivo: 'Desistência' });
   assert.equal(f.sheet.rows[1][f.cfg.idx.controle], 'Cancelado');
+  assert.equal(result.evento.id, 'A');
+  assert.equal(result.evento.status, 'Cancelado');
+  assert.equal(result.evento.controle, 'Cancelado', 'registro devolvido inclui o que a notificação gravou');
+  assert.equal(result.evento.recordVersion, f.server.agendaRecordVersionFromRow_(f.sheet.rows[1]));
   assert.equal(f.server.agendaWindowCacheGet_(duringNotificationKey), null, 'escrita de Controle também invalida snapshot concorrente');
 });
 
@@ -230,6 +234,8 @@ test('edição sem troca de data ou hora usa a linha sugerida e não relê a col
   f.payload._rowIndex = 2;
   f.payload.obs = 'Observação corrigida';
   const result = f.c.atualizarAgendaEventoCompleto(f.payload);
+  assert.equal(result.evento.id, f.payload.id);
+  assert.equal(result.evento.recordVersion, result.recordVersion, 'registro devolvido corresponde à versão gravada');
   assert.equal(result.ok, true);
   assert.equal(f.sheet.rows[1][f.i.obs], 'Observação corrigida');
   assert.equal(buscasCompletas, 0, 'linha sugerida conferida pelo ID e sem busca após salvar');

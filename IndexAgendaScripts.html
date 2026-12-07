@@ -1214,9 +1214,8 @@
       .withSuccessHandler(function(res) {
         var origemSalva = null;
         if (res && res.ok && !res.erro && !res.conflito && res.origem && res.destino) {
+          agendaMostrarSalvosERecarregar_([res.origem, res.destino]);
           origemSalva = agendaStoreEventoLocal_(res.origem);
-          agendaStoreEventoLocal_(res.destino);
-          agendaRecarregarJanelaAtual_();
         }
         if (origemId !== _agendaEditId || editRequestId !== _agendaEditOpenRequestId) return;
         if (!formularioAtual()) {
@@ -3334,7 +3333,7 @@
       args: [payload],
       onSuccess: function(res) {
         if (!agendaMutationContextAtual_(mutationContext)) {
-          if (res && !res.erro && !res.conflito && !res.visitaMesmaData) agendaRecarregarJanelaAtual_();
+          if (res && !res.erro && !res.conflito && !res.visitaMesmaData) agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         setAgendaButtonState(btn, false);
@@ -3361,7 +3360,7 @@
           var pendingMsg = 'A parte enviada foi salva e as atualizações simultâneas foram preservadas. Há novas alterações nesta tela que ainda precisam ser salvas.';
           setAgendaStatus(pendingMsg, '');
           snack(pendingMsg);
-          agendaRecarregarJanelaAtual_();
+          agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         var periodoLabel = res && res.tipo ? res.tipo : 'Evento';
@@ -3382,7 +3381,7 @@
         if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('agendaCreatePanel');
         limparAgendaForm();
         fecharAgendaModal();
-        agendaRecarregarJanelaAtual_();
+        agendaMostrarSalvosERecarregar_([res && res.evento]);
       },
       onFailure: function(e) {
         if (!agendaMutationContextAtual_(mutationContext)) return;
@@ -3568,7 +3567,7 @@
           agendaConflictDraftSave_();
           var pendingMsg = 'O agendamento foi salvo com as atualizações simultâneas. Você fez novas alterações nesta tela; salve-as antes de abrir o Transporte.';
           snack(pendingMsg);
-          agendaRecarregarJanelaAtual_();
+          agendaMostrarSalvosERecarregar_([res.evento]);
           return;
         }
         var mesmoRegistro = dados.id === _agendaEditId && editRequestId === _agendaEditOpenRequestId;
@@ -3584,7 +3583,7 @@
           }
           if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('agendaCreatePanel');
         }
-        agendaRecarregarJanelaAtual_();
+        agendaMostrarSalvosERecarregar_([res && res.evento]);
         // Outro agendamento aberto no modal durante o salvamento: não fecha a edição de outro registro.
         if (!mesmoRegistro) {
           snack('Agendamento salvo. Use Gerar docs neste transporte para abrir o passo a passo.');
@@ -4863,10 +4862,12 @@
     return 'invalid_payload';
   }
 
+  function agendaCompararDataHora_(a, b) {
+    return (a.dataIso + ' ' + (a.hora || '')).localeCompare(b.dataIso + ' ' + (b.hora || ''));
+  }
+
   function agendaAplicarEventos_(rows, scope, range, truncated, loadedAt) {
-    _agendaEventos = (rows || []).map(agendaNormalizeRow).sort(function(a, b) {
-      return (a.dataIso + ' ' + (a.hora || '')).localeCompare(b.dataIso + ' ' + (b.hora || ''));
-    });
+    _agendaEventos = (rows || []).map(agendaNormalizeRow).sort(agendaCompararDataHora_);
     agendaSetEventosScope_(scope, range, truncated);
     _agendaEventosPorId = {};
     _agendaEventos.forEach(agendaStoreEventoLocal_);
@@ -5021,6 +5022,64 @@
 
   function agendaRecarregarJanelaAtual_(callback, options) {
     carregarAgendaEventos(true, callback, options || {});
+  }
+
+  // A janela completa o cadastro do participante; a linha salva pode vir sem esses campos.
+  // So aproveita o registro anterior quando a identidade continua a mesma.
+  function agendaCompletarComAnterior_(novo, anterior) {
+    var campos = ['participante', 'projeto', 'participanteCadastroId', 'idParticipante', 'braco'];
+    if (!anterior || normAgenda(novo.tipo) !== normAgenda(anterior.tipo)) return;
+    var mesmaIdentidade = campos.slice(0, 4).every(function(campo) {
+      return !novo[campo] || !anterior[campo] || normAgenda(novo[campo]) === normAgenda(anterior[campo]);
+    });
+    if (!mesmaIdentidade || !(novo.participante || novo.participanteCadastroId)) return;
+    campos.forEach(function(campo) { novo[campo] = novo[campo] || anterior[campo] || ''; });
+  }
+
+  // Mostra os registros devolvidos pela gravacao sem esperar a recarga. Devolve false quando
+  // nao ha registro ou a Agenda ainda nao foi carregada (um item isolado pareceria a lista toda).
+  function agendaAplicarEventosSalvos_(registros) {
+    var salvos = (registros || []).filter(function(r) { return r && r.id; });
+    if (!salvos.length) return false;
+    var carregada = _agendaEventos.length > 0 || _agendaEventosLoadedAt > 0;
+    var refazerBusca = false;
+    var mostrou = false;
+    salvos.forEach(function(salvo) {
+      var id = String(salvo.id);
+      function mesmoId(r) { return String(r.id || '') === id; }
+      agendaCompletarComAnterior_(salvo, _agendaEventos.find(mesmoId) || _agendaEventosPorId[id]);
+      salvo = agendaStoreEventoLocal_(salvo);
+      // Sem data nao ha dia onde mostrar: fica so no indice ate a recarga.
+      if (!salvo.dataIso) return;
+      if (carregada) {
+        mostrou = true;
+        _agendaEventos = _agendaEventos.filter(function(r) { return !mesmoId(r); });
+        if (!_agendaEventosRange || (salvo.dataIso >= _agendaEventosRange.inicio && salvo.dataIso < _agendaEventosRange.fim)) {
+          _agendaEventos.push(salvo);
+        }
+      }
+      ['proximos', 'anteriores'].forEach(function(direcao) {
+        var secao = _agendaHistoricoSecoes[direcao];
+        secao.items = secao.items.map(function(r) {
+          if (!mesmoId(r)) return r;
+          // Com outra data, o item pode trocar de secao: a busca precisa ser refeita.
+          if (r.dataIso !== salvo.dataIso || r.hora !== salvo.hora) refazerBusca = true;
+          return salvo;
+        });
+      });
+    });
+    _agendaEventos.sort(agendaCompararDataHora_);
+    agendaHistoricoAtualizarEventos_();
+    if (refazerBusca && !_agendaHistoricoLoading && _agendaHistoricoQuery) agendaCarregarHistorico(_agendaHistoricoQuery);
+    if (mostrou) renderAgendaOperacional();
+    return mostrou;
+  }
+
+  // A recarga continua: a gravacao pode ter mudado outras linhas (vinculos de Backup, ordem).
+  // Ela tambem descarta respostas de cargas iniciadas antes da gravacao.
+  function agendaMostrarSalvosERecarregar_(registros) {
+    if (agendaAplicarEventosSalvos_(registros)) agendaRecarregarJanelaAtual_(null, { silent: true });
+    else agendaRecarregarJanelaAtual_();
   }
 
   function recarregarAgendaJanelaAtual() {
@@ -5794,6 +5853,11 @@
     el.value = match || text;
   }
 
+  function agendaAposCancelamento_(res) {
+    snack('Agendamento cancelado.');
+    agendaMostrarSalvosERecarregar_([res && res.evento]);
+  }
+
   function cancelarAgendaEvento(id) {
     if (!id) return;
     var evento = agendaFindEventoLocal_(id) || {};
@@ -5804,7 +5868,7 @@
         acao: 'Cancelar agendamento',
         onConfirm: function() {
           google.script.run
-            .withSuccessHandler(function() { agendaRecarregarJanelaAtual_(); })
+            .withSuccessHandler(agendaAposCancelamento_)
             .withFailureHandler(function(e) { snackErro(e); })
             .cancelarAgendaEvento(id, null);
         }
@@ -5819,7 +5883,7 @@
         abrirAgendaCancelamentoMotivo({
           onConfirm: function(motivo) {
             google.script.run
-              .withSuccessHandler(function() { agendaRecarregarJanelaAtual_(); })
+              .withSuccessHandler(agendaAposCancelamento_)
               .withFailureHandler(function(e) { snackErro(e); })
               .cancelarAgendaEvento(id, motivo);
           }
