@@ -591,28 +591,22 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     await pCeReg.page.close();
     // Mesma AWB avisada, segundo clique: grava sem nova consulta.
     const p4 = await abrir(browser, 1280);
-    await iniciar(p4.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', awb: '' }) }));
-    // Link para gerar a AWB no site da OCASA: abre em outra aba e o endereço não aparece no texto.
-    const siteOcasa = p4.page.getByRole('link', { name: /Clique aqui para gerar a AWB no site da OCASA/ });
-    assert.match(await siteOcasa.getAttribute('href'), /^https:\/\/pobdigital\.ocasa\.com\/mylifescience\?adr=/);
-    assert.equal(await siteOcasa.getAttribute('target'), '_blank');
-    assert.equal(await siteOcasa.getAttribute('rel'), 'noopener noreferrer');
-    assert.doesNotMatch(await p4.page.locator('#page-transporte-central').innerText(), /pobdigital/);
-    await p4.page.fill('#tcCampo_awb', 'PK2AAA000001');
+    await iniciar(p4.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'MARKEN', awb: '' }) }));
+    await p4.page.fill('#tcCampo_awb', '111122223333');
     await p4.page.getByRole('button', { name: /Salvar AWB/ }).click();
     await responder(p4.page, 'salvarTransporteEnvio', { ok: true, salvo: false, versao: 3, awbAviso: 'A AWB já foi utilizada em outro envio.' });
     // Mesma AWB de novo: a pessoa confirmou; grava sem conferir.
     await p4.page.getByRole('button', { name: /Usar esta AWB/ }).click();
-    assert.deepEqual(await p4.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: 'PK2AAA000001' }, 'gerar']);
+    assert.deepEqual(await p4.page.evaluate(() => window.__rpc.find((p) => p.rpc === 'salvarTransporteEnvio').args.slice(3)), [{ awb: '111122223333' }, 'gerar']);
     await p4.page.close();
     // Erro ao salvar: o botão volta e a AWB digitada fica.
     const p5 = await abrir(browser, 1280);
-    await iniciar(p5.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', awb: '' }) }));
-    await p5.page.fill('#tcCampo_awb', 'PK2AAA000002');
+    await iniciar(p5.page, envio({ passo: 'awb', passos: ['conferir', 'awb', 'gerar', 'enviar'], registro: Object.assign(envio().registro, { courier: 'MARKEN', awb: '' }) }));
+    await p5.page.fill('#tcCampo_awb', '111122224444');
     await p5.page.getByRole('button', { name: /Salvar AWB/ }).click();
     await p5.page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'salvarTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });
     assert.equal(await p5.page.getByRole('button', { name: /Salvar AWB/ }).isEnabled(), true);
-    assert.equal(await p5.page.locator('#tcCampo_awb').inputValue(), 'PK2AAA000002');
+    assert.equal(await p5.page.locator('#tcCampo_awb').inputValue(), '111122224444');
     await p5.page.close();
     // Material fora da lista do editor aparece como está, não como o primeiro item.
     const p6 = await abrir(browser, 1280);

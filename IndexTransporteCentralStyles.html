@@ -239,6 +239,32 @@
     .tc-materiais { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--text); display: grid; gap: 4px; }
     .tc-aviso { display: block; background: #fff8ec; border: 1px solid #f5d38a; border-radius: var(--r-sm); padding: 9px 11px; color: #7a4f00; font-size: 12.5px; }
     .tc-dica { color: #137333; }
+    /* Guia da OCASA no passo AWB */
+    .tc-bloco .tc-erro { margin: 0 0 10px; padding: 9px 11px; border: 1px solid #f2b8b5; border-radius: var(--r-sm); background: #fce8e6; color: #8c1d18; font-weight: 500; }
+    .tc-guia { margin: 0 0 12px; border: 1px solid #b7e3c4; border-radius: var(--r-sm); overflow: hidden; }
+    .tc-guia-recusada { border-color: #f2b8b5; }
+    .tc-guia > .tc-aviso { margin: 10px 12px 0; }
+    .tc-guia-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: #f3faf5; }
+    .tc-guia-recusada .tc-guia-cab { background: #fdf3f2; }
+    .tc-guia-awb { font-size: 16px; letter-spacing: .4px; color: var(--text); }
+    .tc-guia-selo { font-size: 12.5px; font-weight: 600; color: #b3261e; }
+    .tc-guia-itens { list-style: none; margin: 0; padding: 8px 12px 10px; display: grid; gap: 6px; }
+    .tc-guia-item { display: grid; grid-template-columns: 20px 90px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; line-height: 1.45; color: var(--text); }
+    .tc-guia-item .material-symbols-outlined { font-size: 18px; }
+    .tc-guia-ok .material-symbols-outlined { color: #137333; }
+    .tc-guia-aviso .material-symbols-outlined { color: #b06000; }
+    .tc-guia-erro .material-symbols-outlined { color: #b3261e; }
+    .tc-guia-rotulo { color: var(--text-muted); }
+    .tc-guia-valor { overflow-wrap: anywhere; }
+    .tc-guia-erro .tc-guia-valor { color: #8c1d18; }
+    .tc-guia-texto { display: block; color: #7a4f00; font-size: 12.5px; }
+    .tc-guia-recusa { margin-bottom: 14px; }
+    .tc-guia-passos { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--text); }
+    .tc-guia-botoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .tc-guia-digitar { margin-top: 12px; }
+    .tc-guia-recusa p .tc-link, .tc-guia-digitar > .tc-link { padding: 0; min-height: 0; }
+    .tc-guia-trocada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .tc-guia-trocada > span { flex: 1 1 320px; line-height: 1.5; }
     .tc-rascunho { display: grid; gap: 2px; margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--border, #dadce0); font-size: 12.5px; overflow-wrap: anywhere; }
     .tc-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
     .tc-lista-passos { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; color: var(--text); }

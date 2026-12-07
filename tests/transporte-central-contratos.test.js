@@ -29,12 +29,12 @@ test('Transporte (piloto): admin no servidor e no cliente, includes na ordem e p
   const publicas = funcoesPublicas();
   for (const rpc of ['getTransporteEnvio', 'salvarTransporteEnvio', 'registrarRespostaPinexEnvio', 'getTransporteAwbUltima',
     'gerarDocumentosTransporteEnvio', 'sairEnvioTransporte', 'concluirEnvioTransporte', 'editarMateriaisTransporteEnvio',
-    'renovarPreparoTransporteEnvio']) {
+    'renovarPreparoTransporteEnvio', 'buscarGuiaOcasaTransporteEnvio', 'usarGuiaOcasaTransporteEnvio']) {
     assert.ok(publicas.has(rpc), rpc);
     assert.ok(readProjectFile('IndexTransporteCentralEnvio.html').includes('.' + rpc + '('), rpc);
   }
   // Toda RPC do passo a passo autoriza no servidor um perfil que edita (admin ou user).
-  for (const arquivo of ['TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransporteMateriais.gs', 'TransportePeticionamento.gs', 'TransporteConfirmadas.gs']) {
+  for (const arquivo of ['TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransporteMateriais.gs', 'TransportePeticionamento.gs', 'TransporteConfirmadas.gs', 'TransporteGuiaOcasa.gs']) {
     const fonte = readProjectFile(arquivo);
     for (const m of fonte.matchAll(/^function ([A-Za-z]\w*)\(([^)]*)\) \{\n([\s\S]*?)\n\}/gm)) {
       if (m[1].endsWith('_')) continue;

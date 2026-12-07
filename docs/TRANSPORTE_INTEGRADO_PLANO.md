@@ -49,7 +49,7 @@ Armadilhas conhecidas:
 ### AWB
 
 - MARKEN e DHL Ambiente: vêm de pacote recebido no início do estudo, específico por estudo. Mostrar a última AWB usada no estudo, filtrando `AWB_Utilizadas` por Projeto e Courier, em RPC própria no passo de AWB, sem lock (leitura medida em 0,5 s com 691 linhas).
-- OCASA: gerada no site, pela guia modelo. "Gerar Pedido" já solicita a retirada; cancelar só por csbio@ocasa.com. Links das guias ficam fora por enquanto. A OCASA continua recebendo e-mail, por rastreabilidade.
+- OCASA: gerada no site, pela guia modelo. No fluxo do IPS, a coleta é solicitada pelo e-mail (corrigido pelo usuário em 2026-12-07; ver `TRANSPORTE_GUIA_OCASA.md`). Links das guias ficam fora por enquanto.
 - PINEX, duas fases: enviar o Formulário (PINEX Agendamento) por e-mail; a PINEX responde, por exemplo, `Confirmação de agendamento - Coleta: 78429 - Frete: 94624 - Protocolo: MB12C0224 - Data da coleta: 11/03/2026`. A pessoa cola essa linha. Coleta vai em PINEX COL. Nº (**aceitar 5 ou 6 dígitos**), Frete vai em AWB, Protocolo fica só em registro. Avisar se a data diferir da data do envio.
 - Se a AWB já está na Agenda, o passo some e ela aparece em Conferir. Geralmente já existe.
 - Transporte em trânsito sempre tem AWB.

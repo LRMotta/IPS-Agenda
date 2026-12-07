@@ -234,13 +234,14 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
   transporteValidarObrigatoriosWebApp_(registro);
   transporteValidarDataEnvioMinima_(registro.dataEnvio);
   codexMatBioValidateTransportPayload_(registro);
+  if (transporteGuiaPendente_(registro)) throw new Error('Falta conferir a guia da OCASA. Saia deste transporte e abra-o de novo: ele volta no passo AWB.');
   lap('validar');
   // O token identifica os DADOS do envio: o numero do passo e os dados da propria geracao (token, rascunho)
   // mudam a cada gravacao e nao entram no hash.
   var dadosDoToken = JSON.parse(JSON.stringify(registro));
   delete dadosDoToken.passoNumero;
   delete dadosDoToken.passoTotal;
-  TRANSPORTE_ENVIO_CAMPOS_GERACAO_.concat(TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_).forEach(function(campo) { delete dadosDoToken[campo]; });
+  TRANSPORTE_ENVIO_CAMPOS_GERACAO_.concat(TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_, TRANSPORTE_ENVIO_CAMPOS_GUIA_, ['guiasTrocadas']).forEach(function(campo) { delete dadosDoToken[campo]; });
   // O token mora no registro do envio: outro navegador ou computador retoma a mesma geracao. O da tela so vale
   // na primeira tentativa, quando o registro ainda nao tem um.
   var inicio = transporteEnvioIniciarGeracao_(String(lido.registro.geracaoToken || generationRequestId || ''), dadosDoToken, usuario);

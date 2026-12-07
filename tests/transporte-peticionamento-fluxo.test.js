@@ -22,7 +22,7 @@ function servidor() {
   const arquivosDrive = {};
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs', 'TransporteTarefas.gs',
-    'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransportePeticionamento.gs'], {
+    'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransporteGuiaOcasa.gs', 'TransportePeticionamento.gs'], {
     Logger: { log() {} },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     LockService: { getDocumentLock: () => ({ tryLock: () => { ativo = true; return true; }, releaseLock() { ativo = false; } }) },

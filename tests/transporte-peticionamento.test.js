@@ -19,7 +19,7 @@ function servidor(opcoes) {
   const arquivosDrive = {};
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs', 'TransporteTarefas.gs',
-    'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransportePeticionamento.gs'], {
+    'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransportePeticaoHtml.gs', 'TransporteGuiaOcasa.gs', 'TransportePeticionamento.gs'], {
     Logger: { log() {} },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     LockService: { getDocumentLock: () => ({ tryLock: () => { ativo = true; return true; }, releaseLock() { ativo = false; } }) },
@@ -592,6 +592,24 @@ test('troca de status do transporte invalida só a janela da Agenda, não o índ
 });
 
 // 03/12: concluir o ANVISA levou 29,3 s em produção, sem telemetria. As etapas vão ao log para achar o gargalo.
+test('OCASA: a guia guardada segue no e-mail; sem ela, ou de outra AWB, o e-mail sai e avisa', () => {
+  const casos = [
+    [{ guiaArquivoId: 'f-guia', guiaArquivoNome: 'Guia_OCASA_PK2AAA000001.pdf' }, true],
+    [{ guiaArquivoId: 'f-guia', guiaArquivoNome: 'Guia_OCASA_PK2BBB000002.pdf' }, false],
+    [{ guiaArquivoId: 'apagado', guiaArquivoNome: 'Guia_OCASA_PK2AAA000001.pdf' }, false],
+    [{}, false]
+  ];
+  casos.forEach(([extra, vai]) => {
+    const s = servidor();
+    s.arquivosDrive['f-guia'] = { tipo: 'application/pdf', bytes: [37, 80, 68, 70] };
+    assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', preparar(s, extra))).ok, true);
+    const { attachments, htmlBody } = s.enviados[0];
+    assert.deepEqual(plano(attachments.map((a) => a.nome)).slice(2), vai ? ['Guia_OCASA_PK2AAA000001.pdf'] : []);
+    if (vai) assert.match(htmlBody, /formulário da ANVISA, a Proforma Invoice assinada e a guia \(AWB\) da OCASA\./);
+    assert.equal(/não está anexada/.test(htmlBody), !vai);
+  });
+});
+
 test('concluir o ANVISA registra as etapas no log, na ordem', () => {
   const s = servidor();
   const v = preparar(s);
@@ -601,5 +619,5 @@ test('concluir o ANVISA registra as etapas no log, na ordem', () => {
   s.transportePeticionamentoLink_ = () => 'https://app.example.invalid/';
   assert.equal(plano(s.concluirAnvisaTransporteEnvio('ab12cd34', '1', v)).ok, true);
   assert.deepEqual(etapas, ['acesso', 'registro_leitura', 'dono_conferido', 'formulario', 'autorizados', 'status_conferido', 'invoice_drive',
-    'linha_agenda', 'pdf', 'sexo_participante', 'email_html', 'reserva_lock', 'email_envio', 'registro_gravado', 'status_agenda_auditoria', 'preparo_liberado']);
+    'linha_agenda', 'pdf', 'guia_drive', 'sexo_participante', 'email_html', 'reserva_lock', 'email_envio', 'registro_gravado', 'status_agenda_auditoria', 'preparo_liberado']);
 });

@@ -120,7 +120,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; TC_ENVIO.corrigindo = false; transpCentralTirarPendentes();
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.guia = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; TC_ENVIO.corrigindo = false; transpCentralTirarPendentes();
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -275,17 +275,190 @@
     return /dhl/i.test(courier) && /^\s*ambiente\s*$/i.test(String((registro && registro.temperatura) || ''));
   }
 
+  /* Guia da OCASA: o número vem do PDF original, achado no e-mail da OCASA ou anexado, e o servidor confere com o envio.
+     TC_ENVIO.guia: { buscando, busca (resposta), erro, recusa (resposta recusada), arquivo, nome, digitar, awb, buscadoEm }. */
+  var TC_GUIA_ICONE = { ok: 'check_circle', aviso: 'warning', erro: 'cancel' };
+  var TC_GUIA_ESTADO = { ok: 'Confere', aviso: 'Atenção', erro: 'Diferente' };
+
+  function transpCentralHtmlGuia(guia, recusada) {
+    var itens = (guia.itens || []).map(function(item) {
+      var valores = item.estado === 'ok' ? esc(item.guia)
+        : 'Guia: <strong>' + esc(item.guia || '—') + '</strong> · Envio: <strong>' + esc(item.envio || '—') + '</strong>' + (item.texto ? '<span class="tc-guia-texto">' + esc(item.texto) + '</span>' : '');
+      return '<li class="tc-guia-item tc-guia-' + esc(item.estado) + '"><span class="material-symbols-outlined" aria-hidden="true">' + (TC_GUIA_ICONE[item.estado] || 'help') + '</span>' +
+        '<span class="tc-guia-rotulo">' + esc(item.rotulo) + '</span><span class="tc-guia-valor"><span class="sr-only">' + (TC_GUIA_ESTADO[item.estado] || '') + ': </span>' + valores + '</span></li>';
+    }).join('');
+    return '<div class="tc-guia' + (recusada || guia.bloqueia ? ' tc-guia-recusada' : '') + '"><div class="tc-guia-cab"><strong class="tc-guia-awb">' + esc(guia.awb) + '</strong>' +
+      (recusada || guia.bloqueia ? '<span class="tc-guia-selo">Não é deste envio</span>'
+        : '<button type="button" class="tc-acao primario" data-tc-act="guia-usar" data-tc-guia="' + esc(guia.messageId) + '">Usar esta guia e continuar</button>') + '</div>' +
+      (guia.lida === false ? '<p class="tc-aviso" role="note">O PDF desta guia não pôde ser lido. Estudo, data e temperatura vieram do assunto do e-mail.</p>' : '') +
+      '<ul class="tc-guia-itens">' + itens + '</ul></div>';
+  }
+
+  function transpCentralHtmlGuiaBusca(estado) {
+    if (estado.buscando) return '<p class="tc-dim" role="status">Procurando a guia no seu e-mail…</p>';
+    var deNovo = '<button type="button" class="tc-acao" data-tc-act="guia-buscar"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>Procurar de novo</button>';
+    if (estado.erro) return '<p class="tc-aviso" role="alert">Não foi possível procurar no e-mail: ' + esc(estado.erro) + '</p>' + deNovo;
+    var busca = estado.busca || {};
+    var guias = busca.guias || [];
+    var boas = guias.filter(function(g) { return !g.bloqueia; });
+    var outras = (busca.outras || []).length ? '<p class="tc-dim">Outras guias deste estudo, ainda sem uso no app: ' + busca.outras.map(function(o) { return esc(o.awb) + ' (' + esc(o.motivo) + ')'; }).join(', ') + '.</p>' : '';
+    var corrigir = busca.awbAtual && !boas.some(function(g) { return g.awb === busca.awbAtual; })
+      ? '<p class="tc-aviso" role="note">Este envio está com a AWB ' + esc(busca.awbAtual) + (guias.some(function(g) { return g.awb === busca.awbAtual; }) ? ', que não confere.' : ', mas a guia dela não está no seu e-mail.') +
+        ' Se a AWB veio da Agenda, a troca é feita lá. <button type="button" class="tc-link" data-tc-act="corrigir">Corrigir na Agenda</button></p>' : '';
+    if (!guias.length) return corrigir + '<p>Ainda não há guia para este envio no seu e-mail. Ela chega depois de “Gerar pedido”, no e-mail informado no site da OCASA.</p>' + outras + deNovo;
+    return corrigir + (boas.length > 1 ? '<p>Há mais de uma guia que serve a este envio. Escolha a que vai com esta caixa.</p>' : '') +
+      guias.map(function(g) { return transpCentralHtmlGuia(g, false); }).join('') + outras + (boas.length ? '' : deNovo);
+  }
+
+  function transpCentralHtmlAwbOcasa(registro) {
+    var estado = TC_ENVIO.guia || {};
+    var recusa = estado.recusa;
+    var erro = recusa ? '<div class="tc-guia-recusa" role="alert"><p class="tc-erro">' + esc(recusa.mensagem || 'Não foi possível usar esta guia.') + '</p>' +
+      (recusa.corrigirAgenda ? '<button type="button" class="tc-acao" data-tc-act="corrigir">Corrigir na Agenda</button>' : '') +
+      (recusa.guia ? transpCentralHtmlGuia(recusa.guia, true) + '<p>Anexe ou gere a guia certa. Se o erro está nos dados do envio, <button type="button" class="tc-link" data-tc-act="corrigir">corrija na Agenda</button>. ' +
+        'Se esta guia foi gerada por engano, avise a OCASA: no e-mail da guia, use “Responder a todos”.</p>' : '') + '</div>' : '';
+    var digitar = estado.digitar
+      ? '<div class="tc-campos">' + transpCentralCampo('tcCampo_awb', 'AWB', estado.awb || registro.awb, 'autocomplete="off" maxlength="20" placeholder="PK2…"') + '</div>' +
+        '<div class="tc-guia-botoes"><button type="button" class="tc-acao" data-tc-act="guia-digitada">Conferir este número</button>' +
+        (recusa && recusa.semGuia ? '<button type="button" class="tc-acao vermelho" data-tc-act="guia-sem-conferir">Continuar sem conferir a guia</button>' : '') + '</div>'
+      : '<button type="button" class="tc-link" data-tc-act="guia-digitar">Não tenho o PDF: digitar o número</button>';
+    return '<section class="tc-bloco"><h3>1. Gere a guia no site da OCASA</h3>' +
+        '<p><a class="tc-link-externo" href="' + esc(TC_OCASA_AWB_URL) + '" target="_blank" rel="noopener noreferrer">Clique aqui para gerar a AWB no site da OCASA</a> (abre em outra aba).</p>' +
+        '<ol class="tc-guia-passos"><li>Em <strong>Templates</strong>, escolha o protocolo e abra o template deste envio: <strong>' + esc([registro.destino, registro.temperatura].filter(Boolean).join(', ')) + '</strong>.</li>' +
+        '<li>Ajuste a data para <strong>' + esc(transpCentralDataBr(registro.dataEnvio)) + '</strong> e clique em <strong>Gerar pedido</strong>.</li></ol>' +
+        '<p class="tc-dim">Aqui você só gera a guia. A coleta é solicitada depois, pelo e-mail do passo Enviar.</p></section>' +
+      '<section class="tc-bloco"><h3>2. Confira e use a guia</h3>' + erro + '<div id="tcGuiaBusca" aria-live="polite">' + transpCentralHtmlGuiaBusca(estado) + '</div></section>' +
+      '<section class="tc-bloco"><h3>O e-mail não chegou?</h3><p id="tcGuiaArquivoDica">Baixe o PDF no site da OCASA, em Lista de AWB, e anexe aqui. Guia impressa e digitalizada não pode ser lida.</p>' +
+        '<div class="file-picker' + (estado.nome ? ' has-file' : '') + '"><input type="file" id="tcGuiaArquivo" class="file-picker-input" aria-label="PDF da guia da OCASA" aria-describedby="tcGuiaArquivoDica" accept=".pdf,application/pdf"' + (transpCentralOcupado() ? ' disabled' : '') + '>' +
+        '<label class="file-picker-btn" for="tcGuiaArquivo" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>Selecionar PDF</label>' +
+        '<span class="file-picker-name" id="tcGuiaArquivoNome" data-empty="Nenhum arquivo selecionado">' + esc(estado.nome || 'Nenhum arquivo selecionado') + '</span></div>' +
+        (estado.conferindo ? '<p class="tc-dim" role="status">Conferindo a guia…</p>' : '') + '<div class="tc-guia-digitar">' + digitar + '</div></section>';
+  }
+
+  // Lê o número digitado antes de redesenhar, para a busca em segundo plano não o apagar.
+  function transpCentralGuiaRedesenhar(seq) {
+    if (!transpCentralEnvioAtual(seq) || TC_ENVIO.passo !== 'awb') return;
+    var digitada = transpCentralValorCampo('awb');
+    if (digitada !== undefined && TC_ENVIO.guia) TC_ENVIO.guia.awb = digitada;
+    transpCentralRenderPasso();
+  }
+
+  function transpCentralBuscarGuia() {
+    var seq = TC_ENVIO.seq;
+    var estado = TC_ENVIO.guia || (TC_ENVIO.guia = {});
+    if (estado.buscando) return;
+    estado.buscando = true; estado.erro = ''; estado.buscadoEm = Date.now();
+    transpCentralGuiaRedesenhar(seq);
+    google.script.run.withSuccessHandler(function(resposta) {
+      if (TC_ENVIO.guia !== estado) return;
+      estado.buscando = false;
+      estado.busca = resposta && resposta.ok ? resposta : null;
+      if (!estado.busca) estado.erro = 'resposta inválida.';
+      transpCentralGuiaRedesenhar(seq);
+    }).withFailureHandler(function(erro) {
+      if (TC_ENVIO.guia !== estado) return;
+      estado.buscando = false;
+      estado.erro = appErrorMessage(erro);
+      transpCentralGuiaRedesenhar(seq);
+    }).buscarGuiaOcasaTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot);
+  }
+
+  // De volta da aba da OCASA sem guia na tela: procura de novo sozinho (no máximo a cada 10 s).
+  document.addEventListener('visibilitychange', function() {
+    var estado = TC_ENVIO.guia;
+    if (document.hidden || !estado || !estado.busca || !transpCentralEnvioAtual(TC_ENVIO.seq) || TC_ENVIO.passo !== 'awb' || transpCentralOcupado()) return;
+    if ((estado.busca.guias || []).some(function(g) { return !g.bloqueia; }) || Date.now() - estado.buscadoEm < 10000) return;
+    transpCentralBuscarGuia();
+  });
+
+  function transpCentralUsarGuia(origem, acao) {
+    var seq = TC_ENVIO.seq;
+    var estado = TC_ENVIO.guia || (TC_ENVIO.guia = {});
+    estado.recusa = null;
+    estado.conferindo = !!origem.arquivo;
+    TC_ENVIO.ocupado = { seq: seq, acao: acao, texto: 'Conferindo…' };
+    transpCentralGuiaRedesenhar(seq);
+    function terminar() { if (TC_ENVIO.ocupado && TC_ENVIO.ocupado.seq === seq) TC_ENVIO.ocupado = null; estado.conferindo = false; }
+    google.script.run.withSuccessHandler(function(resposta) {
+      if (TC_ENVIO.seq !== seq) return;
+      terminar();
+      if (!transpCentralEnvioAtual(seq)) return;
+      if (!resposta || resposta.ok !== true) {
+        estado.recusa = resposta || { mensagem: 'A resposta não chegou. Tente de novo.' };
+        transpCentralGuiaRedesenhar(seq);
+        return;
+      }
+      TC_ENVIO.guia = null;
+      TC_ENVIO.dados.versao = resposta.versao;
+      TC_ENVIO.dados.passos = resposta.passos || TC_ENVIO.dados.passos;
+      if (resposta.registro) TC_ENVIO.dados.registro = resposta.registro;
+      appClearUnsavedChanges('tcWizard');
+      if (resposta.aviso) snack(resposta.aviso);
+      if (resposta.perdeuPreparo) transpCentralRenovarPreparo(true);
+      transpCentralIrParaPasso(resposta.passo || 'gerar');
+    }).withFailureHandler(function(erro) {
+      if (TC_ENVIO.seq !== seq) return;
+      terminar();
+      if (!transpCentralEnvioAtual(seq)) return;
+      estado.recusa = { mensagem: appErrorMessage(erro) };
+      transpCentralGuiaRedesenhar(seq);
+    }).usarGuiaOcasaTransporteEnvio(TC_ENVIO.agendaId, TC_ENVIO.slot, TC_ENVIO.dados.versao, origem);
+  }
+
+  function transpCentralAnexarGuia(arquivo) {
+    if (!arquivo || transpCentralOcupado()) return;
+    var seq = TC_ENVIO.seq;
+    var estado = TC_ENVIO.guia || (TC_ENVIO.guia = {});
+    function recusar(mensagem) { estado.recusa = { mensagem: mensagem }; transpCentralGuiaRedesenhar(seq); }
+    estado.nome = arquivo.name;
+    if (!/\.pdf$/i.test(arquivo.name)) { recusar('Escolha o PDF da guia.'); return; }
+    if (!arquivo.size) { recusar('O arquivo está vazio.'); return; }
+    if (arquivo.size > TC_INVOICE_MAX_BYTES) { recusar('O arquivo passa de 10 MB. Escolha o PDF original da OCASA.'); return; }
+    var leitor = new FileReader();
+    leitor.onerror = function() { recusar('Não foi possível ler o arquivo. Escolha-o de novo.'); };
+    leitor.onload = function() {
+      if (!transpCentralEnvioAtual(seq) || TC_ENVIO.passo !== 'awb' || transpCentralOcupado()) return;
+      transpCentralUsarGuia({ arquivo: { base64: String(leitor.result || '').replace(/^data:[^,]*,/, '') } }, 'guia-arquivo');
+    };
+    leitor.readAsDataURL(arquivo);
+  }
+
+  function transpCentralAcaoGuia(acao, alvo) {
+    var estado = TC_ENVIO.guia || (TC_ENVIO.guia = {});
+    if (acao === 'guia-buscar') transpCentralBuscarGuia();
+    else if (acao === 'guia-usar') transpCentralUsarGuia({ messageId: alvo.getAttribute('data-tc-guia') }, 'guia-usar');
+    else if (acao === 'guia-digitar') {
+      estado.digitar = true;
+      transpCentralRenderPasso();
+      var campo = document.getElementById('tcCampo_awb');
+      if (campo) campo.focus();
+    } else if (acao === 'guia-digitada' || acao === 'guia-sem-conferir') {
+      var awb = transpCentralValorCampo('awb');
+      if (!awb) { snackErro('Informe a AWB.'); return; }
+      if (!CodexCourierRules.isValidAwb(awb, 'OCASA', true)) { snackErro(CodexCourierRules.validationMessage('OCASA')); return; }
+      // "Sem conferir" só vale para o número que o servidor acabou de não encontrar.
+      var mesma = estado.recusa && estado.recusa.semGuia && estado.recusa.awb === CodexCourierRules.normalizeAwb(awb, 'OCASA');
+      transpCentralUsarGuia(acao === 'guia-sem-conferir' && mesma ? { awb: awb, semConferencia: true } : { awb: awb }, acao);
+    }
+  }
+
+  // AWB da OCASA trocada: lembra de avisar a OCASA de que a guia anterior não será usada.
+  function transpCentralHtmlGuiasTrocadas(registro) {
+    var lista = String(registro.guiasTrocadas || '').split(',').filter(Boolean);
+    if (!lista.length) return '';
+    return '<div class="tc-aviso tc-guia-trocada" role="note"><span>A AWB deste envio mudou. Se a guia anterior (<strong>' + lista.map(esc).join(', ') + '</strong>) não será usada, avise a OCASA: no e-mail da guia, use “Responder a todos”.</span>' +
+      '<button type="button" class="tc-acao" data-tc-act="guia-trocada-ok">Já resolvi</button></div>';
+  }
+
   function transpCentralHtmlAwb(registro) {
     var courier = String(registro.courier || '');
+    if (/^\s*ocasa\s*$/i.test(courier)) return transpCentralHtmlAwbOcasa(registro);
     var ultima = TC_ENVIO.awbUltima && TC_ENVIO.awbUltima.awb ? '<p class="tc-dica">Última AWB usada neste estudo: <strong>' + esc(TC_ENVIO.awbUltima.awb) + '</strong>. A próxima do pacote recebido costuma ser a seguinte.</p>' : '';
-    var texto = courier === 'OCASA' ? 'A AWB da OCASA é gerada no site da OCASA, pela guia modelo. “Gerar Pedido” já solicita a retirada; cancelar só por csbio@ocasa.com. Cole a AWB aqui.'
-      : (transpCentralAwbDePacote(registro) ? 'A AWB vem do pacote recebido no início do estudo, específico para este estudo.' : 'Informe a AWB deste transporte.');
+    var texto = transpCentralAwbDePacote(registro) ? 'A AWB vem do pacote recebido no início do estudo, específico para este estudo.' : 'Informe a AWB deste transporte.';
     // AWB já usada em outro envio: avisa aqui, antes de gravar; a pessoa corrige ou confirma que é esta mesma.
     var aviso = TC_ENVIO.awbAviso;
     var usada = aviso && aviso.text ? '<p class="tc-aviso" role="alert">' + esc(aviso.text) + ' Confira o número. Se for este mesmo, clique de novo para continuar.</p>' : '';
-    // Site da OCASA para gerar a AWB: o endereço fica atrás do texto do link, sem aparecer na tela.
-    var siteOcasa = courier === 'OCASA' ? '<p><a class="tc-link-externo" href="' + esc(TC_OCASA_AWB_URL) + '" target="_blank" rel="noopener noreferrer">Clique aqui para gerar a AWB no site da OCASA</a> (abre em outra aba).</p>' : '';
-    return '<section class="tc-bloco"><h3>AWB</h3><p>' + esc(texto) + '</p>' + siteOcasa + ultima +
+    return '<section class="tc-bloco"><h3>AWB</h3><p>' + esc(texto) + '</p>' + ultima +
       '<div class="tc-campos">' + transpCentralCampo('tcCampo_awb', 'AWB', aviso && aviso.digitada ? aviso.digitada : registro.awb, 'required autocomplete="off"') + '</div>' + usada + '</section>' +
       '<div class="tc-actions"><button type="button" class="btn-new" data-tc-act="awb-ok">' + (usada ? 'Usar esta AWB e continuar' : 'Salvar AWB e continuar') + '</button></div>';
   }
@@ -420,6 +593,11 @@
   document.addEventListener('change', function(evento) {
     var alvo = evento.target;
     if (!alvo || !alvo.closest || !alvo.closest('#tcWizard')) return;
+    if (alvo.id === 'tcGuiaArquivo') {
+      transpCentralAnexarGuia(alvo.files && alvo.files[0]);
+      appClearUnsavedChanges('tcWizard');
+      return;
+    }
     if (alvo.id === 'tcInvoiceArquivo') {
       transpCentralAnexarInvoice(alvo.files && alvo.files[0]);
       appClearUnsavedChanges('tcWizard');
@@ -750,9 +928,10 @@
     // a linha de resumo completa no topo (telas estreitas).
     var semPainel = passo === 'conferir' || passo === 'fim';
     transpCentralRenderWizard((passo === 'fim' ? '' : transpCentralBarra(dados.passos || [], passo)) + transpCentralResumo(registro, tarefa, !semPainel) +
-      '<div class="tc-wiz-grid' + (semPainel ? ' tc-wiz-grid-cheio' : '') + '"><main class="tc-wiz-main">' + conteudo + '</main>' +
+      '<div class="tc-wiz-grid' + (semPainel ? ' tc-wiz-grid-cheio' : '') + '"><main class="tc-wiz-main">' + (passo === 'fim' ? '' : transpCentralHtmlGuiasTrocadas(registro)) + conteudo + '</main>' +
       (semPainel ? '' : transpCentralPainelLateral(registro, tarefa)) + '</div>');
     if (passo === 'awb' && !TC_ENVIO.awbUltima && transpCentralAwbDePacote(registro)) transpCentralBuscarAwbUltima(registro);
+    if (passo === 'awb' && !TC_ENVIO.guia && /^\s*ocasa\s*$/i.test(String(registro.courier || ''))) transpCentralBuscarGuia();
     if (passo === 'anvisa') transpCentralMostrarAnvisa();
     // Redesenho no meio da gravação (renovação do preparo, por exemplo): o botão continua ocupado.
     transpCentralAplicarOcupado();
@@ -991,7 +1170,7 @@
     return TC_ENVIO.passo === 'awb' && !!awb && String(awb.value || '').trim() !== String((TC_ENVIO.dados.registro || {}).awb || '').trim();
   }
 
-  var TC_ACOES_COM_VERSAO = ['pinex-ok', 'gerar', 'anvisa-concluir', 'enviado'];
+  var TC_ACOES_COM_VERSAO = ['guia-usar', 'guia-digitada', 'guia-sem-conferir', 'pinex-ok', 'gerar', 'anvisa-concluir', 'enviado'];
 
   function transpCentralAcao(acao, alvo) {
     // Gravação em andamento: as ações que gravam ou trocam de tela esperam a resposta (imprimir segue livre).
@@ -1017,6 +1196,12 @@
     // "Corrigir" vai à Agenda e volta ao mesmo envio: o preparo continua com a pessoa.
     if (acao === 'corrigir') { TC_ENVIO.corrigindo = true; abrirPendenciaAgendaRegistro(TC_ENVIO.agendaId); return; }
     if (!registro) return;
+    if (acao === 'guia-trocada-ok') {
+      // Tira só o aviso, sem redesenhar o passo: o que foi digitado e ainda não salvo fica.
+      transpCentralSalvar({ guiasTrocadas: '' }, undefined, function() { var nota = document.querySelector('#tcWizard .tc-guia-trocada'); if (nota) nota.remove(); });
+      return;
+    }
+    if (acao.indexOf('guia-') === 0) { transpCentralAcaoGuia(acao, alvo); return; }
     if (acao === 'conferido') {
       var campos = { agendadoPor: transpCentralValorCampo('agendadoPor'), horaEnvio: transpCentralValorCampo('horaEnvio') };
       var faltando = [];

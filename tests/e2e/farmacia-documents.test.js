@@ -66,7 +66,7 @@ test('documentos vinculam transporte, destinação e adesão histórica sem incl
     await page.setContent(retHtml);assert.match(await page.title(),/^Ficha de retorno de medicação — RET1$/);assert.match(await page.locator('body').innerText(),/125%/);
     // O retorno posterior (outra data) fica fora da ficha e do acumulado.
     const cells=await page.locator('table').first().locator('tbody tr td').allInnerTexts();
-    assert.deepEqual(cells.slice(4),['15/10/2026','30 comprimido','5 comprimido','5 comprimido','Kit utilizado: segregado']);
+    assert.deepEqual(cells.slice(4),['15/10/2026','30 comprimidos','5 comprimidos','5 comprimidos','Kit utilizado: segregado']);
     assert.doesNotMatch(await page.locator('body').innerText(),/DISP1|RET-LATER|Dispensação vinculada|3 comprimido/);
     // Use another fixture: setContent deliberately removed the original app scripts.
     const next=await cycleFixture(browser);await next.page.evaluate(d=>{FARMACIA_STOCK.data=d;},data);
@@ -95,8 +95,8 @@ test('ficha de retorno reúne os retornos do participante na mesma data e identi
     const a=await read('RETB'),b=await read('RETA');
     assert.equal(a.title,'Ficha de retorno de medicação — RETA');assert.equal(b.title,a.title);assert.deepEqual(b.rows,a.rows);
     assert.equal(a.rows.length,2);assert.match(a.text,/Medicamentos retornados \(2\)/);assert.match(a.text,/Total retornado nesta ficha:\s*16 comprimido/);
-    assert.deepEqual(a.rows[0].slice(5),['30 comprimido','6 comprimido','11 comprimido','Kit utilizado: segregado em IPS AF-01 → Área segregada']);
-    assert.deepEqual(a.rows[1].slice(4),['20/10/2026 · C2D1','10 comprimido','10 comprimido','10 comprimido','Não administrado: volta ao estoque']);
+    assert.deepEqual(a.rows[0].slice(5),['30 comprimidos','6 comprimidos','11 comprimidos','Kit utilizado: segregado em IPS AF-01 → Área segregada']);
+    assert.deepEqual(a.rows[1].slice(4),['20/10/2026 · C2D1','10 comprimidos','10 comprimidos','10 comprimidos','Não administrado: volta ao estoque']);
     assert.equal(a.text.match(/DEMO-014/g).length,1);assert.doesNotMatch(a.text,/DEMO-099|RETC|DISP2|Adesão estimada|farm@example\.invalid/);
     // Autor sem cadastro em Users aparece pelo e-mail, como nos demais documentos.
     assert.match(a.text,/Registrado por\s*Farmacêutica Demo · CRF-RS 12345 · outra@example\.invalid/);
