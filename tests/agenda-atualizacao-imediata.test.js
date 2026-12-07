@@ -143,3 +143,50 @@ test('vínculo de backup mostra origem e destino juntos', () => {
   assert.equal(f.c._agendaEventos[1].courier1.nome, 'MARKEN');
   assert.equal(f.renders(), 1);
 });
+
+function navegando() {
+  const f = client();
+  f.c.window.APP_BOOTSTRAP_DATA = { features: { agendaWindowedLoadingV2: true } };
+  f.c.agendaFormularioEstaPronto_ = () => true;
+  f.c.agendaRegistrarFallback_ = () => {};
+  f.c._agendaWeekOffset = 0;
+  f.c._agendaEventosRange = { inicio: '2000-01-01', fim: '2000-01-22' };
+  f.c.agendaNavWeek(2);
+  assert.equal(f.calls[0].method, 'getAgendaBootstrap');
+  assert.equal(f.c._agendaWeekOffset, 0);
+  f.calls[0].failure(new Error('Janela indisponível'));
+  assert.equal(f.calls[1].method, 'getAgendaEventos');
+  assert.equal(f.c._agendaNavPendente.offset, 2, 'a carga completa herda a troca de semana');
+  return f;
+}
+
+test('troca de semana conclui pela carga completa quando a janela falha', () => {
+  const f = navegando();
+  f.c.agendaNavWeek(1);
+  assert.equal(f.calls.length, 2, 'novo clique aproveita a carga completa em andamento');
+  f.calls[1].success([evento('A', '2026-12-08')]);
+  assert.equal(f.c._agendaWeekOffset, 3);
+  assert.equal(f.c._agendaNavPendente, null);
+});
+
+test('troca de semana volta ao período anterior e avisa quando tudo falha', () => {
+  const f = navegando();
+  f.calls[1].failure(new Error('Indisponível'));
+  assert.equal(f.c._agendaWeekOffset, 0);
+  assert.equal(f.c._agendaNavPendente, null);
+  assert.match(f.snacks.at(-1), /Não foi possível carregar a semana/);
+  f.c.agendaNavWeek(2);
+  assert.equal(f.calls[2].method, 'getAgendaEventos', 'semana não lida é pedida de novo, não exibida como livre');
+});
+
+test('falha da primeira carga mostra o erro nas duas visões até uma nova tentativa', () => {
+  const f = client({ eventos: null });
+  f.c.carregarAgendaEventos(true);
+  assert.match(f.c.agendaPlaceholderCargaHtml_(), /Carregando agenda/);
+  f.calls[0].failure(new Error('Sem conexão'));
+  assert.match(f.c.agendaPlaceholderCargaHtml_(), /Sem conexão/);
+  f.c.carregarAgendaEventos(true);
+  assert.match(f.c.agendaPlaceholderCargaHtml_(), /Carregando agenda/);
+  f.calls[1].success([]);
+  assert.equal(f.c.agendaPlaceholderCargaHtml_(), '');
+});

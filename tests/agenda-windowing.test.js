@@ -752,6 +752,7 @@ test('voltar a uma janela validada reaplica eventos sem nova RPC', () => {
     google: { script: { get run() { rpcReads += 1; throw new Error('RPC inesperada'); } } },
     _agendaEventos: [{ id: 'OUTRA-JANELA' }],
     _agendaWeekOffset: 0,
+    _agendaNavPendente: null,
     _agendaEventosRequestId: 0,
     agendaUpdatePeriod: () => {},
     agendaWindowForWeekOffset_: () => ({ start: '2026-07-27', endExclusive: '2026-08-17' }),
@@ -820,7 +821,7 @@ test('cliente preserva janela anterior, descarta respostas tardias e faz fallbac
   assert.doesNotMatch(fallback, /_agendaEventosScope\s*=\s*'full'/);
   assert.doesNotMatch(fallback, /_agendaEventosRange\s*=\s*null/);
   assert.match(navigation, /agendaWindowContainsWeekOffset_\(targetWeekOffset\)/);
-  assert.match(navigation, /carregarAgendaEventosPorJanela_\(false, applyNavigation/);
+  assert.match(navigation, /carregarAgendaEventosPorJanela_\(false, null, \{ silent: true, targetWeekOffset: targetWeekOffset \}\)/);
   assert.doesNotMatch(windowLoad, /_agendaEventos\s*=.*before.*agendaBootstrapWindowValido_/s);
 });
 
@@ -848,6 +849,7 @@ test('resposta atrasada nao substitui a janela solicitada mais recentemente', ()
     google: { script: { get run() { return runFactory(); } } },
     _agendaEventos: [{ id: 'ANTERIOR' }],
     _agendaWeekOffset: 0,
+    _agendaNavPendente: null,
     _agendaEventosRequestId: 0,
     agendaUpdatePeriod: () => {},
     agendaWindowForWeekOffset_: (offset) => ({ start: `inicio-${offset}`, endExclusive: `fim-${offset}` }),
@@ -1521,6 +1523,7 @@ test('entrada da Agenda no Hoje preserva a semantica do botao Hoje', () => {
     agendaHojeIso_: () => '2026-09-18',
     agendaNavigateToWeekOffset_: (offset, callback) => {
       calls.push(offset);
+      context._agendaWeekOffset = offset;
       if (callback) callback();
     },
     agendaScrollToToday: () => calls.push('scroll'),
@@ -1554,6 +1557,7 @@ test('entrada da Agenda no Hoje preserva a semantica do botao Hoje', () => {
 
   pendingContext.agendaEntrarNoHoje_();
   assert.equal(pendingContext._agendaFocarHojeAposCarga, true);
+  assert.equal(pendingContext._agendaWeekOffset, 0);
   assert.deepEqual(pendingCalls, []);
   pendingContext.agendaRenderAposCarga_();
   assert.deepEqual(pendingCalls, ['render', 'scroll']);
