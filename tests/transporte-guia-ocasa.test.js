@@ -204,6 +204,19 @@ test('AWB trocada: guarda a guia anterior até "Já resolvi"; falha no Drive nã
   assert.equal(s.transporteGuiaMarcarTroca_({ courier: 'OCASA', awb: 'PK2AAA000007', guiasTrocadas: 'PK2AAA000007' }, { courier: 'OCASA', awb: 'PK2AAA000001' }).guiasTrocadas, 'PK2AAA000001');
 });
 
+test('página antiga: ir ao Gerar sem a guia é recusado sem gravar e pede para atualizar a página', () => {
+  const s = servidor();
+  const versao = preparar(s);
+  for (const opcoes of [undefined, { conferirAwb: true }]) {
+    assert.throws(() => s.salvarTransporteEnvio('ab12cd34', '1', versao, { awb: 'PK2AAA000001' }, 'gerar', opcoes), /guia da OCASA\. Atualize a página \(F5\)/);
+  }
+  const lido = s.transporteRegistroLer_('ab12cd34', '1');
+  assert.deepEqual([lido.versao, lido.passo, lido.registro.awb], [versao, 'awb', '']);
+  // Campos e os outros passos continuam gravando; AWB antiga (T1234567) não tem guia digital.
+  const campos = s.salvarTransporteEnvio('ab12cd34', '1', versao, { horaEnvio: '08:00 - 10:00' }, 'awb');
+  assert.equal(s.salvarTransporteEnvio('ab12cd34', '1', campos.versao, { awb: 'T1234567' }, 'gerar').passo, 'gerar');
+});
+
 test('preparo de outra pessoa, outra courier e documentos gerados: recusa; AWB antiga e outras couriers não pedem guia', () => {
   const s = servidor();
   const v = preparar(s);

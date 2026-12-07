@@ -234,7 +234,7 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
   transporteValidarObrigatoriosWebApp_(registro);
   transporteValidarDataEnvioMinima_(registro.dataEnvio);
   codexMatBioValidateTransportPayload_(registro);
-  if (transporteGuiaPendente_(registro)) throw new Error('Falta conferir a guia da OCASA. Saia deste transporte e abra-o de novo: ele volta no passo AWB.');
+  transporteGuiaExigirConferida_(registro);
   lap('validar');
   // O token identifica os DADOS do envio: o numero do passo e os dados da propria geracao (token, rascunho)
   // mudam a cada gravacao e nao entram no hash.

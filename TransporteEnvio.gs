@@ -132,6 +132,12 @@ function transporteGuiaPendente_(registro) {
   return TRANSPORTE_GUIA_AWB_RE_.test(awb) && registro.guiaChave !== transporteGuiaChave_(registro);
 }
 
+// Recarregar a pagina, e nao so reabrir o envio: numa pagina aberta antes desta conferencia, o passo AWB ainda e o campo
+// antigo, que grava a AWB sem a guia e voltaria ao mesmo erro.
+function transporteGuiaExigirConferida_(registro) {
+  if (transporteGuiaPendente_(registro)) throw new Error('Falta conferir a guia da OCASA. Atualize a página (F5) e abra este transporte de novo: ele volta no passo AWB, que confere a guia.');
+}
+
 // Trocar a AWB aqui ou na Agenda nao avisa a OCASA sobre a guia ja gerada no site dela: guarda a anterior em guiasTrocadas
 // ate a pessoa dizer que resolveu.
 function transporteGuiaMarcarTroca_(novo, anterior) {
@@ -486,7 +492,8 @@ function salvarTransporteEnvio(agendaId, slot, versao, campos, passo, opcoes) {
     }
     if (aviso && aviso.text) return { ok: true, salvo: false, awbAviso: String(aviso.text), versao: lido.versao };
   }
-  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, null, lido ? { lido: lido } : null);
+  // Ir para o Gerar sem a guia so acontece numa pagina antiga: recusa aqui, antes de gravar, e nao so ao gerar.
+  var salvo = transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, passo === 'gerar' ? transporteGuiaExigirConferida_ : null, lido ? { lido: lido } : null);
   return { ok: true, versao: salvo.versao, passo: salvo.passo, passos: salvo.passos, perdeuPreparo: salvo.perdeuPreparo };
 }
 
