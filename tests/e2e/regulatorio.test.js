@@ -205,6 +205,23 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.deepEqual(await ultima(page, 'confirmarRegulatorioImportacao'), { novasEsperadas: 2, tipo: 'cartas', texto: '1\t2026', vinculos: [{ texto: 'Alfa "X"', projetoId: 'P1' }] });
       await responder(page, 'confirmarRegulatorioImportacao', { ok: true, message: '2 cartas importadas.' });
 
+      // Prazos: todas as linhas aparecem para conferência antes de importar.
+      await responder(page, 'getRegulatorioPainel', painel({ cartas: [Object.assign(painel().cartas[0], { origem: 'importada' })] }));
+      assert.match(await page.locator('#regLista').innerText(), /Não informado/);
+      await page.locator('#regTabEstudos').click();
+      await semRolagemLateral('Estudos com importações');
+      await botao('Importar prazos').click();
+      assert.match(await page.locator('#modalRegulatorio').innerText(), /última data é o próximo relatório/);
+      await page.locator('#regColar').fill('ALFA\t26/01/2027');
+      await botao('Simular').click();
+      await responder(page, 'simularRegulatorioImportacao', { ok: true, tipo: 'prazos', resumo: { nova: 1 }, semVinculo: [],
+        itens: [{ linha: 1, estudoTexto: 'ALFA', assunto: 'próximo em 26/01/2027', situacao: 'nova', motivo: '', avisos: ['12 meses da aprovação, 26/01/2026'] }] });
+      assert.match(await page.locator('#regSimulacao').innerText(), /12 meses da aprovação/);
+      await foto('importacao-prazos');
+      await botao('Importar 1 linha nova').click();
+      await responder(page, 'confirmarRegulatorioImportacao', { ok: true, message: '1 linha importada.' });
+      await page.locator('#regTabCartas').click();
+
       // Somente consulta: sem botões de alteração e com campos travados.
       await responder(page, 'getRegulatorioPainel', painel({ podeEditar: false }));
       assert.equal(await page.locator('#regConsulta').isVisible(), true);

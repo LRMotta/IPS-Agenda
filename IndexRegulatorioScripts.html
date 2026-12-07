@@ -80,9 +80,9 @@ function regAba(aba) {
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
-    estudos: regBotao('importar', 'estudos', 'Importar CAAE'),
+    estudos: regBotao('importar', 'estudos', 'Importar CAAE') + regBotao('importar', 'prazos', 'Importar prazos'),
     cartas: regBotao('importar', 'cartas', 'Importar da planilha') + regBotao('carta', '', 'Nova carta', 'btn-new'),
-    emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new')
+    emendas: regBotao('importar', 'emendas', 'Importar da planilha') + regBotao('emenda', '', 'Nova emenda', 'btn-new')
   };
   regEl('regBarraAcoes').innerHTML = REG.dados.podeEditar ? acoes[aba] || '' : '';
   regRenderLista();
@@ -168,7 +168,7 @@ function regHtmlCartas(q) {
     var cancelada = c.situacao === 'cancelada';
     return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><strong>' + esc(c.numero + '/' + c.ano) + '</strong></td>' + regTd('Data', regBr(c.data)) +
       regTd('Estudo', esc(regProjetoNome(c.projetoId) || c.estudoTexto)) + regTd('Assunto', esc(c.assunto)) + regTd('Para', esc(c.para)) +
-      regTd('Envio', cancelada ? regChip('Cancelada', 'gray') : (c.enviadaEm ? regBr(c.enviadaEm) : regChip('Sem envio', 'orange'))) +
+      regTd('Envio', cancelada ? regChip('Cancelada', 'gray') : (c.enviadaEm ? regBr(c.enviadaEm) : (c.origem === 'importada' ? regChip('Não informado', 'gray') : regChip('Sem envio', 'orange')))) +
       '<td class="reg-col-acao">' + regBotao('carta', c.id, 'Abrir') + '</td></tr>';
   });
   return regTabela(['Nº', 'Data', 'Estudo', 'Assunto', 'Para', 'Envio', ''], linhas, q ? 'Nenhuma carta encontrada.' : 'Nenhuma carta registrada no app.') +
@@ -180,7 +180,7 @@ function regHtmlEmendas(q) {
   var linhas = REG.dados.emendas.filter(function(e) {
     return !q || norm(regProjetoNome(e.projetoId) + ' ' + e.titulo + ' ' + e.tcleVersao).indexOf(q) >= 0;
   }).sort(function(a, b) {
-    return (a.etapa.proximo ? 0 : 1) - (b.etapa.proximo ? 0 : 1) || (a.recebidaEm < b.recebidaEm ? 1 : -1);
+    return (a.etapa.proximo ? 0 : 1) - (b.etapa.proximo ? 0 : 1) || ((a.recebidaEm || a.submetidaEm) < (b.recebidaEm || b.submetidaEm) ? 1 : -1);
   }).map(function(e) {
     return '<tr' + (e.situacao === 'cancelada' ? ' class="reg-cancelada"' : '') + '><td><strong>' + esc(regProjetoNome(e.projetoId)) + '</strong></td>' +
       regTd('Emenda', esc(e.titulo) + (e.tcleVersao ? '<span class="reg-sub">TCLE ' + esc(e.tcleVersao) + '</span>' : '')) +
@@ -412,12 +412,12 @@ function regAbrirEmenda(id, projetoId) {
   var d = REG.dados, e = id ? regAchar(d.emendas, id) : null;
   if (id && !e) return;
   var v = e || { projetoId: projetoId };
-  var coordenador = !!e && e.papel === 'coordenador';
+  var coordenador = !!e && e.papel === 'coordenador', importada = !!e && e.origem === 'importada';
   var estudos = d.estudos.map(function(f) { return [f.id, regProjetoNome(f.id)]; }).filter(function(o) { return o[1]; }).sort(regOrdenarNome);
   var tipos = (coordenador ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']).map(function(t) { return [t, REG_MANIFESTACAO[t]]; });
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, c.numero + '/' + c.ano + ' · ' + c.assunto]; });
   var andamento = !e ? '' :
-    regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : 'A emenda vale desta data em diante.' }) +
+    regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
     regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas) }) +
     regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP-UCS', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
     regCampo('regManif', 'Recebida do CEP em', v.manifestacaoEm, { data: true }) +
@@ -429,8 +429,8 @@ function regAbrirEmenda(id, projetoId) {
     corpo: '<div class="form-grid">' + (e ? '' : regCampo('regProjeto', 'Estudo', v.projetoId, { opcoes: [['', 'Selecione']].concat(estudos), obrigatorio: true, inteiro: true })) +
       regCampo('regTitulo', 'Emenda', v.titulo, { max: 200, obrigatorio: true, exemplo: 'Emenda 2, protocolo v3.0' }) +
       regCampo('regTcle', 'Versão do TCLE', v.tcleVersao, { max: 120 }) +
-      regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: true }) +
-      regCampo('regTreinamento', 'Equipe treinada em', v.treinamentoEm, { data: true, dica: 'Necessário antes da submissão.' }) + andamento +
+      regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: !importada }) +
+      regCampo('regTreinamento', 'Equipe treinada em', v.treinamentoEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessário antes da submissão.' }) + andamento +
       regCampo('regObs', 'Observações', v.observacoes, { area: true, max: 2000, inteiro: true }) + '</div>',
     acoes: d.podeEditar ? regBotao('salvar-emenda', '', e ? 'Salvar' : 'Registrar emenda', 'btn-save') : ''
   });
@@ -656,13 +656,18 @@ function regAbrirAnterior(projetoId) {
 
 // ── Importação ──
 
+var REG_IMPORTACAO = {
+  estudos: ['Importar CAAE dos estudos', 'Copie no Excel as colunas Apelido e CAAE, nessa ordem, e cole aqui.'],
+  emendas: ['Importar pacotes iniciais e emendas', 'Copie no Excel as colunas CAAE, Título, Apelido, Tipo, Data de submissão, Situação e Data de aprovação, nessa ordem. O pacote inicial preenche as datas da ficha.'],
+  prazos: ['Importar prazos dos relatórios', 'Importe antes os pacotes iniciais, na aba Emendas. Depois copie no Excel o estudo e todas as datas de relatório. A última data é o próximo relatório; as anteriores entram como já enviados. Não copie os encerrados.'],
+  cartas: ['Importar cartas', 'Copie no Excel as colunas No., Ano, Data, De, Para, Projeto, Assunto, ProDoc e OBS, nessa ordem. A data de envio fica em branco, porque a planilha não a registra.']
+};
+
 function regAbrirImportacao(tipo) {
   regAbrirJanela({
-    titulo: tipo === 'cartas' ? 'Importar cartas' : 'Importar CAAE dos estudos', sub: 'Nada é gravado antes de você conferir a simulação', larga: true,
+    titulo: REG_IMPORTACAO[tipo][0], sub: 'Nada é gravado antes de você conferir a simulação', larga: true,
     form: { tipo: tipo, vinculos: [], simulacao: null, novas: 0 },
-    corpo: regCampo('regColar', 'Linhas copiadas da planilha', '', { area: true, linhas: 6, dica: tipo === 'cartas'
-      ? 'Copie no Excel as colunas No., Ano, Data, De, Para, Projeto, Assunto, ProDoc e OBS, nessa ordem, e cole aqui.'
-      : 'Copie no Excel as colunas Apelido e CAAE, nessa ordem, e cole aqui.' }) + '<div id="regSimulacao"></div>',
+    corpo: regCampo('regColar', 'Linhas copiadas da planilha', '', { area: true, linhas: 6, dica: REG_IMPORTACAO[tipo][1] }) + '<div id="regSimulacao"></div>',
     acoes: regBotao('simular', '', 'Simular', 'btn-save')
   });
 }

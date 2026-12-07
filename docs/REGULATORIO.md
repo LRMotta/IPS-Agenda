@@ -49,12 +49,22 @@ refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, 
 Colar as linhas copiadas do Excel, simular, vincular nomes não reconhecidos e importar. A simulação não grava. A
 importação refaz a simulação dentro do lock e só inclui linhas novas; o que diverge do app nunca é alterado.
 
-- **Cartas:** No., Ano, Data, De, Para, Projeto, Assunto, ProDoc, OBS. Entram com a data da carta como envio.
-  Números repetidos na planilha ficam de fora até a correção.
-- **CAAE:** Apelido, CAAE. Preenche só fichas sem CAAE. As fichas criadas ficam sem data-base e periodicidade, que
-  são decisão do Regulatório.
+Ordem: CAAE, pacotes iniciais e emendas, prazos, cartas.
 
-As datas dos últimos relatórios não são importadas: registrar em "Relatório já enviado", no estudo.
+- **CAAE:** Apelido, CAAE. Preenche só fichas sem CAAE. As fichas criadas ficam sem data-base e periodicidade.
+- **Pacotes iniciais e emendas:** CAAE, Título, Apelido, Tipo, Submissão, Situação, Aprovação. "Pacote inicial" preenche
+  submissão e aprovação da ficha; o resto vira emenda. A data de aprovação só vale com situação aprovada. Emenda
+  anterior ao pacote inicial é recusada. A planilha não tem treinamento: sem ele, a vigência da emenda importada não é
+  calculada.
+- **Prazos:** Estudo e as datas do controle de relatórios. A última data é o próximo relatório; as anteriores entram
+  como enviados, sem números. O app deduz periodicidade (6 ou 12 meses) e, no 1º relatório, a data-base (aprovação no
+  empate), com tolerância de 10 dias; o prazo passa a ser o calculado. Fora disso, a linha não entra. Adiar o 1º
+  relatório por mais 6 meses equivale a 12 meses. A cor das células não vem na colagem: tudo a partir da legenda ou de
+  "ENCERRADOS" é ignorado, e estudo não ativo é recusado.
+- **Cartas:** No., Ano, Data, De, Para, Projeto, Assunto, ProDoc, OBS. O número não comprova envio: "Enviada em" fica em
+  branco ("Não informado") e não gera tarefa. Números repetidos ficam de fora até a correção.
+
+Os números do último relatório não estão nas planilhas e são digitados no primeiro relatório feito no app.
 
 ## Fora desta etapa
 

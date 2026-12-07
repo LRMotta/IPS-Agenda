@@ -16,11 +16,11 @@ const id = (n) => 'teste-registro-' + String(n).padStart(4, '0');
 
 function setup(opts = {}) {
   const lock = fakeDocumentLock();
-  const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], lock: lock.state };
+  const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], uuid: 0, lock: lock.state };
   const server = runFiles(['WebApp.gs', 'Regulatorio.gs'], {
     LockService: lock.LockService, Logger: { log() {} }, MimeType: { PDF: 'application/pdf' },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getScriptTimeZone: () => 'America/Sao_Paulo' },
-    Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG' },
+    Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0') },
     HtmlService: { createHtmlOutput: (html) => { estado.html = html; return { getBlob: () => ({ getAs: () => ({ getBytes: () => [1] }) }) }; } }
   });
   const ss = new FakeSpreadsheet({
@@ -243,7 +243,8 @@ test('importação de cartas: simula sem gravar, importa só as novas e não alt
   assert.throws(() => server.confirmarRegulatorioImportacao(Object.assign({}, payload, { vinculos: [{ texto: 'ALFA', projetoId: 'P2' }] })), /já identifica outro/);
   assert.equal(server.confirmarRegulatorioImportacao(payload).importadas, 2);
   let dados = painel();
-  assert.deepEqual(dados.cartas.map((c) => [c.numero, c.projetoId, c.enviadaEm, c.origem]), [['307', 'P1', '2026-12-01', 'importada'], ['308', 'P2', '2026-12-02', 'importada']]);
+  assert.deepEqual(dados.cartas.map((c) => [c.numero, c.projetoId, c.enviadaEm, c.origem]), [['307', 'P1', '', 'importada'], ['308', 'P2', '', 'importada']]);
+  assert.deepEqual(dados.tarefas, [], 'carta importada não vira cobrança de envio');
   assert.deepEqual([dados.estudos[0].id, dados.estudos[0].apelidos, dados.estudos[0].prazoRelatorio.situacao], ['P2', ['Beta Dois'], 'incompleta']);
   assert.equal(server.salvarRegulatorioCarta({ id: id(9), versao: '', data: HOJE, para: 'CEP', assunto: 'x' }).numero, '309');
   const outra = plain(server.simularRegulatorioImportacao({ tipo: 'cartas', texto: CARTAS.replace('Emenda 2', 'Emenda 3') }));
@@ -258,6 +259,69 @@ test('importação de CAAE: só preenche o que falta', () => {
   assert.deepEqual(simulacao.itens.map((i) => i.situacao), ['diverge', 'nova', 'sem_vinculo', 'invalida']);
   server.confirmarRegulatorioImportacao({ tipo: 'estudos', texto, novasEsperadas: 1 });
   assert.deepEqual(painel().estudos.map((e) => [e.id, e.caae]), [['P1', '12345678.9.0000.1234'], ['P2', '22222222.2.0000.2222']]);
+});
+
+const EMENDAS = ['CAEE\tTítulo\tApelido\tTipo\tSubmissão\tSituação\tAprovação',
+  'x\tT\tALFA\tPACOTE INICIAL\t10/01/2026\tAprovado\t26/01/2026',
+  'x\tT\tALFA\tEmenda 1\t10/05/2026\taprovado\t20/05/2026',
+  'x\tT\tALFA\tEmenda 2\t04/12/2026\tEm apreciação ética\t04/12/2026',
+  'x\tT\tALFA\tEmenda 3\t03/03/2025\tAprovado\t16/04/2026',
+  'x\tT\tALFA\tEmenda 4\t03/03/2026\tAprovado\t01/03/2026',
+  'x\tT\tALFA\tEmenda 5\t03/03/2027\tAprovado\t',
+  'x\tT\tALFA\tEmenda 6\t03/03/2026\tAprovado\tver parecer',
+  'x\tT\tOutro\tEmenda 1\t03/03/2026\tAprovado\t04/03/2026',
+  '#N/A\t#N/A\t\t\t\t\t'].join('\n');
+
+test('importação de emendas: pacote inicial vai para a ficha e nada é presumido', () => {
+  const { server, painel } = setup();
+  const simulacao = plain(server.simularRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS }));
+  assert.deepEqual(simulacao.itens.map((i) => i.situacao), ['nova', 'nova', 'nova', 'invalida', 'invalida', 'invalida', 'invalida', 'sem_vinculo']);
+  assert.match(simulacao.itens[2].avisos[0], /aprovação ignorada/);
+  assert.deepEqual(simulacao.itens.slice(3, 7).map((i) => /pacote inicial|anterior à submissão|futura|sem data/.exec(i.motivo)[0]), ['pacote inicial', 'anterior à submissão', 'futura', 'sem data']);
+  server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 3 });
+  let dados = painel();
+  assert.deepEqual([dados.estudos[0].dataSubmissao, dados.estudos[0].dataAprovacao, dados.estudos[0].basePrimeiroRelatorio], ['2026-01-10', '2026-01-26', '']);
+  assert.deepEqual(dados.emendas.map((e) => [e.titulo, e.etapa.etapa, e.etapa.rotulo, e.etapa.vigenteDesde, e.treinamentoEm]),
+    [['Emenda 1', 'concluida', 'Manifestação arquivada', '', ''], ['Emenda 2', 'submetida', 'Submetida', '', '']]);
+  assert.deepEqual(dados.tarefas.map((t) => [t.tipo, t.detalhe]), [['emenda', 'Emenda 2']]);
+  // Importar de novo não duplica; data corrigida na planilha aparece como divergência.
+  assert.throws(() => server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 0 }), /Não há linhas novas/);
+  const outra = plain(server.simularRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS.replace('10/05/2026', '11/05/2026') }));
+  assert.deepEqual(outra.itens.slice(0, 3).map((i) => i.situacao), ['existe', 'diverge', 'existe']);
+  // A importada aceita edição sem treinamento; com ele, a vigência volta a ser calculada.
+  const emenda = dados.emendas[1];
+  server.salvarRegulatorioEmenda({ id: emenda.id, versao: '1', manifestacaoTipo: 'ciencia', manifestacaoEm: HOJE });
+  server.salvarRegulatorioEmenda({ id: emenda.id, versao: '2', treinamentoEm: '2026-12-01' });
+  assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-04');
+});
+
+test('importação de prazos: última data é o próximo relatório e as anteriores são envios', () => {
+  const { server, painel } = setup();
+  const simular = (texto) => plain(server.simularRegulatorioImportacao({ tipo: 'prazos', texto })).itens;
+  const linha = (...colunas) => colunas.join('\t');
+  assert.match(simular(linha('ALFA', '26/07/2026'))[0].motivo, /pacote inicial/);
+  server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 3 });
+  // 26/01/2026 + 6 ou + 12 meses: o adiamento vira periodicidade de 12 meses.
+  assert.deepEqual([simular(linha('ALFA', '26/07/2026'))[0].periodicidade, simular(linha('ALFA', '26/01/2027'))[0].periodicidade], ['6', '12']);
+  assert.equal(simular(linha('ALFA', '10/07/2026'))[0].base, 'submissao');
+  assert.match(simular(linha('ALFA', '26/10/2026'))[0].motivo, /nem a 12 meses/);
+  assert.match(simular(linha('BETA', '19/10/2026', '19/04/2026'))[0].motivo, /não é posterior/);
+  assert.match(simular(linha('BETA', '19/10/2026', '19/12/2026'))[0].motivo, /do último envio/);
+  assert.match(simular(linha('BETA', 'XXXXX'))[0].motivo, /não reconhecida/);
+  assert.match(simular(linha('GAMA', '19/10/2026', '19/04/2027'))[0].motivo, /não está ativo/);
+  assert.equal(simular([linha('BETA', '19/10/2026', '19/04/2027'), linha('BETA', '19/10/2026', '19/04/2027')].join('\n'))[1].situacao, 'repetida');
+
+  const texto = ['Relatórios', linha('Estudo', '1º relatório'), linha('ALFA', '26/01/2027'), linha('BETA', '20/04/2026', '24/10/2026', '20/04/2027', ''), '',
+    'Vermelho=próximo rel', linha('ENCERRADOS', 'Data'), linha('GAMA', '01/01/2020')].join('\n');
+  const itens = simular(texto);
+  assert.deepEqual(itens.map((i) => [i.estudoTexto, i.situacao]), [['ALFA', 'nova'], ['BETA', 'nova']]);
+  assert.ok(itens[1].avisos.includes('No app, o prazo será 24/04/2027'));
+  server.confirmarRegulatorioImportacao({ tipo: 'prazos', texto, novasEsperadas: 2 });
+  const dados = painel();
+  assert.deepEqual(dados.estudos.map((e) => [e.id, e.periodicidade, e.basePrimeiroRelatorio, e.prazoRelatorio.prazo]), [['P1', '12', 'aprovacao', '2027-01-26'], ['P2', '6', '', '2027-04-24']]);
+  assert.deepEqual(dados.relatorios.map((r) => [r.projetoId, r.enviadoEm, r.situacao, r.origem, r.totais]), [['P2', '2026-04-20', 'enviado', 'historico', {}], ['P2', '2026-10-24', 'enviado', 'historico', {}]]);
+  assert.deepEqual(simular(texto).map((i) => i.situacao), ['existe', 'existe']);
+  assert.equal(simular(linha('BETA', '20/04/2026', '20/10/2026'))[0].situacao, 'diverge');
 });
 
 test('aba com cabeçalho trocado interrompe antes de qualquer gravação', () => {
