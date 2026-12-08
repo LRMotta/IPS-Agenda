@@ -1,6 +1,6 @@
 # Regulatório (ético)
 
-Ficha ética do estudo, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
+Ficha ética do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
 Código: `Regulatorio.gs`, `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
@@ -26,7 +26,7 @@ das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhu
 
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
 um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
-subestudo", na janela do estudo ou na ficha ainda não preenchida. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
+subestudo", em "Mais ações" na janela do projeto ou na ficha ainda não preenchida. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
 projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter ficha. Ao criar o
 subestudo, as cartas sem vínculo com o mesmo nome escrito passam a ser dele. O cadastro de participantes não separa
 subestudos, por isso o relatório deles não mostra a contagem para conferência. Subestudo não é excluído: criado por
@@ -42,15 +42,15 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   que surge entre dois relatórios: trocar a ficha para 6 meses, e o prazo conta do último relatório. Relatório enviado
   fora do app não muda a periodicidade.
 - **Prazo até o fim do mês:** o relatório pode ser enviado até o último dia do mês da data calculada acima, e só depois
-  aparece como atrasado. A janela do estudo mostra as duas datas. O relatório seguinte conta do envio real.
+  aparece como atrasado. A janela do projeto mostra as duas datas. O relatório seguinte conta do envio real.
 - **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
   depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
   atraso, mesmo depois de importar prazos, e sai ao registrar o envio do relatório final.
 - **Relatório final:** mesmo formulário, números (com óbitos) e documento do parcial. O tipo pode ser trocado enquanto é
   rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
-  prazos. Final enviado fora do app continua em "Relatório já enviado".
+  prazos. Final enviado fora do app continua em "Relatório já enviado", em "Mais ações" na janela do projeto.
 - **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo e cartas
-  sem envio. Estudo sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
+  sem envio. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
@@ -61,7 +61,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   evento precisa estar classificado; um evento pode ter mais de um critério, então a soma pode passar do total, mas nenhum
   tipo pode. A nota ¹ do modelo dizia "no período do relatório"; no documento, diz "desde o início do estudo", que é o
   número da tabela.
-- **Documento:** com eventos adversos graves, Word em página deitada (`RegulatorioWord.gs`): carta, relatório tabular com as
+- **Documento:** com eventos adversos graves, Word (`RegulatorioWord.gs`): carta em pé com os totais em tabela e, em página deitada, relatório tabular com as
   14 colunas e uma linha em branco por evento, consolidado e assinatura. O conteúdo do tabular vem do patrocinador e é
   colado no Word; o relato clínico não é gravado no app. Acima de 60 eventos, um aviso realçado pede as linhas que faltam. Número corrigido só no Word não volta para o app. Sem eventos,
   PDF. Relatório enviado antes do consolidado continua em PDF.
@@ -71,19 +71,21 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   planilha. Carta cancelada mantém o número ocupado. Cancelar a carta de um relatório não enviado devolve o rascunho.
 - **Número da carta:** nas telas, mensagens e tarefas aparece como `IPS/Reg. 008/2026`; nos documentos, "Protocolo IPS/Reg. nº 008/2026",
   como no modelo. Na planilha, número e ano ficam em colunas próprias, sem o prefixo. A busca aceita `8/2026`, `008/2026` e o prefixo.
+- **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o
+  início do estudo"), em "Subestudo" e nos nomes internos (`Regulatorio_Estudos`, `estudos`).
 - **Indicadores no topo** (`regIndicadoresHtml`, calculados no navegador sobre a mesma leitura):
-  - Estudos acompanhados: fichas com prazo ou aguardando o final, e incompletas só de estudo ativo.
+  - Projetos acompanhados: fichas com prazo ou aguardando o final, e incompletas só de projeto ativo.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
   - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
     fora, porque marcam estudo em análise. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
   - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
     têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
   - Cartas do ano: sem as canceladas.
-- **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do estudo abre o painel dele; o botão
+- **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do projeto abre o painel dele; o botão
   da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o
   filtro e a busca da tela.
-- **Lista de estudos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
-  estudo não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
+- **Lista de projetos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
+  projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem.
 - **Lista de emendas:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
@@ -93,11 +95,12 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   importada, sem vigência conhecida, foi submetida depois dela: o app não afirma o que não sabe. A versão inicial não é registrada.
 - **Lista de cartas:** o tipo (ícone e filtro) vem do relatório vinculado, do modelo ou do assunto escrito. O destinatário só
   aparece quando não é o CEP. "—" em Envio é carta importada, sem data de envio. A lista de anos aparece com dois anos ou mais.
-- **Janela do estudo:** identificação e próximo relatório em cartões, e linha do tempo com filtros (só os grupos que existem).
-  Carta de relatório aparece junto do relatório. "Nova carta" e "Nova emenda" já abrem com o estudo escolhido.
-  "Imprimir" abre a folha A4 com o cabeçalho dos relatórios da Agenda (`agendaPrintShell`) e segue o filtro da linha do tempo.
+- **Janela do projeto:** identificação e próximo relatório em cartões, e linha do tempo com filtros (só os grupos que existem).
+  Carta de relatório aparece junto do relatório. "Nova carta" e "Nova emenda" já abrem com o projeto escolhido.
+  "Relatório já enviado" e "Novo subestudo", de uso raro, ficam em "Mais ações", à esquerda do rodapé.
+  "Imprimir", no cabeçalho, abre a folha A4 com o cabeçalho dos relatórios da Agenda (`agendaPrintShell`) e segue o filtro da linha do tempo.
 - **Cartas com modelo:** evento adverso grave, desvio de protocolo, violação do protocolo e submissão. Pela lei, violação é o
-  desvio que pode comprometer os dados, a pesquisa ou os participantes (LV); quem classifica é o Regulatório. Exigem estudo e quem assina ("De"). O app
+  desvio que pode comprometer os dados, a pesquisa ou os participantes (LV); quem classifica é o Regulatório. Exigem projeto e quem assina ("De"). O app
   gera o Word com número, data, título, CAAE, texto do modelo e assinatura. O que falta completar sai realçado em amarelo e é
   preenchido no Word: o relato do evento ou do desvio não é gravado no app. Carta de relatório não tem modelo.
 - **Termos:** os da Lei 14.874/2024, art. 2º: participante, evento adverso grave, critérios de gravidade (XXIII), produto sob
@@ -118,6 +121,11 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
     uma pendência, o prazo mostrado pode ser anterior ao legal.
 
 ## Documento
+
+Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; data e protocolo na mesma
+linha, o protocolo menor e em cinza; "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul / CEP/UCS"; Ref. e CAAE em
+colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`.
+Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna `Termos` vazia, mantém os termos e o endereçamento antigos.
 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é
 refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, que o Apps Script não acessa.

@@ -103,7 +103,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await page.evaluate((velha) => window.pending[0].success(velha), painel({ tarefas: [] }));
       assert.equal(await page.locator('#regTabFazer').innerText(), 'Para fazer (3)');
       assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Atrasado 7 dias[^]*ALFA[^]*Preparar o relatório parcial/);
-      assert.match(await page.locator('#regLista .reg-nota').innerText(), /1 estudo ativo sem ficha/);
+      assert.match(await page.locator('#regLista .reg-nota').innerText(), /1 projeto ativo sem ficha/);
       await foto('fazer');
       await semRolagemLateral('Para fazer');
 
@@ -194,6 +194,19 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       const trilha = page.locator('.reg-trilha li:visible');
       assert.equal(await trilha.count(), 4);
       await foto('estudo');
+      // Ações raras ficam recolhidas; Escape fecha o menu antes da janela, e clicar fora também fecha.
+      const mais = modal.locator('.reg-mais > summary');
+      assert.equal(await botao('Relatório já enviado').isVisible(), false);
+      await mais.focus();
+      await page.keyboard.press('Enter');
+      assert.ok(await botao('Relatório já enviado').isVisible() && await botao('Novo subestudo').isVisible());
+      assert.ok(await modal.locator('.reg-mais-menu').evaluate((el) => [...el.children].every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })), 'menu coberto em ' + width);
+      await foto('estudo-mais');
+      await page.keyboard.press('Escape');
+      assert.deepEqual([await botao('Novo subestudo').isVisible(), await aberta(), await mais.evaluate((el) => el === document.activeElement)], [false, true, true]);
+      await mais.click();
+      await modal.locator('.reg-cartao').first().click({ position: { x: 5, y: 5 } });
+      assert.deepEqual([await botao('Novo subestudo').isVisible(), await aberta()], [false, true]);
       await semRolagemLateral('Estudo');
       // Todos os filtros cabem na janela, e o cabeçalho fica fixo com a linha do tempo rolada.
       assert.ok(await modal.locator('.reg-filtros').evaluate((el) => [...el.children].every((b) => b.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)), 'filtro cortado em ' + width);
@@ -293,6 +306,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.equal(await botao('Preparar relatório parcial').count(), 0);
       assert.equal(await botao('Preparar relatório final').count(), 1);
       await foto('estudo-final');
+      await mais.click();
       await botao('Relatório já enviado').click();
       assert.equal(await page.locator('#regTipo').inputValue(), 'final');
       await page.locator('#modalRegulatorio .modal-close').click();
@@ -320,7 +334,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.equal(await page.locator('#regTipo, #regProximo').count(), 0);
       await page.locator('#regEnviada').fill('2026-12-07');
       await botao('Registrar envio').click();
-      assert.match(await page.locator('#confirmDelMsg').innerText(), /encerra os prazos do estudo/);
+      assert.match(await page.locator('#confirmDelMsg').innerText(), /encerra os prazos do projeto/);
       await page.locator('#btnConfirmDel').click();
       assert.equal('tipo' in await ultima(page, 'salvarRegulatorioRelatorio'), false);
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '3' });
@@ -337,6 +351,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await page.locator('#modalRegulatorio .modal-close').click();
       await page.locator('#regTabEstudos').click();
       await botao('Abrir').first().click();
+      await mais.click();
       await botao('Novo subestudo').click();
       await page.locator('#regSubestudo').fill('SUB001');
       await page.locator('#regCaae').fill('22345678900001234');
@@ -361,7 +376,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await botao('Abrir').nth(1).click();
       assert.match(await page.locator('#regModalCorpo').innerText(), /SUB001[^]*23\/12\/2026[^]*SUB002/);
       await foto('estudo-subestudos');
-      await page.locator('#regModalCorpo').getByRole('button', { name: 'Ver', exact: true }).first().click();
+      await page.locator('#regModalCorpo').getByRole('button', { name: 'Abrir', exact: true }).first().click();
       assert.equal(await botao('Novo subestudo').count(), 0);
       assert.match(await page.locator('#regModalCorpo').innerText(), /Subestudo de BETA <b>/);
       const contagens = await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length);
@@ -518,7 +533,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await responder(page, 'getRegulatorioPainel', dados);
     const textos = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)));
     assert.deepEqual(textos, [
-      ['4', 'Estudos acompanhados', '1 como coordenador · 1 sem ficha'],
+      ['4', 'Projetos acompanhados', '1 como coordenador · 1 sem ficha'],
       ['66%', 'Relatórios no prazo', '1 atrasado · 1 aguarda final'],
       ['20 dias', 'CEP: pacote inicial', 'Mediana · n = 3 · últimos 12 meses: 15 dias'],
       ['25 dias', 'CEP: emendas', 'Mediana · n = 2 · últimos 12 meses: 25 dias · 1 em andamento'],
@@ -537,7 +552,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#modalRegulatorio .modal-close').click();
     assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Nova emenda', 'Nova carta']);
     assert.equal(await page.locator('#regLista .reg-nota').count(), 1);
-    await page.locator('#regLista').getByRole('button', { name: 'Ver estudos' }).click();
+    await page.locator('#regLista').getByRole('button', { name: 'Ver projetos' }).click();
     assert.equal(await filtro(/Ficha pendente/).getAttribute('aria-pressed'), 'true');
     await page.locator('#regTabFazer').click();
     await filtro(/Emendas 1/).click();
@@ -747,7 +762,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match((await cartao(3).textContent()), /^6 diasEmendas: receber e submeterMediana · n = 5/);
     await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', painel({ projetos: [], estudos: [], cartas: [], relatorios: [], emendas: [], tarefas: [] }));
-    assert.match((await page.locator('#regIndicadores').textContent()), /^0Estudos.*—Relatórios.*—CEP: pacote inicialSem datas para calcular/);
+    assert.match((await page.locator('#regIndicadores').textContent()), /^0Projetos.*—Relatórios.*—CEP: pacote inicialSem datas para calcular/);
     assert.deepEqual(erros, []);
     await page.close();
   }

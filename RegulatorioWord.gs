@@ -5,7 +5,11 @@
 
 var REG_WORD_MIME_ = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 var REG_WORD_NS_ = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+// Largura do texto: anexos em página deitada e carta em pé.
 var REG_WORD_LARGURA_ = 15138;
+var REG_WORD_TEXTO_ = 9299;
+var REG_WORD_RETRATO_ = '<w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="2211" w:right="1304" w:bottom="1588" w:left="1304" w:header="567" w:footer="397" w:gutter="0"/>';
+var REG_WORD_PAISAGEM_ = '<w:pgSz w:w="16840" w:h="11907" w:orient="landscape"/><w:pgMar w:top="1871" w:right="851" w:bottom="1361" w:left="851" w:header="454" w:footer="340" w:gutter="0"/>';
 // Título e largura da coluna; a discriminação ocupa o que sobra.
 var REG_WORD_TABULAR_ = [
   ['Participante (ID)', 1000], ['Classificação', 1040], ['Discriminação da ocorrência', 0], ['Tipo (critério de gravidade)', 960],
@@ -25,14 +29,18 @@ function regWordTexto_(texto) {
 function regWordTrecho_(texto, opts) {
   opts = opts || {};
   return '<w:r><w:rPr>' + (opts.negrito ? '<w:b/>' : '') + (opts.cor ? '<w:color w:val="' + opts.cor + '"/>' : '') +
-    (opts.tamanho ? '<w:sz w:val="' + opts.tamanho + '"/><w:szCs w:val="' + opts.tamanho + '"/>' : '') + (opts.realce ? '<w:highlight w:val="yellow"/>' : '') + (opts.sublinhado ? '<w:u w:val="single"/>' : '') + '</w:rPr>' +
+    (opts.tamanho ? '<w:sz w:val="' + opts.tamanho + '"/><w:szCs w:val="' + opts.tamanho + '"/>' : '') + (opts.realce ? '<w:highlight w:val="yellow"/>' : '') + '</w:rPr>' +
     regWordTexto_(texto).split('\n').map(function(linha) { return '<w:t xml:space="preserve">' + linha + '</w:t>'; }).join('<w:br/>') + '</w:r>';
 }
 
 function regWordParagrafo_(conteudo, opts) {
   opts = opts || {};
   return '<w:p><w:pPr>' + (opts.junto ? '<w:keepNext/>' : '') + (opts.novaPagina ? '<w:pageBreakBefore/>' : '') +
-    '<w:spacing w:before="' + (opts.antes || 0) + '" w:after="' + (opts.depois || 0) + '"/>' + (opts.alinhar ? '<w:jc w:val="' + opts.alinhar + '"/>' : '') + '</w:pPr>' +
+    (opts.linha ? '<w:pBdr><w:top w:val="single" w:sz="4" w:space="' + (opts.linhaEspaco || 4) + '" w:color="' + opts.linha + '"/></w:pBdr>' : '') +
+    (opts.tab ? '<w:tabs><w:tab w:val="' + (opts.tabTipo || 'left') + '" w:pos="' + opts.tab + '"/></w:tabs>' : '') +
+    '<w:spacing w:before="' + (opts.antes || 0) + '" w:after="' + (opts.depois || 0) + '"' + (opts.entrelinha ? ' w:line="' + opts.entrelinha + '" w:lineRule="auto"' : '') + '/>' +
+    (opts.recuo ? '<w:ind w:left="' + opts.recuo[0] + '" w:right="' + opts.recuo[1] + '"' + (opts.recuo[2] ? ' w:hanging="' + opts.recuo[2] + '"' : '') + '/>' : '') +
+    (opts.alinhar ? '<w:jc w:val="' + opts.alinhar + '"/>' : '') + (opts.secao || '') + '</w:pPr>' +
     (opts.trechos ? conteudo : regWordTrecho_(conteudo, opts)) + '</w:p>';
 }
 
@@ -44,8 +52,9 @@ function regWordCelula_(texto, largura, opts) {
     regWordParagrafo_(texto, { alinhar: opts.alinhar || 'center', negrito: opts.negrito, cor: opts.cor, tamanho: opts.tamanho || 16, junto: opts.junto }) + '</w:tc>';
 }
 
-function regWordTabela_(larguras, linhas) {
-  var borda = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function(lado) { return '<w:' + lado + ' w:val="single" w:sz="4" w:space="0" w:color="000000"/>'; }).join('');
+function regWordTabela_(larguras, linhas, opts) {
+  var leve = !!opts && opts.leve;
+  var borda = (leve ? ['top', 'bottom', 'insideH'] : ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']).map(function(lado) { return '<w:' + lado + ' w:val="single" w:sz="4" w:space="0" w:color="' + (leve ? 'BFBFBF' : '7F7F7F') + '"/>'; }).join('');
   return '<w:tbl><w:tblPr><w:tblW w:w="' + larguras.reduce(function(a, b) { return a + b; }, 0) + '" w:type="dxa"/><w:tblBorders>' + borda + '</w:tblBorders><w:tblLayout w:type="fixed"/>' +
     '<w:tblCellMar><w:left w:w="50" w:type="dxa"/><w:right w:w="50" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' +
     larguras.map(function(l) { return '<w:gridCol w:w="' + l + '"/>'; }).join('') + '</w:tblGrid>' + linhas.join('') + '</w:tbl>';
@@ -89,7 +98,7 @@ function regWordConsolidado_(consolidado, totais) {
   var resumo = [['Distribuição absoluta de EAGs¹', totais.eagTotal], ['Quantidade de participantes na pesquisa', totais.randomizados]].map(function(item) {
     return regWordLinha_([celula(item[0], 0, Object.assign({ alinhar: 'left' }, escuro)), regWordCelula_(String(item[1]), 1900, { junto: true })], { inteira: true });
   });
-  function nota(texto) { return regWordParagrafo_(texto, { tamanho: 14, antes: 40, junto: true }); }
+  function nota(texto) { return regWordParagrafo_(texto, { tamanho: 14, antes: 40, junto: true, alinhar: 'both' }); }
   return regWordParagrafo_('RELATÓRIO CONSOLIDADO DE EVENTOS OCORRIDOS NO CENTRO DE PESQUISA', { negrito: true, depois: 80, junto: true }) + regWordTabela_([5400, 1900], resumo) +
     nota('¹ Distribuição absoluta de EAGs corresponde ao número total de eventos adversos graves ocorridos no centro de pesquisa desde o início do estudo. Este número pode não ser igual à quantidade de participantes que apresentaram eventos adversos graves, pois um participante pode ter apresentado mais de um evento.') +
     regWordParagrafo_('Distribuição relativa de EAGs', { negrito: true, antes: 120, depois: 80, junto: true }) + regWordTabela_(larguras, linhas) +
@@ -97,31 +106,44 @@ function regWordConsolidado_(consolidado, totais) {
     nota('³ Os valores da tabela podem apresentar diferenças entre a quantidade absoluta de EAG e o valor absoluto total, pois um mesmo participante pode ter apresentado um evento adverso grave que se enquadre em mais de um critério de gravidade, o que resultará em um valor absoluto total maior que o número total de EAG.');
 }
 
-function regWordAbertura_(carta) {
-  return regWordParagrafo_('Protocolo IPS/Reg. nº ' + regNumeroDocumento_(carta), { tamanho: 22, alinhar: 'right' }) +
-    regWordParagrafo_('Caxias do Sul, ' + regDataExtenso_(carta.data) + '.', { tamanho: 22 }) +
-    regWordParagrafo_('Comitê de Ética da Universidade de Caxias do Sul CEP/UCS', { tamanho: 22, negrito: true, depois: 240 });
+// Data e protocolo na mesma linha. Cada linha da referência é um parágrafo: com quebra simples, o Word esticaria a linha justificada.
+function regWordAbertura_(carta, referencia, relatorio) {
+  return regWordParagrafo_(regWordTrecho_('Caxias do Sul, ' + regDataExtenso_(carta.data) + '.', { tamanho: 22 }) + '<w:r><w:tab/></w:r>' +
+      regWordTrecho_('Protocolo IPS/Reg. nº ' + regNumeroDocumento_(carta), { tamanho: 17, cor: '595959' }), { trechos: true, tab: REG_WORD_TEXTO_, tabTipo: 'right', depois: 480 }) +
+    regDestinatario_(relatorio).map(function(linha, i, todas) { return regWordParagrafo_(linha[0], { tamanho: 22, negrito: linha[1], depois: i === todas.length - 1 ? 400 : 20 }); }).join('') +
+    regLinhasReferencia_(referencia).map(function(item, i, linhas) {
+      return regWordParagrafo_(regWordTrecho_(item[0], { tamanho: 21, negrito: true }) + '<w:r><w:tab/></w:r>' + regWordTrecho_(item[1], { tamanho: 21 }),
+        { trechos: true, tab: 900, recuo: [900, 0, 900], alinhar: 'both', entrelinha: 259, depois: i === linhas.length - 1 ? 400 : 80 });
+    }).join('');
 }
 
-function regWordAssinatura_(nome, papel) {
-  return regWordParagrafo_('Atenciosamente,', { tamanho: 22, antes: 160, depois: 800, junto: true }) +
-    regWordParagrafo_(nome, { tamanho: 22, negrito: true, junto: true }) + regWordParagrafo_(papel, { tamanho: 22 });
+function regWordAssinatura_(nome, papel, largura) {
+  var lado = Math.round((largura - 4600) / 2);
+  return regWordParagrafo_('Atenciosamente,', { tamanho: 22, antes: 240, depois: largura > 10000 ? 620 : 1100, junto: true }) +
+    regWordParagrafo_(nome, { tamanho: 22, negrito: true, alinhar: 'center', linha: '7F7F7F', recuo: [lado, lado], junto: true }) + regWordParagrafo_(papel, { tamanho: 20, alinhar: 'center' });
 }
 
+// A situação do estudo é texto: ocupa também a coluna do meio.
+function regWordTotais_(relatorio) {
+  var larguras = [2800, 4499, 2000];
+  return regWordTabela_(larguras, regLinhasTotais_(relatorio).map(function(item) {
+    var numero = /^\d+$/.test(item[1]);
+    return regWordLinha_([regWordCelula_(item[0], numero ? larguras[0] + larguras[1] : larguras[0], { alinhar: 'left', tamanho: 20, colunas: numero ? 2 : 0 }), regWordCelula_(item[1], numero ? larguras[2] : larguras[1] + larguras[2], { alinhar: 'right', tamanho: 20, negrito: true, colunas: numero ? 0 : 2 })], { inteira: true, altura: 340 });
+  }), { leve: true });
+}
+
+// Carta em pé e anexos deitados. A quebra de seção fica num parágrafo próprio, para não esticar a última linha justificada.
 function regWordRelatorio_(relatorio, carta) {
-  var totais = regJson_(relatorio.totais, {});
-  var texto = { depois: 60 };
-  var corpo = regWordAbertura_(carta) +
-    regWordParagrafo_('Referente: ' + relatorio.referencia, { negrito: true, depois: 200 }) +
-    regWordParagrafo_('Prezado Comitê,', { depois: 200 }) +
-    regWordParagrafo_(regWordTrecho_('Enviamos para notificação deste Comitê de Ética em Pesquisa, o ') + regWordTrecho_('relatório ' + relatorio.tipo, { negrito: true, sublinhado: true }) + regWordTrecho_(':', { negrito: true }), { depois: 60, trechos: true }) +
-    regLinhasTotais_(relatorio).map(function(item) { return regWordParagrafo_(item[0] + ': ' + (/^\d$/.test(item[1]) ? '0' : '') + item[1], texto); }).join('') +
-    regWordParagrafo_(regTextoEag_(relatorio), { negrito: true, alinhar: 'both', antes: 160 }) +
-    regWordParagrafo_('Relatório Tabular', { novaPagina: true, negrito: true, sublinhado: true, tamanho: 22, depois: 120, junto: true }) + regWordTabular_(totais.eagTotal) +
-    regWordParagrafo_('Relatório Consolidado', { novaPagina: true, negrito: true, sublinhado: true, tamanho: 22, depois: 120, junto: true }) +
+  var totais = regJson_(relatorio.totais, {}), t = { tamanho: 22, alinhar: 'both', entrelinha: 276, depois: 200 };
+  function titulo(texto, pagina) { return regWordParagrafo_(texto, { novaPagina: pagina, negrito: true, tamanho: 24, depois: 140, junto: true }); }
+  var corpo = regWordAbertura_(carta, relatorio.referencia, relatorio) + regWordParagrafo_('Prezado Comitê,', t) +
+    regWordParagrafo_(regWordTrecho_('Enviamos para notificação deste Comitê de Ética em Pesquisa, o ', t) + regWordTrecho_('relatório ' + relatorio.tipo, { negrito: true, tamanho: 22 }) + regWordTrecho_(':', t), Object.assign({}, t, { trechos: true })) +
+    regWordTotais_(relatorio) +
+    regWordParagrafo_(regTextoEag_(relatorio), Object.assign({}, t, { antes: 280 })) + regWordParagrafo_('', { tamanho: 2, secao: regWordSecao_(REG_WORD_RETRATO_) }) +
+    titulo('Relatório Tabular') + regWordTabular_(totais.eagTotal) + titulo('Relatório Consolidado', true) +
     regWordConsolidado_(regConsolidado_(regJson_(relatorio.consolidado, {})), totais) +
-    regWordAssinatura_(relatorio.investigador, regAssina_(relatorio));
-  return regWordDocumento_(corpo, '<w:pgSz w:w="16840" w:h="11907" w:orient="landscape"/><w:pgMar w:top="1134" w:right="851" w:bottom="1000" w:left="851" w:header="567" w:footer="400" w:gutter="0"/>');
+    regWordAssinatura_(relatorio.investigador, regAssina_(relatorio), REG_WORD_LARGURA_);
+  return regWordDocumento_(corpo, REG_WORD_PAISAGEM_);
 }
 
 // O que aconteceu, com os nomes do art. 2º da Lei 14.874/2024, e o que falta descrever no Word.
@@ -132,10 +154,10 @@ var REG_WORD_OCORRENCIAS_ = {
 };
 
 function regWordCarta_(carta, referencia) {
-  var t = { tamanho: 22, alinhar: 'both', depois: 200 }, submissao = carta.modelo === 'submissao';
+  var t = { tamanho: 22, alinhar: 'both', entrelinha: 276, depois: 200 }, submissao = carta.modelo === 'submissao';
   function texto(conteudo) { return regWordParagrafo_(conteudo, t); }
-  function completar(conteudo) { return regWordParagrafo_('[' + conteudo + ']', { tamanho: 22, depois: 200, realce: true }); }
-  var corpo = regWordAbertura_(carta) + regWordParagrafo_((submissao ? 'Título do Projeto: ' : 'Ref: ') + referencia, { tamanho: 22, negrito: true, depois: 240 }) + texto(submissao ? 'Prezados,' : 'Prezado Comitê,');
+  function completar(conteudo) { return regWordParagrafo_('[' + conteudo + ']', Object.assign({}, t, { realce: true })); }
+  var corpo = regWordAbertura_(carta, referencia) + texto('Prezado Comitê,');
   if (submissao) {
     corpo += texto('Gostaríamos de solicitar o registro, ciência e acompanhamento local do estudo supracitado. Para tanto, encaminhamos os seguintes documentos incluídos na Plataforma Brasil pelo centro coordenador ou pelo nosso centro de pesquisa:') +
       completar('Listar os documentos') + completar('Inserir o cronograma') +
@@ -146,11 +168,15 @@ function regWordCarta_(carta, referencia) {
     corpo += texto('Enviamos para notificação deste Comitê de Ética em Pesquisa, ' + ocorrencia[0] + ' no centro de pesquisa:') +
       completar('Descrever ' + ocorrencia[1] + ', sem identificar o participante');
   }
-  return regWordDocumento_(corpo + regWordAssinatura_(carta.de, 'Pesquisador Responsável'), '<w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="1418" w:right="1304" w:bottom="1134" w:left="1304" w:header="567" w:footer="400" w:gutter="0"/>');
+  return regWordDocumento_(corpo + regWordAssinatura_(carta.de, 'Pesquisador Responsável', REG_WORD_TEXTO_), REG_WORD_RETRATO_);
+}
+
+function regWordSecao_(pagina) {
+  return '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/>' + pagina + '</w:sectPr>';
 }
 
 function regWordDocumento_(corpo, pagina) {
-  return '<w:document ' + REG_WORD_NS_ + '><w:body>' + corpo + '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/>' + pagina + '</w:sectPr></w:body></w:document>';
+  return '<w:document ' + REG_WORD_NS_ + '><w:body>' + corpo + regWordSecao_(pagina) + '</w:body></w:document>';
 }
 
 // Só imagem incorporada: sem ela (logo indisponível), o documento sai sem o cabeçalho.
@@ -178,7 +204,12 @@ function regWordBlob_(documento, logoSrc, nome) {
   function relacoes(itens) {
     return xml + '<Relationships xmlns="' + pacote + 'relationships">' + itens.map(function(item, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + oficina + item[0] + '" Target="' + item[1] + '"/>'; }).join('') + '</Relationships>';
   }
-  function campo(nomeCampo) { return '<w:fldSimple w:instr=" ' + nomeCampo + ' "><w:r><w:t>1</w:t></w:r></w:fldSimple>'; }
+  var cinza = { tamanho: 14, cor: '595959' };
+  function campo(nomeCampo) {
+    function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + cinza.cor + '"/><w:sz w:val="' + cinza.tamanho + '"/><w:szCs w:val="' + cinza.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
+    return parte('<w:fldChar w:fldCharType="begin"/>') + parte('<w:instrText xml:space="preserve"> ' + nomeCampo + ' </w:instrText>') + parte('<w:fldChar w:fldCharType="separate"/>') + parte('<w:t>1</w:t>') + parte('<w:fldChar w:fldCharType="end"/>');
+  }
+  function rodape(texto, opts) { return regWordParagrafo_(texto, Object.assign({ alinhar: 'center', depois: 10 }, cinza, opts)); }
   function tipo(parte, sufixo) { return '<Override PartName="/word/' + parte + '.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.' + sufixo + '+xml"/>'; }
   var partes = [
     ['[Content_Types].xml', xml + '<Types xmlns="' + pacote + 'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
@@ -189,7 +220,8 @@ function regWordBlob_(documento, logoSrc, nome) {
     ['word/styles.xml', xml + '<w:styles ' + REG_WORD_NS_ + '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>' +
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'],
     ['word/header1.xml', xml + regWordCabecalho_(logo)],
-    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '><w:p><w:pPr><w:jc w:val="right"/></w:pPr>' + regWordTrecho_('Página ') + campo('PAGE') + regWordTrecho_(' de ') + campo('NUMPAGES') + '</w:p></w:ftr>']
+    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '>' + REG_RODAPE_.map(function(linha, i, todas) { return rodape(linha, i ? { depois: i === todas.length - 1 ? 60 : 10 } : { linha: 'BFBFBF', linhaEspaco: 6 }); }).join('') +
+      rodape(regWordTrecho_('Página ', cinza) + campo('PAGE') + regWordTrecho_(' de ', cinza) + campo('NUMPAGES'), { trechos: true }) + '</w:ftr>']
   ];
   var blobs = partes.map(function(parte) { return Utilities.newBlob(parte[1], 'application/xml', parte[0]); });
   if (logo) {
