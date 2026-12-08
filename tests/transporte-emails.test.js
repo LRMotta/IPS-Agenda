@@ -82,6 +82,12 @@ test('OCASA sem laboratório cadastrado preserva a concatenação da planilha', 
   assert.match(email.html, /\. \. <\/td>/);
 });
 
+test('MARKEN: envio de Backup informa o dia da retirada, não o da coleta da amostra', () => {
+  const email = servidor().transporteEmailDoRegistro_(registro({ courier: 'MARKEN', dataColeta: '2026-11-26', dataEnvio: '2026-12-01' }));
+  assert.match(email.html, /Data da Coleta<\/td><td[^>]*>01\/12\/2026<\/td>/);
+  assert.ok(!email.html.includes('26/11/2026'));
+});
+
 test('MARKEN: corpo igual ao da aba "Email (MARKEN)", temperatura confirmada e volumes pela temperatura', () => {
   const s = servidor();
   const email = s.transporteEmailDoRegistro_(registro({ courier: 'MARKEN' }));

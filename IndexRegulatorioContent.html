@@ -7,7 +7,8 @@
           </button>
           <span class="reg-consulta" id="regConsulta" hidden>Somente consulta</span>
         </div>
-        <div class="tc-tabs" id="regTabs" role="tablist" aria-label="Seções do Regulatório" onkeydown="regTabsTecla(event)">
+        <div class="stats-row content-stats-row content-stats-cols-5 reg-indicadores" id="regIndicadores"></div>
+        <div class="tc-tabs reg-abas" id="regTabs" role="tablist" aria-label="Seções do Regulatório" onkeydown="regTabsTecla(event)">
           <button type="button" class="tc-tab active" role="tab" id="regTabFazer" data-reg-tab="fazer" aria-selected="true" aria-controls="regPanel" onclick="regAba('fazer')">Para fazer</button>
           <button type="button" class="tc-tab" role="tab" id="regTabEstudos" data-reg-tab="estudos" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('estudos')">Estudos</button>
           <button type="button" class="tc-tab" role="tab" id="regTabCartas" data-reg-tab="cartas" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('cartas')">Cartas</button>
@@ -15,11 +16,16 @@
         </div>
         <p id="regStatus" class="sr-only" role="status" aria-live="polite"></p>
         <section id="regPanel" role="tabpanel" aria-labelledby="regTabFazer">
-          <div class="reg-barra" id="regBarra" hidden>
-            <input type="search" class="f-input" id="regBusca" aria-label="Buscar" autocomplete="off" oninput="regRenderLista()">
+          <div class="toolbar-card reg-barra" id="regBarra" hidden>
+            <div class="proj-seg reg-filtros" id="regFiltros" role="group" aria-label="Filtrar a lista"></div>
+            <div class="search-wrap">
+              <span class="material-symbols-outlined" aria-hidden="true">search</span>
+              <input type="text" id="regBusca" aria-label="Buscar" placeholder="Buscar" autocomplete="off" oninput="regRenderLista()">
+            </div>
+            <div class="reg-barra-selects" id="regSelects"></div>
             <div class="reg-barra-acoes" id="regBarraAcoes"></div>
           </div>
-          <div id="regLista" aria-busy="true"><div class="tc-empty">Carregando…</div></div>
+          <div id="regLista" class="table-card" aria-busy="true"><div class="loading-row"><div class="spinner"></div>Carregando…</div></div>
         </section>
       </div>
     </div>

@@ -10,7 +10,7 @@ var REG_BASES_ = ['aprovacao', 'submissao'];
 var REG_AVISO_RELATORIO_DIAS_ = 45;
 // Período dos eventos adversos graves no relatório: sempre 6 meses, mesmo quando o relatório é anual (Regulatório, 08/12/2026).
 var REG_EAG_MESES_ = '6';
-// Centro coordenador/unicêntrico: validação documental e parecer, e resposta a pendência, em dias úteis.
+// Lei 14.874/2024, art. 14, em dias úteis: aceite documental (até 10) e parecer (até 30 do aceite), somados porque o app não registra o aceite; resposta a pendência.
 var REG_DIAS_UTEIS_PARECER_ = 10 + 30;
 var REG_DIAS_UTEIS_PENDENCIA_ = 10;
 var REG_IMPORTACAO_MAX_CARACTERES_ = 600000;
@@ -29,38 +29,60 @@ var REG_TABELAS_ = {
     ['apelidos', 'Apelidos_JSON'], ['acompanhar', 'Acompanhar'], ['observacoes', 'Observacoes']
   ].concat(REG_RASTRO_, [['finalDesde', 'Aguarda_Final_Desde'], ['finalMotivo', 'Aguarda_Final_Motivo'],
     ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo']]) },
-  cartas: { aba: 'Regulatorio_Cartas', campos: [
+  cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
     ['comprovante', 'Comprovante'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['motivoCancelamento', 'Motivo_Cancelamento'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_) },
-  relatorios: { aba: 'Regulatorio_Relatorios', campos: [
+  ].concat(REG_RASTRO_, [['modelo', 'Modelo']]) },
+  relatorios: { aba: 'Regulatorio_Relatorios', acrescentadas: 2, campos: [
     ['id', 'Relatorio_ID'], ['projetoId', 'Projeto_ID'], ['tipo', 'Tipo'], ['situacao', 'Situacao'], ['cartaId', 'Carta_ID'],
     ['enviadoEm', 'Enviado_Em'], ['periodicidade', 'Periodicidade_Meses'], ['totais', 'Totais_JSON'], ['eagOpcao', 'EAG_Anexos'],
     ['situacaoEstudo', 'Situacao_Estudo'], ['investigador', 'Investigador'], ['referencia', 'Referencia'],
     ['origem', 'Origem'], ['erratas', 'Erratas_JSON']
-  ].concat(REG_RASTRO_) },
-  emendas: { aba: 'Regulatorio_Emendas', campos: [
+  ].concat(REG_RASTRO_, [['consolidado', 'Consolidado_JSON'], ['termos', 'Termos']]) },
+  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 2, campos: [
     ['id', 'Emenda_ID'], ['projetoId', 'Projeto_ID'], ['titulo', 'Titulo'], ['papel', 'Papel_IPS'], ['recebidaEm', 'Recebida_Em'],
     ['treinamentoEm', 'Treinamento_Em'], ['submetidaEm', 'Submetida_Em'], ['cartaId', 'Carta_ID'],
     ['manifestacaoEm', 'Manifestacao_Em'], ['manifestacaoTipo', 'Manifestacao_Tipo'], ['respostaEm', 'Resposta_Pendencia_Em'],
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_) }
+  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em']]) }
 };
 
-// Totais do modelo do relatório parcial, na ordem do documento. "manual" nunca é sugerido a partir do relatório anterior.
+// Termos da Lei 14.874/2024 (art. 2º): participante, evento adverso grave, pesquisador. O relatório enviado sem esta marca mantém os termos que foram ao CEP.
+var REG_TERMOS_ = 'Lei 14.874/2024';
+
+// Totais do modelo do relatório, parcial ou final, na ordem do documento. "manual" nunca é sugerido a partir do relatório anterior.
 var REG_TOTAIS_ = [
-  { campo: 'emTriagem', rotulo: 'Total de pacientes em triagem', opcional: true },
-  { campo: 'selecionados', rotulo: 'Total de pacientes selecionados', acumulado: true },
-  { campo: 'randomizados', rotulo: 'Total de pacientes randomizados', acumulado: true },
-  { campo: 'excluidosSelecao', rotulo: 'Total de pacientes excluídos na seleção', acumulado: true },
-  { campo: 'randomizadosExcluidos', rotulo: 'Total de pacientes randomizados excluídos', acumulado: true },
-  { campo: 'ativos', rotulo: 'Total de pacientes ativos' },
-  { campo: 'concluiram', rotulo: 'Total de pacientes que concluíram o estudo', acumulado: true },
-  { campo: 'retirados', rotulo: 'Total de pacientes retirados prematuramente', acumulado: true },
+  { campo: 'emTriagem', rotulo: 'Total de participantes em triagem', opcional: true },
+  { campo: 'selecionados', rotulo: 'Total de participantes selecionados', acumulado: true },
+  { campo: 'randomizados', rotulo: 'Total de participantes randomizados', acumulado: true },
+  { campo: 'excluidosSelecao', rotulo: 'Total de participantes excluídos na seleção', acumulado: true },
+  { campo: 'randomizadosExcluidos', rotulo: 'Total de participantes randomizados excluídos', acumulado: true },
+  { campo: 'ativos', rotulo: 'Total de participantes ativos' },
+  { campo: 'concluiram', rotulo: 'Total de participantes que concluíram o estudo', acumulado: true },
+  { campo: 'retirados', rotulo: 'Total de participantes retirados prematuramente', acumulado: true },
   { campo: 'obitos', rotulo: 'Total de óbitos', acumulado: true, manual: true },
   { campo: 'eagTotal', rotulo: 'Total de eventos adversos graves ocorridos desde o início do estudo', acumulado: true, manual: true },
   { campo: 'eagPeriodo', rotulo: 'Total de eventos adversos graves ocorridos no período', manual: true }
+];
+
+// Relatório consolidado de EAG (planilha do Regulatório, Ago22): critérios de gravidade com os nomes do art. 2º, XXIII, da Lei 14.874/2024, em [relacionados, não relacionados].
+// Todos os eventos do centro desde o início do estudo, como no relatório aceito pelo CEP (carta 311/2026); os percentuais são sobre os randomizados (Regulatório, 08/12/2026).
+var REG_EAG_TIPOS_ = [
+  { campo: 'morte', rotulo: 'Óbito' },
+  { campo: 'risco', rotulo: 'Risco de morte' },
+  { campo: 'hospitalizacao', rotulo: 'Hospitalização ou prolongamento da hospitalização' },
+  { campo: 'incapacidade', rotulo: 'Incapacidade significativa' },
+  { campo: 'anomalia', rotulo: 'Anomalia congênita' },
+  { campo: 'outros', rotulo: 'Evento clinicamente significativo (outros)' }
+];
+
+// Cartas com modelo do Regulatório: o app numera e monta o Word; o conteúdo é completado fora dele.
+var REG_MODELOS_CARTA_ = [
+  { id: 'eag', nome: 'Evento adverso grave (EAG)', assunto: 'Notificação de evento adverso grave', arquivo: 'Rel_EAG' },
+  { id: 'desvio', nome: 'Desvio de protocolo', assunto: 'Notificação de desvio de protocolo', arquivo: 'Rel_Desvio' },
+  { id: 'violacao', nome: 'Violação do protocolo', assunto: 'Notificação de violação do protocolo de pesquisa', arquivo: 'Rel_Violacao' },
+  { id: 'submissao', nome: 'Carta de submissão', assunto: 'Submissão do estudo', arquivo: 'Carta_Submissao' }
 ];
 
 // ── Utilitários ──────────────────────────────────────────────
@@ -126,6 +148,13 @@ function regSomarDiasUteis_(iso, dias, feriados) {
     if (semana !== 0 && semana !== 6 && !feriados[chave] && !feriados['--' + chave.slice(5)]) dias--;
   }
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+// Dias úteis depois de "de", até "ate" inclusive.
+function regDiasUteisEntre_(de, ate, feriados) {
+  var dias = 0;
+  for (var dia = regSomarDiasUteis_(de, 1, feriados); dia <= ate; dia = regSomarDiasUteis_(dia, 1, feriados)) dias++;
+  return dias;
 }
 
 function regHoje_() {
@@ -354,7 +383,8 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
     origem: ultimo ? 'ultimo_envio' : ficha.basePrimeiroRelatorio, base: base, ultimo: ultimo ? ultimo.enviadoEm : '' };
 }
 
-// Centro participante: a emenda vale desde a submissão ao CEP-UCS. Coordenador/unicêntrico: só com a aprovação.
+// Centro participante: aprovada pelo CEP responsável, a emenda vale desde a submissão ao CEP-UCS. Coordenador/unicêntrico: só com a aprovação.
+// Exceção do art. 16, § 1º, da Lei 14.874/2024: por segurança do participante, vale desde a implementação, e os passos seguintes continuam pendentes.
 // Importada sem treinamento: a planilha não diz desde quando a emenda vale no centro, e o app não presume.
 function regEmendaEtapa_(emenda, feriados) {
   var coordenador = emenda.papel === 'coordenador';
@@ -363,9 +393,10 @@ function regEmendaEtapa_(emenda, feriados) {
   if (soPlanilha) out.vigenteDesde = '';
   else if (!coordenador) out.vigenteDesde = emenda.submetidaEm;
   else if (emenda.manifestacaoTipo === 'aprovada') out.vigenteDesde = emenda.manifestacaoEm;
+  if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada') out.vigenteDesde = emenda.segurancaEm;
   if (emenda.situacao === 'cancelada') return { etapa: 'cancelada', rotulo: 'Cancelada', proximo: '', vigenteDesde: '', prazo: '' };
   if (!emenda.treinamentoEm && !soPlanilha) { out.etapa = 'recebida'; out.rotulo = 'Recebida'; out.proximo = 'Registrar o treinamento da equipe'; return out; }
-  if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = 'Equipe treinada'; out.proximo = 'Submeter ao CEP-UCS'; return out; }
+  if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = 'Equipe treinada'; out.proximo = coordenador || emenda.aprovadaCepEm ? 'Submeter ao CEP-UCS' : 'Registrar a aprovação do CEP responsável'; return out; }
   if (emenda.manifestacaoEm && emenda.manifestacaoTipo !== 'pendencia') {
     out.etapa = 'concluida';
     out.rotulo = emenda.manifestacaoTipo === 'nao_aprovada' ? 'Não aprovada' : (coordenador ? 'Aprovada' : 'Manifestação arquivada');
@@ -381,8 +412,9 @@ function regEmendaEtapa_(emenda, feriados) {
   out.rotulo = coordenador ? 'Submetida, aguarda parecer' : (soPlanilha ? 'Submetida' : 'Submetida e vigente');
   out.proximo = coordenador ? 'Arquivar o parecer do CEP' : 'Arquivar a manifestação do CEP-UCS';
   if (coordenador) {
-    out.prazo = emenda.respostaEm ? regSomarDiasUteis_(emenda.respostaEm, REG_DIAS_UTEIS_PENDENCIA_, feriados || {})
-      : regSomarDiasUteis_(emenda.submetidaEm, REG_DIAS_UTEIS_PARECER_, feriados || {});
+    out.prazo = regSomarDiasUteis_(emenda.submetidaEm, REG_DIAS_UTEIS_PARECER_, feriados || {});
+    // A pendência suspende o prazo do CEP; com a resposta, volta a correr o que restava (Despacho Inaep 2/2026, XI, XIII e XXII).
+    if (emenda.respostaEm) out.prazo = regSomarDiasUteis_(emenda.respostaEm, regDiasUteisEntre_(emenda.manifestacaoEm, out.prazo, feriados || {}), feriados || {});
   }
   return out;
 }
@@ -392,10 +424,10 @@ function regTarefas_(dados, hoje) {
   dados.estudos.forEach(function(ficha) {
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
-    if (prazo.situacao === 'aguarda_final') tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
+    if (prazo.situacao === 'aguarda_final' && !(aberto && aberto.tipo === 'final')) tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
     if (!aberto && prazo.situacao !== 'vencido' && prazo.situacao !== 'proximo') return;
-    tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null, desde: prazo.calculada || '',
-      titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório parcial' : 'Concluir o relatório parcial') });
+    tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null, desde: prazo.calculada || prazo.desde || '',
+      titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório ' : 'Concluir o relatório ') + aberto.tipo });
   });
   dados.emendas.forEach(function(emenda) {
     if (!emenda.etapa.proximo) return;
@@ -408,7 +440,7 @@ function regTarefas_(dados, hoje) {
   dados.cartas.forEach(function(carta) {
     // A planilha de correspondência não registra o envio: carta importada não vira cobrança.
     if (carta.situacao === 'cancelada' || carta.enviadaEm || carta.origem === 'importada' || doRelatorio[carta.id]) return;
-    tarefas.push({ tipo: 'carta', id: carta.id, projetoId: carta.projetoId, titulo: 'Registrar o envio da carta ' + carta.numero + '/' + carta.ano,
+    tarefas.push({ tipo: 'carta', id: carta.id, projetoId: carta.projetoId, titulo: 'Registrar o envio da carta ' + regRotuloCarta_(carta),
       detalhe: carta.assunto, prazo: '', dias: null, desde: carta.data });
   });
   // Com prazo primeiro, do mais atrasado ao mais distante; depois, o que espera há mais tempo.
@@ -443,7 +475,7 @@ function getRegulatorioPainel() {
   var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); });
   var feriados = precisaFeriados ? getAgendaFeriadosPendenciasMap_() : {};
   var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regComSubestudos_(regProjetos_(), dados.estudos), camposTotais: REG_TOTAIS_,
+    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regComSubestudos_(regProjetos_(), dados.estudos), camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
     estudos: dados.estudos.map(function(e) {
       var out = regSemLinha_(e);
       out.apelidos = regJson_(e.apelidos, []);
@@ -456,6 +488,7 @@ function getRegulatorioPainel() {
       out.totais = regJson_(r.totais, {});
       out.totaisVigentes = regTotaisVigentes_(r);
       out.erratas = regJson_(r.erratas, []);
+      out.consolidado = regJson_(r.consolidado, {});
       return out;
     }),
     emendas: dados.emendas.map(function(e) {
@@ -527,6 +560,7 @@ function regVincularCartas_(ctx, ficha) {
   var cartas = regLer_(ctx.ss, 'cartas').filter(function(c) { return !c.projetoId && regNorm_(c.estudoTexto) === regNorm_(ficha.subestudo); });
   if (!cartas.length) return 0;
   var sh = regAbaEscrita_(ctx.ss, 'cartas');
+  // Linha a linha: são poucas cartas, não vizinhas, e só na criação do subestudo.
   codexWriteAuditChangesBatch_(cartas.map(function(anterior) {
     var carta = regMesclar_(anterior);
     carta.projetoId = ficha.id;
@@ -607,7 +641,7 @@ function regNumeroCarta_(cartas, ano, informado) {
 
 function regCartaNova_(id) {
   return { id: id, numero: '', ano: '', data: '', de: '', para: '', projetoId: '', estudoTexto: '', assunto: '', enviadaEm: '', comprovante: '',
-    observacoes: '', situacao: 'ativa', motivoCancelamento: '', origem: 'app' };
+    observacoes: '', situacao: 'ativa', motivoCancelamento: '', origem: 'app', modelo: '' };
 }
 
 function regAplicarCarta_(carta, payload, hoje) {
@@ -619,9 +653,12 @@ function regAplicarCarta_(carta, payload, hoje) {
   if (regTem_(payload, 'comprovante')) carta.comprovante = regTexto_(payload.comprovante, 160, 'O comprovante');
   if (regTem_(payload, 'observacoes')) carta.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
   if (regTem_(payload, 'enviadaEm')) carta.enviadaEm = regData_(payload.enviadaEm, 'Envio', hoje);
+  if (regTem_(payload, 'modelo')) carta.modelo = regOpcao_(payload.modelo, [''].concat(REG_MODELOS_CARTA_.map(function(m) { return m.id; })), 'Selecione o modelo do documento.');
   if (!carta.para) throw new Error('Informe o destinatário da carta.');
   if (!carta.assunto) throw new Error('Informe o assunto da carta.');
   if (carta.enviadaEm && carta.enviadaEm < carta.data) throw new Error('O envio não pode ser anterior à data da carta.');
+  if (carta.modelo && !carta.projetoId) throw new Error('Selecione o estudo: o documento traz o título e o CAAE dele.');
+  if (carta.modelo && !carta.de) throw new Error('Informe em "De" o pesquisador responsável, que assina o documento.');
 }
 
 // Número e ano não mudam depois de criados: identificam o documento já emitido.
@@ -632,7 +669,7 @@ function salvarRegulatorioCarta(payload) {
     var cartas = regLer_(ctx.ss, 'cartas');
     var anterior = regAchar_(cartas, id);
     if (anterior && !regTexto_(payload.versao) && anterior.criadoPor === ctx.usuario) {
-      return { ok: true, id: id, numero: anterior.numero, ano: anterior.ano, message: 'Carta ' + anterior.numero + '/' + anterior.ano + ' já registrada.' };
+      return { ok: true, id: id, numero: anterior.numero, ano: anterior.ano, message: 'Carta ' + regRotuloCarta_(anterior) + ' já registrada.' };
     }
     regConferirVersao_(anterior, payload.versao);
     if (anterior && anterior.situacao === 'cancelada') throw new Error('Esta carta está cancelada.');
@@ -647,12 +684,12 @@ function salvarRegulatorioCarta(payload) {
     }
     regAplicarCarta_(carta, payload, ctx.hoje);
     if (anterior && regLer_(ctx.ss, 'relatorios').some(function(r) { return r.cartaId === id; }) &&
-        (carta.enviadaEm !== anterior.enviadaEm || carta.projetoId !== anterior.projetoId || carta.data !== anterior.data)) {
-      throw new Error('Esta carta é de um relatório parcial. Altere a data, o estudo e o envio pelo relatório.');
+        (carta.enviadaEm !== anterior.enviadaEm || carta.projetoId !== anterior.projetoId || carta.data !== anterior.data || carta.modelo)) {
+      throw new Error('Esta carta é de um relatório. Altere a data, o estudo, o envio e o documento pelo relatório.');
     }
     if (!anterior) carta.numero = regNumeroCarta_(cartas, carta.ano, payload.numero);
     regSalvar_(ctx, 'cartas', carta, anterior);
-    return { ok: true, id: id, numero: carta.numero, ano: carta.ano, message: 'Carta ' + carta.numero + '/' + carta.ano + (anterior ? ' atualizada.' : ' registrada.') };
+    return { ok: true, id: id, numero: carta.numero, ano: carta.ano, message: 'Carta ' + regRotuloCarta_(carta) + (anterior ? ' atualizada.' : ' registrada.') + (carta.modelo && !anterior ? ' Abra a carta para baixar o Word.' : '') };
   });
 }
 
@@ -679,7 +716,7 @@ function cancelarRegulatorioCarta(payload) {
     carta.situacao = 'cancelada';
     carta.motivoCancelamento = motivo;
     regSalvar_(ctx, 'cartas', carta, anterior);
-    return { ok: true, id: carta.id, message: 'Carta ' + carta.numero + '/' + carta.ano + ' cancelada. O número não será reutilizado.' };
+    return { ok: true, id: carta.id, message: 'Carta ' + regRotuloCarta_(carta) + ' cancelada. O número não será reutilizado.' };
   });
 }
 
@@ -687,17 +724,24 @@ function cancelarRegulatorioCarta(payload) {
 
 function regEmendaNova_(id) {
   return { id: id, projetoId: '', titulo: '', papel: '', recebidaEm: '', treinamentoEm: '', submetidaEm: '', cartaId: '', manifestacaoEm: '', manifestacaoTipo: '',
-    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app' };
+    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '' };
 }
 
-// Recebimento e treinamento não existem na planilha: só a emenda importada pode ficar sem eles.
-function regValidarEmenda_(emenda) {
-  var importada = emenda.origem === 'importada';
+// Recebimento, treinamento e aprovação do CEP responsável não existem na planilha: só a emenda importada pode ficar sem eles.
+// Submissão registrada antes de existir o campo da aprovação continua aceita sem ela.
+function regValidarEmenda_(emenda, anterior) {
+  var importada = emenda.origem === 'importada', coordenador = emenda.papel === 'coordenador';
+  var semAprovacao = !!anterior && !!anterior.submetidaEm && !anterior.aprovadaCepEm;
   if (!emenda.titulo) throw new Error('Informe a emenda (ex.: Emenda 2, protocolo v3.0).');
   if (!emenda.recebidaEm && !importada) throw new Error('Informe quando a emenda foi recebida.');
   if (emenda.treinamentoEm && emenda.treinamentoEm < emenda.recebidaEm) throw new Error('O treinamento não pode ser anterior ao recebimento.');
   if (emenda.submetidaEm && !emenda.treinamentoEm && !importada) throw new Error('Registre o treinamento da equipe antes da submissão: a emenda passa a valer com ela.');
   if (emenda.submetidaEm && emenda.submetidaEm < emenda.treinamentoEm) throw new Error('A submissão não pode ser anterior ao treinamento da equipe.');
+  if (coordenador && emenda.aprovadaCepEm) throw new Error('Com o IPS como coordenador ou unicêntrico, registre a aprovação no parecer do CEP.');
+  if (emenda.submetidaEm && !coordenador && !emenda.aprovadaCepEm && !importada && !semAprovacao) throw new Error('Informe quando o CEP responsável aprovou a emenda: a submissão ao CEP-UCS vem depois.');
+  if (emenda.submetidaEm && emenda.aprovadaCepEm > emenda.submetidaEm) throw new Error('A aprovação do CEP responsável não pode ser posterior à submissão ao CEP-UCS.');
+  var vigencia = !coordenador ? emenda.submetidaEm : (emenda.manifestacaoTipo === 'aprovada' ? emenda.manifestacaoEm : '');
+  if (emenda.segurancaEm && vigencia && emenda.segurancaEm >= vigencia) throw new Error('A implementação por segurança só se aplica antes ' + (coordenador ? 'da aprovação.' : 'da submissão ao CEP-UCS.'));
   if (emenda.manifestacaoEm && !emenda.submetidaEm) throw new Error('Informe a submissão antes da manifestação do CEP.');
   if (emenda.manifestacaoEm && emenda.manifestacaoEm < emenda.submetidaEm) throw new Error('A manifestação não pode ser anterior à submissão.');
   if (!!emenda.manifestacaoEm !== !!emenda.manifestacaoTipo) throw new Error('Informe a data e o tipo da manifestação do CEP.');
@@ -720,12 +764,15 @@ function salvarRegulatorioEmenda(payload) {
       emenda.papel = ficha.papel;
     }
     if (regTem_(payload, 'titulo')) emenda.titulo = regTexto_(payload.titulo, 200, 'O nome da emenda');
-    [['recebidaEm', 'Recebimento'], ['treinamentoEm', 'Treinamento'], ['submetidaEm', 'Submissão'], ['manifestacaoEm', 'Manifestação'], ['respostaEm', 'Resposta']].forEach(function(campo) {
+    [['recebidaEm', 'Recebimento'], ['treinamentoEm', 'Treinamento'], ['submetidaEm', 'Submissão'], ['manifestacaoEm', 'Manifestação'], ['respostaEm', 'Resposta'],
+      ['aprovadaCepEm', 'Aprovação do CEP responsável'], ['segurancaEm', 'Implementação por segurança']].forEach(function(campo) {
       if (regTem_(payload, campo[0])) emenda[campo[0]] = regData_(payload[campo[0]], campo[1], ctx.hoje);
     });
     if (regTem_(payload, 'manifestacaoTipo')) {
       emenda.manifestacaoTipo = regOpcao_(payload.manifestacaoTipo, [''].concat(emenda.papel === 'coordenador' ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']), 'Selecione o tipo da manifestação do CEP.');
     }
+    // Nova manifestação depois da resposta (parecer ou outra pendência): a resposta era da anterior e fica só no histórico.
+    if (anterior && anterior.respostaEm && emenda.respostaEm === anterior.respostaEm && (emenda.manifestacaoTipo !== 'pendencia' || emenda.manifestacaoEm > emenda.respostaEm)) emenda.respostaEm = '';
     if (regTem_(payload, 'tcleVersao')) emenda.tcleVersao = regTexto_(payload.tcleVersao, 120, 'A versão do TCLE');
     if (regTem_(payload, 'observacoes')) emenda.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'situacao')) emenda.situacao = regOpcao_(payload.situacao, ['ativa', 'cancelada'], 'Situação da emenda inválida.');
@@ -734,7 +781,7 @@ function salvarRegulatorioEmenda(payload) {
       var carta = emenda.cartaId ? regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId) : null;
       if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste estudo.');
     }
-    regValidarEmenda_(emenda);
+    regValidarEmenda_(emenda, anterior);
     regSalvar_(ctx, 'emendas', emenda, anterior);
     return { ok: true, id: id, message: 'Emenda salva.' };
   });
@@ -759,20 +806,43 @@ function regTotais_(valor) {
   return totais;
 }
 
+// Em branco vale zero: todos os tipos ficam gravados.
+function regConsolidado_(valor) {
+  valor = valor || {};
+  var out = {};
+  REG_EAG_TIPOS_.forEach(function(tipo) {
+    var par = Array.isArray(valor[tipo.campo]) ? valor[tipo.campo] : [];
+    out[tipo.campo] = [regTotal_(par[0], tipo.rotulo) || 0, regTotal_(par[1], tipo.rotulo) || 0];
+  });
+  return out;
+}
+
+// Todo EAG tem ao menos um critério de gravidade e pode ter mais de um: a soma pode passar do total, cada tipo não.
+function regConferirConsolidado_(consolidado, eagTotal) {
+  var soma = 0;
+  REG_EAG_TIPOS_.forEach(function(tipo) {
+    var total = consolidado[tipo.campo][0] + consolidado[tipo.campo][1];
+    if (total > eagTotal) throw new Error('Relatório consolidado, ' + tipo.rotulo + ': ' + total + ' é mais do que os eventos adversos graves desde o início do estudo (' + eagTotal + ').');
+    soma += total;
+  });
+  if (soma < eagTotal) throw new Error('Relatório consolidado: classifique todos os eventos adversos graves desde o início do estudo. São ' + eagTotal + ', e a tabela tem ' + soma + '.');
+}
+
 function regConferirCompleto_(relatorio) {
   var totais = regJson_(relatorio.totais, {});
   var faltam = REG_TOTAIS_.filter(function(item) { return !item.opcional && totais[item.campo] === undefined; });
   if (faltam.length) throw new Error('Preencha todos os números do relatório. Falta: ' + faltam.map(function(item) { return item.rotulo; }).join('; ') + '.');
   if (!relatorio.eagOpcao) throw new Error('Informe se houve eventos adversos graves no centro.');
   if (relatorio.eagOpcao === 'nao_houve' && (totais.eagTotal > 0 || totais.eagPeriodo > 0)) throw new Error('O relatório informa eventos adversos graves, mas o texto diz que não houve.');
+  if (relatorio.eagOpcao === 'anexos') regConferirConsolidado_(regConsolidado_(regJson_(relatorio.consolidado, {})), totais.eagTotal);
   if (!relatorio.situacaoEstudo) throw new Error('Informe a situação atual do estudo.');
-  if (!relatorio.investigador) throw new Error('Informe o investigador principal que assina.');
+  if (!relatorio.investigador) throw new Error('Informe o pesquisador responsável, que assina.');
   if (!relatorio.referencia) throw new Error('Informe a referência do estudo.');
 }
 
 function regRelatorioNovo_(id, projetoId) {
   return { id: id, projetoId: projetoId, tipo: 'parcial', situacao: 'rascunho', cartaId: '', enviadoEm: '', periodicidade: '', totais: '{}', eagOpcao: '',
-    situacaoEstudo: '', investigador: '', referencia: '', origem: 'app', erratas: '[]' };
+    situacaoEstudo: '', investigador: '', referencia: '', origem: 'app', erratas: '[]', consolidado: '', termos: '' };
 }
 
 function salvarRegulatorioRelatorio(payload) {
@@ -785,16 +855,21 @@ function salvarRegulatorioRelatorio(payload) {
     regConferirVersao_(anterior, payload.versao);
     if (anterior && anterior.situacao === 'enviado') throw new Error('O relatório já foi enviado. Registre uma errata para corrigir um número.');
     var relatorio = anterior ? regMesclar_(anterior) : regRelatorioNovo_(id, regProjeto_(payload.projetoId).id);
+    if (regTem_(payload, 'tipo')) relatorio.tipo = regOpcao_(payload.tipo, ['parcial', 'final'], 'Informe se o relatório é parcial ou final.');
+    if (anterior && anterior.situacao === 'numerado' && relatorio.tipo !== anterior.tipo) throw new Error('O relatório já tem número. Para trocar o tipo, cancele a carta.');
     if (!anterior) {
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId);
-      if (!ficha || !ficha.periodicidade) throw new Error('Preencha a ficha do estudo, com a periodicidade, antes do relatório.');
+      if (!ficha || (!ficha.periodicidade && relatorio.tipo !== 'final')) throw new Error('Preencha a ficha do estudo, com a periodicidade, antes do relatório.');
+      if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao === 'enviado' && r.tipo === 'final'; })) throw new Error('O relatório final deste estudo já foi enviado.');
       if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao !== 'enviado'; })) throw new Error('Este estudo já tem um relatório em preparo. Continue por ele.');
     }
     relatorio.periodicidade = REG_EAG_MESES_;
     if (regTem_(payload, 'totais')) relatorio.totais = JSON.stringify(regTotais_(payload.totais));
     if (regTem_(payload, 'eagOpcao')) relatorio.eagOpcao = regOpcao_(payload.eagOpcao, ['', 'anexos', 'nao_houve'], 'Informe se houve eventos adversos graves no centro.');
+    relatorio.consolidado = relatorio.eagOpcao !== 'anexos' ? ''
+      : JSON.stringify(regConsolidado_(regTem_(payload, 'consolidado') ? payload.consolidado : regJson_(relatorio.consolidado, {})));
     if (regTem_(payload, 'situacaoEstudo')) relatorio.situacaoEstudo = regTexto_(payload.situacaoEstudo, 300, 'A situação do estudo');
-    if (regTem_(payload, 'investigador')) relatorio.investigador = regTexto_(payload.investigador, 120, 'O investigador');
+    if (regTem_(payload, 'investigador')) relatorio.investigador = regTexto_(payload.investigador, 120, 'O pesquisador responsável');
     if (regTem_(payload, 'referencia')) relatorio.referencia = regTexto_(payload.referencia, 1000, 'A referência');
     if (relatorio.situacao === 'numerado') regConferirCompleto_(relatorio);
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
@@ -832,7 +907,7 @@ function numerarRegulatorioRelatorio(payload) {
     var cartas = regLer_(ctx.ss, 'cartas');
     var carta = regAchar_(cartas, cartaId);
     if (anterior.situacao === 'numerado' && anterior.cartaId === cartaId && carta) {
-      return { ok: true, id: anterior.id, numero: carta.numero, ano: carta.ano, message: 'Relatório já numerado: ' + carta.numero + '/' + carta.ano + '.' };
+      return { ok: true, id: anterior.id, numero: carta.numero, ano: carta.ano, message: 'Relatório já numerado: ' + regRotuloCarta_(carta) + '.' };
     }
     regConferirVersao_(anterior, payload.versao);
     if (anterior.situacao !== 'rascunho') throw new Error('Este relatório já tem número.');
@@ -846,7 +921,7 @@ function numerarRegulatorioRelatorio(payload) {
       carta.de = anterior.investigador;
       carta.para = 'CEP-UCS';
       carta.projetoId = anterior.projetoId;
-      carta.assunto = 'Relatório parcial';
+      carta.assunto = 'Relatório ' + anterior.tipo;
       carta.numero = regNumeroCarta_(cartas, carta.ano, payload.numero);
       regSalvar_(ctx, 'cartas', carta, null);
     } else if (carta.projetoId !== anterior.projetoId || carta.situacao === 'cancelada' || carta.enviadaEm) {
@@ -856,7 +931,7 @@ function numerarRegulatorioRelatorio(payload) {
     relatorio.cartaId = carta.id;
     relatorio.situacao = 'numerado';
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
-    return { ok: true, id: relatorio.id, numero: carta.numero, ano: carta.ano, message: 'Relatório numerado: ' + carta.numero + '/' + carta.ano + '.' };
+    return { ok: true, id: relatorio.id, numero: carta.numero, ano: carta.ano, message: 'Relatório numerado: ' + regRotuloCarta_(carta) + '.' };
   });
 }
 
@@ -874,7 +949,9 @@ function registrarRegulatorioEnvio(payload) {
     if (enviadoEm < cartaAnterior.data) throw new Error('O envio não pode ser anterior à data da carta.');
     regConferirCompleto_(anterior);
     // Com eventos adversos graves, o próximo relatório é em 6 meses; sem eles, em 12. A tela sugere e o Regulatório confirma.
-    var proximoEm = regTem_(payload, 'proximoEm') ? regOpcao_(payload.proximoEm, ['6', '12'], 'Informe se o próximo relatório é em 6 ou 12 meses.') : '';
+    // Depois do relatório final não há próximo.
+    var final = anterior.tipo === 'final';
+    var proximoEm = !final && regTem_(payload, 'proximoEm') ? regOpcao_(payload.proximoEm, ['6', '12'], 'Informe se o próximo relatório é em 6 ou 12 meses.') : '';
     var fichaAnterior = proximoEm ? regAchar_(regLer_(ctx.ss, 'estudos'), anterior.projetoId) : null;
     var carta = regMesclar_(cartaAnterior);
     carta.enviadaEm = enviadoEm;
@@ -883,6 +960,7 @@ function registrarRegulatorioEnvio(payload) {
     relatorio.situacao = 'enviado';
     relatorio.enviadoEm = enviadoEm;
     relatorio.periodicidade = REG_EAG_MESES_;
+    relatorio.termos = REG_TERMOS_;
     // A carta e a ficha primeiro: se o relatório falhar, ele segue em Para fazer e o registro pode ser repetido.
     regSalvar_(ctx, 'cartas', carta, cartaAnterior);
     if (fichaAnterior && fichaAnterior.periodicidade !== proximoEm) {
@@ -891,7 +969,7 @@ function registrarRegulatorioEnvio(payload) {
       regSalvar_(ctx, 'estudos', ficha, fichaAnterior);
     }
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
-    return { ok: true, id: relatorio.id, message: 'Envio registrado. Os números deste relatório são a base do próximo.' };
+    return { ok: true, id: relatorio.id, message: final ? 'Envio do relatório final registrado. O estudo não tem mais prazo de relatório.' : 'Envio registrado. Os números deste relatório são a base do próximo.' };
   });
 }
 
@@ -917,43 +995,86 @@ function registrarRegulatorioErrata(payload) {
   });
 }
 
-// Texto do modelo do Regulatório (TEMPLATE_Rel_Parcial). Sempre os números enviados: erratas não mudam o documento emitido.
-function regRelatorioHtml_(relatorio, carta, logoSrc) {
-  var e = codexEscapeHtml_;
+function regPercentual_(valor, total) {
+  return (total > 0 ? valor / total * 100 : 0).toFixed(2).replace('.', ',') + '%';
+}
+
+function regTermosAntigos_(relatorio) { return relatorio.situacao === 'enviado' && !relatorio.termos; }
+
+function regAssina_(relatorio) { return regTermosAntigos_(relatorio) ? 'Investigador Principal' : 'Pesquisador Responsável'; }
+
+// Como o número aparece no app. Nos documentos, o modelo escreve "Protocolo IPS/Reg. nº".
+function regRotuloCarta_(carta) { return 'IPS/Reg. ' + regNumeroDocumento_(carta); }
+
+function regNumeroDocumento_(carta) {
+  return ('00' + carta.numero).slice(-Math.max(3, carta.numero.length)) + '/' + carta.ano;
+}
+
+// Sempre os números enviados: erratas não mudam o documento emitido.
+function regLinhasTotais_(relatorio) {
   var totais = regJson_(relatorio.totais, {});
   // No relatório, Periodicidade_Meses é só o período dos EAG no texto. O já enviado mantém o que foi ao CEP.
   var meses = relatorio.situacao === 'enviado' ? relatorio.periodicidade : REG_EAG_MESES_;
-  var linhas = REG_TOTAIS_.filter(function(item) { return totais[item.campo] !== undefined; }).map(function(item) {
-    var rotulo = item.campo === 'eagPeriodo' ? 'Total de eventos adversos graves ocorridos nos últimos ' + meses + ' meses' : item.rotulo;
-    return '<tr><td>' + e(rotulo) + '</td><td class="n">' + e(String(totais[item.campo])) + '</td></tr>';
-  }).join('') + '<tr><td>Situação atual do estudo</td><td class="n">' + e(relatorio.situacaoEstudo) + '</td></tr>';
-  var eag = relatorio.eagOpcao === 'anexos'
+  return REG_TOTAIS_.filter(function(item) { return totais[item.campo] !== undefined; }).map(function(item) {
+    return [item.campo === 'eagPeriodo' ? 'Total de eventos adversos graves ocorridos nos últimos ' + meses + ' meses'
+      : regTermosAntigos_(relatorio) ? item.rotulo.replace('participantes', 'pacientes') : item.rotulo, String(totais[item.campo])];
+  }).concat([['Situação atual do estudo', relatorio.situacaoEstudo]]);
+}
+
+function regTextoEag_(relatorio) {
+  return relatorio.eagOpcao === 'anexos'
     ? 'Em conformidade com a Carta Circular 13/2020 da CONEP, anexamos a este relatório, nesta notificação, o relatório tabular e relatório consolidado de Eventos Adversos Graves (EAGs).'
-    : 'Em conformidade com a Carta Circular 13/2020 da CONEP, informamos que, até o momento, não houve incidência de Eventos Adversos Graves (EAGs) no nosso centro.';
+    : 'Em conformidade com a Carta Circular 13/2020 da CONEP, informamos que, até o momento, não houve incidência de Eventos Adversos Graves (EAGs) no nosso centro' + (regTermosAntigos_(relatorio) ? '.' : ' de pesquisa.');
+}
+
+// Texto do modelo do Regulatório (TEMPLATE_Rel_Parcial). O relatório final usa o mesmo, com óbitos (Regulatório, 08/12/2026).
+function regRelatorioHtml_(relatorio, carta, logoSrc) {
+  var e = codexEscapeHtml_;
+  var linhas = regLinhasTotais_(relatorio).map(function(item) { return '<tr><td>' + e(item[0]) + '</td><td class="n">' + e(item[1]) + '</td></tr>'; }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:22mm 22mm 18mm}' +
     'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#000}p{margin:0 0 12pt}.logo{height:42px;margin-bottom:18pt}' +
     'table{width:100%;border-collapse:collapse;margin:0 0 14pt}td{border:1px solid #666;padding:5pt 7pt;vertical-align:top}.n{width:32%}' +
     '.ass{margin-top:46pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #000;width:260pt;margin:0 auto;padding-top:4pt}</style></head><body>' +
     (logoSrc ? '<img class="logo" src="' + e(logoSrc) + '">' : '') +
-    '<p><b>Protocolo IPS/Reg. nº ' + e(('00' + carta.numero).slice(-Math.max(3, carta.numero.length))) + '/' + e(carta.ano) + '</b></p>' +
+    '<p><b>Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</b></p>' +
     '<p>Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</p>' +
     '<p>Comitê de Ética da Universidade de Caxias do Sul<br>CEP/UCS</p>' +
     '<p><b>Ref:</b> ' + e(relatorio.referencia).replace(/\n/g, '<br>') + '</p><p>Prezado Comitê,</p>' +
-    '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o relatório parcial:</p><table>' + linhas + '</table>' +
-    '<p>' + eag + '</p><p>Atenciosamente,</p><div class="ass"><div>' + e(relatorio.investigador) + '<br>Investigador Principal</div></div></body></html>';
+    '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o relatório ' + e(relatorio.tipo) + ':</p><table>' + linhas + '</table>' +
+    '<p>' + e(regTextoEag_(relatorio)) + '</p><p>Atenciosamente,</p><div class="ass"><div>' + e(relatorio.investigador) + '<br>' + regAssina_(relatorio) + '</div></div></body></html>';
 }
 
 // O documento é refeito a partir dos dados gravados; nada é salvo no Drive. O arquivo assinado segue na Rede UCS.
-function gerarRegulatorioRelatorioPdf(id) {
+// Com eventos adversos graves, Word: o relatório tabular é completado fora do app. Sem eles, e nos enviados antes do consolidado, PDF.
+function gerarRegulatorioRelatorio(id) {
   regAcesso_();
   var ss = getCodexSpreadsheet_();
   var relatorio = regAchar_(regLer_(ss, 'relatorios'), regTexto_(id));
   var carta = relatorio && relatorio.cartaId ? regAchar_(regLer_(ss, 'cartas'), relatorio.cartaId) : null;
   if (!carta) throw new Error('Numere o relatório antes de gerar o documento.');
+  if (relatorio.situacao !== 'enviado') regConferirCompleto_(relatorio);
   var projeto = regAchar_(regComSubestudos_(regProjetos_(), regLer_(ss, 'estudos')), relatorio.projetoId);
-  var nome = ('Rel_Parcial_' + (projeto ? projeto.nome : 'estudo') + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.pdf';
-  var blob = HtmlService.createHtmlOutput(regRelatorioHtml_(relatorio, carta, reqExamesLogoSrc_())).getBlob().getAs(MimeType.PDF);
-  return { ok: true, fileName: nome, base64: Utilities.base64Encode(blob.getBytes()) };
+  var word = relatorio.eagOpcao === 'anexos' && (relatorio.situacao !== 'enviado' || !!relatorio.consolidado);
+  var nome = ((relatorio.tipo === 'final' ? 'Rel_Final_' : 'Rel_Parcial_') + (projeto ? projeto.nome : 'estudo') + (word ? '_EAG' : '') + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + (word ? '.docx' : '.pdf');
+  var blob = word ? regWordBlob_(regWordRelatorio_(relatorio, carta), reqExamesLogoSrc_(), nome)
+    : HtmlService.createHtmlOutput(regRelatorioHtml_(relatorio, carta, reqExamesLogoSrc_())).getBlob().getAs(MimeType.PDF);
+  return { ok: true, fileName: nome, mimeType: word ? REG_WORD_MIME_ : 'application/pdf', base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// Word do modelo escolhido na carta, com título e CAAE do cadastro. O que falta completar sai realçado.
+function gerarRegulatorioCarta(id) {
+  regAcesso_();
+  var ss = getCodexSpreadsheet_();
+  var carta = regAchar_(regLer_(ss, 'cartas'), regTexto_(id));
+  var modelo = carta && carta.situacao !== 'cancelada' ? regAchar_(REG_MODELOS_CARTA_, carta.modelo) : null;
+  if (!modelo) throw new Error('Esta carta não tem modelo de documento.');
+  var fichas = regLer_(ss, 'estudos'), ficha = regAchar_(fichas, carta.projetoId);
+  var projeto = regAchar_(regComSubestudos_(regProjetos_(), fichas), carta.projetoId);
+  if (!projeto) throw new Error('O estudo desta carta não está mais no Cadastro de Projetos.');
+  var referencia = (projeto.titulo || projeto.nome) + (ficha && ficha.caae ? '\nCAAE: ' + ficha.caae : '');
+  var nome = (modelo.arquivo + '_' + projeto.nome + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.docx';
+  var blob = regWordBlob_(regWordCarta_(carta, referencia), reqExamesLogoSrc_(), nome);
+  return { ok: true, fileName: nome, mimeType: REG_WORD_MIME_, base64: Utilities.base64Encode(blob.getBytes()) };
 }
 
 // ── Importação com simulação ─────────────────────────────────

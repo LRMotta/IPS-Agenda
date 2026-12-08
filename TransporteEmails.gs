@@ -78,12 +78,13 @@ function transporteEmailRespostaCaixaMarken_(registro) {
   return resposta;
 }
 
-function transporteEmailAbaMarken_(registro, dataColeta) {
+// 'Data da Coleta' da Marken e o dia da retirada (dataEnvio), nao o da coleta da amostra: no envio de Backup elas diferem.
+function transporteEmailAbaMarken_(registro, dataEnvio) {
   var dados = [
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[0], ''],
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[1], registro.awb || ''],
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[2], registro.investigador || ''],
-    [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[3], transporteCodexFormatData_(dataColeta)],
+    [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[3], transporteCodexFormatData_(dataEnvio)],
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[4], registro.horaEnvio || ''],
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[5], transporteEmailVolumesMarken_(registro.temperatura)],
     [TRANSPORTE_EMAIL_MARKEN_ROTULOS_[6], registro.temperatura || ''],
@@ -163,7 +164,7 @@ function transporteEmailDoRegistro_(registro, opcoes) {
   } else if (courier === 'MARKEN') {
     caixaPayload = registro.caixaTransporte ? registro : null;
     destinatarios = transporteCaixaDestinatarios_(caixaPayload, courier, temperatura);
-    var ssMarken = transporteEmailPlanilhaMemoria_({ 'Email (MARKEN)': transporteEmailAbaMarken_(registro, dataColeta) });
+    var ssMarken = transporteEmailPlanilhaMemoria_({ 'Email (MARKEN)': transporteEmailAbaMarken_(registro, dataEnvio) });
     html = transporteCodexEmailHtml_(ssMarken, 'emailMarken', 'MARKEN', saudacao, temperaturaConfirmada, transporteCaixaRespostaEspecial_(caixaPayload),
       transporteCaixaInstrucaoEmail_(caixaPayload));
   } else if (transporteIsDhl_(courier)) {
