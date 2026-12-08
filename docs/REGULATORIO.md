@@ -17,15 +17,28 @@ Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios` e `Re
 somente na primeira gravação. Células em formato texto; datas em `aaaa-mm-dd`. Cada registro tem versão: salvar
 sobre uma versão antiga é recusado. O ID dos registros novos nasce no navegador, para que repetir a chamada
 depois de uma resposta perdida não duplique. Colunas fora do esperado interrompem leitura e gravação.
+Colunas criadas depois da 1ª publicação ficam no fim da aba (`acrescentadas`): a leitura aceita a falta delas, e a
+gravação seguinte na aba completa o cabeçalho.
 
 A ficha usa o ID do Cadastro de Projetos. O CAAE identifica o estudo fora do app; os apelidos ligam as grafias
 das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhum.
+
+**Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
+um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
+subestudo", na janela do estudo. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
+projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter ficha. Ao criar o
+subestudo, as cartas sem vínculo com o mesmo nome escrito passam a ser dele. O cadastro de participantes não separa
+subestudos, por isso o relatório deles não mostra a contagem para conferência. Subestudo não é excluído: criado por
+engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 
 ## Regras
 
 - **1º relatório:** data-base + 6 ou 12 meses. A base é escolhida em cada ficha: aprovação (estudos com
   histórico) ou submissão ao CEP-UCS (estudos novos). Não há data de corte no código.
 - **Demais relatórios:** último envio + periodicidade. Relatório final enviado encerra a cobrança.
+- **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
+  depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
+  atraso, mesmo depois de importar prazos, e sai ao registrar o relatório final. O app não gera esse relatório nem avisa o CEP.
 - **Para fazer:** relatórios vencidos ou a até 45 dias, relatórios em preparo, emendas com próximo passo e cartas
   sem envio. Estudo sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos

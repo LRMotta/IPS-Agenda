@@ -18,13 +18,15 @@ var REG_IMPORTACAO_TOLERANCIA_DIAS_ = 10;
 
 var REG_RASTRO_ = [['versao', 'Versao'], ['criadoEm', 'Criado_Em'], ['criadoPor', 'Criado_Por'], ['atualizadoEm', 'Atualizado_Em'], ['atualizadoPor', 'Atualizado_Por']];
 var REG_TABELAS_ = {
-  // Uma ficha por projeto: o ID é o ID do Cadastro de Projetos.
-  estudos: { aba: 'Regulatorio_Estudos', campos: [
+  // Uma ficha por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
+  // acrescentadas: colunas finais criadas depois da 1ª publicação; a aba antiga é lida sem elas e completada na próxima gravação.
+  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 5, campos: [
     ['id', 'Projeto_ID'], ['caae', 'CAAE'], ['papel', 'Papel_IPS'], ['cepResponsavel', 'CEP_Responsavel'],
     ['dataAprovacao', 'Data_Aprovacao'], ['dataAnuencia', 'Data_Anuencia'], ['dataSubmissao', 'Data_Submissao_CEP_UCS'],
     ['basePrimeiroRelatorio', 'Base_Primeiro_Relatorio'], ['periodicidade', 'Periodicidade_Meses'],
     ['apelidos', 'Apelidos_JSON'], ['acompanhar', 'Acompanhar'], ['observacoes', 'Observacoes']
-  ].concat(REG_RASTRO_) },
+  ].concat(REG_RASTRO_, [['finalDesde', 'Aguarda_Final_Desde'], ['finalMotivo', 'Aguarda_Final_Motivo'],
+    ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo']]) },
   cartas: { aba: 'Regulatorio_Cartas', campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -179,10 +181,18 @@ function regCabecalhos_(tabela) {
   return REG_TABELAS_[tabela].campos.map(function(campo) { return campo[1]; });
 }
 
+// Devolve true quando faltam só as colunas acrescentadas.
 function regConferirCabecalhos_(tabela, linha) {
   var esperado = regCabecalhos_(tabela);
-  var igual = esperado.every(function(nome, i) { return String(linha[i] == null ? '' : linha[i]).trim() === nome; });
+  var publicadas = esperado.length - (REG_TABELAS_[tabela].acrescentadas || 0);
+  var faltam = false;
+  var igual = esperado.every(function(nome, i) {
+    var atual = regTexto_(linha[i]);
+    if (!atual && i >= publicadas) { faltam = true; return true; }
+    return atual === nome;
+  });
   if (!igual) throw new Error('A aba ' + REG_TABELAS_[tabela].aba + ' está com colunas diferentes das esperadas. Revise os cabeçalhos antes de usar o Regulatório.');
+  return faltam;
 }
 
 function regLer_(ss, tabela) {
@@ -223,8 +233,8 @@ function regAbaEscrita_(ss, tabela) {
   if (sh.getLastRow() < 1) {
     sh.getRange(1, 1, 1, cfg.campos.length).setValues([regCabecalhos_(tabela)]);
     sh.setFrozenRows(1);
-  } else {
-    regConferirCabecalhos_(tabela, sh.getRange(1, 1, 1, cfg.campos.length).getValues()[0]);
+  } else if (regConferirCabecalhos_(tabela, sh.getRange(1, 1, 1, cfg.campos.length).getValues()[0])) {
+    sh.getRange(1, 1, 1, cfg.campos.length).setValues([regCabecalhos_(tabela)]);
   }
   return sh;
 }
@@ -293,8 +303,19 @@ function regProjetos_() {
   }).filter(function(p) { return p.id && contagem[p.id] === 1; });
 }
 
+// Projetos e, logo após, os subestudos: cartas, emendas, relatórios e importações tratam os dois do mesmo jeito.
+function regComSubestudos_(projetos, fichas) {
+  return projetos.concat(fichas.filter(function(f) { return f.principalId; }).map(function(f) {
+    var principal = regAchar_(projetos, f.principalId);
+    return principal && { id: f.id, principalId: principal.id, nome: principal.nome + ' · ' + f.subestudo, codigo: f.subestudo, investigador: principal.investigador,
+      titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, ativo: principal.ativo, selecionado: principal.selecionado };
+  }).filter(Boolean));
+}
+
 function regProjeto_(id) {
-  var projeto = regAchar_(regProjetos_(), regTexto_(id));
+  var projetos = regProjetos_();
+  id = regTexto_(id);
+  var projeto = regAchar_(projetos, id) || regAchar_(regComSubestudos_(projetos, regLer_(getCodexSpreadsheet_(), 'estudos')), id);
   if (!projeto) throw new Error('Selecione um estudo do Cadastro de Projetos.');
   return projeto;
 }
@@ -310,9 +331,11 @@ function regUltimoRelatorio_(relatorios, projetoId) {
 // 1º relatório: data-base da ficha (aprovação ou submissão, escolhida por estudo) + periodicidade.
 // Do 2º em diante: último envio + periodicidade. Relatório final enviado encerra a cobrança.
 function regPrazoRelatorio_(ficha, relatorios, hoje) {
-  if (!ficha || ficha.acompanhar !== 'Sim') return { situacao: 'nao_acompanha' };
+  if (!ficha || (ficha.acompanhar !== 'Sim' && ficha.acompanhar !== 'Final')) return { situacao: 'nao_acompanha' };
   var ultimo = regUltimoRelatorio_(relatorios, ficha.id);
   if (relatorios.some(function(r) { return r.projetoId === ficha.id && r.situacao === 'enviado' && r.tipo === 'final'; })) return { situacao: 'encerrado', ultimo: ultimo.enviadoEm };
+  // Estudo finalizado à espera do relatório final: sem prazo de parcial e sem atraso.
+  if (ficha.acompanhar === 'Final') return { situacao: 'aguarda_final', desde: ficha.finalDesde, motivo: ficha.finalMotivo };
   var meses = Number(ficha.periodicidade);
   if (meses !== 6 && meses !== 12) return { situacao: 'incompleta', falta: 'periodicidade' };
   var base = ultimo ? ultimo.enviadoEm : (ficha.basePrimeiroRelatorio === 'aprovacao' ? ficha.dataAprovacao
@@ -362,6 +385,7 @@ function regTarefas_(dados, hoje) {
   dados.estudos.forEach(function(ficha) {
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
+    if (prazo.situacao === 'aguarda_final') tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
     if (!aberto && prazo.situacao !== 'vencido' && prazo.situacao !== 'proximo') return;
     tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null,
       titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório parcial' : 'Concluir o relatório parcial') });
@@ -412,7 +436,7 @@ function getRegulatorioPainel() {
   var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); });
   var feriados = precisaFeriados ? getAgendaFeriadosPendenciasMap_() : {};
   var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regProjetos_(), camposTotais: REG_TOTAIS_,
+    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regComSubestudos_(regProjetos_(), dados.estudos), camposTotais: REG_TOTAIS_,
     estudos: dados.estudos.map(function(e) {
       var out = regSemLinha_(e);
       out.apelidos = regJson_(e.apelidos, []);
@@ -441,6 +465,8 @@ function getRegulatorioPainel() {
 function getRegulatorioContagem(projetoId) {
   regAcesso_();
   var projeto = regProjeto_(projetoId);
+  // O cadastro de participantes não separa os subestudos: o total do projeto não serve de conferência.
+  if (projeto.principalId) return { projetoId: projeto.id, contagem: {} };
   var stats = getParticipantesStatsPorProjeto_();
   var atual = stats[normText_(projeto.nome)] || stats[normText_(projeto.codigo)] || { total: 0, ativos: 0, falhasTriagem: 0 };
   return { projetoId: projeto.id, contagem: { selecionados: atual.total, ativos: atual.ativos, excluidosSelecao: atual.falhasTriagem } };
@@ -478,26 +504,60 @@ function regApelidos_(valor, projetoId, projetos, fichas) {
     var chave = regNorm_(item);
     if (!chave || vistos[chave]) return false;
     vistos[chave] = true;
-    if (outros[chave] !== undefined) throw new Error('O apelido "' + item + '" já identifica outro estudo.');
+    if (outros[chave] !== undefined) throw new Error('O nome "' + item + '" já identifica outro estudo.');
     return true;
   });
 }
 
 function regFichaNova_(projetoId) {
   return { id: projetoId, caae: '', papel: 'participante', cepResponsavel: '', dataAprovacao: '', dataAnuencia: '', dataSubmissao: '',
-    basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '' };
+    basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '', finalDesde: '', finalMotivo: '',
+    principalId: '', subestudo: '', titulo: '' };
+}
+
+// Cartas importadas antes do subestudo ficaram só com o nome escrito: ao criá-lo, passam a ser dele.
+function regVincularCartas_(ctx, ficha) {
+  var cartas = regLer_(ctx.ss, 'cartas').filter(function(c) { return !c.projetoId && regNorm_(c.estudoTexto) === regNorm_(ficha.subestudo); });
+  if (!cartas.length) return 0;
+  var sh = regAbaEscrita_(ctx.ss, 'cartas');
+  codexWriteAuditChangesBatch_(cartas.map(function(anterior) {
+    var carta = regMesclar_(anterior);
+    carta.projetoId = ficha.id;
+    regCarimbar_(ctx, carta, anterior);
+    regEscreverLinhas_(sh, anterior._linha, [regLinha_('cartas', carta)]);
+    return { moduleName: REG_MODULO_, action: ctx.acao, recordId: carta.id, changes: regMudancas_('cartas', anterior, carta), note: 'Vínculo com o subestudo' };
+  }));
+  return cartas.length;
 }
 
 function salvarRegulatorioEstudo(payload) {
   payload = payload || {};
   return regEscrever_('salvarRegulatorioEstudo', function(ctx) {
-    var projetos = regProjetos_();
-    var projeto = regAchar_(projetos, regTexto_(payload.id));
-    if (!projeto) throw new Error('Selecione um estudo do Cadastro de Projetos.');
+    var cadastro = regProjetos_();
     var fichas = regLer_(ctx.ss, 'estudos');
+    var projetos = regComSubestudos_(cadastro, fichas);
+    var projeto = regAchar_(projetos, regTexto_(payload.id));
+    var novoSub = regTexto_(payload.principalId) && (!projeto || !regTexto_(payload.versao));
+    if (novoSub && projeto && projeto.principalId === payload.principalId) {
+      // Repetição depois de uma resposta perdida: completa o vínculo das cartas, se faltou.
+      regVincularCartas_(ctx, regAchar_(fichas, projeto.id));
+      return { ok: true, id: projeto.id, message: 'Subestudo já registrado.' };
+    }
+    if (novoSub) {
+      var principal = regAchar_(cadastro, regTexto_(payload.principalId));
+      projeto = principal && !projeto ? { id: regId_(payload.id), nome: principal.nome + ' · ' + regTexto_(payload.subestudo) } : null;
+    }
+    if (!projeto) throw new Error('Selecione um estudo do Cadastro de Projetos.');
     var anterior = regAchar_(fichas, projeto.id);
     regConferirVersao_(anterior, payload.versao);
     var ficha = regMesclar_(anterior, regFichaNova_(projeto.id));
+    if (novoSub) ficha.principalId = principal.id;
+    if (ficha.principalId) {
+      if (regTem_(payload, 'subestudo')) ficha.subestudo = regTexto_(payload.subestudo, 80, 'O nome do subestudo');
+      if (regTem_(payload, 'titulo')) ficha.titulo = regTexto_(payload.titulo, 800, 'O título do subestudo');
+      if (!regNorm_(ficha.subestudo)) throw new Error('Informe o nome do subestudo.');
+      if (!anterior || ficha.subestudo !== anterior.subestudo) regApelidos_([ficha.subestudo], projeto.id, projetos, fichas);
+    }
     if (regTem_(payload, 'caae')) ficha.caae = regCaae_(payload.caae);
     if (ficha.caae && fichas.some(function(f) { return f.id !== projeto.id && f.caae === ficha.caae; })) throw new Error('Este CAAE já está na ficha de outro estudo.');
     if (regTem_(payload, 'papel')) ficha.papel = regOpcao_(payload.papel, REG_PAPEIS_, 'Informe o papel do IPS no estudo.');
@@ -507,13 +567,18 @@ function salvarRegulatorioEstudo(payload) {
     if (regTem_(payload, 'dataSubmissao')) ficha.dataSubmissao = regData_(payload.dataSubmissao, 'Submissão ao CEP-UCS', ctx.hoje);
     if (regTem_(payload, 'basePrimeiroRelatorio')) ficha.basePrimeiroRelatorio = regOpcao_(payload.basePrimeiroRelatorio, [''].concat(REG_BASES_), 'Escolha de qual data conta o 1º relatório.');
     if (regTem_(payload, 'periodicidade')) ficha.periodicidade = regOpcao_(payload.periodicidade, ['', '6', '12'], 'A periodicidade do relatório é de 6 ou 12 meses.');
-    if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Não'], 'Informe se o estudo deve ser acompanhado.');
+    if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Final', 'Não'], 'Informe se o estudo deve ser acompanhado.');
+    if (regTem_(payload, 'finalDesde')) ficha.finalDesde = regData_(payload.finalDesde, 'Aguarda desde', ctx.hoje);
+    if (regTem_(payload, 'finalMotivo')) ficha.finalMotivo = regTexto_(payload.finalMotivo, 200, 'O motivo da espera');
+    if (ficha.acompanhar !== 'Final') ficha.finalDesde = ficha.finalMotivo = '';
+    else if (!ficha.finalDesde || !ficha.finalMotivo) throw new Error('Informe desde quando e por que o estudo aguarda o relatório final.');
     if (regTem_(payload, 'observacoes')) ficha.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'apelidos')) ficha.apelidos = JSON.stringify(regApelidos_(payload.apelidos, projeto.id, projetos, fichas));
     if (ficha.basePrimeiroRelatorio === 'aprovacao' && !ficha.dataAprovacao) throw new Error('Informe a data da aprovação: o 1º relatório conta dela.');
     if (ficha.basePrimeiroRelatorio === 'submissao' && !ficha.dataSubmissao) throw new Error('Informe a data da submissão ao CEP-UCS: o 1º relatório conta dela.');
     regSalvar_(ctx, 'estudos', ficha, anterior);
-    return { ok: true, id: ficha.id, message: 'Ficha de ' + projeto.nome + ' salva.' };
+    var vinculadas = novoSub ? regVincularCartas_(ctx, ficha) : 0;
+    return { ok: true, id: ficha.id, message: 'Ficha de ' + projeto.nome + ' salva.' + (!vinculadas ? '' : vinculadas === 1 ? ' 1 carta vinculada.' : ' ' + vinculadas + ' cartas vinculadas.') };
   });
 }
 
@@ -867,7 +932,7 @@ function gerarRegulatorioRelatorioPdf(id) {
   var relatorio = regAchar_(regLer_(ss, 'relatorios'), regTexto_(id));
   var carta = relatorio && relatorio.cartaId ? regAchar_(regLer_(ss, 'cartas'), relatorio.cartaId) : null;
   if (!carta) throw new Error('Numere o relatório antes de gerar o documento.');
-  var projeto = regAchar_(regProjetos_(), relatorio.projetoId);
+  var projeto = regAchar_(regComSubestudos_(regProjetos_(), regLer_(ss, 'estudos')), relatorio.projetoId);
   var nome = ('Rel_Parcial_' + (projeto ? projeto.nome : 'estudo') + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.pdf';
   var blob = HtmlService.createHtmlOutput(regRelatorioHtml_(relatorio, carta, reqExamesLogoSrc_())).getBlob().getAs(MimeType.PDF);
   return { ok: true, fileName: nome, base64: Utilities.base64Encode(blob.getBytes()) };
@@ -1096,8 +1161,8 @@ function regVinculos_(valor, projetos, indice) {
 function regSimular_(ss, payload, hoje) {
   var tipo = regOpcao_(payload.tipo, ['cartas', 'estudos', 'emendas', 'prazos'], 'Escolha o que importar.');
   var linhas = regLerColado_(payload.texto);
-  var projetos = regProjetos_();
   var fichas = regLer_(ss, 'estudos');
+  var projetos = regComSubestudos_(regProjetos_(), fichas);
   var indice = regIndiceEstudos_(projetos, fichas);
   var vinculos = regVinculos_(payload.vinculos, projetos, indice);
   var itens;
