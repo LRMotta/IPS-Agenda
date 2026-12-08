@@ -23,6 +23,13 @@
     .reg-a-evento > .material-symbols-outlined { color: #b3261e; }
     .reg-a-submissao > .material-symbols-outlined { color: #137333; }
     .reg-assunto .chip { padding: 1px 8px; line-height: 16px; }
+    .reg-estudo-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+    .reg-estudo-link:hover { color: var(--primary); text-decoration: underline; }
+    .reg-estudo-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .reg-tabela .reg-linha-vencida td { background: #fffafa; }
+    .reg-tabela .reg-linha-vencida:hover td { background: #fff2f1; }
+    .reg-tabela .reg-linha-vencida td:first-child { box-shadow: inset 3px 0 0 #b3261e; }
+    .reg-tabela .reg-linha-semana td:first-child { box-shadow: inset 3px 0 0 #e08a00; }
     .reg-sem-data { color: var(--text-muted); }
     .reg-totais .reg-tempo { width: 30%; vertical-align: top; }
     /* Larguras: o espaço de telas largas vai para as colunas de texto. */
@@ -41,13 +48,14 @@
       .reg-tabela-estudos .reg-filho td:first-child { padding-left: 40px; box-shadow: inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
       .reg-tabela-cartas th:nth-child(1) { width: 140px; }
       .reg-tabela-cartas th:nth-child(2) { width: 110px; }
-      .reg-tabela-cartas td:nth-child(2), .reg-tabela-emendas td:nth-child(4) { white-space: nowrap; }
+      .reg-tabela-cartas td:nth-child(2) { white-space: nowrap; }
       .reg-tabela-cartas th:nth-child(3) { width: 22%; }
       .reg-tabela-cartas th:nth-child(5) { width: 130px; }
-      .reg-tabela-emendas th:nth-child(1) { width: 20%; }
-      .reg-tabela-emendas th:nth-child(3) { width: 190px; }
+      .reg-tabela-emendas th:nth-child(1) { width: 18%; }
+      .reg-tabela-emendas th:nth-child(2) { width: 20%; }
+      .reg-tabela-emendas th:nth-child(3) { width: 22%; }
       .reg-tabela-emendas th:nth-child(4) { width: 120px; }
-      .reg-tabela-emendas th:nth-child(5) { width: 24%; }
+      .reg-tabela-emendas th:nth-child(5) { width: 20%; }
     }
     .reg-barra .search-wrap { flex: 1 1 240px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
@@ -153,6 +161,11 @@
       .reg-tabela td, .reg-tabela td:first-child { padding: 3px 0; border: 0; }
       .reg-tabela td[data-rotulo]::before { content: attr(data-rotulo) ': '; color: var(--text-muted); font-size: 12px; }
       .reg-tabela td:empty { display: none; }
+      /* O cartão inteiro leva o filete, não só a primeira célula. */
+      .reg-tabela .reg-linha-vencida { background: #fffafa; box-shadow: inset 3px 0 0 #b3261e; }
+      .reg-tabela .reg-linha-semana { box-shadow: inset 3px 0 0 #e08a00; }
+      .reg-tabela .reg-linha-vencida td, .reg-tabela .reg-linha-vencida:hover td { background: none; }
+      .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
       .reg-tabela .reg-col-acao { width: auto; text-align: left; padding-top: 8px; }
       .reg-totais .reg-num { width: 70px; padding-left: 4px; padding-right: 4px; }

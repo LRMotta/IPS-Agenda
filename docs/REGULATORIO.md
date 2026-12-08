@@ -79,9 +79,16 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
     têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
   - Cartas do ano: sem as canceladas.
+- **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do estudo abre o painel dele; o botão
+  da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o
+  filtro e a busca da tela.
 - **Lista de estudos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
   estudo não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem.
+- **Lista de emendas:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
+  os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
+  coluna diz o motivo; "treinamento não informado" é da importada, cuja planilha não traz essa data. A busca inclui código,
+  investigador, etapa e número da carta. "Imprimir" segue filtro e busca.
 - **TCLE vigente:** a versão da emenda com vigência mais recente. Não aparece quando não há versão registrada ou quando uma emenda
   importada, sem vigência conhecida, foi submetida depois dela: o app não afirma o que não sabe. A versão inicial não é registrada.
 - **Lista de cartas:** o tipo (ícone e filtro) vem do relatório vinculado, do modelo ou do assunto escrito. O destinatário só

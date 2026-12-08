@@ -527,6 +527,24 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await cartao(1).getAttribute('class'), /stat-accent-red/);
     await foto('principal-fazer');
 
+    // Para fazer: estudo com contexto e atalho, ícone por tipo, urgência e ações da barra.
+    assert.match(await linhas.first().innerText(), /ESTUDO-1\s+COD-1 · Dra\. Fictícia[^]*Preparar o relatório parcial\s+A cada 6 meses/);
+    assert.match(await linhas.first().getAttribute('class'), /reg-linha-vencida/);
+    assert.match(await linhas.nth(1).innerText(), /difference[^]*Emenda 2, protocolo v3\.0 · TCLE v4\.0/);
+    assert.equal(await linhas.nth(1).getAttribute('class'), null);
+    await page.getByRole('button', { name: 'ESTUDO-1', exact: true }).first().click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'ESTUDO-1');
+    await page.locator('#modalRegulatorio .modal-close').click();
+    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Nova emenda', 'Nova carta']);
+    assert.equal(await page.locator('#regLista .reg-nota').count(), 1);
+    await page.locator('#regLista').getByRole('button', { name: 'Ver estudos' }).click();
+    assert.equal(await filtro(/Ficha pendente/).getAttribute('aria-pressed'), 'true');
+    await page.locator('#regTabFazer').click();
+    await filtro(/Emendas 1/).click();
+    assert.equal(await page.locator('#regLista .reg-nota').count(), 0, 'o aviso de prazos só cabe em Tudo e Relatórios');
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    assert.match(await page.evaluate(() => window.impressos.at(-1)), /Regulatório · Para fazer<\/h1><p>Emendas · 1 tarefa · Emitido em[^]*COD-1 · Dra\. Fictícia[^]*Arquivar a manifestação/);
+
     await cartao(1).click();
     assert.equal(await filtro(/Relatórios 1/).getAttribute('aria-pressed'), 'true');
     assert.equal(await linhas.count(), 1);
@@ -585,8 +603,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       assert.match(await linhas.innerText(), esperado);
     }
     await page.locator('#regTabEmendas').click();
-    await foto('principal-emendas');
-    await filtro(/Em andamento 1/).click();
+    assert.equal(await filtro(/Em andamento 1/).getAttribute('aria-pressed'), 'true');
     assert.match(await linhas.innerText(), /protocolo v3\.0/);
     await filtro(/Concluídas 3/).click();
     assert.equal(await linhas.count(), 3);
@@ -608,7 +625,29 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       await page.evaluate(() => carregarRegulatorio());
       await responder(page, 'getRegulatorioPainel', painel(Object.assign({ tarefas: [] }, portfolio, extra)));
     };
+    const tarefa = (tipo, id, projetoId, dias, titulo) => ({ tipo, id, projetoId, titulo, detalhe: '', prazo: dias === null ? '' : '2026-12-10', dias, desde: '2026-12-01' });
+    await carregar({
+      tarefas: [tarefa('relatorio', 'r1', 'Z', -3, 'Concluir o relatório parcial'), tarefa('emenda', 'emenda-6', 'Z', 3, 'Responder a pendência'), tarefa('relatorio', 'r2', 'S2', 20, 'Registrar o envio do relatório parcial'), tarefa('carta', base.cartas[0].id, '', null, 'Registrar o envio da carta')],
+      relatorios: portfolio.relatorios.map((r) => r.id === 'r2' ? Object.assign({}, r, { cartaId: 'carta-311' }) : r), cartas: [Object.assign({}, base.cartas[0], { projetoId: '', estudoTexto: 'FORA <i>' }), carta(311, 'Relatório parcial')]
+    });
+    await page.locator('#regTabFazer').click();
+    await foto('principal-fazer-urgencia');
+    assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
+    assert.match(await linhas.first().innerText(), /Concluir o relatório parcial Rascunho\s+A cada 6 meses · último em 10\/06\/2026[^]*Continuar/);
+    assert.match(await linhas.nth(1).innerText(), /error[^]*Responder a pendência/);
+    assert.match(await linhas.nth(2).innerText(), /IPS\/Reg\. 311\/2026/);
+    assert.equal(await linhas.nth(3).locator('.reg-estudo-link').count(), 0, 'estudo fora do cadastro não tem painel');
+    assert.match(await linhas.nth(3).innerText(), /FORA <i>/);
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    if (width === 1280) {
+      const pauta = await browser.newPage({ viewport: { width: 794, height: 600 } });
+      await pauta.setContent((await page.evaluate(() => window.impressos.at(-1))).replace(/<script>[^]*<\/script>/, ''));
+      await pauta.emulateMedia({ media: 'print' });
+      await pauta.screenshot({ path: path.join(pasta, 'regulatorio-impressao-fazer.png') });
+      await pauta.close();
+    }
     await carregar();
+    assert.match(await page.locator('#regLista .tc-empty').innerText(), /check_circle\s+Nada pendente/);
     await page.locator('#regTabEstudos').click();
     const nomes = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('strong').textContent));
     assert.deepEqual(await nomes(), ['ALFA', 'MEGA', 'S001', 'S002', 'ZETA']);
@@ -643,6 +682,63 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     // Quem só consulta também imprime.
     await carregar({ podeEditar: false });
     assert.equal(await page.locator('#regBarraAcoes button').count(), 1);
+
+    // Emendas: urgência, rastro, vigência e impressão.
+    const passo = (etapa, rotulo, proximo, prazo, vigenteDesde) => ({ etapa, rotulo, proximo, prazo: prazo || '', vigenteDesde: vigenteDesde || '' });
+    const nova = (n, projetoId, extra) => emenda(n, Object.assign({ projetoId, papel: 'participante', origem: 'app', tcleVersao: '', recebidaEm: '', treinamentoEm: '', submetidaEm: '', manifestacaoEm: '', manifestacaoTipo: '', respostaEm: '', aprovadaCepEm: '', segurancaEm: '' }, extra));
+    await carregar({
+      cartas: [carta(320, 'Submissão de emenda'), carta(321, 'Cancelada', { situacao: 'cancelada' })],
+      emendas: [
+        nova(1, 'A', { recebidaEm: '2026-11-20', treinamentoEm: '2026-11-25', aprovadaCepEm: '2026-11-28', etapa: passo('treinada', 'Equipe treinada', 'Submeter ao CEP-UCS') }),
+        nova(2, 'Z', { papel: 'coordenador', submetidaEm: '2026-11-01', treinamentoEm: '2026-10-30', cartaId: 'carta-320', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2027-01-04') }),
+        nova(3, 'Z', { papel: 'coordenador', submetidaEm: '2026-10-01', treinamentoEm: '2026-09-30', manifestacaoEm: '2026-11-25', manifestacaoTipo: 'pendencia', etapa: passo('pendencia', 'Com pendência do CEP', 'Responder a pendência', '2026-12-10') }),
+        nova(4, 'S1', { papel: 'coordenador', submetidaEm: '2026-09-01', treinamentoEm: '2026-08-30', manifestacaoEm: '2026-10-01', manifestacaoTipo: 'pendencia', respostaEm: '2026-10-05', segurancaEm: '2026-08-20', cartaId: 'carta-321', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2026-12-04', '2026-08-20') }),
+        nova(5, 'A', { origem: 'importada', submetidaEm: '2026-03-01', manifestacaoEm: '2026-03-31', manifestacaoTipo: 'ciencia', etapa: passo('concluida', 'Manifestação arquivada', '') }),
+        nova(6, 'A', { situacao: 'cancelada', recebidaEm: '2026-04-01', etapa: passo('cancelada', 'Cancelada', '') })
+      ]
+    });
+    await page.locator('#regTabEmendas').click();
+    const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Emenda"] strong').textContent.slice(-1)).join(''));
+    assert.equal(await titulos(), '4321', 'prazo mais urgente no topo; sem prazo depois');
+    assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
+    const linhaEmenda = async (i) => (await linhas.nth(i).innerText()).replace(/\s+/g, ' ');
+    assert.match(await linhaEmenda(0), /Respondida em 05\/10\/2026 .*20\/08\/2026 por segurança .*Atrasado 3 dias até 04\/12\/2026/);
+    assert.doesNotMatch(await linhaEmenda(0), /IPS\/Reg\. 321/, 'carta cancelada não entra no rastro');
+    assert.match(await linhaEmenda(1), /ZETA Coordenador C-ZETA · Dra\. Fictícia .*Pendência em 25\/11\/2026 .*aguarda aprovação .*Em 3 dias até 10\/12\/2026/);
+    assert.match(await linhaEmenda(2), /Subm\. 01\/11\/2026 · IPS\/Reg\. 320\/2026/);
+    assert.match(await linhaEmenda(3), /Recebida em 20\/11\/2026 · Treinada em 25\/11\/2026 · CEP resp\. 28\/11\/2026 .*aguarda submissão/);
+    await foto('principal-emendas');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Emendas ' + width);
+    assert.ok(await linhas.first().locator('td[data-rotulo="Emenda"] strong').evaluate((el) => el.getClientRects().length === 1), 'título curto partido em ' + width);
+    await linhas.nth(1).getByRole('button', { name: 'ZETA', exact: true }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'ZETA');
+    await page.locator('#modalRegulatorio .modal-close').click();
+    await filtro(/Com pendência 1/).click();
+    assert.equal(await titulos(), '3');
+    await filtro(/Todas 6/).click();
+    assert.equal(await titulos(), '432165');
+    assert.match(await linhaEmenda(5), /Subm\. 01\/03\/2026 · Ciência em 31\/03\/2026 .*treinamento não informado/);
+    assert.equal(await linhas.nth(4).getAttribute('class'), 'reg-cancelada');
+    for (const [busca, achadas] of [['320/2026', '2'], ['c-zeta', '32'], ['aguarda parecer', '42']]) {
+      await page.locator('#regBusca').fill(busca);
+      assert.equal(await titulos(), achadas, busca);
+    }
+    await page.locator('#regBusca').fill('');
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    const folhaEmendas = await page.evaluate(() => window.impressos.at(-1));
+    assert.match(folhaEmendas, /Regulatório · Emendas<\/h1><p>Todas · 6 emendas · Emitido em[^]*Atrasado 3 dias · até 04\/12\/2026[^]*IPS\/Reg\. 320\/2026/);
+    if (width === 1280) {
+      const folha = await browser.newPage({ viewport: { width: 1123, height: 600 } });
+      await folha.setContent(folhaEmendas.replace(/<script>[^]*<\/script>/, ''));
+      await folha.emulateMedia({ media: 'print' });
+      await folha.screenshot({ path: path.join(pasta, 'regulatorio-impressao-emendas.png') });
+      await folha.close();
+    }
+    // Só concluídas: a aba abre vazia e diz onde estão.
+    await carregar({ emendas: [vigente(1, '', '2026-02-01')] });
+    await page.locator('#regTabFazer').click();
+    await page.locator('#regTabEmendas').click();
+    assert.match(await page.locator('#regLista').innerText(), /Há 1 registro fora deste filtro/);
 
     // Com 5 emendas recebidas pelo app, o cartão passa a mostrar o tempo da equipe.
     const recebidas = [2, 4, 6, 8, 90].map((dias, i) => emenda(20 + i, { recebidaEm: new Date(Date.UTC(2026, 2, 1) - dias * 86400000).toISOString().slice(0, 10) }));
