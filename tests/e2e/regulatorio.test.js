@@ -12,18 +12,21 @@ const { installMaterialIcons } = require('../helpers/material-icons');
 const { contentAccessibilitySource } = require('../helpers/content-accessibility-source');
 
 const CAMPOS = [
-  { campo: 'emTriagem', rotulo: 'Total de pacientes em triagem', opcional: true },
-  { campo: 'selecionados', rotulo: 'Total de pacientes selecionados', acumulado: true },
-  { campo: 'ativos', rotulo: 'Total de pacientes ativos' },
+  { campo: 'emTriagem', rotulo: 'Total de participantes em triagem', opcional: true },
+  { campo: 'selecionados', rotulo: 'Total de participantes selecionados', acumulado: true },
+  { campo: 'randomizados', rotulo: 'Total de participantes randomizados', acumulado: true },
+  { campo: 'ativos', rotulo: 'Total de participantes ativos' },
   { campo: 'obitos', rotulo: 'Total de óbitos', acumulado: true, manual: true },
   { campo: 'eagTotal', rotulo: 'Total de eventos adversos graves ocorridos desde o início do estudo', acumulado: true, manual: true },
   { campo: 'eagPeriodo', rotulo: 'Total de eventos adversos graves ocorridos no período', manual: true }
 ];
+const TIPOS_EAG = [{ campo: 'morte', rotulo: 'Óbito' }, { campo: 'hospitalizacao', rotulo: 'Hospitalização ou prolongamento da hospitalização' }, { campo: 'outros', rotulo: 'Evento clinicamente significativo (outros)' }];
+const MODELOS = [{ id: 'eag', nome: 'Evento adverso grave (EAG)', assunto: 'Notificação de evento adverso grave' }, { id: 'desvio', nome: 'Desvio de protocolo', assunto: 'Notificação de desvio de protocolo' }];
 const TOTAIS = { selecionados: 12, ativos: 7, obitos: 1, eagTotal: 3, eagPeriodo: 1 };
 
 function painel(extra) {
   return Object.assign({
-    ok: true, podeEditar: true, hoje: '2026-12-07', camposTotais: CAMPOS,
+    ok: true, podeEditar: true, hoje: '2026-12-07', camposTotais: CAMPOS, tiposEag: TIPOS_EAG, modelosCarta: MODELOS,
     projetos: [{ id: 'P1', nome: 'ALFA', codigo: 'ALF-001', investigador: 'Dra. Fictícia', titulo: 'Estudo fictício de fase 3', ativo: true, selecionado: true },
       { id: 'P2', nome: 'BETA <b>', codigo: 'BET-002', investigador: 'Dr. Exemplo', titulo: '', ativo: true, selecionado: true }],
     estudos: [{ id: 'P1', versao: '2', caae: '12345678.9.0000.1234', papel: 'participante', cepResponsavel: 'CEP fictício', dataSubmissao: '2026-01-10', dataAprovacao: '', dataAnuencia: '',
@@ -109,12 +112,31 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await page.locator('#regT_selecionados').fill('11');
       assert.match(await page.locator('#regAvisos').innerText(), /menor que no último relatório \(12\)/);
       await foto('relatorio');
+      // Consolidado: só com eventos, calculado na tela e avisado enquanto não fecha.
+      assert.equal(await page.locator('#regConsolidado').isVisible(), false);
+      await page.locator('#regEag').selectOption('anexos');
+      await page.locator('#regT_randomizados').fill('8');
+      await page.locator('#regT_eagTotal').fill('2');
+      assert.match(await page.locator('#regAvisosEag').innerText(), /são 2 desde o início do estudo, e a tabela tem 0/);
+      await page.locator('#regC_hospitalizacao0').fill('1');
+      await page.locator('#regC_hospitalizacao1').fill('1');
+      await page.locator('#regC_outros0').fill('1');
+      assert.equal(await page.locator('#regAvisosEag').innerText(), '');
+      assert.match(await page.locator('[data-reg-eag-total="soma"]').innerText(), /^3 \(37,50%\)$/);
+      await page.locator('#regC_morte0').fill('3');
+      assert.match(await page.locator('#regAvisosEag').innerText(), /Óbito: mais do que os eventos do estudo \(2\)/);
+      await page.locator('#regC_morte0').fill('');
+      await page.locator('#regConsolidado').scrollIntoViewIfNeeded();
+      await foto('consolidado');
+      await semRolagemLateral('Consolidado');
+      assert.ok(await page.evaluate(() => { const t = document.querySelector('#regConsolidado table').getBoundingClientRect(), c = document.getElementById('regConsolidado').getBoundingClientRect(); return t.right <= c.right + 1; }), 'tabela dentro da janela');
       await page.locator('#regNumero').fill('500');
       await botao('Salvar e numerar').click();
       assert.match(await page.locator('#confirmDelMsg').innerText(), /próximo número é 311/);
       await page.locator('#btnConfirmDel').click();
       const salvo = await ultima(page, 'salvarRegulatorioRelatorio');
       assert.deepEqual([salvo.projetoId, salvo.versao, salvo.totais.selecionados], ['P1', '', '11']);
+      assert.deepEqual(salvo.consolidado, { morte: ['', ''], hospitalizacao: ['1', '1'], outros: ['1', ''] });
       await page.locator('#modalRegulatorio .modal-close').click();
       assert.equal(await aberta(), true, 'não fecha durante a gravação');
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '1' });
@@ -139,7 +161,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await responder(page, 'getRegulatorioPainel', numerado);
       await botao('Continuar').click();
       await page.locator('#regT_ativos').fill('8');
-      await botao('Baixar documento').click();
+      await botao('Baixar Word').click();
       assert.match(await page.locator('#regModalStatus').innerText(), /Salve as mudanças/);
       await page.locator('#regEnviada').fill('2026-12-07');
       assert.equal(await page.locator('#regProximo').inputValue(), '6', 'houve eventos adversos graves');
@@ -200,18 +222,39 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.match(await page.locator('#regModalCorpo').innerText(), /Aguardando relatório final[^]*Desde 03\/11\/2026: Aguardando patrocinador, COV/);
       assert.equal(await botao('Relatório parcial').count(), 0);
       await foto('estudo-final');
+      await botao('Relatório já enviado').click();
+      assert.equal(await page.locator('#regTipo').inputValue(), 'final');
       await page.locator('#modalRegulatorio .modal-close').click();
       await page.locator('#regTabFazer').click();
       assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Desde 03\/11\/2026[^]*Enviar o relatório final[^]*COV/);
       await foto('fazer-final');
       await semRolagemLateral('Para fazer com relatório final');
-      await botao('Registrar envio').click();
-      assert.equal(await page.locator('#regTipo').inputValue(), 'final');
+      await botao('Preparar').click();
+      assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório final');
+      await page.locator('#regTipo').selectOption('parcial');
+      assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório parcial');
+      await page.locator('#regTipo').selectOption('final');
+      await foto('relatorio-final');
+      await semRolagemLateral('Relatório final');
+      await botao('Salvar rascunho').click();
+      const rascunhoFinal = await ultima(page, 'salvarRegulatorioRelatorio');
+      assert.deepEqual([rascunhoFinal.projetoId, rascunhoFinal.tipo], ['P1', 'final']);
+      await responder(page, 'salvarRegulatorioRelatorio', { ok: true, message: 'Relatório salvo.' });
+      // Final numerado: sem próximo relatório e sem troca de tipo.
+      aguarda.cartas.push(Object.assign({}, aguarda.cartas[0], { id: 'carta-ficticia-final', numero: '312', assunto: 'Relatório final' }));
+      aguarda.relatorios.push(Object.assign({}, aguarda.relatorios[0], { id: rascunhoFinal.id, tipo: 'final', versao: '2', situacao: 'numerado', enviadoEm: '', cartaId: 'carta-ficticia-final', eagOpcao: 'nao_houve' }));
+      aguarda.tarefas[0] = { tipo: 'relatorio', id: rascunhoFinal.id, projetoId: 'P1', titulo: 'Registrar o envio do relatório final', prazo: '', desde: '2026-11-03' };
+      await responder(page, 'getRegulatorioPainel', aguarda);
+      await botao('Continuar').click();
+      assert.equal(await page.locator('#regTipo, #regProximo').count(), 0);
       await page.locator('#regEnviada').fill('2026-12-07');
-      await botao('Registrar relatório').click();
-      const enviado = await ultima(page, 'registrarRegulatorioRelatorioAnterior');
-      assert.deepEqual([enviado.projetoId, enviado.tipo, enviado.enviadoEm], ['P1', 'final', '2026-12-07']);
-      await responder(page, 'registrarRegulatorioRelatorioAnterior', { ok: true, message: 'Relatório registrado.' });
+      await botao('Registrar envio').click();
+      assert.match(await page.locator('#confirmDelMsg').innerText(), /encerra os prazos do estudo/);
+      await page.locator('#btnConfirmDel').click();
+      assert.equal('tipo' in await ultima(page, 'salvarRegulatorioRelatorio'), false);
+      await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '3' });
+      assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: rascunhoFinal.id, versao: '3', enviadoEm: '2026-12-07', comprovante: '' });
+      await responder(page, 'registrarRegulatorioEnvio', { ok: true, message: 'Envio registrado.' });
       await responder(page, 'getRegulatorioPainel', painel());
 
       // Subestudos: ficha própria dentro do projeto, que deixa de ser cobrado pela própria ficha.
@@ -263,6 +306,27 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await foto('cartas');
       await botao('Nova carta').click();
       assert.equal(await page.locator('#regNumero').getAttribute('placeholder'), 'Automático (311)');
+      // Modelo: sugere assunto e quem assina, sem trocar o que foi digitado.
+      await page.locator('#regModelo').selectOption('eag');
+      await page.locator('#regProjeto').selectOption('P1');
+      assert.deepEqual([await page.locator('#regAssunto').inputValue(), await page.locator('#regDe').inputValue()], ['Notificação de evento adverso grave', 'Dra. Fictícia']);
+      await page.locator('#regDe').fill('Dr. Digitado');
+      await page.locator('#regModelo').selectOption('desvio');
+      assert.deepEqual([await page.locator('#regAssunto').inputValue(), await page.locator('#regDe').inputValue()], ['Notificação de desvio de protocolo', 'Dr. Digitado']);
+      await foto('carta-modelo');
+      await semRolagemLateral('Carta com modelo');
+      await botao('Registrar carta').click();
+      const comModelo = await ultima(page, 'salvarRegulatorioCarta');
+      assert.deepEqual([comModelo.modelo, comModelo.projetoId, comModelo.de], ['desvio', 'P1', 'Dr. Digitado']);
+      await responder(page, 'salvarRegulatorioCarta', { ok: true, message: 'Carta registrada.' });
+      const cartaPronta = painel();
+      cartaPronta.cartas[0].modelo = 'desvio';
+      await responder(page, 'getRegulatorioPainel', cartaPronta);
+      await botao('Abrir').first().click();
+      await botao('Baixar Word').click();
+      assert.equal(await ultima(page, 'gerarRegulatorioCarta'), 'carta-ficticia-0001');
+      await falhar(page, 'gerarRegulatorioCarta', 'Falha fictícia.');
+      assert.match(await page.locator('#regModalStatus').innerText(), /Falha fictícia/);
       await page.locator('#modalRegulatorio .modal-close').click();
       await page.locator('#regTabEmendas').click();
       await foto('emendas');

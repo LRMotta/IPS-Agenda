@@ -1,7 +1,7 @@
 # Regulatório (ético)
 
-Ficha ética do estudo, prazo dos relatórios parciais, cartas numeradas (Protocolo IPS/Reg.) e emendas.
-Código: `Regulatorio.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
+Ficha ética do estudo, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
+Código: `Regulatorio.gs`, `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Acesso
@@ -44,7 +44,10 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   aparece como atrasado. A janela do estudo mostra as duas datas. O relatório seguinte conta do envio real.
 - **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
   depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
-  atraso, mesmo depois de importar prazos, e sai ao registrar o relatório final. O app não gera esse relatório nem avisa o CEP.
+  atraso, mesmo depois de importar prazos, e sai ao registrar o envio do relatório final.
+- **Relatório final:** mesmo formulário, números (com óbitos) e documento do parcial. O tipo pode ser trocado enquanto é
+  rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
+  prazos. Final enviado fora do app continua em "Relatório já enviado".
 - **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo e cartas
   sem envio. Estudo sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
@@ -52,17 +55,33 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
 - **Período dos eventos adversos graves:** sempre os últimos 6 meses, na tela e no documento, mesmo em estudo com
   relatório anual. Relatório já enviado mantém o texto que foi ao CEP.
+- **Relatório consolidado de EAG:** com "Houve", a tela pede todos os eventos do centro desde o início do estudo, por critério
+  de gravidade, relacionados ou não. Não é só o período, e os percentuais são sobre os randomizados do próprio relatório. Para numerar, todo
+  evento precisa estar classificado; um evento pode ter mais de um critério, então a soma pode passar do total, mas nenhum
+  tipo pode.
+- **Documento:** com eventos adversos graves, Word em página deitada (`RegulatorioWord.gs`): carta, relatório tabular com as
+  14 colunas e uma linha em branco por evento, consolidado e assinatura. O conteúdo do tabular vem do patrocinador e é
+  colado no Word; o relato clínico não é gravado no app. Número corrigido só no Word não volta para o app. Sem eventos,
+  PDF. Relatório enviado antes do consolidado continua em PDF.
 - **Depois do envio:** números travados. A errata guarda de/para, motivo, autor e data; o documento enviado não
   muda, e o valor corrigido é a base do próximo.
 - **Cartas:** sequência por ano, sem repetir. Com nenhuma carta no app, o primeiro número é obrigatório e continua a
   planilha. Carta cancelada mantém o número ocupado. Cancelar a carta de um relatório não enviado devolve o rascunho.
+- **Cartas com modelo:** evento adverso grave, desvio de protocolo, violação do protocolo e submissão. Pela lei, violação é o
+  desvio que pode comprometer os dados, a pesquisa ou os participantes (LV); quem classifica é o Regulatório. Exigem estudo e quem assina ("De"). O app
+  gera o Word com número, data, título, CAAE, texto do modelo e assinatura. O que falta completar sai realçado em amarelo e é
+  preenchido no Word: o relato do evento ou do desvio não é gravado no app. Carta de relatório não tem modelo.
+- **Termos:** os da Lei 14.874/2024, art. 2º: participante, evento adverso grave, critérios de gravidade (XXIII), produto sob
+  investigação, pesquisador e centro de pesquisa (IX), que é como a lei chama o IPS. O consolidado é dos eventos do centro.
+  Quem assina é "Pesquisador Responsável", expressão que a lei usa no TCLE; "investigador principal" não aparece nela.
+  Relatório enviado antes (coluna `Termos` vazia) mantém "pacientes", "nosso centro" e "Investigador Principal".
 - **Emendas:** a submissão exige treinamento registrado. Centro participante: vigente desde a submissão. Coordenador
   ou unicêntrico: vigente com a aprovação. O papel é copiado da ficha ao criar a emenda. Prazos em dias úteis, com os
   feriados do app: 40 para o parecer (10 + 30), 10 para responder a pendência e 10 para a nova análise.
 
 ## Documento
 
-O relatório parcial segue o texto do modelo do Regulatório e é baixado em PDF. Nada é salvo no Drive: o arquivo é
+Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é
 refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, que o Apps Script não acessa.
 
 ## Importação
@@ -89,5 +108,5 @@ Os números do último relatório não estão nas planilhas e são digitados no 
 
 ## Fora desta etapa
 
-Atas FG-170, aviso de novo TCLE na Agenda, demais modelos de carta, notificações e EAG detalhados, envio à
+Atas FG-170, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
 Plataforma Brasil, senhas e assinatura eletrônica.

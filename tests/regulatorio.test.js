@@ -17,10 +17,12 @@ const id = (n) => 'teste-registro-' + String(n).padStart(4, '0');
 function setup(opts = {}) {
   const lock = fakeDocumentLock();
   const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], uuid: 0, lock: lock.state };
-  const server = runFiles(['WebApp.gs', 'Regulatorio.gs'], {
+  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioWord.gs'], {
     LockService: lock.LockService, Logger: { log() {} }, MimeType: { PDF: 'application/pdf' },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getScriptTimeZone: () => 'America/Sao_Paulo' },
-    Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0') },
+    Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0'),
+      base64Decode: (texto) => [...Buffer.from(texto, 'base64')].map((b) => (b > 127 ? b - 256 : b)), newBlob: (dados, tipo, nome) => ({ dados, tipo, nome }),
+      zip: (blobs, nome) => { estado.word = Object.fromEntries(blobs.map((b) => [b.nome, b.dados])); estado.html = estado.word['word/document.xml']; return { nome, getBytes: () => [1] }; } },
     HtmlService: { createHtmlOutput: (html) => { estado.html = html; return { getBlob: () => ({ getAs: () => ({ getBytes: () => [1] }) }) }; } }
   });
   const ss = new FakeSpreadsheet({
@@ -46,7 +48,7 @@ function comFicha(extra) {
 }
 
 const TOTAIS = { selecionados: 10, randomizados: 8, excluidosSelecao: 2, randomizadosExcluidos: 0, ativos: 6, concluiram: 1, retirados: 1, obitos: 0, eagTotal: 2, eagPeriodo: 1 };
-const RELATORIO = { projetoId: 'P1', versao: '', totais: TOTAIS, eagOpcao: 'anexos', situacaoEstudo: 'Em andamento', investigador: 'Dra. Fictícia', referencia: 'Estudo <ALFA>' };
+const RELATORIO = { projetoId: 'P1', versao: '', totais: TOTAIS, eagOpcao: 'anexos', consolidado: { hospitalizacao: ['', '2'] }, situacaoEstudo: 'Em andamento', investigador: 'Dra. Fictícia', referencia: 'Estudo <ALFA>' };
 
 test('leitura não cria abas; só o acesso próprio do Regulatório altera', () => {
   const { server, ss, estado } = setup();
@@ -60,7 +62,7 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2), tipo: 'cartas', texto: '1' }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
-  ['getRegulatorioPainel', 'getRegulatorioContagem', 'gerarRegulatorioRelatorioPdf'].forEach((nome) => assert.throws(() => server[nome]('P1'), /nao esta autorizado/, nome));
+  ['getRegulatorioPainel', 'getRegulatorioContagem', 'gerarRegulatorioRelatorio', 'gerarRegulatorioCarta'].forEach((nome) => assert.throws(() => server[nome]('P1'), /nao esta autorizado/, nome));
   assert.equal(Object.keys(ss.sheets).length, abas);
   assert.equal(estado.lock.acquired, 0);
 });
@@ -223,22 +225,22 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
 });
 
 test('relatório: rascunho, número, envio travado e errata que vira a base do próximo', () => {
-  const { server, estado, painel } = comFicha();
+  const { server, ss, estado, painel } = comFicha();
   server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), totais: { selecionados: 10 } }));
   assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(2) })), /já tem um relatório em preparo/);
   const numerar = (versao, extra) => server.numerarRegulatorioRelatorio(Object.assign({ id: id(1), versao, cartaId: id(50), data: HOJE, numero: '310' }, extra));
   assert.throws(() => numerar('1'), /Preencha todos os números/);
   assert.deepEqual(painel().cartas, [], 'número não é gasto com relatório incompleto');
-  assert.throws(() => server.gerarRegulatorioRelatorioPdf(id(1)), /Numere o relatório/);
+  assert.throws(() => server.gerarRegulatorioRelatorio(id(1)), /Numere o relatório/);
   server.salvarRegulatorioRelatorio({ id: id(1), versao: '1', totais: TOTAIS, eagOpcao: 'nao_houve' });
   assert.throws(() => numerar('2'), /texto diz que não houve/);
-  server.salvarRegulatorioRelatorio({ id: id(1), versao: '2', eagOpcao: 'anexos' });
+  server.salvarRegulatorioRelatorio({ id: id(1), versao: '2', eagOpcao: 'anexos', consolidado: RELATORIO.consolidado });
   assert.equal(numerar('3').numero, '310');
   assert.match(numerar('3').message, /já numerado/);
   assert.equal(painel().cartas.length, 1);
   assert.throws(() => server.salvarRegulatorioCarta({ id: id(50), versao: '1', enviadaEm: HOJE }), /pelo relatório/);
 
-  assert.equal(server.gerarRegulatorioRelatorioPdf(id(1)).fileName, 'Rel_Parcial_ALFA_310-2026.pdf');
+  assert.equal(server.gerarRegulatorioRelatorio(id(1)).fileName, 'Rel_Parcial_ALFA_EAG_310-2026.docx');
   assert.match(estado.html, /Protocolo IPS\/Reg\. nº 310\/2026/);
   assert.match(estado.html, /Caxias do Sul, 7 de dezembro de 2026\./);
   assert.match(estado.html, /nos últimos 6 meses/);
@@ -254,8 +256,14 @@ test('relatório: rascunho, número, envio travado e errata que vira a base do p
   server.registrarRegulatorioErrata({ id: id(1), versao: '5', campo: 'ativos', valor: '5', motivo: 'Contagem' });
   dados = painel().relatorios[0];
   assert.deepEqual([dados.totais.ativos, dados.totaisVigentes.ativos, dados.erratas[0].de, dados.erratas[0].por], [6, 5, 6, 'edita@example.invalid']);
-  server.gerarRegulatorioRelatorioPdf(id(1));
-  assert.match(estado.html, /Total de pacientes ativos<\/td><td class="n">6</, 'o documento enviado não muda');
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.match(estado.html, /Total de participantes ativos: 06</, 'o documento enviado não muda');
+  assert.match(estado.html, />Pesquisador Responsável</);
+  // Enviado antes dos termos da Lei 14.874/2024: o documento refeito é o que foi ao CEP.
+  const aba = ss.getSheetByName('Regulatorio_Relatorios');
+  aba.rows[1][aba.rows[0].indexOf('Termos')] = '';
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.match(estado.html, /Total de pacientes ativos: 06<[^]*>Investigador Principal</);
 });
 
 test('eventos adversos graves: 6 meses mesmo no relatório anual, e o já enviado não muda', () => {
@@ -266,13 +274,64 @@ test('eventos adversos graves: 6 meses mesmo no relatório anual, e o já enviad
   const linha = ss.getSheetByName('Regulatorio_Relatorios').rows[1], coluna = ss.getSheetByName('Regulatorio_Relatorios').rows[0].indexOf('Periodicidade_Meses');
   assert.equal(linha[coluna], '6');
   ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna] = '12';
-  server.gerarRegulatorioRelatorioPdf(id(1));
+  server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /nos últimos 6 meses/, 'preparado na versão anterior e ainda não enviado');
   server.registrarRegulatorioEnvio({ id: id(1), versao: '2', enviadoEm: HOJE });
   assert.equal(ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna], '6');
   ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna] = '12';
-  server.gerarRegulatorioRelatorioPdf(id(1));
+  server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /nos últimos 12 meses/);
+});
+
+test('consolidado de EAG: conferido antes do número, e Word com o tabular em branco', () => {
+  const { server, ss, estado, painel } = comFicha();
+  // TOTAIS: 2 eventos no estudo e 1 no período; vale o total do estudo.
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), consolidado: { outros: ['1', ''] } }));
+  let versao = 1;
+  const salvar = (extra) => { server.salvarRegulatorioRelatorio(Object.assign({ id: id(1), versao: String(versao) }, extra)); versao++; };
+  const numerar = () => server.numerarRegulatorioRelatorio({ id: id(1), versao: String(versao), cartaId: id(50), data: HOJE, numero: '310' });
+  assert.throws(numerar, /São 2, e a tabela tem 1/);
+  assert.throws(() => salvar({ consolidado: { morte: ['-1', ''] } }), /Óbito: informe um número inteiro/);
+  salvar({ consolidado: { morte: ['3', ''] } });
+  assert.throws(numerar, /Óbito: 3 é mais do que .* \(2\)/);
+  assert.deepEqual(painel().cartas, [], 'número não é gasto');
+  // Um evento com dois critérios: a soma (3) passa do total (2).
+  salvar({ consolidado: { risco: ['1', ''], hospitalizacao: ['1', '1'], invalido: ['9', '9'] } });
+  numerar();
+  assert.deepEqual(painel().relatorios[0].consolidado, { morte: [0, 0], risco: [1, 0], hospitalizacao: [1, 1], incapacidade: [0, 0], anomalia: [0, 0], outros: [0, 0] });
+  server.gerarRegulatorioRelatorio(id(1));
+  const textos = (xml) => [...xml.matchAll(/<w:t [^>]*>([^<]*)</g)].map((m) => m[1]).filter(Boolean);
+  const [, tabular, consolidado] = estado.html.split(/>Relatório (?:Tabular|Consolidado)</);
+  assert.equal(tabular.split('<w:tr>').length - 1, 3, 'cabeçalho e uma linha em branco por evento');
+  assert.equal(textos(tabular.split('</w:tr>')[0]).slice(-14)[0], 'Participante (ID)');
+  const linha = (rotulo) => textos(consolidado.split('>' + rotulo + '<')[1].split('</w:tr>')[0]);
+  assert.deepEqual([linha('Distribuição absoluta de EAGs¹'), linha('Quantidade de participantes na pesquisa')], [['2'], ['8']]);
+  assert.deepEqual(linha('Hospitalização ou prolongamento da hospitalização'), ['1', '12,50%', '1', '12,50%', '2', '25,00%']);
+  assert.match(consolidado, />RELATÓRIO CONSOLIDADO DE EVENTOS OCORRIDOS NO CENTRO DE PESQUISA</);
+  assert.deepEqual(linha('TOTAL³:'), ['2', '25,00%', '1', '12,50%', '3', '37,50%']);
+  assert.ok(!estado.word['word/media/logo.png'], 'sem logo incorporado, o documento sai sem ele');
+  // Logo com a proporção do arquivo, e texto colado sem caracteres que impedem a abertura.
+  const png = Buffer.alloc(30);
+  png.writeUInt32BE(400, 16);
+  png.writeUInt32BE(100, 20);
+  server.reqExamesLogoSrc_ = () => 'data:image/png;base64,' + png.toString('base64');
+  versao = 4;
+  salvar({ referencia: '<w:r>A\u000bB & C\nCAAE', investigador: '<w:r>' });
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.match(estado.word['word/header1.xml'], /cx="2700000" cy="675000"/);
+  assert.ok(estado.html.includes('Referente: &lt;w:r&gt;A B &amp; C</w:t><w:br/>') && estado.html.includes('>&lt;w:r&gt;</w:t>'));
+  // Sem eventos, a tabela é descartada e o documento volta a ser PDF.
+  versao = 5;
+  salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.match(estado.html, /^<!doctype html>/);
+  // Aba criada antes da coluna: lida sem ela.
+  const aba = ss.getSheetByName('Regulatorio_Relatorios');
+  aba.rows.forEach((l) => { l.length = l.length - 2; });
+  assert.deepEqual(painel().relatorios[0].consolidado, {});
+  salvar({ situacaoEstudo: 'Aberto' });
+  assert.deepEqual(plain(aba.rows[0].slice(-2)), ['Consolidado_JSON', 'Termos']);
+  assert.equal(server.regPercentual_(1, 0), '0,00%');
 });
 
 test('envio: próximo relatório em 6 ou 12 meses atualiza a ficha do estudo', () => {
@@ -299,6 +358,62 @@ test('envio: próximo relatório em 6 ou 12 meses atualiza a ficha do estudo', (
     ficha = f.painel().estudos[0];
     assert.deepEqual([ficha.periodicidade, ficha.versao], ['6', '1'], 'ficha igual não é regravada');
   }
+});
+
+test('relatório final: mesmos números do parcial, com óbitos, e o envio encerra os prazos', () => {
+  const { server, estado, painel } = comFicha({ periodicidade: '' });
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
+  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) })), /periodicidade/);
+  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), tipo: 'outro' })), /parcial ou final/);
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), tipo: 'final' }));
+  assert.deepEqual(painel().tarefas.map((t) => [t.id, t.titulo, t.desde]), [[id(1), 'Concluir o relatório final', '2026-11-03']], 'uma tarefa só');
+  // Em rascunho o tipo pode mudar; com número, não.
+  server.salvarRegulatorioRelatorio({ id: id(1), versao: '1', tipo: 'parcial' });
+  assert.deepEqual(painel().tarefas.map((t) => t.titulo).sort(), ['Concluir o relatório parcial', 'Enviar o relatório final']);
+  server.salvarRegulatorioRelatorio({ id: id(1), versao: '2', tipo: 'final' });
+  server.numerarRegulatorioRelatorio({ id: id(1), versao: '3', cartaId: id(50), data: HOJE, numero: '310' });
+  assert.equal(painel().cartas[0].assunto, 'Relatório final');
+  assert.throws(() => server.salvarRegulatorioRelatorio({ id: id(1), versao: '4', tipo: 'parcial' }), /cancele a carta/);
+  assert.equal(server.gerarRegulatorioRelatorio(id(1)).fileName, 'Rel_Final_ALFA_EAG_310-2026.docx');
+  assert.match(estado.html, />relatório final<[^]*Total de óbitos: 00</);
+  server.salvarRegulatorioRelatorio({ id: id(1), versao: '4', eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
+  assert.equal(server.gerarRegulatorioRelatorio(id(1)).fileName, 'Rel_Final_ALFA_310-2026.pdf');
+  assert.match(estado.html, /o relatório final:[^]*Total de óbitos[^]*no nosso centro de pesquisa\.[^]*Pesquisador Responsável/);
+  assert.match(server.registrarRegulatorioEnvio({ id: id(1), versao: '5', enviadoEm: HOJE, proximoEm: '12' }).message, /não tem mais prazo/);
+  assert.deepEqual([painel().estudos[0].prazoRelatorio.situacao, painel().estudos[0].periodicidade, painel().tarefas], ['encerrado', '', []]);
+  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(2), tipo: 'final' })), /relatório final deste estudo já foi enviado/);
+});
+
+test('cartas com modelo: Word de EAG, desvio, violação e submissão com número, título e CAAE', () => {
+  const { server, ss, estado, painel } = comFicha();
+  const carta = (n, extra) => Object.assign({ id: id(n), versao: '', numero: String(300 + n), data: HOJE, para: 'CEP-UCS', assunto: 'Teste', projetoId: 'P1', de: 'Dra. <Fictícia>' }, extra);
+  assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'outro' })), /modelo do documento/);
+  assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', projetoId: '' })), /Selecione o estudo/);
+  assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', de: '' })), /pesquisador responsável/);
+  assert.deepEqual(painel().cartas, [], 'número não é gasto');
+  const casos = [['eag', 'Rel_EAG', /Ref: Título de ALFA<[^]*CAAE: 12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
+    ['desvio', 'Rel_Desvio', /o seguinte desvio de protocolo ocorrido no centro de pesquisa:/],
+    ['violacao', 'Rel_Violacao', /a seguinte violação do protocolo de pesquisa ocorrida no centro de pesquisa:[^]*\[Descrever a violação,/],
+    ['submissao', 'Carta_Submissao', /Título do Projeto: Título de ALFA<[^]*registro, ciência e acompanhamento local[^]*\[Inserir o cronograma\]/]];
+  casos.forEach(([modelo, arquivo, texto], i) => {
+    assert.match(server.salvarRegulatorioCarta(carta(i + 1, { modelo })).message, /baixar o Word/);
+    assert.equal(server.gerarRegulatorioCarta(id(i + 1)).fileName, arquivo + '_ALFA_' + (301 + i) + '-2026.docx');
+    assert.match(estado.html, texto);
+    assert.match(estado.html, new RegExp('nº ' + (301 + i) + '/2026[^]*w:highlight[^]*Dra\\. &lt;Fictícia&gt;<[^]*Pesquisador Responsável<[^]*<w:pgSz w:w="11907" w:h="16840"/>'));
+  });
+  server.salvarRegulatorioCarta(carta(5));
+  assert.throws(() => server.gerarRegulatorioCarta(id(5)), /não tem modelo/);
+  server.cancelarRegulatorioCarta({ id: id(1), versao: '1', motivo: 'Engano' });
+  assert.throws(() => server.gerarRegulatorioCarta(id(1)), /não tem modelo/);
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(20) }));
+  server.numerarRegulatorioRelatorio({ id: id(20), versao: '1', cartaId: id(50), data: HOJE });
+  assert.throws(() => server.salvarRegulatorioCarta({ id: id(50), versao: '1', modelo: 'eag' }), /pelo relatório/);
+  // Aba criada antes da coluna: lida sem ela e completada na próxima gravação.
+  const aba = ss.getSheetByName('Regulatorio_Cartas');
+  aba.rows.forEach((l) => { l.length = l.length - 1; });
+  assert.equal(painel().cartas.find((c) => c.id === id(2)).modelo, '');
+  server.salvarRegulatorioCarta({ id: id(2), versao: '1', modelo: 'desvio' });
+  assert.equal(aba.rows[0].at(-1), 'Modelo');
 });
 
 test('cancelar a carta de um relatório não enviado devolve o rascunho', () => {
@@ -470,7 +585,7 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
 
   server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(10), projetoId: id(1) }));
   server.numerarRegulatorioRelatorio({ id: id(10), versao: '1', cartaId: id(11), data: HOJE });
-  assert.equal(server.gerarRegulatorioRelatorioPdf(id(10)).fileName, 'Rel_Parcial_ALFA_SUB001_37-2026.pdf');
+  assert.equal(server.gerarRegulatorioRelatorio(id(10)).fileName, 'Rel_Parcial_ALFA_SUB001_EAG_37-2026.docx');
   const ficha = painel().estudos[0];
   server.salvarRegulatorioEstudo({ id: ficha.id, versao: ficha.versao, subestudo: 'SUB001-A' });
   assert.deepEqual([painel().estudos[0].principalId, painel().projetos.find((p) => p.id === id(1)).nome], ['P1', 'ALFA · SUB001-A']);
