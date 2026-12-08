@@ -211,6 +211,12 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
 
       // Subestudos: ficha própria dentro do projeto, que deixa de ser cobrado pela própria ficha.
       await page.locator('#regTabEstudos').click();
+      await botao('Preencher ficha').click();
+      await botao('Novo subestudo').click();
+      assert.equal(await page.locator('#regModalSub').innerText(), 'BETA <b>');
+      assert.equal(await botao('Novo subestudo').count(), 0);
+      await page.locator('#modalRegulatorio .modal-close').click();
+      await page.locator('#regTabEstudos').click();
       await botao('Abrir').first().click();
       await botao('Novo subestudo').click();
       await page.locator('#regSubestudo').fill('SUB001');

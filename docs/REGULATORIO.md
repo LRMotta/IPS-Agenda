@@ -25,7 +25,7 @@ das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhu
 
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
 um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
-subestudo", na janela do estudo. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
+subestudo", na janela do estudo ou na ficha ainda não preenchida. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
 projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter ficha. Ao criar o
 subestudo, as cartas sem vínculo com o mesmo nome escrito passam a ser dele. O cadastro de participantes não separa
 subestudos, por isso o relatório deles não mostra a contagem para conferência. Subestudo não é excluído: criado por

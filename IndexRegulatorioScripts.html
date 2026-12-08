@@ -345,7 +345,7 @@ function regAbrirFicha(id, principalId) {
       '</div>' + regSecao('Outros dados') + '<div class="form-grid single">' +
       regCampo('regApelidos', 'Também chamado de', f.apelidos.join('\n'), { area: true, dica: 'Um nome por linha, como aparece nas planilhas e cartas.' }) +
       regCampo('regObs', 'Observações', f.observacoes, { area: true, max: 2000 }) + '</div>',
-    acoes: regBotao('salvar-ficha', '', 'Salvar ficha', 'btn-save')
+    acoes: (f.versao || subestudo ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) + regBotao('salvar-ficha', '', 'Salvar ficha', 'btn-save')
   });
   regMostrarEspera();
 }
