@@ -48,6 +48,8 @@ function comFicha(extra) {
 }
 
 const TOTAIS = { selecionados: 10, randomizados: 8, excluidosSelecao: 2, randomizadosExcluidos: 0, ativos: 6, concluiram: 1, retirados: 1, obitos: 0, eagTotal: 2, eagPeriodo: 1 };
+// Valor na tabela de totais do Word: o texto seguinte ao rótulo.
+const totalWord = (xml, rotulo) => { const textos = [...xml.matchAll(/<w:t [^>]*>([^<]*)</g)].map((m) => m[1]); return textos[textos.indexOf(rotulo) + 1]; };
 const RELATORIO = { projetoId: 'P1', versao: '', totais: TOTAIS, eagOpcao: 'anexos', consolidado: { hospitalizacao: ['', '2'] }, situacaoEstudo: 'Em andamento', investigador: 'Dra. Fictícia', referencia: 'Estudo <ALFA>' };
 
 test('leitura não cria abas; só o acesso próprio do Regulatório altera', () => {
@@ -173,7 +175,7 @@ test('aba de estudos da versão 430: lida sem as colunas novas e completada na p
 test('ficha: versão, CAAE, data-base e apelido de outro estudo', () => {
   const { server } = comFicha({ apelidos: ['Alfa Um', 'alfa-um'] });
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '' }), /alterado por outro usuário/);
-  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P2', versao: '', caae: '12345678.9.0000.1234' }), /outro estudo/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P2', versao: '', caae: '12345678.9.0000.1234' }), /outro projeto/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P2', versao: '', caae: '123456789.9.0000.1234' }), /17 dígitos/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P2', versao: '', basePrimeiroRelatorio: 'aprovacao' }), /data da aprovação/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P2', versao: '', apelidos: ['ALFA UM'] }), /já identifica/);
@@ -231,7 +233,7 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
   assert.equal(painel().emendas[1].respostaEm, '2026-12-07', 'corrigir a data da pendência mantém a resposta');
   server.salvarRegulatorioEmenda({ id: id(2), versao: '4', manifestacaoEm: '2026-12-05', manifestacaoTipo: 'aprovada', respostaEm: '2026-12-07' });
   assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-05');
-  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /ficha do estudo antes/);
+  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /ficha do projeto antes/);
 });
 
 test('emenda: segunda pendência depois da resposta reabre o prazo', () => {
@@ -310,13 +312,15 @@ test('relatório: rascunho, número, envio travado e errata que vira a base do p
   dados = painel().relatorios[0];
   assert.deepEqual([dados.totais.ativos, dados.totaisVigentes.ativos, dados.erratas[0].de, dados.erratas[0].por], [6, 5, 6, 'edita@example.invalid']);
   server.gerarRegulatorioRelatorio(id(1));
-  assert.match(estado.html, /Total de participantes ativos: 06</, 'o documento enviado não muda');
+  assert.equal(totalWord(estado.html, 'Total de participantes ativos'), '6', 'o documento enviado não muda');
   assert.match(estado.html, />Pesquisador Responsável</);
   // Enviado antes dos termos da Lei 14.874/2024: o documento refeito é o que foi ao CEP.
   const aba = ss.getSheetByName('Regulatorio_Relatorios');
   aba.rows[1][aba.rows[0].indexOf('Termos')] = '';
   server.gerarRegulatorioRelatorio(id(1));
-  assert.match(estado.html, /Total de pacientes ativos: 06<[^]*>Investigador Principal</);
+  assert.equal(totalWord(estado.html, 'Total de pacientes ativos'), '6');
+  assert.match(estado.html, />Comitê de Ética da Universidade de Caxias do Sul<[^]*>Investigador Principal</);
+  assert.doesNotMatch(estado.html, />Ao</);
 });
 
 test('eventos adversos graves: 6 meses mesmo no relatório anual, e o já enviado não muda', () => {
@@ -375,12 +379,17 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   salvar({ referencia: '<w:r>A\u000bB & C\nCAAE', investigador: '<w:r>' });
   server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.word['word/header1.xml'], /cx="2700000" cy="675000"/);
-  assert.ok(estado.html.includes('Referente: &lt;w:r&gt;A B &amp; C</w:t><w:br/>') && estado.html.includes('>&lt;w:r&gt;</w:t>'));
+  assert.match(estado.html, />Ref\.:<[^]*>&lt;w:r&gt;A B &amp; C<\/w:t><\/w:r><\/w:p>[^]*>CAAE<\/w:t>[^]*>&lt;w:r&gt;<\/w:t>/);
+  // Carta em pé, anexos deitados, e o rodapé do papel timbrado com a página.
+  assert.deepEqual([...estado.html.matchAll(/<w:pgSz w:w="(\d+)"/g)].map((m) => m[1]), ['11907', '16840']);
+  assert.match(estado.word['word/footer1.xml'], /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03[^]*Página [^]* PAGE [^]* NUMPAGES /);
   // Sem eventos, a tabela é descartada e o documento volta a ser PDF.
   versao = 5;
   salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
   server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /^<!doctype html>/);
+  assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<[^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<\/b><br>CEP\/UCS<[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
+  assert.deepEqual(plain(server.regLinhasReferencia_('Título\r\n\ncaae: 123\nProtocolo X')), [['Ref.:', 'Título'], ['CAAE:', '123'], ['', 'Protocolo X']]);
   // Aba criada antes da coluna: lida sem ela.
   const aba = ss.getSheetByName('Regulatorio_Relatorios');
   aba.rows.forEach((l) => { l.length = l.length - 2; });
@@ -431,30 +440,35 @@ test('relatório final: mesmos números do parcial, com óbitos, e o envio encer
   assert.equal(painel().cartas[0].assunto, 'Relatório final');
   assert.throws(() => server.salvarRegulatorioRelatorio({ id: id(1), versao: '4', tipo: 'parcial' }), /cancele a carta/);
   assert.equal(server.gerarRegulatorioRelatorio(id(1)).fileName, 'Rel_Final_ALFA_EAG_310-2026.docx');
-  assert.match(estado.html, />relatório final<[^]*Total de óbitos: 00</);
+  assert.match(estado.html, />relatório final</);
+  assert.equal(totalWord(estado.html, 'Total de óbitos'), '0');
   server.salvarRegulatorioRelatorio({ id: id(1), versao: '4', eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
   assert.equal(server.gerarRegulatorioRelatorio(id(1)).fileName, 'Rel_Final_ALFA_310-2026.pdf');
-  assert.match(estado.html, /o relatório final:[^]*Total de óbitos[^]*no nosso centro de pesquisa\.[^]*Pesquisador Responsável/);
+  assert.match(estado.html, /o <b>relatório final<\/b>:[^]*Total de óbitos[^]*no nosso centro de pesquisa\.[^]*Pesquisador Responsável/);
   assert.match(server.registrarRegulatorioEnvio({ id: id(1), versao: '5', enviadoEm: HOJE, proximoEm: '12' }).message, /não tem mais prazo/);
   assert.deepEqual([painel().estudos[0].prazoRelatorio.situacao, painel().estudos[0].periodicidade, painel().tarefas], ['encerrado', '', []]);
-  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(2), tipo: 'final' })), /relatório final deste estudo já foi enviado/);
+  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(2), tipo: 'final' })), /relatório final deste projeto já foi enviado/);
 });
 
 test('cartas com modelo: Word de EAG, desvio, violação e submissão com número, título e CAAE', () => {
   const { server, ss, estado, painel } = comFicha();
   const carta = (n, extra) => Object.assign({ id: id(n), versao: '', numero: String(300 + n), data: HOJE, para: 'CEP-UCS', assunto: 'Teste', projetoId: 'P1', de: 'Dra. <Fictícia>' }, extra);
   assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'outro' })), /modelo do documento/);
-  assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', projetoId: '' })), /Selecione o estudo/);
+  assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', projetoId: '' })), /Selecione o projeto/);
   assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', de: '' })), /pesquisador responsável/);
   assert.deepEqual(painel().cartas, [], 'número não é gasto');
-  const casos = [['eag', 'Rel_EAG', /Ref: Título de ALFA<[^]*CAAE: 12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
+  const casos = [['eag', 'Rel_EAG', />Ref\.:<[^]*>Título de ALFA<[^]*>CAAE:<[^]*>12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
     ['desvio', 'Rel_Desvio', /o seguinte desvio de protocolo ocorrido no centro de pesquisa:/],
     ['violacao', 'Rel_Violacao', /a seguinte violação do protocolo de pesquisa ocorrida no centro de pesquisa:[^]*\[Descrever a violação,/],
-    ['submissao', 'Carta_Submissao', /Título do Projeto: Título de ALFA<[^]*registro, ciência e acompanhamento local[^]*\[Inserir o cronograma\]/]];
+    ['submissao', 'Carta_Submissao', />Título de ALFA<[^]*Prezado Comitê,[^]*registro, ciência e acompanhamento local[^]*\[Inserir o cronograma\]/]];
   casos.forEach(([modelo, arquivo, texto], i) => {
     assert.match(server.salvarRegulatorioCarta(carta(i + 1, { modelo })).message, /baixar o Word/);
     assert.equal(server.gerarRegulatorioCarta(id(i + 1)).fileName, arquivo + '_ALFA_' + (301 + i) + '-2026.docx');
     assert.match(estado.html, texto);
+    assert.match(estado.html, />Ao<[^]*<w:b\/>[^>]*[^]*>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<[^]*>CEP\/UCS</);
+    // O protocolo é menor que o texto, e o campo a completar já é justificado: o que for digitado nele também fica.
+    assert.match(estado.html, /<w:sz w:val="17"\/><w:szCs w:val="17"\/><\/w:rPr><w:t xml:space="preserve">Protocolo IPS/);
+    estado.html.split('<w:p>').filter((p) => /w:highlight|Título de ALFA|Enviamos|Gostaríamos/.test(p)).forEach((p) => assert.match(p, /<w:jc w:val="both"\/>/));
     assert.match(estado.html, new RegExp('nº ' + (301 + i) + '/2026[^]*w:highlight[^]*Dra\\. &lt;Fictícia&gt;<[^]*Pesquisador Responsável<[^]*<w:pgSz w:w="11907" w:h="16840"/>'));
   });
   server.salvarRegulatorioCarta(carta(5));

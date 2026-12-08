@@ -351,7 +351,7 @@ function regProjeto_(id) {
   var projetos = regProjetos_();
   id = regTexto_(id);
   var projeto = regAchar_(projetos, id) || regAchar_(regComSubestudos_(projetos, regLer_(getCodexSpreadsheet_(), 'estudos')), id);
-  if (!projeto) throw new Error('Selecione um estudo do Cadastro de Projetos.');
+  if (!projeto) throw new Error('Selecione um projeto do Cadastro de Projetos.');
   return projeto;
 }
 
@@ -544,7 +544,7 @@ function regApelidos_(valor, projetoId, projetos, fichas) {
     var chave = regNorm_(item);
     if (!chave || vistos[chave]) return false;
     vistos[chave] = true;
-    if (outros[chave] !== undefined) throw new Error('O nome "' + item + '" já identifica outro estudo.');
+    if (outros[chave] !== undefined) throw new Error('O nome "' + item + '" já identifica outro projeto.');
     return true;
   });
 }
@@ -588,7 +588,7 @@ function salvarRegulatorioEstudo(payload) {
       var principal = regAchar_(cadastro, regTexto_(payload.principalId));
       projeto = principal && !projeto ? { id: regId_(payload.id), nome: principal.nome + ' · ' + regTexto_(payload.subestudo) } : null;
     }
-    if (!projeto) throw new Error('Selecione um estudo do Cadastro de Projetos.');
+    if (!projeto) throw new Error('Selecione um projeto do Cadastro de Projetos.');
     var anterior = regAchar_(fichas, projeto.id);
     regConferirVersao_(anterior, payload.versao);
     var ficha = regMesclar_(anterior, regFichaNova_(projeto.id));
@@ -600,19 +600,19 @@ function salvarRegulatorioEstudo(payload) {
       if (!anterior || ficha.subestudo !== anterior.subestudo) regApelidos_([ficha.subestudo], projeto.id, projetos, fichas);
     }
     if (regTem_(payload, 'caae')) ficha.caae = regCaae_(payload.caae);
-    if (ficha.caae && fichas.some(function(f) { return f.id !== projeto.id && f.caae === ficha.caae; })) throw new Error('Este CAAE já está na ficha de outro estudo.');
-    if (regTem_(payload, 'papel')) ficha.papel = regOpcao_(payload.papel, REG_PAPEIS_, 'Informe o papel do IPS no estudo.');
+    if (ficha.caae && fichas.some(function(f) { return f.id !== projeto.id && f.caae === ficha.caae; })) throw new Error('Este CAAE já está na ficha de outro projeto.');
+    if (regTem_(payload, 'papel')) ficha.papel = regOpcao_(payload.papel, REG_PAPEIS_, 'Informe o papel do IPS no projeto.');
     if (regTem_(payload, 'cepResponsavel')) ficha.cepResponsavel = regTexto_(payload.cepResponsavel, 160, 'O CEP responsável');
     if (regTem_(payload, 'dataAprovacao')) ficha.dataAprovacao = regData_(payload.dataAprovacao, 'Aprovação', ctx.hoje);
     if (regTem_(payload, 'dataAnuencia')) ficha.dataAnuencia = regData_(payload.dataAnuencia, 'Anuência', ctx.hoje);
     if (regTem_(payload, 'dataSubmissao')) ficha.dataSubmissao = regData_(payload.dataSubmissao, 'Submissão ao CEP-UCS', ctx.hoje);
     if (regTem_(payload, 'basePrimeiroRelatorio')) ficha.basePrimeiroRelatorio = regOpcao_(payload.basePrimeiroRelatorio, [''].concat(REG_BASES_), 'Escolha de qual data conta o 1º relatório.');
     if (regTem_(payload, 'periodicidade')) ficha.periodicidade = regOpcao_(payload.periodicidade, ['', '6', '12'], 'A periodicidade do relatório é de 6 ou 12 meses.');
-    if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Final', 'Não'], 'Informe se o estudo deve ser acompanhado.');
+    if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Final', 'Não'], 'Informe se o projeto deve ser acompanhado.');
     if (regTem_(payload, 'finalDesde')) ficha.finalDesde = regData_(payload.finalDesde, 'Aguarda desde', ctx.hoje);
     if (regTem_(payload, 'finalMotivo')) ficha.finalMotivo = regTexto_(payload.finalMotivo, 200, 'O motivo da espera');
     if (ficha.acompanhar !== 'Final') ficha.finalDesde = ficha.finalMotivo = '';
-    else if (!ficha.finalDesde || !ficha.finalMotivo) throw new Error('Informe desde quando e por que o estudo aguarda o relatório final.');
+    else if (!ficha.finalDesde || !ficha.finalMotivo) throw new Error('Informe desde quando e por que o projeto aguarda o relatório final.');
     if (regTem_(payload, 'observacoes')) ficha.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'apelidos')) ficha.apelidos = JSON.stringify(regApelidos_(payload.apelidos, projeto.id, projetos, fichas));
     if (ficha.basePrimeiroRelatorio === 'aprovacao' && !ficha.dataAprovacao) throw new Error('Informe a data da aprovação: o 1º relatório conta dela.');
@@ -648,7 +648,7 @@ function regAplicarCarta_(carta, payload, hoje) {
   if (regTem_(payload, 'de')) carta.de = regTexto_(payload.de, 160, 'O remetente');
   if (regTem_(payload, 'para')) carta.para = regTexto_(payload.para, 160, 'O destinatário');
   if (regTem_(payload, 'projetoId')) carta.projetoId = regTexto_(payload.projetoId) ? regProjeto_(payload.projetoId).id : '';
-  if (regTem_(payload, 'estudoTexto')) carta.estudoTexto = regTexto_(payload.estudoTexto, 160, 'O estudo');
+  if (regTem_(payload, 'estudoTexto')) carta.estudoTexto = regTexto_(payload.estudoTexto, 160, 'O projeto');
   if (regTem_(payload, 'assunto')) carta.assunto = regTexto_(payload.assunto, 300, 'O assunto');
   if (regTem_(payload, 'comprovante')) carta.comprovante = regTexto_(payload.comprovante, 160, 'O comprovante');
   if (regTem_(payload, 'observacoes')) carta.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
@@ -657,7 +657,7 @@ function regAplicarCarta_(carta, payload, hoje) {
   if (!carta.para) throw new Error('Informe o destinatário da carta.');
   if (!carta.assunto) throw new Error('Informe o assunto da carta.');
   if (carta.enviadaEm && carta.enviadaEm < carta.data) throw new Error('O envio não pode ser anterior à data da carta.');
-  if (carta.modelo && !carta.projetoId) throw new Error('Selecione o estudo: o documento traz o título e o CAAE dele.');
+  if (carta.modelo && !carta.projetoId) throw new Error('Selecione o projeto: o documento traz o título e o CAAE dele.');
   if (carta.modelo && !carta.de) throw new Error('Informe em "De" o pesquisador responsável, que assina o documento.');
 }
 
@@ -685,7 +685,7 @@ function salvarRegulatorioCarta(payload) {
     regAplicarCarta_(carta, payload, ctx.hoje);
     if (anterior && regLer_(ctx.ss, 'relatorios').some(function(r) { return r.cartaId === id; }) &&
         (carta.enviadaEm !== anterior.enviadaEm || carta.projetoId !== anterior.projetoId || carta.data !== anterior.data || carta.modelo)) {
-      throw new Error('Esta carta é de um relatório. Altere a data, o estudo, o envio e o documento pelo relatório.');
+      throw new Error('Esta carta é de um relatório. Altere a data, o projeto, o envio e o documento pelo relatório.');
     }
     if (!anterior) carta.numero = regNumeroCarta_(cartas, carta.ano, payload.numero);
     regSalvar_(ctx, 'cartas', carta, anterior);
@@ -760,7 +760,7 @@ function salvarRegulatorioEmenda(payload) {
       emenda.projetoId = regProjeto_(payload.projetoId).id;
       // O papel fica na emenda: mudar a ficha depois não altera a vigência das emendas já registradas.
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), emenda.projetoId);
-      if (!ficha) throw new Error('Preencha a ficha do estudo antes: a vigência da emenda depende do papel do IPS.');
+      if (!ficha) throw new Error('Preencha a ficha do projeto antes: a vigência da emenda depende do papel do IPS.');
       emenda.papel = ficha.papel;
     }
     if (regTem_(payload, 'titulo')) emenda.titulo = regTexto_(payload.titulo, 200, 'O nome da emenda');
@@ -779,7 +779,7 @@ function salvarRegulatorioEmenda(payload) {
     if (regTem_(payload, 'cartaId')) {
       emenda.cartaId = regTexto_(payload.cartaId);
       var carta = emenda.cartaId ? regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId) : null;
-      if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste estudo.');
+      if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste projeto.');
     }
     regValidarEmenda_(emenda, anterior);
     regSalvar_(ctx, 'emendas', emenda, anterior);
@@ -837,7 +837,7 @@ function regConferirCompleto_(relatorio) {
   if (relatorio.eagOpcao === 'anexos') regConferirConsolidado_(regConsolidado_(regJson_(relatorio.consolidado, {})), totais.eagTotal);
   if (!relatorio.situacaoEstudo) throw new Error('Informe a situação atual do estudo.');
   if (!relatorio.investigador) throw new Error('Informe o pesquisador responsável, que assina.');
-  if (!relatorio.referencia) throw new Error('Informe a referência do estudo.');
+  if (!relatorio.referencia) throw new Error('Informe a referência do projeto.');
 }
 
 function regRelatorioNovo_(id, projetoId) {
@@ -859,9 +859,9 @@ function salvarRegulatorioRelatorio(payload) {
     if (anterior && anterior.situacao === 'numerado' && relatorio.tipo !== anterior.tipo) throw new Error('O relatório já tem número. Para trocar o tipo, cancele a carta.');
     if (!anterior) {
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId);
-      if (!ficha || (!ficha.periodicidade && relatorio.tipo !== 'final')) throw new Error('Preencha a ficha do estudo, com a periodicidade, antes do relatório.');
-      if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao === 'enviado' && r.tipo === 'final'; })) throw new Error('O relatório final deste estudo já foi enviado.');
-      if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao !== 'enviado'; })) throw new Error('Este estudo já tem um relatório em preparo. Continue por ele.');
+      if (!ficha || (!ficha.periodicidade && relatorio.tipo !== 'final')) throw new Error('Preencha a ficha do projeto, com a periodicidade, antes do relatório.');
+      if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao === 'enviado' && r.tipo === 'final'; })) throw new Error('O relatório final deste projeto já foi enviado.');
+      if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao !== 'enviado'; })) throw new Error('Este projeto já tem um relatório em preparo. Continue por ele.');
     }
     relatorio.periodicidade = REG_EAG_MESES_;
     if (regTem_(payload, 'totais')) relatorio.totais = JSON.stringify(regTotais_(payload.totais));
@@ -885,11 +885,11 @@ function registrarRegulatorioRelatorioAnterior(payload) {
     var relatorios = regLer_(ctx.ss, 'relatorios');
     if (regAchar_(relatorios, id)) return { ok: true, id: id, message: 'Relatório já registrado.' };
     var relatorio = regRelatorioNovo_(id, regProjeto_(payload.projetoId).id);
-    if (!regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId)) throw new Error('Preencha a ficha do estudo antes do relatório.');
+    if (!regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId)) throw new Error('Preencha a ficha do projeto antes do relatório.');
     relatorio.tipo = regOpcao_(payload.tipo, ['parcial', 'final'], 'Informe se o relatório é parcial ou final.');
     relatorio.enviadoEm = regData_(payload.enviadoEm, 'Envio', ctx.hoje);
     if (!relatorio.enviadoEm) throw new Error('Informe quando o relatório foi enviado.');
-    if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.enviadoEm === relatorio.enviadoEm; })) throw new Error('Já existe um relatório deste estudo enviado nessa data.');
+    if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.enviadoEm === relatorio.enviadoEm; })) throw new Error('Já existe um relatório deste projeto enviado nessa data.');
     relatorio.situacao = 'enviado';
     relatorio.origem = 'historico';
     relatorio.totais = JSON.stringify(regTotais_(payload.totais));
@@ -969,7 +969,7 @@ function registrarRegulatorioEnvio(payload) {
       regSalvar_(ctx, 'estudos', ficha, fichaAnterior);
     }
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
-    return { ok: true, id: relatorio.id, message: final ? 'Envio do relatório final registrado. O estudo não tem mais prazo de relatório.' : 'Envio registrado. Os números deste relatório são a base do próximo.' };
+    return { ok: true, id: relatorio.id, message: final ? 'Envio do relatório final registrado. O projeto não tem mais prazo de relatório.' : 'Envio registrado. Os números deste relatório são a base do próximo.' };
   });
 }
 
@@ -1027,21 +1027,51 @@ function regTextoEag_(relatorio) {
     : 'Em conformidade com a Carta Circular 13/2020 da CONEP, informamos que, até o momento, não houve incidência de Eventos Adversos Graves (EAGs) no nosso centro' + (regTermosAntigos_(relatorio) ? '.' : ' de pesquisa.');
 }
 
+// Endereçamento e rodapé do papel timbrado, iguais no Word e no PDF. O nome do comitê sai em negrito.
+var REG_COMITE_ = 'Comitê de Ética em Pesquisa da Universidade de Caxias do Sul';
+var REG_COMITE_ANTIGO_ = 'Comitê de Ética da Universidade de Caxias do Sul';
+var REG_RODAPE_ = [
+  'Rua Francisco Getúlio Vargas, 1130 – Bairro Petrópolis – Bloco S – Sala 315 – CEP 95070-560 – Caxias do Sul – RS – Brasil',
+  'Caixa Postal 1352 – CEP 95020-972 – Telefone (54) 3218.2737 – www.ucs.br/ips',
+  'Entidade Mantenedora: Fundação Universidade de Caxias do Sul – CNPJ 88 648 761/0001-03 – CGCTE 029/0089530'
+];
+
+// [texto, negrito] de cada linha. Sem relatório, é carta. O enviado com os termos antigos mantém o endereçamento que foi ao CEP.
+function regDestinatario_(relatorio) {
+  return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_, true], ['CEP/UCS', false]];
+}
+
+// [rótulo, texto] de cada linha da referência: título, CAAE e o que mais foi escrito.
+function regLinhasReferencia_(referencia) {
+  return String(referencia || '').split(/\r\n?|\n/).filter(function(linha) { return linha.trim(); }).map(function(linha, i) {
+    var caae = /^\s*CAAE:\s*(.*)$/i.exec(linha);
+    return caae ? ['CAAE:', caae[1]] : [i ? '' : 'Ref.:', linha.trim()];
+  });
+}
+
 // Texto do modelo do Regulatório (TEMPLATE_Rel_Parcial). O relatório final usa o mesmo, com óbitos (Regulatório, 08/12/2026).
+// Mesmo visual do Word (RegulatorioWord.gs).
 function regRelatorioHtml_(relatorio, carta, logoSrc) {
   var e = codexEscapeHtml_;
-  var linhas = regLinhasTotais_(relatorio).map(function(item) { return '<tr><td>' + e(item[0]) + '</td><td class="n">' + e(item[1]) + '</td></tr>'; }).join('');
-  return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:22mm 22mm 18mm}' +
-    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#000}p{margin:0 0 12pt}.logo{height:42px;margin-bottom:18pt}' +
-    'table{width:100%;border-collapse:collapse;margin:0 0 14pt}td{border:1px solid #666;padding:5pt 7pt;vertical-align:top}.n{width:32%}' +
-    '.ass{margin-top:46pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #000;width:260pt;margin:0 auto;padding-top:4pt}</style></head><body>' +
-    (logoSrc ? '<img class="logo" src="' + e(logoSrc) + '">' : '') +
-    '<p><b>Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</b></p>' +
-    '<p>Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</p>' +
-    '<p>Comitê de Ética da Universidade de Caxias do Sul<br>CEP/UCS</p>' +
-    '<p><b>Ref:</b> ' + e(relatorio.referencia).replace(/\n/g, '<br>') + '</p><p>Prezado Comitê,</p>' +
-    '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o relatório ' + e(relatorio.tipo) + ':</p><table>' + linhas + '</table>' +
-    '<p>' + e(regTextoEag_(relatorio)) + '</p><p>Atenciosamente,</p><div class="ass"><div>' + e(relatorio.investigador) + '<br>' + regAssina_(relatorio) + '</div></div></body></html>';
+  var linhas = regLinhasTotais_(relatorio).map(function(item) {
+    var numero = /^[0-9]+$/.test(item[1]);
+    return '<tr><td' + (numero ? ' colspan="2"' : '') + '>' + e(item[0]) + '</td><td class="n"' + (numero ? '' : ' colspan="2"') + '>' + e(item[1]) + '</td></tr>';
+  }).join('');
+  var referencia = regLinhasReferencia_(relatorio.referencia).map(function(item) { return '<tr><td class="r">' + item[0] + '</td><td class="j">' + e(item[1]) + '</td></tr>'; }).join('');
+  return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm 23mm 9mm}' +
+    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.35;color:#000;margin:0;padding:0 0 20mm}p{margin:0 0 10pt;text-align:justify}.logo{text-align:center;margin-bottom:14pt}.logo img{height:56pt}' +
+    'table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:top}.abre{margin-bottom:16pt}.prot{text-align:right;font-size:8.5pt;color:#595959;vertical-align:bottom}' +
+    '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:12pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
+    '.tot{font-size:10pt;line-height:1.2;table-layout:fixed;margin:0 0 12pt;border-top:1px solid #bfbfbf}.tot td{border-bottom:1px solid #bfbfbf;padding:2.5pt 4pt}.tot .n{text-align:right;font-weight:bold}' +
+    '.ass{margin-top:42pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #7f7f7f;width:230pt;margin:0 auto;padding-top:4pt}.papel{font-size:10pt}' +
+    '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:7pt;line-height:1.25;color:#595959}</style></head><body>' +
+    (logoSrc ? '<div class="logo"><img src="' + e(logoSrc) + '"></div>' : '') +
+    '<table class="abre"><tr><td>Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</td><td class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</td></tr></table>' +
+    '<p class="dest">' + regDestinatario_(relatorio).map(function(linha) { return linha[1] ? '<b>' + linha[0] + '</b>' : linha[0]; }).join('<br>') + '</p>' +
+    '<table class="ref">' + referencia + '</table><p>Prezado Comitê,</p>' +
+    '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o <b>relatório ' + e(relatorio.tipo) + '</b>:</p><table class="tot"><colgroup><col style="width:30%"><col style="width:48%"><col style="width:22%"></colgroup>' + linhas + '</table>' +
+    '<p>' + e(regTextoEag_(relatorio)) + '</p><p>Atenciosamente,</p><div class="ass"><div><b>' + e(relatorio.investigador) + '</b><br><span class="papel">' + regAssina_(relatorio) + '</span></div></div>' +
+    '<div class="rodape">' + REG_RODAPE_.join('<br>') + '</div></body></html>';
 }
 
 // O documento é refeito a partir dos dados gravados; nada é salvo no Drive. O arquivo assinado segue na Rede UCS.
@@ -1070,7 +1100,7 @@ function gerarRegulatorioCarta(id) {
   if (!modelo) throw new Error('Esta carta não tem modelo de documento.');
   var fichas = regLer_(ss, 'estudos'), ficha = regAchar_(fichas, carta.projetoId);
   var projeto = regAchar_(regComSubestudos_(regProjetos_(), fichas), carta.projetoId);
-  if (!projeto) throw new Error('O estudo desta carta não está mais no Cadastro de Projetos.');
+  if (!projeto) throw new Error('O projeto desta carta não está mais no Cadastro de Projetos.');
   var referencia = (projeto.titulo || projeto.nome) + (ficha && ficha.caae ? '\nCAAE: ' + ficha.caae : '');
   var nome = (modelo.arquivo + '_' + projeto.nome + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.docx';
   var blob = regWordBlob_(regWordCarta_(carta, referencia), reqExamesLogoSrc_(), nome);
@@ -1132,7 +1162,7 @@ function regSimularCartas_(linhas, base, hoje) {
     if (out.data.slice(0, 4) !== out.ano) out.avisos.push('A data é de outro ano');
     var atual = existentes[out.chave];
     if (atual) {
-      var difere = [['data', 'data'], ['para', 'destinatário'], ['assunto', 'assunto'], ['estudoTexto', 'estudo']].filter(function(campo) {
+      var difere = [['data', 'data'], ['para', 'destinatário'], ['assunto', 'assunto'], ['estudoTexto', 'projeto']].filter(function(campo) {
         // Carta criada no app não guarda a grafia da planilha: compara o estudo pelo vínculo.
         if (campo[0] === 'estudoTexto' && atual.projetoId) return atual.projetoId !== out.projetoId;
         return regNorm_(atual[campo[0]]) !== regNorm_(out[campo[0]]);
@@ -1159,9 +1189,9 @@ function regSimularEstudos_(linhas, base) {
     try { out.caae = regCaae_(out.caae); } catch (erro) { out.situacao = 'invalida'; out.motivo = erro.message; return out; }
     if (!out.caae) { out.situacao = 'invalida'; out.motivo = 'Sem CAAE'; return out; }
     out.projetoId = base.indice[regNorm_(out.estudoTexto)] || porCaae[out.caae] || '';
-    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Estudo não reconhecido no Cadastro de Projetos'; return out; }
+    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Projeto não reconhecido no Cadastro de Projetos'; return out; }
     var ficha = porId[out.projetoId];
-    if ((ficha && ficha.caae && ficha.caae !== out.caae) || (porCaae[out.caae] && porCaae[out.caae] !== out.projetoId)) { out.situacao = 'diverge'; out.motivo = 'O app tem outro CAAE para este estudo, ou este CAAE em outro estudo'; return out; }
+    if ((ficha && ficha.caae && ficha.caae !== out.caae) || (porCaae[out.caae] && porCaae[out.caae] !== out.projetoId)) { out.situacao = 'diverge'; out.motivo = 'O app tem outro CAAE para este projeto, ou este CAAE em outro projeto'; return out; }
     contagem['p' + out.projetoId] = (contagem['p' + out.projetoId] || 0) + 1;
     contagem['c' + out.caae] = (contagem['c' + out.caae] || 0) + 1;
     out.situacao = ficha && ficha.caae && base.indice[regNorm_(out.estudoTexto)] === out.projetoId ? 'existe' : 'nova';
@@ -1169,7 +1199,7 @@ function regSimularEstudos_(linhas, base) {
     return out;
   });
   itens.forEach(function(item) {
-    if (item.projetoId && item.situacao !== 'diverge' && (contagem['p' + item.projetoId] > 1 || contagem['c' + item.caae] > 1)) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo estudo ou CAAE'; }
+    if (item.projetoId && item.situacao !== 'diverge' && (contagem['p' + item.projetoId] > 1 || contagem['c' + item.caae] > 1)) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo projeto ou CAAE'; }
   });
   return itens;
 }
@@ -1198,7 +1228,7 @@ function regSimularEmendas_(linhas, base, hoje) {
       out.aprovadaEm = aprovacao;
     } else if (!c[5]) return invalida('Situação ausente');
     else if (c[6]) out.avisos.push('Data de aprovação ignorada: a situação é "' + c[5].slice(0, 60) + '"');
-    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Estudo não reconhecido no Cadastro de Projetos'; return out; }
+    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Projeto não reconhecido no Cadastro de Projetos'; return out; }
     out.chave = out.projetoId + '|' + regNorm_(out.assunto) + '|' + (out.inicial ? '' : out.submetidaEm);
     vistas[out.chave] = (vistas[out.chave] || 0) + 1;
     if (out.inicial) inicial[out.projetoId] = out.submetidaEm;
@@ -1207,7 +1237,7 @@ function regSimularEmendas_(linhas, base, hoje) {
   itens.forEach(function(item) {
     if (item.situacao) return;
     var ficha = porId[item.projetoId] || {};
-    if (vistas[item.chave] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha igual para o mesmo estudo'; return; }
+    if (vistas[item.chave] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha igual para o mesmo projeto'; return; }
     if (item.inicial) {
       var difere = (ficha.dataSubmissao && ficha.dataSubmissao !== item.submetidaEm) || (ficha.dataAprovacao && item.aprovadaEm && ficha.dataAprovacao !== item.aprovadaEm);
       item.situacao = difere ? 'diverge' : (ficha.dataSubmissao && (ficha.dataAprovacao || !item.aprovadaEm) ? 'existe' : 'nova');
@@ -1251,7 +1281,7 @@ function regSimularPrazos_(linhas, base, hoje) {
     var out = { linha: item.linha, estudoTexto: item.colunas[0], assunto: '', envios: datas.slice(0, -1), proximo: datas[datas.length - 1], avisos: [] };
     out.projetoId = base.indice[regNorm_(out.estudoTexto)] || '';
     function parar(situacao, motivo) { out.situacao = situacao; out.motivo = motivo; return out; }
-    if (out.estudoTexto.length > 80) return parar('invalida', 'Nome do estudo longo demais');
+    if (out.estudoTexto.length > 80) return parar('invalida', 'Nome do projeto longo demais');
     if (datas.some(function(d) { return !d; })) return parar('invalida', 'Data não reconhecida: ' + valores[datas.indexOf('')].slice(0, 60));
     out.assunto = 'próximo em ' + regDataBr_(out.proximo);
     var ultimo = out.envios[out.envios.length - 1] || '';
@@ -1259,9 +1289,9 @@ function regSimularPrazos_(linhas, base, hoje) {
     for (var i = 1; i < datas.length; i++) {
       if (datas[i] <= datas[i - 1]) return parar('invalida', (i === datas.length - 1 ? 'Próximo relatório' : 'Relatório') + ' em ' + regDataBr_(datas[i]) + ', que não é posterior ao anterior (' + regDataBr_(datas[i - 1]) + ')');
     }
-    if (!out.projetoId) return parar('sem_vinculo', 'Estudo não reconhecido no Cadastro de Projetos');
+    if (!out.projetoId) return parar('sem_vinculo', 'Projeto não reconhecido no Cadastro de Projetos');
     contagem[out.projetoId] = (contagem[out.projetoId] || 0) + 1;
-    if (!regAchar_(base.projetos, out.projetoId).ativo) return parar('invalida', 'O estudo não está ativo no Cadastro de Projetos');
+    if (!regAchar_(base.projetos, out.projetoId).ativo) return parar('invalida', 'O projeto não está ativo no Cadastro de Projetos');
     var ficha = regAchar_(base.fichas, out.projetoId) || {};
     if (!ultimo && !ficha.dataAprovacao && !ficha.dataSubmissao) return parar('invalida', 'Importe antes o pacote inicial: o 1º relatório conta da aprovação ou da submissão');
     var regra = regDeduzirPrazo_(ultimo ? [{ nome: '', data: ultimo }] : [{ nome: 'aprovacao', data: ficha.dataAprovacao }, { nome: 'submissao', data: ficha.dataSubmissao }], out.proximo);
@@ -1278,7 +1308,7 @@ function regSimularPrazos_(linhas, base, hoje) {
     return completa ? parar('existe', 'Já está no app') : parar('nova', '');
   });
   itens.forEach(function(item) {
-    if (contagem[item.projetoId] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo estudo'; }
+    if (contagem[item.projetoId] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo projeto'; }
   });
   return itens;
 }
@@ -1290,8 +1320,8 @@ function regVinculos_(valor, projetos, indice) {
   return valor.map(function(item) {
     var texto = regTexto_(item && item.texto, 80, 'Cada apelido'), chave = regNorm_(texto);
     var projeto = regAchar_(projetos, regTexto_(item && item.projetoId));
-    if (!chave || !projeto) throw new Error('Selecione o estudo de cada vínculo.');
-    if (indice[chave] !== undefined && indice[chave] !== projeto.id) throw new Error('"' + texto + '" já identifica outro estudo.');
+    if (!chave || !projeto) throw new Error('Selecione o projeto de cada vínculo.');
+    if (indice[chave] !== undefined && indice[chave] !== projeto.id) throw new Error('"' + texto + '" já identifica outro projeto.');
     indice[chave] = projeto.id;
     return { texto: texto, projetoId: projeto.id };
   });
@@ -1398,7 +1428,7 @@ function regImportarFichas_(ctx, simulacao, novas) {
   function apelidar(projetoId, texto) {
     var alvo = ficha(projetoId), lista = regJson_(alvo.apelidos, []), chave = regNorm_(texto), projeto = projetoPorId[projetoId];
     if (chave === regNorm_(projeto.nome) || chave === regNorm_(projeto.codigo) || lista.some(function(item) { return regNorm_(item) === chave; })) return;
-    if (lista.length >= 30) throw new Error('O estudo ' + projeto.nome + ' já tem 30 apelidos.');
+    if (lista.length >= 30) throw new Error('O projeto ' + projeto.nome + ' já tem 30 apelidos.');
     alvo.apelidos = JSON.stringify(lista.concat([texto]));
   }
   simulacao.vinculos.forEach(function(vinculo) {
