@@ -8,6 +8,8 @@ var REG_FUSO_ = 'America/Sao_Paulo';
 var REG_PAPEIS_ = ['participante', 'coordenador'];
 var REG_BASES_ = ['aprovacao', 'submissao'];
 var REG_AVISO_RELATORIO_DIAS_ = 45;
+// Período dos eventos adversos graves no relatório: sempre 6 meses, mesmo quando o relatório é anual (Regulatório, 08/12/2026).
+var REG_EAG_MESES_ = '6';
 // Centro coordenador/unicêntrico: validação documental e parecer, e resposta a pendência, em dias úteis.
 var REG_DIAS_UTEIS_PARECER_ = 10 + 30;
 var REG_DIAS_UTEIS_PENDENCIA_ = 10;
@@ -105,6 +107,10 @@ function regSomarMeses_(iso, meses) {
   var ano = Math.floor(indice / 12), mes = indice % 12;
   var dia = Math.min(Number(iso.slice(8, 10)), new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate());
   return new Date(Date.UTC(ano, mes, dia)).toISOString().slice(0, 10);
+}
+
+function regFimDoMes_(iso) {
+  return new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).toISOString().slice(0, 10);
 }
 
 function regDiasEntre_(deIso, ateIso) {
@@ -330,6 +336,7 @@ function regUltimoRelatorio_(relatorios, projetoId) {
 
 // 1º relatório: data-base da ficha (aprovação ou submissão, escolhida por estudo) + periodicidade.
 // Do 2º em diante: último envio + periodicidade. Relatório final enviado encerra a cobrança.
+// O prazo vai até o fim do mês da data calculada (Regulatório, 08/12/2026); o aviso continua contando da data calculada.
 function regPrazoRelatorio_(ficha, relatorios, hoje) {
   if (!ficha || (ficha.acompanhar !== 'Sim' && ficha.acompanhar !== 'Final')) return { situacao: 'nao_acompanha' };
   var ultimo = regUltimoRelatorio_(relatorios, ficha.id);
@@ -341,9 +348,9 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
   var base = ultimo ? ultimo.enviadoEm : (ficha.basePrimeiroRelatorio === 'aprovacao' ? ficha.dataAprovacao
     : ficha.basePrimeiroRelatorio === 'submissao' ? ficha.dataSubmissao : '');
   if (!base) return { situacao: 'incompleta', falta: 'data-base do 1º relatório' };
-  var prazo = regSomarMeses_(base, meses);
+  var calculada = regSomarMeses_(base, meses), prazo = regFimDoMes_(calculada);
   var dias = regDiasEntre_(hoje, prazo);
-  return { situacao: dias < 0 ? 'vencido' : (dias <= REG_AVISO_RELATORIO_DIAS_ ? 'proximo' : 'em_dia'), prazo: prazo, dias: dias,
+  return { situacao: dias < 0 ? 'vencido' : (regDiasEntre_(hoje, calculada) <= REG_AVISO_RELATORIO_DIAS_ ? 'proximo' : 'em_dia'), prazo: prazo, dias: dias, calculada: calculada,
     origem: ultimo ? 'ultimo_envio' : ficha.basePrimeiroRelatorio, base: base, ultimo: ultimo ? ultimo.enviadoEm : '' };
 }
 
@@ -387,7 +394,7 @@ function regTarefas_(dados, hoje) {
     var prazo = ficha.prazoRelatorio;
     if (prazo.situacao === 'aguarda_final') tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
     if (!aberto && prazo.situacao !== 'vencido' && prazo.situacao !== 'proximo') return;
-    tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null,
+    tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null, desde: prazo.calculada || '',
       titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório parcial' : 'Concluir o relatório parcial') });
   });
   dados.emendas.forEach(function(emenda) {
@@ -782,8 +789,8 @@ function salvarRegulatorioRelatorio(payload) {
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId);
       if (!ficha || !ficha.periodicidade) throw new Error('Preencha a ficha do estudo, com a periodicidade, antes do relatório.');
       if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao !== 'enviado'; })) throw new Error('Este estudo já tem um relatório em preparo. Continue por ele.');
-      relatorio.periodicidade = ficha.periodicidade;
     }
+    relatorio.periodicidade = REG_EAG_MESES_;
     if (regTem_(payload, 'totais')) relatorio.totais = JSON.stringify(regTotais_(payload.totais));
     if (regTem_(payload, 'eagOpcao')) relatorio.eagOpcao = regOpcao_(payload.eagOpcao, ['', 'anexos', 'nao_houve'], 'Informe se houve eventos adversos graves no centro.');
     if (regTem_(payload, 'situacaoEstudo')) relatorio.situacaoEstudo = regTexto_(payload.situacaoEstudo, 300, 'A situação do estudo');
@@ -866,14 +873,23 @@ function registrarRegulatorioEnvio(payload) {
     if (!enviadoEm) throw new Error('Informe a data do envio.');
     if (enviadoEm < cartaAnterior.data) throw new Error('O envio não pode ser anterior à data da carta.');
     regConferirCompleto_(anterior);
+    // Com eventos adversos graves, o próximo relatório é em 6 meses; sem eles, em 12. A tela sugere e o Regulatório confirma.
+    var proximoEm = regTem_(payload, 'proximoEm') ? regOpcao_(payload.proximoEm, ['6', '12'], 'Informe se o próximo relatório é em 6 ou 12 meses.') : '';
+    var fichaAnterior = proximoEm ? regAchar_(regLer_(ctx.ss, 'estudos'), anterior.projetoId) : null;
     var carta = regMesclar_(cartaAnterior);
     carta.enviadaEm = enviadoEm;
     carta.comprovante = regTexto_(payload.comprovante, 160, 'O comprovante');
     var relatorio = regMesclar_(anterior);
     relatorio.situacao = 'enviado';
     relatorio.enviadoEm = enviadoEm;
-    // A carta primeiro: se o relatório falhar, ele segue em Para fazer e o registro pode ser repetido.
+    relatorio.periodicidade = REG_EAG_MESES_;
+    // A carta e a ficha primeiro: se o relatório falhar, ele segue em Para fazer e o registro pode ser repetido.
     regSalvar_(ctx, 'cartas', carta, cartaAnterior);
+    if (fichaAnterior && fichaAnterior.periodicidade !== proximoEm) {
+      var ficha = regMesclar_(fichaAnterior);
+      ficha.periodicidade = proximoEm;
+      regSalvar_(ctx, 'estudos', ficha, fichaAnterior);
+    }
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
     return { ok: true, id: relatorio.id, message: 'Envio registrado. Os números deste relatório são a base do próximo.' };
   });
@@ -905,8 +921,10 @@ function registrarRegulatorioErrata(payload) {
 function regRelatorioHtml_(relatorio, carta, logoSrc) {
   var e = codexEscapeHtml_;
   var totais = regJson_(relatorio.totais, {});
+  // No relatório, Periodicidade_Meses é só o período dos EAG no texto. O já enviado mantém o que foi ao CEP.
+  var meses = relatorio.situacao === 'enviado' ? relatorio.periodicidade : REG_EAG_MESES_;
   var linhas = REG_TOTAIS_.filter(function(item) { return totais[item.campo] !== undefined; }).map(function(item) {
-    var rotulo = item.campo === 'eagPeriodo' ? 'Total de eventos adversos graves ocorridos nos últimos ' + relatorio.periodicidade + ' meses' : item.rotulo;
+    var rotulo = item.campo === 'eagPeriodo' ? 'Total de eventos adversos graves ocorridos nos últimos ' + meses + ' meses' : item.rotulo;
     return '<tr><td>' + e(rotulo) + '</td><td class="n">' + e(String(totais[item.campo])) + '</td></tr>';
   }).join('') + '<tr><td>Situação atual do estudo</td><td class="n">' + e(relatorio.situacaoEstudo) + '</td></tr>';
   var eag = relatorio.eagOpcao === 'anexos'
@@ -1130,7 +1148,7 @@ function regSimularPrazos_(linhas, base, hoje) {
     out.base = regra.base;
     out.periodicidade = regra.meses;
     out.avisos.push(regra.meses + ' meses ' + (ultimo ? 'do último envio, ' + regDataBr_(ultimo) : (regra.base === 'aprovacao' ? 'da aprovação, ' + regDataBr_(ficha.dataAprovacao) : 'da submissão, ' + regDataBr_(ficha.dataSubmissao))));
-    if (regra.dias) out.avisos.push('No app, o prazo será ' + regDataBr_(regra.prazo));
+    if (regra.dias) out.avisos.push('No app, a data calculada será ' + regDataBr_(regra.prazo));
     var enviados = base.relatorios.filter(function(r) { return r.projetoId === out.projetoId && r.situacao === 'enviado'; });
     if (enviados.some(function(r) { return r.enviadoEm > ultimo; })) return parar('diverge', 'O app tem um relatório enviado depois do último da planilha');
     if ((ficha.periodicidade && ficha.periodicidade !== out.periodicidade) || (out.base && ficha.basePrimeiroRelatorio && ficha.basePrimeiroRelatorio !== out.base)) return parar('diverge', 'A ficha tem outra periodicidade ou data-base');

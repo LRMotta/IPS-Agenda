@@ -36,14 +36,22 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **1º relatório:** data-base + 6 ou 12 meses. A base é escolhida em cada ficha: aprovação (estudos com
   histórico) ou submissão ao CEP-UCS (estudos novos). Não há data de corte no código.
 - **Demais relatórios:** último envio + periodicidade. Relatório final enviado encerra a cobrança.
+- **6 ou 12 meses:** com eventos adversos graves, o próximo relatório é em 6 meses; sem eles, em 12. Ao registrar o
+  envio, a tela sugere pela resposta do relatório, o Regulatório confirma ou troca, e a ficha é atualizada junto. Evento
+  que surge entre dois relatórios: trocar a ficha para 6 meses, e o prazo conta do último relatório. Relatório enviado
+  fora do app não muda a periodicidade.
+- **Prazo até o fim do mês:** o relatório pode ser enviado até o último dia do mês da data calculada acima, e só depois
+  aparece como atrasado. A janela do estudo mostra as duas datas. O relatório seguinte conta do envio real.
 - **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
   depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
   atraso, mesmo depois de importar prazos, e sai ao registrar o relatório final. O app não gera esse relatório nem avisa o CEP.
-- **Para fazer:** relatórios vencidos ou a até 45 dias, relatórios em preparo, emendas com próximo passo e cartas
+- **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo e cartas
   sem envio. Estudo sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
+- **Período dos eventos adversos graves:** sempre os últimos 6 meses, na tela e no documento, mesmo em estudo com
+  relatório anual. Relatório já enviado mantém o texto que foi ao CEP.
 - **Depois do envio:** números travados. A errata guarda de/para, motivo, autor e data; o documento enviado não
   muda, e o valor corrigido é a base do próximo.
 - **Cartas:** sequência por ano, sem repetir. Com nenhuma carta no app, o primeiro número é obrigatório e continua a

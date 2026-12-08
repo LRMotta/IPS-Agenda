@@ -28,7 +28,7 @@ function painel(extra) {
       { id: 'P2', nome: 'BETA <b>', codigo: 'BET-002', investigador: 'Dr. Exemplo', titulo: '', ativo: true, selecionado: true }],
     estudos: [{ id: 'P1', versao: '2', caae: '12345678.9.0000.1234', papel: 'participante', cepResponsavel: 'CEP fictício', dataSubmissao: '2026-01-10', dataAprovacao: '', dataAnuencia: '',
       basePrimeiroRelatorio: 'submissao', periodicidade: '6', apelidos: ['Alfa Um'], acompanhar: 'Sim', observacoes: '',
-      prazoRelatorio: { situacao: 'vencido', prazo: '2026-11-30', dias: -7, origem: 'ultimo_envio', base: '2026-05-30' } }],
+      prazoRelatorio: { situacao: 'vencido', prazo: '2026-11-30', dias: -7, origem: 'ultimo_envio', base: '2026-05-10', calculada: '2026-11-10' } }],
     cartas: [{ id: 'carta-ficticia-0001', versao: '1', numero: '310', ano: '2026', data: '2026-12-04', de: 'IPS', para: 'CEP-UCS', projetoId: 'P1', estudoTexto: '', assunto: 'Emenda 2', enviadaEm: '', comprovante: '', observacoes: '', situacao: 'ativa' }],
     relatorios: [{ id: 'rel-ficticio-0001', versao: '1', projetoId: 'P1', tipo: 'parcial', situacao: 'enviado', enviadoEm: '2026-05-30', cartaId: '', periodicidade: '6', totais: TOTAIS, totaisVigentes: TOTAIS, erratas: [], situacaoEstudo: 'Em andamento' }],
     emendas: [{ id: 'emenda-ficticia-01', versao: '1', projetoId: 'P1', titulo: 'Emenda 2, protocolo v3.0', papel: 'participante', recebidaEm: '2026-11-10', treinamentoEm: '2026-11-20', submetidaEm: '2026-12-04',
@@ -142,11 +142,16 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await botao('Baixar documento').click();
       assert.match(await page.locator('#regModalStatus').innerText(), /Salve as mudanças/);
       await page.locator('#regEnviada').fill('2026-12-07');
+      assert.equal(await page.locator('#regProximo').inputValue(), '6', 'houve eventos adversos graves');
+      await page.locator('#regEag').selectOption('nao_houve');
+      assert.equal(await page.locator('#regProximo').inputValue(), '12');
+      await foto('envio');
+      await semRolagemLateral('Envio');
       await botao('Registrar envio').click();
-      assert.match(await page.locator('#confirmDelMsg').innerText(), /travados/);
+      assert.match(await page.locator('#confirmDelMsg').innerText(), /travados[^]*próximo relatório será em 12 meses/);
       await page.locator('#btnConfirmDel').click();
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '4' });
-      assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '' });
+      assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '', proximoEm: '12' });
       await responder(page, 'registrarRegulatorioEnvio', { ok: true, message: 'Envio registrado.' });
       await responder(page, 'getRegulatorioPainel', painel());
 
@@ -158,7 +163,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await foto('estudos');
       await semRolagemLateral('Estudos');
       await botao('Abrir').first().click();
-      assert.match(await page.locator('#regModalCorpo').innerText(), /Conta do último envio, 30\/05\/2026, mais 6 meses/);
+      assert.match(await page.locator('#regModalCorpo').innerText(), /Conta do último envio, 10\/05\/2026, mais 6 meses = 10\/11\/2026; prazo até o fim do mês/);
       assert.equal(await page.locator('.reg-linha-tempo li').count(), 4);
       await foto('estudo');
       await botao('Editar ficha').click();
@@ -229,7 +234,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       const comSub = painel();
       ['SUB001', 'SUB002'].forEach((nome, i) => {
         comSub.projetos.push({ id: 'sub-ficticio-000' + i, principalId: 'P2', nome: 'BETA <b> · ' + nome, codigo: nome, investigador: 'Dr. Exemplo', titulo: 'Título ' + nome, ativo: true, selecionado: true });
-        comSub.estudos.push(Object.assign({}, comSub.estudos[0], { id: 'sub-ficticio-000' + i, principalId: 'P2', subestudo: nome, titulo: '', apelidos: [], prazoRelatorio: { situacao: 'proximo', prazo: '2026-12-23', dias: 16, origem: 'aprovacao', base: '2026-06-23' } }));
+        comSub.estudos.push(Object.assign({}, comSub.estudos[0], { id: 'sub-ficticio-000' + i, principalId: 'P2', subestudo: nome, titulo: '', periodicidade: '12', apelidos: [], prazoRelatorio: { situacao: 'proximo', prazo: '2026-12-23', dias: 16, origem: 'aprovacao', base: '2026-06-23' } }));
       });
       await responder(page, 'getRegulatorioPainel', comSub);
       assert.match(await page.locator('#regLista tbody tr').nth(1).innerText(), /BETA <b>[^]*Por subestudo[^]*Abrir/);
@@ -245,6 +250,7 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       const contagens = await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length);
       await botao('Relatório parcial').click();
       assert.match(await page.locator('#regModalCorpo').innerText(), /não separa os participantes por subestudo/);
+      assert.match(await page.locator('#regModalCorpo').innerText(), /Eventos adversos graves nos últimos 6 meses/, 'relatório anual');
       assert.equal(await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length), contagens);
       await page.locator('#modalRegulatorio .modal-close').click();
       await page.locator('#regTabFazer').click();
