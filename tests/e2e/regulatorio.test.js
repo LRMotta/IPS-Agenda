@@ -223,9 +223,9 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.match(semFicha, /BETA &lt;b&gt;[^]*Ficha ainda não preenchida[^]*Nada registrado ainda/);
       assert.doesNotMatch(semFicha, /<img src=x>/);
       if (width === 1280) {
-        const folha = await browser.newPage();
+        const folha = await browser.newPage({ javaScriptEnabled: false });
         await folha.setViewportSize({ width: 794, height: 1123 });
-        await folha.setContent(completo.replace(/<script>[^]*<\/script>/, ''));
+        await folha.setContent(completo);
         await folha.emulateMedia({ media: 'print' });
         await folha.screenshot({ path: path.join(os.tmpdir(), 'ips-agenda-playwright', 'regulatorio-impressao.png') });
         await folha.close();
@@ -640,8 +640,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhas.nth(3).innerText(), /FORA <i>/);
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
     if (width === 1280) {
-      const pauta = await browser.newPage({ viewport: { width: 794, height: 600 } });
-      await pauta.setContent((await page.evaluate(() => window.impressos.at(-1))).replace(/<script>[^]*<\/script>/, ''));
+      const pauta = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 794, height: 600 } });
+      await pauta.setContent(await page.evaluate(() => window.impressos.at(-1)));
       await pauta.emulateMedia({ media: 'print' });
       await pauta.screenshot({ path: path.join(pasta, 'regulatorio-impressao-fazer.png') });
       await pauta.close();
@@ -666,8 +666,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const folhaHtml = await page.evaluate(() => window.impressos.at(-1));
     assert.match(folhaHtml, /Em andamento · Por prazo · 5 linhas · Emitido em[^]*ZETA[^]*MEGA[^]*↳ S002[^]*ALFA/);
     if (width === 1280) {
-      const folha = await browser.newPage({ viewport: { width: 1123, height: 794 } });
-      await folha.setContent(folhaHtml.replace(/<script>[^]*<\/script>/, ''));
+      const folha = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1123, height: 794 } });
+      await folha.setContent(folhaHtml);
       await folha.emulateMedia({ media: 'print' });
       await folha.screenshot({ path: path.join(pasta, 'regulatorio-impressao-estudos.png') });
       await folha.close();
@@ -728,8 +728,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const folhaEmendas = await page.evaluate(() => window.impressos.at(-1));
     assert.match(folhaEmendas, /Regulatório · Emendas<\/h1><p>Todas · 6 emendas · Emitido em[^]*Atrasado 3 dias · até 04\/12\/2026[^]*IPS\/Reg\. 320\/2026/);
     if (width === 1280) {
-      const folha = await browser.newPage({ viewport: { width: 1123, height: 600 } });
-      await folha.setContent(folhaEmendas.replace(/<script>[^]*<\/script>/, ''));
+      const folha = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1123, height: 600 } });
+      await folha.setContent(folhaEmendas);
       await folha.emulateMedia({ media: 'print' });
       await folha.screenshot({ path: path.join(pasta, 'regulatorio-impressao-emendas.png') });
       await folha.close();
