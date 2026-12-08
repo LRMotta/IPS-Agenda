@@ -299,7 +299,7 @@ function regAbrirEstudo(id) {
   if (!p) return;
   function dado(rotulo, html) { return '<div><dt>' + esc(rotulo) + '</dt><dd>' + (html || '—') + '</dd></div>'; }
   var prazo = f ? f.prazoRelatorio : {};
-  var origem = prazo.base ? 'Conta ' + { ultimo_envio: 'do último envio', aprovacao: 'da aprovação', submissao: 'da submissão' }[prazo.origem] + ', ' + regBr(prazo.base) + ', mais ' + f.periodicidade + ' meses' : '';
+  var origem = prazo.base ? 'Conta ' + { ultimo_envio: 'do último envio', aprovacao: 'da aprovação', submissao: 'da submissão' }[prazo.origem] + ', ' + regBr(prazo.base) + ', mais ' + f.periodicidade + ' meses' + (prazo.calculada ? ' = ' + regBr(prazo.calculada) + '; prazo até o fim do mês' : '') : '';
   if (prazo.situacao === 'aguarda_final') origem = 'Desde ' + regBr(prazo.desde) + ': ' + prazo.motivo;
   var eventos = regEventosEstudo(id, f), subestudos = regSubestudos(id);
   var acoes = !d.podeEditar ? '' : regBotao('ficha', id, f ? 'Editar ficha' : 'Preencher ficha') + (p.principalId ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) +
@@ -345,7 +345,7 @@ function regAbrirFicha(id, principalId) {
       '</div>' + regSecao('Outros dados') + '<div class="form-grid single">' +
       regCampo('regApelidos', 'Também chamado de', f.apelidos.join('\n'), { area: true, dica: 'Um nome por linha, como aparece nas planilhas e cartas.' }) +
       regCampo('regObs', 'Observações', f.observacoes, { area: true, max: 2000 }) + '</div>',
-    acoes: regBotao('salvar-ficha', '', 'Salvar ficha', 'btn-save')
+    acoes: (f.versao || subestudo ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) + regBotao('salvar-ficha', '', 'Salvar ficha', 'btn-save')
   });
   regMostrarEspera();
 }
@@ -479,6 +479,7 @@ function regUltimoComNumeros(projetoId) {
   }).sort(function(a, b) { return a.enviadoEm < b.enviadoEm ? 1 : -1; })[0] || null;
 }
 
+// Eventos adversos graves: sempre 6 meses no relatório em preparo, mesmo quando ele é anual.
 function regRotuloTotal(campo, meses) {
   if (campo.campo === 'eagPeriodo' && meses) return 'Eventos adversos graves nos últimos ' + meses + ' meses';
   var texto = campo.rotulo.replace(/^Total de (pacientes )?/, '');
@@ -531,11 +532,13 @@ function regAbrirPreparo(r, projetoId) {
   var linhas = d.camposTotais.map(function(c) {
     // Óbitos e eventos adversos graves começam em branco: são sempre conferidos e digitados.
     var valor = v.totais ? v.totais[c.campo] : (c.manual ? '' : base[c.campo]);
-    return '<tr><td><label for="regT_' + c.campo + '">' + esc(regRotuloTotal(c, r ? r.periodicidade : ficha.periodicidade)) + '</label></td><td class="reg-num">' + regCampoTotal(c.campo, valor) +
+    return '<tr><td><label for="regT_' + c.campo + '">' + esc(regRotuloTotal(c, 6)) + '</label></td><td class="reg-num">' + regCampoTotal(c.campo, valor) +
       '</td><td class="reg-num">' + esc(regNum(base[c.campo])) + '</td><td class="reg-num" data-reg-contagem="' + c.campo + '"></td></tr>';
   }).join('');
   var final = !d.podeEditar ? '' : numerado
-    ? regSecao('Envio') + '<div class="form-grid">' + regCampo('regEnviada', 'Enviado em', '', { data: true }) + regCampo('regComprovante', 'Comprovante (ProDoc)', '', { max: 160 }) + '</div>'
+    ? regSecao('Envio') + '<div class="form-grid">' + regCampo('regEnviada', 'Enviado em', '', { data: true }) + regCampo('regComprovante', 'Comprovante (ProDoc)', '', { max: 160 }) +
+      regCampo('regProximo', 'Próximo relatório em', regProximoSugerido(v.eagOpcao), { opcoes: [['', 'Selecione'], ['6', '6 meses'], ['12', '12 meses']], obrigatorio: true,
+        dica: 'Sugestão: 6 meses se houve eventos adversos graves, 12 se não houve. Atualiza a ficha do estudo.' }) + '</div>'
     : regSecao('Número da carta') + '<div class="form-grid">' + regCampoNumero() + regCampo('regData', 'Data da carta', d.hoje, { data: true }) + '</div>';
   var janela = regAbrirJanela({
     titulo: 'Relatório parcial', larga: true, sub: p.nome + (carta ? ' · carta ' + carta.numero + '/' + carta.ano : ''),
@@ -543,7 +546,7 @@ function regAbrirPreparo(r, projetoId) {
     corpo: '<table class="reg-totais"><thead><tr><th scope="col">Números do centro</th><th scope="col" class="reg-num">Neste relatório</th><th scope="col" class="reg-num">Último enviado</th><th scope="col" class="reg-num">No cadastro</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<p class="reg-dica">' + (p.principalId ? 'O cadastro não separa os participantes por subestudo.' : 'O cadastro do app começou em 2026 e serve só para conferência.') + ' Vale o número que você informar.</p><ul class="reg-avisos" id="regAvisos" aria-live="polite"></ul>' +
       regSecao('Texto da carta') + '<div class="form-grid">' +
-      regCampo('regEag', 'Eventos adversos graves', v.eagOpcao, { opcoes: [['', 'Selecione'], ['anexos', 'Houve: seguem relatórios anexos'], ['nao_houve', 'Não houve no nosso centro']], obrigatorio: true }) +
+      regCampo('regEag', 'Eventos adversos graves', v.eagOpcao, { opcoes: [['', 'Selecione'], ['anexos', 'Houve: seguem relatórios anexos'], ['nao_houve', 'Não houve no nosso centro']], obrigatorio: true, aoMudar: 'regSugerirProximo()' }) +
       regCampo('regSituacaoEstudo', 'Situação atual do estudo', v.situacaoEstudo, { max: 300, obrigatorio: true }) +
       regCampo('regInvestigador', 'Investigador principal', v.investigador, { max: 120, obrigatorio: true, inteiro: true }) +
       regCampo('regReferencia', 'Referência (Ref:)', v.referencia, { area: true, max: 1000, obrigatorio: true, inteiro: true }) + '</div>' + final,
@@ -552,6 +555,13 @@ function regAbrirPreparo(r, projetoId) {
   });
   regMostrarAvisos();
   regCarregarContagem(projetoId, janela);
+}
+
+function regProximoSugerido(eagOpcao) { return { anexos: '6', nao_houve: '12' }[eagOpcao] || ''; }
+
+function regSugerirProximo() {
+  var el = regEl('regProximo');
+  if (el) el.value = regProximoSugerido(regValor('regEag'));
 }
 
 function regCarregarContagem(projetoId, janela) {
@@ -617,11 +627,12 @@ function regNumerar() {
 }
 
 function regRegistrarEnvio() {
-  var f = REG.form, enviadoEm = regValor('regEnviada'), comprovante = regValor('regComprovante');
+  var f = REG.form, enviadoEm = regValor('regEnviada'), comprovante = regValor('regComprovante'), proximoEm = regValor('regProximo');
   if (!enviadoEm) return regErro('Informe a data do envio.');
-  abrirConfirmacaoDestrutiva({ titulo: 'Registrar envio', acao: 'Registrar envio', mensagem: 'Depois do envio, os números ficam travados e só mudam por errata.', onConfirm: function() {
+  if (!proximoEm) return regErro('Informe se o próximo relatório é em 6 ou 12 meses.');
+  abrirConfirmacaoDestrutiva({ titulo: 'Registrar envio', acao: 'Registrar envio', mensagem: 'Depois do envio, os números ficam travados e só mudam por errata. O próximo relatório será em ' + proximoEm + ' meses.', onConfirm: function() {
     regSalvarRelatorio(function() {
-      regGravar({ method: 'registrarRegulatorioEnvio', mensagem: 'Registrando envio…', payload: { id: f.id, versao: f.versao, enviadoEm: enviadoEm, comprovante: comprovante } });
+      regGravar({ method: 'registrarRegulatorioEnvio', mensagem: 'Registrando envio…', payload: { id: f.id, versao: f.versao, enviadoEm: enviadoEm, comprovante: comprovante, proximoEm: proximoEm } });
     });
   } });
 }

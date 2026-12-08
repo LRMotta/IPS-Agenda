@@ -106,18 +106,29 @@ test('prazo: base por estudo no 1º relatório, último envio depois, e final en
   const { server, painel } = comFicha();
   let ficha = painel().estudos[0];
   assert.equal(ficha.caae, '12345678.9.0000.1234');
-  assert.deepEqual([ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.dias, ficha.prazoRelatorio.situacao], ['2026-12-15', 8, 'proximo']);
+  assert.deepEqual([ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.dias, ficha.prazoRelatorio.situacao], ['2026-12-31', 24, 'proximo']);
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', basePrimeiroRelatorio: 'aprovacao' });
   ficha = painel().estudos[0];
-  assert.equal(ficha.prazoRelatorio.prazo, '2027-01-20');
+  assert.equal(ficha.prazoRelatorio.prazo, '2027-01-31');
   assert.equal(ficha.caae, '12345678.9.0000.1234', 'campo omitido não apaga');
   server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-05-10', totais: {} });
   ficha = painel().estudos[0];
-  assert.deepEqual([ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.situacao, ficha.prazoRelatorio.origem], ['2026-11-10', 'vencido', 'ultimo_envio']);
-  assert.equal(painel().tarefas[0].dias, -27);
+  assert.deepEqual([ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.situacao, ficha.prazoRelatorio.origem], ['2026-11-30', 'vencido', 'ultimo_envio']);
+  assert.equal(painel().tarefas[0].dias, -7);
   server.registrarRegulatorioRelatorioAnterior({ id: id(2), projetoId: 'P1', tipo: 'final', enviadoEm: '2026-12-01', totais: {} });
   assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'encerrado');
   assert.deepEqual(painel().tarefas, []);
+});
+
+test('prazo do relatório: até o fim do mês da data calculada, sem atrasar o aviso', () => {
+  const { server } = setup();
+  const prazo = (base, hoje) => plain(server.regPrazoRelatorio_({ id: 'P1', acompanhar: 'Sim', periodicidade: '6', basePrimeiroRelatorio: 'submissao', dataSubmissao: base }, [], hoje));
+  const dezembro = prazo('2026-06-01', '2026-12-08');
+  assert.deepEqual([dezembro.calculada, dezembro.prazo, dezembro.dias, dezembro.situacao], ['2026-12-01', '2026-12-31', 23, 'proximo']);
+  assert.deepEqual([prazo('2026-06-01', '2026-12-31').dias, prazo('2026-06-01', '2026-12-31').situacao], [0, 'proximo']);
+  assert.deepEqual([prazo('2026-06-01', '2027-01-01').dias, prazo('2026-06-01', '2027-01-01').situacao], [-1, 'vencido']);
+  assert.equal(prazo('2027-08-31', '2027-12-01').prazo, '2028-02-29');
+  assert.deepEqual([prazo('2026-06-01', '2026-10-17').situacao, prazo('2026-06-01', '2026-10-16').situacao], ['proximo', 'em_dia'], '45 dias antes da data calculada');
 });
 
 test('aguardando relatório final: fica em Para fazer sem atraso até o envio do final', () => {
@@ -148,7 +159,7 @@ test('aba de estudos da versão 430: lida sem as colunas novas e completada na p
   const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo'];
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
   aba.rows.forEach((linha) => { linha.length = 17; });
-  assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-15', '']);
+  assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-31', '']);
   assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
@@ -236,7 +247,7 @@ test('relatório: rascunho, número, envio travado e errata que vira a base do p
   server.registrarRegulatorioEnvio({ id: id(1), versao: '4', enviadoEm: HOJE, comprovante: 'PD-1' });
   let dados = painel();
   assert.deepEqual([dados.relatorios[0].situacao, dados.cartas[0].enviadaEm, dados.cartas[0].comprovante], ['enviado', HOJE, 'PD-1']);
-  assert.equal(dados.estudos[0].prazoRelatorio.prazo, '2027-06-07');
+  assert.equal(dados.estudos[0].prazoRelatorio.prazo, '2027-06-30');
   assert.deepEqual(dados.tarefas, []);
   assert.throws(() => server.salvarRegulatorioRelatorio({ id: id(1), versao: '5', totais: {} }), /errata/);
   assert.throws(() => server.cancelarRegulatorioCarta({ id: id(50), versao: '2', motivo: 'x' }), /já foi enviada/);
@@ -245,6 +256,49 @@ test('relatório: rascunho, número, envio travado e errata que vira a base do p
   assert.deepEqual([dados.totais.ativos, dados.totaisVigentes.ativos, dados.erratas[0].de, dados.erratas[0].por], [6, 5, 6, 'edita@example.invalid']);
   server.gerarRegulatorioRelatorioPdf(id(1));
   assert.match(estado.html, /Total de pacientes ativos<\/td><td class="n">6</, 'o documento enviado não muda');
+});
+
+test('eventos adversos graves: 6 meses mesmo no relatório anual, e o já enviado não muda', () => {
+  const { server, ss, estado } = comFicha({ periodicidade: '12' });
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) }));
+  server.salvarRegulatorioCarta({ id: id(9), versao: '', numero: '1', data: HOJE, para: 'CEP', assunto: 'Teste' });
+  server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(2), data: HOJE });
+  const linha = ss.getSheetByName('Regulatorio_Relatorios').rows[1], coluna = ss.getSheetByName('Regulatorio_Relatorios').rows[0].indexOf('Periodicidade_Meses');
+  assert.equal(linha[coluna], '6');
+  ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna] = '12';
+  server.gerarRegulatorioRelatorioPdf(id(1));
+  assert.match(estado.html, /nos últimos 6 meses/, 'preparado na versão anterior e ainda não enviado');
+  server.registrarRegulatorioEnvio({ id: id(1), versao: '2', enviadoEm: HOJE });
+  assert.equal(ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna], '6');
+  ss.getSheetByName('Regulatorio_Relatorios').rows[1][coluna] = '12';
+  server.gerarRegulatorioRelatorioPdf(id(1));
+  assert.match(estado.html, /nos últimos 12 meses/);
+});
+
+test('envio: próximo relatório em 6 ou 12 meses atualiza a ficha do estudo', () => {
+  const numerado = () => {
+    const f = comFicha();
+    const totais = Object.fromEntries(f.painel().camposTotais.map((c) => [c.campo, '0']));
+    f.server.salvarRegulatorioRelatorio({ id: id(1), projetoId: 'P1', totais, eagOpcao: 'nao_houve', situacaoEstudo: 'Aberto', investigador: 'Dra. Fictícia', referencia: 'Ref' });
+    f.server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
+    return f;
+  };
+  const doze = numerado();
+  const enviar = (f, extra) => f.server.registrarRegulatorioEnvio(Object.assign({ id: id(1), versao: '2', enviadoEm: HOJE }, extra));
+  assert.throws(() => enviar(doze, { proximoEm: '9' }), /6 ou 12 meses/);
+  assert.equal(doze.painel().cartas[0].enviadaEm, '', 'nada gravado com opção inválida');
+  enviar(doze, { proximoEm: '12' });
+  let ficha = doze.painel().estudos[0];
+  assert.deepEqual([ficha.periodicidade, ficha.versao, ficha.prazoRelatorio.prazo], ['12', '2', '2027-12-31']);
+  // Evento entre dois relatórios: a troca manual conta do último relatório.
+  doze.server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', periodicidade: '6' });
+  assert.equal(doze.painel().estudos[0].prazoRelatorio.prazo, '2027-06-30');
+  for (const extra of [{ proximoEm: '6' }, {}]) {
+    const f = numerado();
+    enviar(f, extra);
+    ficha = f.painel().estudos[0];
+    assert.deepEqual([ficha.periodicidade, ficha.versao], ['6', '1'], 'ficha igual não é regravada');
+  }
 });
 
 test('cancelar a carta de um relatório não enviado devolve o rascunho', () => {
@@ -352,10 +406,10 @@ test('importação de prazos: última data é o próximo relatório e as anterio
     'Vermelho=próximo rel', linha('ENCERRADOS', 'Data'), linha('GAMA', '01/01/2020')].join('\n');
   const itens = simular(texto);
   assert.deepEqual(itens.map((i) => [i.estudoTexto, i.situacao]), [['ALFA', 'nova'], ['BETA', 'nova']]);
-  assert.ok(itens[1].avisos.includes('No app, o prazo será 24/04/2027'));
+  assert.ok(itens[1].avisos.includes('No app, a data calculada será 24/04/2027'));
   server.confirmarRegulatorioImportacao({ tipo: 'prazos', texto, novasEsperadas: 2 });
   const dados = painel();
-  assert.deepEqual(dados.estudos.map((e) => [e.id, e.periodicidade, e.basePrimeiroRelatorio, e.prazoRelatorio.prazo]), [['P1', '12', 'aprovacao', '2027-01-26'], ['P2', '6', '', '2027-04-24']]);
+  assert.deepEqual(dados.estudos.map((e) => [e.id, e.periodicidade, e.basePrimeiroRelatorio, e.prazoRelatorio.prazo]), [['P1', '12', 'aprovacao', '2027-01-31'], ['P2', '6', '', '2027-04-30']]);
   assert.deepEqual(dados.relatorios.map((r) => [r.projetoId, r.enviadoEm, r.situacao, r.origem, r.totais]), [['P2', '2026-04-20', 'enviado', 'historico', {}], ['P2', '2026-10-24', 'enviado', 'historico', {}]]);
   assert.deepEqual(simular(texto).map((i) => i.situacao), ['existe', 'existe']);
   assert.equal(simular(linha('BETA', '20/04/2026', '20/10/2026'))[0].situacao, 'diverge');
@@ -409,9 +463,9 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
   importar('emendas', ['SUB001', 'SUB002'].map((n) => '\tt\t' + n + '\tPACOTE INICIAL\t15/04/26\tAprovado\t23/06/26\r\n\tt\t' + n + '\tEmenda 1\t12/08/26\tAprovado\t26/08/26').join('\r\n'), 4);
   importar('prazos', 'SUB001\t23/12/26\r\nSUB002\t19/10/26\t19/04/27', 2);
   const d = painel();
-  assert.deepEqual(d.estudos.map((e) => [e.id, e.caae, e.prazoRelatorio.prazo]), [[id(1), '12345678.9.0000.1234', '2026-12-23'], [id(2), '22345678.9.0000.1234', '2027-04-19']]);
+  assert.deepEqual(d.estudos.map((e) => [e.id, e.caae, e.prazoRelatorio.prazo]), [[id(1), '12345678.9.0000.1234', '2026-12-31'], [id(2), '22345678.9.0000.1234', '2027-04-30']]);
   assert.deepEqual(d.emendas.map((e) => e.projetoId), [id(1), id(2)]);
-  assert.deepEqual(d.tarefas.map((t) => [t.tipo, t.projetoId, t.dias]), [['relatorio', id(1), 16]]);
+  assert.deepEqual(d.tarefas.map((t) => [t.tipo, t.projetoId, t.dias]), [['relatorio', id(1), 24]]);
   assert.deepEqual(plain(server.getRegulatorioContagem(id(1))).contagem, {});
 
   server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(10), projetoId: id(1) }));
