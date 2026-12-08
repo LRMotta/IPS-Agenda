@@ -14,8 +14,10 @@ var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento' };
 // Tipo da carta: [valor, rótulo, ícone].
 var REG_TIPOS_CARTA = [['relatorio', 'Relatórios', 'assignment'], ['emenda', 'Emendas', 'difference'], ['evento', 'Desvio, violação ou EAG', 'report'],
   ['submissao', 'Submissões', 'send'], ['notificacao', 'Notificações', 'notifications'], ['outro', 'Outras', 'mail']];
+// Aba Submissões (chave interna 'emendas'): submissões iniciais, lidas das fichas, e emendas.
+var REG_TIPOS_SUBMISSAO = [['', 'Todos os tipos'], ['inicial', 'Submissões iniciais'], ['emenda', 'Emendas']];
 var REG_CEP_UCS = 'CEP-UCS';
-var REG_ETAPA_CORES = { recebida: 'orange', treinada: 'orange', submetida: 'blue', pendencia: 'red', concluida: 'green', cancelada: 'gray' };
+var REG_ETAPA_CORES = { recebida: 'orange', treinada: 'orange', submetida: 'blue', pendencia: 'red', concluida: 'green', cancelada: 'gray', sem_data: 'gray' };
 var REG_PAPEL_CURTO = { participante: 'Participante', coordenador: 'Coordenador' };
 var REG_PAPEL = { participante: 'Centro participante', coordenador: 'Coordenador ou unicêntrico' };
 var REG_MANIFESTACAO = { ciencia: 'Ciência', aprovada: 'Aprovada', pendencia: 'Pendência', nao_aprovada: 'Não aprovada' };
@@ -105,8 +107,9 @@ function regAba(aba, filtro) {
   regEl('regFiltros').innerHTML = REG_FILTROS[aba].map(function(f) {
     return '<button type="button" class="proj-seg-btn" data-reg-acao="filtrar" data-reg-id="' + f[0] + '">' + f[1] + ' <span class="proj-seg-count"></span></button>';
   }).join('');
-  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', REG.ordem, [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) : '');
-  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, emenda, TCLE ou carta' }[aba];
+  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', REG.ordem, [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
+    (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : ''));
+  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
@@ -158,9 +161,29 @@ function regItens(aba, q) {
     return (!REG.ano || String(c.ano) === REG.ano) && (!REG.tipo || regTipoCarta(c) === REG.tipo) &&
       achou([c.numero + '/' + c.ano, regNumeroCarta(c), regProjetoNome(c.projetoId), c.estudoTexto, c.assunto, c.para, c.comprovante]);
   });
-  return d.emendas.filter(function(e) {
+  return regIniciais().concat(d.emendas).filter(function(e) {
+    if (REG.tipo && REG.tipo !== (e.inicial ? 'inicial' : 'emenda')) return false;
     var p = regAchar(d.projetos, e.projetoId) || {}, c = regCartaAtiva(e.cartaId);
     return achou([p.nome, regCodigo(p), p.investigador, e.titulo, e.tcleVersao, e.etapa.rotulo, c ? c.numero + '/' + c.ano + ' ' + regNumeroCarta(c) : '']);
+  });
+}
+
+// Submissão inicial no formato da emenda, com as datas da ficha. Centro participante: o projeto chega aprovado pelo CEP do coordenador
+// e conclui na submissão ao CEP-UCS (Regulatório, 08/12/2026). Coordenador: conclui na aprovação; datas iguais marcam análise em curso.
+function regIniciais() {
+  var d = REG.dados;
+  return d.estudos.filter(function(f) { return f.dataAnuencia || f.dataSubmissao || f.dataAprovacao; }).map(function(f) {
+    var p = regAchar(d.projetos, f.id), coordenador = f.papel === 'coordenador', aprovada = f.dataAprovacao !== f.dataSubmissao ? f.dataAprovacao : '', etapa;
+    // Com relatório enviado, encerrado ou fora do cadastro ativo, a data que falta é histórico, e não tarefa.
+    var historico = !p || !p.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(f.prazoRelatorio.situacao) >= 0 ||
+      d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
+    if (coordenador ? aprovada : f.dataSubmissao) etapa = ['concluida', coordenador ? 'Aprovada pelo CEP' : 'Submetida ao CEP-UCS', ''];
+    else if (historico) etapa = ['sem_data', coordenador ? 'Aprovação não informada' : 'Submissão não informada', ''];
+    else if (f.dataSubmissao) etapa = ['submetida', 'Submetida, em análise', 'Registrar a aprovação do CEP'];
+    else etapa = ['recebida', 'A submeter', 'Submeter ao CEP-UCS'];
+    return { inicial: true, id: f.id, projetoId: f.id, titulo: 'Submissão inicial', papel: f.papel, situacao: 'ativa', tcleVersao: '', cartaId: '',
+      recebidaEm: f.dataAnuencia || f.dataAprovacao, submetidaEm: f.dataSubmissao, anuenciaEm: f.dataAnuencia, aprovadaEm: aprovada,
+      etapa: { etapa: etapa[0], rotulo: etapa[1], proximo: etapa[2], prazo: '', vigenteDesde: '' } };
   });
 }
 
@@ -207,7 +230,7 @@ function regMediana(dias) {
 }
 
 // pares: [início, fim]. Sem uma das datas, com o fim antes do início ou no mesmo dia, o registro não entra:
-// nas planilhas do Regulatório, aprovação igual à submissão marca estudo ainda em análise.
+// no coordenador, aprovação igual à submissão marca projeto em análise; no participante, é convenção do IPS, e não tempo do CEP.
 function regTempos(pares, hoje) {
   var corte = (Number(hoje.slice(0, 4)) - 1) + hoje.slice(4);
   var validos = pares.filter(function(p) { return p[0] && p[1] && p[1] > p[0]; });
@@ -279,7 +302,7 @@ function regAbrirTempos() {
     corpo: '<table class="reg-totais"><thead><tr><th scope="col">Etapa</th><th scope="col">Geral</th><th scope="col">Últimos 12 meses</th></tr></thead><tbody>' +
       linhas('Pacote inicial: da submissão à aprovação', t.inicial) + linhas('Emendas: da submissão à manifestação do CEP', t.emenda) + linhas('Emendas: do recebimento à submissão pelo IPS', t.equipe) + '</tbody></table>' +
       '<p class="reg-nota">A mediana é o valor do meio: um projeto muito demorado não a distorce. Os últimos 12 meses contam pela data final de cada etapa.</p>' +
-      '<p class="reg-nota">Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora, porque marcam projeto ainda em análise. O tempo do CEP inclui as pendências.</p>' +
+      '<p class="reg-nota">Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora: no coordenador, marcam projeto ainda em análise; no participante, o projeto já chega aprovado, e a data não mede o CEP-UCS. O tempo do CEP inclui as pendências.</p>' +
       '<p class="reg-nota">Do recebimento à submissão, só contam as emendas com data de recebimento, que não existe nas importadas. No centro participante, esse tempo inclui a espera pela aprovação do CEP responsável.</p>'
   });
 }
@@ -468,12 +491,12 @@ function regImprimirFazer(busca, filtro) {
 }
 
 function regImprimirEmendas(busca, filtro) {
-  var emendas = regOrdenarEmendas(regItens('emendas', norm(busca)).filter(function(e) { return regPassaFiltro('emendas', REG.filtro, e); }));
-  if (!emendas.length) { snack('Não há emendas exibidas para imprimir.'); return; }
-  var titulo = 'Regulatório · Emendas';
+  var tipo = REG_TIPOS_SUBMISSAO.find(function(t) { return t[0] === REG.tipo; }), emendas = regOrdenarEmendas(regItens('emendas', norm(busca)).filter(function(e) { return regPassaFiltro('emendas', REG.filtro, e); }));
+  if (!emendas.length) { snack('Não há submissões exibidas para imprimir.'); return; }
+  var titulo = 'Regulatório · Submissões';
   agendaAbrirJanelaImpressao(titulo, agendaPrintShell({
-    title: titulo, landscape: true, subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', regQtd(emendas.length, 'emenda', 'emendas')].filter(Boolean).join(' · '),
-    body: regFolhaTabela([['Projeto', '19%'], ['Emenda', '22%'], ['Etapa', '26%'], ['Vigente desde', '13%'], ['Próximo passo', '20%']], emendas.map(function(e) {
+    title: titulo, landscape: true, subtitle: [filtro[1], tipo[0] ? tipo[1] : '', busca ? 'Busca: ' + busca : '', regQtd(emendas.length, 'submissão', 'submissões')].filter(Boolean).join(' · '),
+    body: regFolhaTabela([['Projeto', '19%'], ['Submissão', '22%'], ['Etapa', '26%'], ['Vigente desde', '13%'], ['Próximo passo', '20%']], emendas.map(function(e) {
       var r = regResumoEmenda(e);
       return [[r.estudo, r.contexto, r.coordenador ? 'Coordenador' : ''], [e.titulo, r.tcle], [e.etapa.rotulo, r.rastro], [r.vigente || '—', r.vigencia],
         e.etapa.proximo ? [e.etapa.proximo, r.dias === null ? '' : regDias(r.dias) + ' · até ' + regBr(e.etapa.prazo)] : '—'];
@@ -542,19 +565,20 @@ function regOrdenarEmendas(emendas) {
   });
 }
 
-// Conteúdo de cada emenda, para a tela e a impressão.
+// Conteúdo de cada submissão, para a tela e a impressão.
 function regResumoEmenda(e) {
   var p = regAchar(REG.dados.projetos, e.projetoId), carta = regCartaAtiva(e.cartaId), rastro;
   function em(rotulo, data) { return data ? rotulo + ' ' + regBr(data) : ''; }
   var cep = em('CEP resp.', e.aprovadaCepEm), submissao = em('Subm.', e.submetidaEm);
-  if (e.manifestacaoEm && e.manifestacaoTipo !== 'pendencia') rastro = [submissao, em(REG_MANIFESTACAO[e.manifestacaoTipo] + ' em', e.manifestacaoEm)];
+  if (e.inicial) rastro = [em('Anuência', e.anuenciaEm), submissao, em('Aprov.', e.aprovadaEm)];
+  else if (e.manifestacaoEm && e.manifestacaoTipo !== 'pendencia') rastro = [submissao, em(REG_MANIFESTACAO[e.manifestacaoTipo] + ' em', e.manifestacaoEm)];
   else if (e.manifestacaoTipo === 'pendencia') rastro = [e.respostaEm ? em('Respondida em', e.respostaEm) : em('Pendência em', e.manifestacaoEm)];
   else if (e.submetidaEm) rastro = [cep, submissao];
   else rastro = [em('Recebida em', e.recebidaEm), em('Treinada em', e.treinamentoEm), cep];
   // Por que ainda não há vigência. Na importada, a planilha não traz o treinamento: não quer dizer que ele não ocorreu.
   var vigencia = '';
   if (e.etapa.vigenteDesde) vigencia = e.segurancaEm ? 'por segurança' : '';
-  else if (e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
+  else if (!e.inicial && e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
     if (e.origem === 'importada' && e.submetidaEm && !e.treinamentoEm) vigencia = 'treinamento não informado';
     else if (e.etapa.proximo) vigencia = e.papel === 'coordenador' ? 'aguarda aprovação' : 'aguarda submissão';
   }
@@ -571,13 +595,13 @@ function regHtmlEmendas(itens, filtrada) {
     var r = regResumoEmenda(e), classe = e.situacao === 'cancelada' ? 'reg-cancelada' : regClasseUrgencia(r.dias);
     return '<tr' + (classe ? ' class="' + classe + '"' : '') + '>' +
       regTd('Projeto', regEstudoLink(e.projetoId, r.estudo) + (r.coordenador ? ' ' + regChip('Coordenador', 'purple') : '') + regSub(r.contexto)) +
-      regTd('Emenda', '<strong>' + esc(e.titulo) + '</strong>' + regSub(r.tcle)) +
+      regTd('Submissão', '<strong>' + esc(e.titulo) + '</strong>' + regSub(r.tcle)) +
       regTd('Etapa', regChip(e.etapa.rotulo, REG_ETAPA_CORES[e.etapa.etapa]) + regSub(r.rastro)) +
       regTd('Vigente desde', (r.vigente ? '<span class="reg-numero">' + r.vigente + '</span>' : '<span class="reg-sem-data">—</span>') + regSub(r.vigencia)) +
       regTd('Próximo passo', !e.etapa.proximo ? nada : esc(e.etapa.proximo) + (r.dias === null ? '' : ' ' + regChip(regDias(r.dias), regCorPrazo(r.dias)) + regSub('até ' + regBr(e.etapa.prazo)))) +
-      '<td class="reg-col-acao">' + regBotao('emenda', e.id, 'Abrir') + '</td></tr>';
+      '<td class="reg-col-acao">' + regBotao(e.inicial ? 'estudo' : 'emenda', e.id, 'Abrir') + '</td></tr>';
   });
-  return regTabela(['Projeto', 'Emenda', 'Etapa', 'Vigente desde', 'Próximo passo', ''], linhas, filtrada ? 'Nenhuma emenda encontrada.' : 'Nenhuma emenda registrada.');
+  return regTabela(['Projeto', 'Submissão', 'Etapa', 'Vigente desde', 'Próximo passo', ''], linhas, filtrada ? 'Nenhuma submissão encontrada.' : 'Nenhuma submissão registrada.');
 }
 
 // ── Janela ──
@@ -1274,7 +1298,7 @@ function regAbrirAnterior(projetoId, tipo) {
 var REG_IMPORTACAO = {
   estudos: ['Importar CAAE dos projetos', 'Copie no Excel as colunas Apelido e CAAE, nessa ordem, e cole aqui.'],
   emendas: ['Importar pacotes iniciais e emendas', 'Copie no Excel as colunas CAAE, Título, Apelido, Tipo, Data de submissão, Situação e Data de aprovação, nessa ordem. O pacote inicial preenche as datas da ficha.'],
-  prazos: ['Importar prazos dos relatórios', 'Importe antes os pacotes iniciais, na aba Emendas. Depois copie no Excel o projeto e todas as datas de relatório. A última data é o próximo relatório; as anteriores entram como já enviados. Não copie os encerrados.'],
+  prazos: ['Importar prazos dos relatórios', 'Importe antes os pacotes iniciais, na aba Submissões. Depois copie no Excel o projeto e todas as datas de relatório. A última data é o próximo relatório; as anteriores entram como já enviados. Não copie os encerrados.'],
   cartas: ['Importar cartas', 'Copie no Excel as colunas No., Ano, Data, De, Para, Projeto, Assunto, ProDoc e OBS, nessa ordem. A data de envio fica em branco, porque a planilha não a registra.']
 };
 

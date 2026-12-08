@@ -513,7 +513,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       ficha('P3', { papel: 'coordenador', dataSubmissao: '2026-01-01', dataAprovacao: '2026-01-21' }),
       // Antigo e muito demorado: fora dos últimos 12 meses e sem puxar a mediana.
       ficha('P4', { dataSubmissao: '2024-01-01', dataAprovacao: '2024-07-19' }),
-      // Datas iguais marcam estudo em análise.
+      // Datas iguais não entram no tempo do CEP.
       ficha('P5', { dataSubmissao: '2026-11-01', dataAprovacao: '2026-11-01', prazoRelatorio: { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'COV' } }),
       // Incompleta de estudo não ativo não é acompanhada.
       ficha('P6', { dataSubmissao: '', dataAprovacao: '', prazoRelatorio: { situacao: 'incompleta', falta: 'periodicidade' } })
@@ -620,8 +620,13 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regTabEmendas').click();
     assert.equal(await filtro(/Em andamento 1/).getAttribute('aria-pressed'), 'true');
     assert.match(await linhas.innerText(), /protocolo v3\.0/);
-    await filtro(/Concluídas 3/).click();
+    // Submissões iniciais das fichas junto das emendas, inclusive a do participante com datas iguais.
+    await filtro(/Concluídas 7/).click();
+    assert.equal(await linhas.count(), 7);
+    await page.locator('#regFiltroTipo').selectOption('emenda');
     assert.equal(await linhas.count(), 3);
+    await page.locator('#regFiltroTipo').selectOption('inicial');
+    assert.equal(await linhas.count(), 4);
 
     // Estudos: subestudos sob o principal, ordem por prazo, preparo do relatório e TCLE.
     const andamento = (etapa, rotulo) => ({ etapa, rotulo, proximo: 'Fazer', vigenteDesde: '', prazo: '' });
@@ -713,7 +718,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       ]
     });
     await page.locator('#regTabEmendas').click();
-    const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Emenda"] strong').textContent.slice(-1)).join(''));
+    await page.locator('#regFiltroTipo').selectOption('emenda');
+    const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Submissão"] strong').textContent.slice(-1)).join(''));
     assert.equal(await titulos(), '4321', 'prazo mais urgente no topo; sem prazo depois');
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
     const linhaEmenda = async (i) => (await linhas.nth(i).innerText()).replace(/\s+/g, ' ');
@@ -724,7 +730,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhaEmenda(3), /Recebida em 20\/11\/2026 · Treinada em 25\/11\/2026 · CEP resp\. 28\/11\/2026 .*aguarda submissão/);
     await foto('principal-emendas');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Emendas ' + width);
-    assert.ok(await linhas.first().locator('td[data-rotulo="Emenda"] strong').evaluate((el) => el.getClientRects().length === 1), 'título curto partido em ' + width);
+    assert.ok(await linhas.first().locator('td[data-rotulo="Submissão"] strong').evaluate((el) => el.getClientRects().length === 1), 'título curto partido em ' + width);
     await linhas.nth(1).getByRole('button', { name: 'ZETA', exact: true }).click();
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'ZETA');
     await page.locator('#modalRegulatorio .modal-close').click();
@@ -741,7 +747,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regBusca').fill('');
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
     const folhaEmendas = await page.evaluate(() => window.impressos.at(-1));
-    assert.match(folhaEmendas, /Regulatório · Emendas<\/h1><p>Todas · 6 emendas · Emitido em[^]*Atrasado 3 dias · até 04\/12\/2026[^]*IPS\/Reg\. 320\/2026/);
+    assert.match(folhaEmendas, /Regulatório · Submissões<\/h1><p>Todas · Emendas · 6 submissões · Emitido em[^]*Atrasado 3 dias · até 04\/12\/2026[^]*IPS\/Reg\. 320\/2026/);
     if (width === 1280) {
       const folha = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1123, height: 600 } });
       await folha.setContent(folhaEmendas);
@@ -749,8 +755,42 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       await folha.screenshot({ path: path.join(pasta, 'regulatorio-impressao-emendas.png') });
       await folha.close();
     }
+    // Submissão inicial: participante conclui na submissão; coordenador, na aprovação; histórico sem data não vira pendência.
+    const datas = (id, papel, dataAnuencia, dataSubmissao, dataAprovacao, extra) => ficha(id, Object.assign({ papel, dataAnuencia, dataSubmissao, dataAprovacao }, extra));
+    const ids = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9'];
+    await carregar({
+      projetos: ids.map((id) => projeto(id, id, { ativo: id !== 'I7' })), emendas: [vigente(1, '', '2026-02-01', { projetoId: 'I1' })], cartas: [],
+      relatorios: [Object.assign({}, base.relatorios[0], { projetoId: 'I8' })],
+      estudos: [
+        datas('I1', 'participante', '', '2026-03-10', '2026-03-10'), datas('I2', 'participante', '', '2026-03-11', ''), datas('I3', 'participante', '2026-11-03', '', ''),
+        datas('I4', 'coordenador', '2026-09-01', '2026-10-01', '2026-10-01'), datas('I5', 'coordenador', '', '2026-01-05', '2026-02-06'), datas('I6', 'coordenador', '', '', ''),
+        datas('I7', 'participante', '2020-01-01', '', ''), datas('I8', 'coordenador', '', '2025-01-01', '2025-01-01'), datas('I9', 'coordenador', '', '2026-11-30', '')
+      ]
+    });
+    await page.locator('#regTabFazer').click();
+    await page.locator('#regTabEmendas').click();
+    assert.equal(await page.locator('#regFiltroTipo').inputValue(), '', 'trocar de aba limpa o tipo');
+    const projetos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('.reg-estudo-link').textContent).join(' '));
+    assert.equal(await projetos(), 'I9 I3 I4');
+    assert.match(await linhaEmenda(0), /Submissão inicial .*Submetida, em análise .*Subm\. 30\/11\/2026 .*Registrar a aprovação do CEP/);
+    assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
+    assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
+    await foto('principal-submissoes');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Submissões ' + width);
+    await filtro(/Concluídas 4/).click();
+    await page.locator('#regFiltroTipo').selectOption('inicial');
+    assert.equal(await projetos(), 'I2 I1 I5');
+    assert.match(await linhaEmenda(1), /Submetida ao CEP-UCS Subm\. 10\/03\/2026/);
+    assert.match(await linhaEmenda(2), /Aprovada pelo CEP Subm\. 05\/01\/2026 · Aprov\. 06\/02\/2026/);
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    assert.match(await page.evaluate(() => window.impressos.at(-1)), /Concluídas · Submissões iniciais · 3 submissões[^]*Aprovada pelo CEP/);
+    await filtro(/Todas 8/).click();
+    assert.match((await page.locator('#regLista').innerText()).replace(/\s+/g, ' '), /Aprovação não informada.*Submissão não informada/);
+    await linhas.first().getByRole('button', { name: 'Abrir', exact: true }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'I9');
+    await page.locator('#modalRegulatorio .modal-close').click();
     // Só concluídas: a aba abre vazia e diz onde estão.
-    await carregar({ emendas: [vigente(1, '', '2026-02-01')] });
+    await carregar({ estudos: [], emendas: [vigente(1, '', '2026-02-01')] });
     await page.locator('#regTabFazer').click();
     await page.locator('#regTabEmendas').click();
     assert.match(await page.locator('#regLista').innerText(), /Há 1 registro fora deste filtro/);

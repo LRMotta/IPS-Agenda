@@ -77,7 +77,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - Projetos acompanhados: fichas com prazo ou aguardando o final, e incompletas só de projeto ativo.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
   - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
-    fora, porque marcam estudo em análise. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
+    fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS abaixo e não medem o CEP-UCS. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
   - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
     têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
   - Cartas do ano: sem as canceladas.
@@ -87,7 +87,15 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Lista de projetos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem.
-- **Lista de emendas:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
+- **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
+  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir" leva à janela do projeto. Ficha sem nenhuma das três
+  datas não aparece. Não gera tarefa em Para fazer.
+  - Centro participante: concluída na submissão ao CEP-UCS, porque o projeto já chega aprovado pelo CEP do coordenador (Regulatório,
+    08/12/2026). O parecer administrativo posterior, na Plataforma Brasil, não é controlado.
+  - Coordenador: concluída na aprovação; aprovação igual à submissão é análise em curso.
+  - Sem a data que conclui, fica em andamento só em projeto ativo, sem relatório enviado e sem espera pelo final; nos demais, aparece
+    apenas em "Todas", como data não informada.
+- **Lista de submissões:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
   coluna diz o motivo; "treinamento não informado" é da importada, cuja planilha não traz essa data. A busca inclui código,
   investigador, etapa e número da carta. "Imprimir" segue filtro e busca.
