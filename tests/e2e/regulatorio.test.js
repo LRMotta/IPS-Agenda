@@ -446,7 +446,8 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
 
       // Importação: só importa exatamente o que foi simulado.
       await page.locator('#regTabCartas').click();
-      await botao('Importar da planilha').click();
+      await botao('Importar').click();
+      assert.equal(await page.locator('.reg-importar [aria-pressed="true"]').innerText(), 'Cartas');
       await page.locator('#regColar').fill('1\t2026');
       await botao('Simular').click();
       await responder(page, 'simularRegulatorioImportacao', { ok: true, tipo: 'cartas', resumo: { nova: 2, existe: 1, diverge: 1, repetida: 0, invalida: 0, sem_vinculo: 0 }, semVinculo: [{ texto: 'Alfa "X"', linhas: 2 }],
@@ -467,7 +468,9 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.match(await page.locator('#regLista').innerText(), /Não informado/);
       await page.locator('#regTabEstudos').click();
       await semRolagemLateral('Estudos com importações');
-      await botao('Importar prazos').click();
+      await botao('Importar').click();
+      assert.equal(await page.locator('.reg-importar [aria-pressed="true"]').innerText(), 'CAAE');
+      await botao('Prazos').click();
       assert.match(await page.locator('#modalRegulatorio').innerText(), /última data é o próximo relatório/);
       await page.locator('#regColar').fill('ALFA\t26/01/2027');
       await botao('Simular').click();
@@ -533,7 +536,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await responder(page, 'getRegulatorioPainel', dados);
     const textos = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)));
     assert.deepEqual(textos, [
-      ['4', 'Projetos acompanhados', '1 como coordenador · 1 sem ficha'],
+      ['5', 'Projetos em andamento', '1 como coordenador · 1 com ficha pendente'],
       ['66%', 'Relatórios no prazo', '1 atrasado · 1 aguarda final'],
       ['20 dias', 'CEP: pacote inicial', 'Mediana · n = 3 · últimos 12 meses: 15 dias'],
       ['25 dias', 'CEP: emendas', 'Mediana · n = 2 · últimos 12 meses: 25 dias · 1 em andamento'],
@@ -613,7 +616,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regLista').getByRole('button', { name: 'Mostrar' }).click();
     assert.match(await linhas.innerText(), /ESTUDO-5/);
     await page.locator('#regBusca').fill('');
-    for (const [nome, esperado] of [[/Próximos ou atrasados 1/, /ESTUDO-1/], [/Ficha pendente 1/, /ESTUDO-6/], [/Aguardando final 1/, /ESTUDO-4/], [/Encerrados 1/, /ESTUDO-5/]]) {
+    for (const [nome, esperado] of [[/Próximos\/atrasados 1/, /ESTUDO-1/], [/Ficha pendente 1/, /ESTUDO-6/], [/Aguardando final 1/, /ESTUDO-4/], [/Encerrados 1/, /ESTUDO-5/]]) {
       await filtro(nome).click();
       assert.match(await linhas.innerText(), esperado);
     }
@@ -669,7 +672,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await carregar();
     assert.match(await page.locator('#regLista .tc-empty').innerText(), /check_circle\s+Nada pendente/);
     await page.locator('#regTabEstudos').click();
-    const nomes = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('strong').textContent));
+    const nomes = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('.reg-estudo-link').textContent));
+    assert.equal(await filtro(/Aguardando final/).count(), 0, 'sem nenhum, o filtro não aparece');
+    // O grupo MEGA não conta: o cartão e o filtro mostram o mesmo número.
+    assert.equal(await filtro(/Em andamento 4/).count(), 1);
+    assert.match(await cartao(0).textContent(), /^4Projetos em andamento/);
+    if (width >= 1280) assert.equal(await page.locator('#regBarra').evaluate((el) => { const topos = Array.from(el.children).map((f) => f.getBoundingClientRect().top); return Math.max(...topos) - Math.min(...topos) <= 3; }), true, 'barra em uma linha em ' + width);
     assert.deepEqual(await nomes(), ['ALFA', 'MEGA', 'S001', 'S002', 'ZETA']);
     await foto('principal-estudos');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Estudos ' + width);
@@ -677,6 +685,16 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhas.last().innerText(), /A cada 6 meses · em preparo[^]*Com pendência do CEP\s+Emenda 6 e mais 1/);
     assert.match(await linhas.nth(3).innerText(), /numerado, falta enviar/);
     assert.doesNotMatch(await linhas.nth(1).innerText(), /Participante/);
+    await linhas.nth(2).getByRole('button', { name: 'S001', exact: true }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'MEGA · S001');
+    await page.locator('#modalRegulatorio .modal-close').click();
+    // O filtro de prazo abre por urgência e não muda a ordem dos demais.
+    await filtro(/Próximos\/atrasados 2/).click();
+    assert.equal(await page.locator('#regOrdem').inputValue(), 'prazo');
+    await page.locator('#regOrdem').selectOption('');
+    assert.equal(await page.locator('#regOrdem').inputValue(), '');
+    await filtro(/Em andamento/).click();
+    assert.equal(await page.locator('#regOrdem').inputValue(), '');
     await page.locator('#regOrdem').selectOption('prazo');
     assert.deepEqual(await nomes(), ['ZETA', 'MEGA', 'S002', 'S001', 'ALFA']);
     await page.evaluate(() => { window.copiados = []; window.prompt = (t, v) => { window.copiados.push(v); return null; }; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: null }); });
@@ -684,7 +702,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.deepEqual(await page.evaluate(() => window.copiados), ['12345678.9.0000.1234']);
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
     const folhaHtml = await page.evaluate(() => window.impressos.at(-1));
-    assert.match(folhaHtml, /Em andamento · Por prazo · 5 linhas · Emitido em[^]*ZETA[^]*MEGA[^]*↳ S002[^]*ALFA/);
+    assert.match(folhaHtml, /Em andamento · Por prazo · 4 projetos · Emitido em[^]*ZETA[^]*MEGA[^]*↳ S002[^]*ALFA/);
     if (width === 1280) {
       const folha = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1123, height: 794 } });
       await folha.setContent(folhaHtml);
@@ -693,12 +711,16 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       await folha.close();
     }
     // Sem o principal na lista, o subestudo leva o nome completo.
-    await filtro(/Próximos ou atrasados 2/).click();
+    await filtro(/Próximos\/atrasados 2/).click();
     assert.deepEqual(await nomes(), ['ZETA', 'MEGA · S002']);
     // Emenda importada depois da última versão conhecida: o app não afirma o TCLE.
     await carregar({ emendas: portfolio.emendas.concat(emenda(7, { projetoId: 'A', origem: 'importada', tcleVersao: '', submetidaEm: '2026-08-01' })) });
     await filtro(/Todos/).click();
     assert.doesNotMatch(await page.locator('#regLista').innerText(), /TCLE v/);
+    // Sem emenda em andamento, o histórico; a não aprovada fica de fora.
+    await carregar({ emendas: [emenda(1, { projetoId: 'A', manifestacaoEm: '2026-05-22' }), emenda(2, { projetoId: 'A' }), emenda(3, { projetoId: 'A', manifestacaoTipo: 'nao_aprovada', manifestacaoEm: '2026-07-01' })] });
+    assert.match(await page.locator('#regLista').innerText(), /2 emendas concluídas\s+última em 22\/05\/2026/);
+    await foto('principal-estudos-historico');
     // Quem só consulta também imprime.
     await carregar({ podeEditar: false });
     assert.equal(await page.locator('#regBarraAcoes button').count(), 1);

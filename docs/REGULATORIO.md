@@ -74,7 +74,8 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o
   início do estudo"), em "Subestudo" e nos nomes internos (`Regulatorio_Estudos`, `estudos`).
 - **Indicadores no topo** (`regIndicadoresHtml`, calculados no navegador sobre a mesma leitura):
-  - Projetos acompanhados: fichas com prazo ou aguardando o final, e incompletas só de projeto ativo.
+  - Projetos em andamento: os mesmos números dos filtros "Em andamento" e "Ficha pendente" da aba Projetos. O projeto dividido em
+    subestudos aparece como título do grupo, mas não conta; contam os subestudos.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
   - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
     fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS abaixo e não medem o CEP-UCS. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
@@ -86,7 +87,8 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   filtro e a busca da tela.
 - **Lista de projetos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
-  filtro, busca e ordem.
+  filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
+  andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
   próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir" leva à janela do projeto. Ficha sem nenhuma das três
   datas não aparece. Não gera tarefa em Para fazer.
@@ -140,6 +142,7 @@ refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, 
 
 ## Importação
 
+Botão "Importar" nas abas Projetos, Cartas e Submissões; na janela, escolher o que importar.
 Colar as linhas copiadas do Excel, simular, vincular nomes não reconhecidos e importar. A simulação não grava. A
 importação refaz a simulação dentro do lock e só inclui linhas novas; o que diverge do app nunca é alterado.
 

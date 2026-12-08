@@ -37,10 +37,10 @@
     @media (min-width: 761px) {
       .reg-tabela-fazer th:nth-child(1) { width: 150px; }
       .reg-tabela-fazer th:nth-child(2) { width: 30%; }
-      .reg-tabela-estudos th:nth-child(1) { width: 18%; }
+      .reg-tabela-estudos th:nth-child(1) { width: 24%; }
       .reg-tabela-estudos th:nth-child(2) { width: 200px; }
-      .reg-tabela-estudos th:nth-child(3) { width: 14%; }
-      .reg-tabela-estudos th:nth-child(5) { width: 20%; }
+      .reg-tabela-estudos th:nth-child(3) { width: 150px; }
+      .reg-tabela-estudos th:nth-child(4) { width: 25%; }
       .reg-tabela-estudos td:nth-child(2) { white-space: nowrap; }
       .reg-tabela-estudos td:empty::before { content: '—'; color: var(--text-muted); }
       .reg-tabela-estudos .reg-filho td { background: #fbfcff; }
@@ -57,7 +57,7 @@
       .reg-tabela-emendas th:nth-child(4) { width: 120px; }
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
     }
-    .reg-barra .search-wrap { flex: 1 1 240px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+    .reg-barra .search-wrap { flex: 1 1 200px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
     /* A troca de aba limpa a busca sem evento de digitação. */
     #regBusca:placeholder-shown ~ .search-clear-btn { display: none; }
@@ -132,6 +132,7 @@
     .reg-prazo-data { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
     .reg-prazo-data .tc-data-dia { font-size: 32px; }
     .reg-filtros { max-width: 100%; margin-bottom: 10px; }
+    .reg-barra .reg-filtros { margin-bottom: 0; }
     .reg-trilha { list-style: none; margin: 0; padding: 0; }
     .reg-trilha li { position: relative; display: grid; grid-template-columns: 28px 78px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 7px 0; font-size: 13px; }
     .reg-trilha li[hidden] { display: none; }

@@ -1,12 +1,12 @@
 <script>
 // Regulatório: quatro abas sobre uma única leitura (getRegulatorioPainel) e uma janela reaproveitada para os formulários.
 // Regras e permissões são do servidor; aqui ficam só a apresentação e os avisos que não bloqueiam.
-var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', pedido: 0, janela: 0, form: {} };
+var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {} };
 var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
   fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Emendas'], ['carta', 'Cartas']],
-  estudos: [['andamento', 'Em andamento'], ['prazo', 'Próximos ou atrasados'], ['final', 'Aguardando final'], ['incompleta', 'Ficha pendente'], ['encerrado', 'Encerrados'], ['', 'Todos']],
+  estudos: [['andamento', 'Em andamento'], ['prazo', 'Próximos/atrasados'], ['final', 'Aguardando final'], ['incompleta', 'Ficha pendente'], ['encerrado', 'Encerrados'], ['', 'Todos']],
   cartas: [['', 'Todas'], ['sem_envio', 'Sem envio'], ['modelo', 'Com modelo Word']],
   emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']]
 };
@@ -104,19 +104,22 @@ function regAba(aba, filtro) {
   if (!REG.dados) return;
   regEl('regTabFazer').textContent = 'Para fazer' + (REG.dados.tarefas.length ? ' (' + REG.dados.tarefas.length + ')' : '');
   regEl('regBarra').hidden = false;
-  regEl('regFiltros').innerHTML = REG_FILTROS[aba].map(function(f) {
+  // "Aguardando final" só aparece quando há algum.
+  regEl('regFiltros').innerHTML = REG_FILTROS[aba].filter(function(f) {
+    return f[0] !== 'final' || REG.filtro === 'final' || REG.dados.estudos.some(function(e) { return e.prazoRelatorio.situacao === 'aguarda_final'; });
+  }).map(function(f) {
     return '<button type="button" class="proj-seg-btn" data-reg-acao="filtrar" data-reg-id="' + f[0] + '">' + f[1] + ' <span class="proj-seg-count"></span></button>';
   }).join('');
-  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', REG.ordem, [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
+  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
     (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : ''));
   var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
     fazer: regBotao('emenda', '', 'Nova emenda', '', 'add') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
-    estudos: regBotao('importar', 'estudos', 'Importar CAAE') + regBotao('importar', 'prazos', 'Importar prazos'),
-    cartas: regBotao('importar', 'cartas', 'Importar da planilha') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
-    emendas: regBotao('importar', 'emendas', 'Importar da planilha') + regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add')
+    estudos: regBotao('importar', 'estudos', 'Importar'),
+    cartas: regBotao('importar', 'cartas', 'Importar') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
+    emendas: regBotao('importar', 'emendas', 'Importar') + regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add')
   };
   regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
@@ -142,10 +145,13 @@ function regSelectsCartas() {
     (anos.length > 1 ? regSelect('regFiltroAno', 'Filtrar por ano', REG.ano, [['', 'Todos os anos']].concat(anos.map(function(ano) { return [ano, ano]; }))) : '');
 }
 
+// O filtro de prazo abre por urgência, sem mudar a ordem escolhida para os demais.
+function regOrdemAtual() { return REG.filtro === 'prazo' ? REG.ordemPrazo : REG.ordem; }
+
 function regMudarSelects() {
   REG.tipo = regValor('regFiltroTipo');
   REG.ano = regValor('regFiltroAno');
-  if (regEl('regOrdem')) REG.ordem = regValor('regOrdem');
+  if (regEl('regOrdem')) REG[REG.filtro === 'prazo' ? 'ordemPrazo' : 'ordem'] = regValor('regOrdem');
   regRenderLista();
 }
 
@@ -206,6 +212,14 @@ function regPassaFiltro(aba, filtro, item) {
   return (!item.f || (situacao === 'incompleta' && item.p.ativo)) && !regSubestudos(item.p.id).length;
 }
 
+// O projeto dividido em subestudos aparece como título do grupo, mas não conta: quem tem CAAE e relatório são os subestudos.
+function regContar(aba, filtro, itens) {
+  return itens.filter(function(item) {
+    var grupo = aba === 'estudos' && (!item.f || item.f.prazoRelatorio.situacao === 'incompleta') && regSubestudos(item.p.id).length;
+    return !grupo && regPassaFiltro(aba, filtro, item);
+  }).length;
+}
+
 function regRenderLista() {
   if (!REG.dados) return;
   var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas }[REG.aba];
@@ -214,8 +228,9 @@ function regRenderLista() {
     var filtro = b.getAttribute('data-reg-id'), ativo = filtro === REG.filtro;
     b.classList.toggle('active', ativo);
     b.setAttribute('aria-pressed', String(ativo));
-    b.querySelector('.proj-seg-count').textContent = itens.filter(function(item) { return regPassaFiltro(REG.aba, filtro, item); }).length;
+    b.querySelector('.proj-seg-count').textContent = regContar(REG.aba, filtro, itens);
   });
+  if (regEl('regOrdem')) regEl('regOrdem').value = regOrdemAtual();
   regEl('regLista').setAttribute('aria-busy', 'false');
   var exibidos = itens.filter(function(item) { return regPassaFiltro(REG.aba, REG.filtro, item); });
   regEl('regLista').innerHTML = montar(exibidos, !!(regValor('regBusca') || REG.filtro || REG.ano || REG.tipo)) +
@@ -258,24 +273,20 @@ function regIndicadoresHtml(d) {
     return '<button type="button" class="stat-card stat-accent-' + cor + ' proj-stat-link"' + (d ? '' : ' disabled') + ' data-reg-acao="' + acao + '" data-reg-id="' + id + '"><span class="stat-value">' + esc(valor) +
       '</span><span class="stat-label">' + esc(rotulo) + '</span><span class="proj-stat-sub">' + esc(apoio.filter(Boolean).join(' · ')) + '</span><span class="stat-icon" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span></button>';
   }
-  if (!d) return [['teal', 'folder_open', 'Projetos acompanhados'], ['green', 'event_available', 'Relatórios no prazo'], ['blue', 'schedule', 'CEP: pacote inicial'], ['purple', 'difference', 'CEP: emendas'], ['amber', 'mail', 'Cartas no ano']]
+  if (!d) return [['teal', 'folder_open', 'Projetos em andamento'], ['green', 'event_available', 'Relatórios no prazo'], ['blue', 'schedule', 'CEP: pacote inicial'], ['purple', 'difference', 'CEP: emendas'], ['amber', 'mail', 'Cartas no ano']]
     .map(function(c) { return cartao('', '', c[0], c[1], c[2], '—', []); }).join('');
   function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
   var vencidos = situacao('vencido'), proximos = situacao('proximo'), final = situacao('aguarda_final'), comPrazo = vencidos + proximos + situacao('em_dia');
-  // Ficha incompleta só conta em estudo ativo; a do projeto dividido em subestudos não conta.
-  var acompanhados = d.estudos.filter(function(f) {
-    var s = f.prazoRelatorio.situacao, p = regAchar(d.projetos, f.id);
-    return s === 'incompleta' ? p && p.ativo && !regSubestudos(f.id).length : s !== 'nao_acompanha' && s !== 'encerrado';
-  });
-  var coordenador = acompanhados.filter(function(f) { return f.papel === 'coordenador'; }).length;
-  var semFicha = regSemFicha().length;
+  // Os mesmos números dos filtros da aba Projetos.
+  var projetos = regItens('estudos', ''), pendentes = regContar('estudos', 'incompleta', projetos);
+  var coordenador = regContar('estudos', 'andamento', projetos.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }));
   var tempos = regTodosTempos(d), andamento = d.emendas.filter(function(e) { return e.etapa.proximo; }).length;
   // Com poucas emendas recebidas pelo app, a mediana da equipe ainda não diz nada: até lá, vale o tempo do CEP.
   var daEquipe = tempos.equipe.geral.n >= 5, emenda = daEquipe ? tempos.equipe : tempos.emenda;
   function apoioTempo(t) { return t.geral.n ? ['Mediana', 'n = ' + t.geral.n, t.recente.n ? 'últimos 12 meses: ' + regEmDias(t.recente.mediana) : ''] : ['Sem datas para calcular']; }
   var ano = d.hoje.slice(0, 4), doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; }), semEnvio = d.cartas.filter(regSemEnvio).length;
   var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
-  return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos acompanhados', String(acompanhados.length), [coordenador ? coordenador + ' como coordenador' : '', semFicha ? semFicha + ' sem ficha' : '']) +
+  return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com ficha pendente' : '']) +
     cartao('indicador', 'relatorios', vencidos ? 'red' : 'green', vencidos ? 'event_busy' : 'event_available', 'Relatórios no prazo', comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) + '%' : '—',
       [vencidos ? regQtd(vencidos, 'atrasado', 'atrasados') : '', proximos ? regQtd(proximos, 'próximo', 'próximos') : '', final ? regQtd(final, 'aguarda final', 'aguardam final') : '']) +
     cartao('tempos', '', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo(tempos.inicial)) +
@@ -406,7 +417,7 @@ function regPrazoRegra(f) {
 // Subestudos ficam logo abaixo do principal. Na ordem por prazo, o grupo entra pela data mais urgente dele.
 function regOrdenarEstudos(itens) {
   var grupos = {}, presentes = {};
-  function dias(item) { var p = item.f ? item.f.prazoRelatorio : {}; return REG.ordem === 'prazo' && p.prazo ? p.dias : Infinity; }
+  function dias(item) { var p = item.f ? item.f.prazoRelatorio : {}; return regOrdemAtual() === 'prazo' && p.prazo ? p.dias : Infinity; }
   function comparar(a, b) { return (a.dias === b.dias ? 0 : a.dias - b.dias) || a.nome.localeCompare(b.nome, 'pt-BR'); }
   itens.forEach(function(item) { presentes[item.p.id] = true; });
   itens.forEach(function(item) {
@@ -442,6 +453,9 @@ function regResumoEstudo(p, f) {
   var emendas = d.emendas.filter(function(e) { return e.projetoId === p.id; }), urgencia = ['pendencia', 'recebida', 'treinada', 'submetida'];
   var abertas = emendas.filter(function(e) { return e.etapa.proximo; }).sort(function(a, b) { return urgencia.indexOf(a.etapa.etapa) - urgencia.indexOf(b.etapa.etapa); });
   var pendentes = abertas.filter(function(e) { return e.etapa.etapa === 'pendencia'; }).length;
+  // Sem nada em andamento, o histórico conhecido pelo app.
+  var concluidas = abertas.length ? [] : emendas.filter(function(e) { return e.etapa.etapa === 'concluida' && e.manifestacaoTipo !== 'nao_aprovada'; });
+  var ultima = concluidas.map(function(e) { return e.manifestacaoEm || e.submetidaEm; }).sort().pop();
   // A ficha do projeto dividido em subestudos pode estar em branco: o papel dela não diz nada.
   var comPapel = f && (f.caae || !subestudos);
   return {
@@ -451,6 +465,8 @@ function regResumoEstudo(p, f) {
       aberto ? (aberto.situacao === 'numerado' ? 'numerado, falta enviar' : 'em preparo') : ciclo.ultimo].filter(Boolean).join(' · '),
     emendas: !abertas.length ? null : (pendentes ? [pendentes === 1 ? 'Com pendência do CEP' : pendentes + ' com pendência do CEP', 'red'] : [abertas.length + ' em andamento', REG_ETAPA_CORES[abertas[0].etapa.etapa]]),
     emenda: !abertas.length ? '' : abertas[0].titulo + (abertas.length > 1 ? ' e mais ' + (abertas.length - 1) : ''),
+    historico: concluidas.length ? regQtd(concluidas.length, 'emenda concluída', 'emendas concluídas') : '',
+    ultima: ultima ? (concluidas.length > 1 ? 'última em ' : 'em ') + regBr(ultima) : '',
     tcle: regTcleVigente(emendas)
   };
 }
@@ -458,12 +474,12 @@ function regResumoEstudo(p, f) {
 function regHtmlEstudos(itens, filtrada) {
   var linhas = regOrdenarEstudos(itens).map(function(linha) {
     var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f);
-    return '<tr' + (linha.filho ? ' class="reg-filho"' : '') + '><td>' + (linha.filho ? '<span class="sr-only">Subestudo de ' + esc(regProjetoNome(p.principalId)) + ': </span><strong>' + esc(p.codigo) + '</strong>'
-      : '<strong>' + esc(p.nome) + '</strong> ' + (r.subestudos ? regChip(r.subestudos, 'gray') : '') + regSub(regCodigo(p)) + regSub(p.investigador)) + '</td>' +
+    return '<tr' + (linha.filho ? ' class="reg-filho"' : '') + '><td>' + (linha.filho ? '<span class="sr-only">Subestudo de ' + esc(regProjetoNome(p.principalId)) + ': </span>' + regEstudoLink(p.id, p.codigo)
+      : regEstudoLink(p.id, p.nome) + ' ' + (r.subestudos ? regChip(r.subestudos, 'gray') : '') + regSub(regCodigo(p)) + regSub(p.investigador)) + '</td>' +
       regTd('CAAE', f && f.caae ? '<span class="reg-numero">' + esc(f.caae) + '</span>' + regBotaoCopiar(f.caae, 'Copiar CAAE de ' + p.nome) : '') +
       regTd('Papel do IPS', r.papel ? (r.papel === 'coordenador' ? regChip(REG_PAPEL_CURTO[r.papel], 'purple') : esc(REG_PAPEL_CURTO[r.papel])) + regSub(r.cep) : '') +
       regTd('Próximo relatório', regPrazoHtml(f, p.id) + regSub(r.ciclo)) +
-      regTd('Emendas e TCLE', (r.emendas ? regChip(r.emendas[0], r.emendas[1]) : '') + regSub(r.emenda) + regSub(r.tcle)) +
+      regTd('Emendas e TCLE', (r.emendas ? regChip(r.emendas[0], r.emendas[1]) : esc(r.historico)) + regSub(r.emenda || r.ultima) + regSub(r.tcle)) +
       '<td class="reg-col-acao">' + (f || !REG.dados.podeEditar || r.subestudos ? regBotao('estudo', p.id, 'Abrir') : regBotao('ficha', p.id, 'Preencher ficha')) + '</td></tr>';
   });
   return regTabela(['Projeto', 'CAAE', 'Papel e CEP', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
@@ -510,11 +526,11 @@ function regImprimirEstudos(busca, filtro) {
   var titulo = 'Regulatório · Projetos';
   agendaAbrirJanelaImpressao(titulo, agendaPrintShell({
     title: titulo, landscape: true,
-    subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', REG.ordem === 'prazo' ? 'Por prazo' : '', regQtd(linhas.length, 'linha', 'linhas')].filter(Boolean).join(' · '),
+    subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', regOrdemAtual() === 'prazo' ? 'Por prazo' : '', regQtd(regContar('estudos', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
     body: regFolhaTabela([['Projeto', '21%'], ['CAAE', '15%'], ['Papel e CEP', '15%'], ['Próximo relatório', '24%'], ['Emendas e TCLE', '25%']], linhas.map(function(linha) {
       var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f);
       return [linha.filho ? '↳ ' + p.codigo : [p.nome, regCodigo(p), p.investigador, r.subestudos], f ? f.caae : '', [REG_PAPEL_CURTO[r.papel], r.cep],
-        [regPrazoPartes(f, p.id).slice(0, 2).filter(Boolean).join(' · '), r.ciclo], [r.emendas && r.emendas[0], r.emenda, r.tcle]];
+        [regPrazoPartes(f, p.id).slice(0, 2).filter(Boolean).join(' · '), r.ciclo], [r.emendas ? r.emendas[0] : r.historico, r.emenda || r.ultima, r.tcle]];
     }))
   }));
 }
@@ -1295,10 +1311,12 @@ function regAbrirAnterior(projetoId, tipo) {
 
 // ── Importação ──
 
+// Na ordem em que devem ser importados.
+var REG_IMPORTAR = [['estudos', 'CAAE'], ['emendas', 'Pacotes e emendas'], ['prazos', 'Prazos'], ['cartas', 'Cartas']];
 var REG_IMPORTACAO = {
   estudos: ['Importar CAAE dos projetos', 'Copie no Excel as colunas Apelido e CAAE, nessa ordem, e cole aqui.'],
   emendas: ['Importar pacotes iniciais e emendas', 'Copie no Excel as colunas CAAE, Título, Apelido, Tipo, Data de submissão, Situação e Data de aprovação, nessa ordem. O pacote inicial preenche as datas da ficha.'],
-  prazos: ['Importar prazos dos relatórios', 'Importe antes os pacotes iniciais, na aba Submissões. Depois copie no Excel o projeto e todas as datas de relatório. A última data é o próximo relatório; as anteriores entram como já enviados. Não copie os encerrados.'],
+  prazos: ['Importar prazos dos relatórios', 'Importe antes os pacotes iniciais. Depois copie no Excel o projeto e todas as datas de relatório. A última data é o próximo relatório; as anteriores entram como já enviados. Não copie os encerrados.'],
   cartas: ['Importar cartas', 'Copie no Excel as colunas No., Ano, Data, De, Para, Projeto, Assunto, ProDoc e OBS, nessa ordem. A data de envio fica em branco, porque a planilha não a registra.']
 };
 
@@ -1306,7 +1324,9 @@ function regAbrirImportacao(tipo) {
   regAbrirJanela({
     titulo: REG_IMPORTACAO[tipo][0], sub: 'Nada é gravado antes de você conferir a simulação', larga: true,
     form: { tipo: tipo, vinculos: [], simulacao: null, novas: 0 },
-    corpo: regCampo('regColar', 'Linhas copiadas da planilha', '', { area: true, linhas: 6, dica: REG_IMPORTACAO[tipo][1] }) + '<div id="regSimulacao"></div>',
+    corpo: '<div class="proj-seg reg-filtros reg-importar" role="group" aria-label="O que importar">' + REG_IMPORTAR.map(function(t) {
+      return '<button type="button" class="proj-seg-btn' + (t[0] === tipo ? ' active' : '') + '" aria-pressed="' + (t[0] === tipo) + '" data-reg-acao="importar" data-reg-id="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>' + regCampo('regColar', 'Linhas copiadas da planilha', '', { area: true, linhas: 6, dica: REG_IMPORTACAO[tipo][1] }) + '<div id="regSimulacao"></div>',
     acoes: regBotao('simular', '', 'Simular', 'btn-save')
   });
 }
@@ -1365,7 +1385,7 @@ var REG_ABRIR = {
   anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); }, importar: regAbrirImportacao
 };
 var REG_EXECUTAR = {
-  filtrar: function(filtro) { REG.filtro = filtro; regRenderLista(); }, indicador: regAbrirIndicador,
+  filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); }, simular: regSimular, 'importar-novas': regImportarNovas,
