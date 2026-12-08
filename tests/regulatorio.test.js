@@ -205,7 +205,10 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
   assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { submetidaEm: '2026-11-20' })), /treinamento da equipe antes/);
   server.salvarRegulatorioEmenda(nova);
   assert.equal(painel().emendas[0].etapa.etapa, 'recebida');
-  server.salvarRegulatorioEmenda({ id: id(1), versao: '1', treinamentoEm: '2026-11-10', submetidaEm: '2026-11-20' });
+  const submeter = (extra) => server.salvarRegulatorioEmenda(Object.assign({ id: id(1), versao: '1', treinamentoEm: '2026-11-10', submetidaEm: '2026-11-20' }, extra));
+  assert.throws(() => submeter(), /quando o CEP responsável aprovou/);
+  assert.throws(() => submeter({ aprovadaCepEm: '2026-11-21' }), /não pode ser posterior à submissão/);
+  submeter({ aprovadaCepEm: '2026-10-28' });
   let emenda = painel().emendas[0];
   assert.deepEqual([emenda.etapa.etapa, emenda.etapa.vigenteDesde, emenda.etapa.prazo], ['submetida', '2026-11-20', '']);
   // Mudar o papel na ficha não altera a emenda já registrada.
@@ -219,9 +222,59 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
   server.salvarRegulatorioEmenda({ id: id(2), versao: '1', submetidaEm: '2026-12-01', manifestacaoEm: '2026-12-04', manifestacaoTipo: 'pendencia' });
   emenda = painel().emendas[1];
   assert.deepEqual([emenda.etapa.etapa, emenda.etapa.vigenteDesde, emenda.etapa.prazo], ['pendencia', '', '2026-12-21']);
-  server.salvarRegulatorioEmenda({ id: id(2), versao: '2', manifestacaoEm: '2026-12-05', manifestacaoTipo: 'aprovada' });
+  // Respondida no dia útil seguinte: o CEP retoma o saldo, 1 dia útil além dos 40 contados da submissão.
+  server.salvarRegulatorioEmenda({ id: id(2), versao: '2', respostaEm: '2026-12-07' });
+  assert.deepEqual([painel().emendas[1].etapa.etapa, painel().emendas[1].etapa.prazo], ['submetida', '2027-01-29']);
+  // A tela envia também a resposta já gravada: outra pendência reabre o prazo, e o parecer é aceito.
+  const correcao = { id: id(2), manifestacaoTipo: 'pendencia', respostaEm: '2026-12-07' };
+  server.salvarRegulatorioEmenda(Object.assign({ versao: '3', manifestacaoEm: '2026-12-03' }, correcao));
+  assert.equal(painel().emendas[1].respostaEm, '2026-12-07', 'corrigir a data da pendência mantém a resposta');
+  server.salvarRegulatorioEmenda({ id: id(2), versao: '4', manifestacaoEm: '2026-12-05', manifestacaoTipo: 'aprovada', respostaEm: '2026-12-07' });
   assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-05');
   assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /ficha do estudo antes/);
+});
+
+test('emenda: segunda pendência depois da resposta reabre o prazo', () => {
+  const { server, painel } = comFicha({ papel: 'coordenador' });
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-11-01', treinamentoEm: '2026-11-02', submetidaEm: '2026-11-03', manifestacaoEm: '2026-11-10', manifestacaoTipo: 'pendencia', respostaEm: '2026-11-12' });
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '1', manifestacaoEm: '2026-12-04', manifestacaoTipo: 'pendencia', respostaEm: '2026-11-12' });
+  const emenda = painel().emendas[0];
+  assert.deepEqual([emenda.respostaEm, emenda.etapa.etapa, emenda.etapa.prazo], ['', 'pendencia', '2026-12-21']);
+});
+
+test('emenda: implementação por segurança antecipa a vigência e mantém os passos pendentes', () => {
+  const { server, painel } = comFicha();
+  const salvar = (n, versao, campos) => server.salvarRegulatorioEmenda(Object.assign({ id: id(n), versao }, campos));
+  const etapa = (n) => { const e = painel().emendas.find((item) => item.id === id(n)).etapa; return [e.etapa, e.vigenteDesde, e.proximo]; };
+  const nova = { projetoId: 'P1', titulo: 'Emenda urgente', recebidaEm: '2026-11-10', segurancaEm: '2026-11-05' };
+  salvar(1, '', nova);
+  assert.deepEqual(etapa(1), ['recebida', '2026-11-05', 'Registrar o treinamento da equipe']);
+  salvar(1, '1', { treinamentoEm: '2026-11-11' });
+  assert.deepEqual(etapa(1), ['treinada', '2026-11-05', 'Registrar a aprovação do CEP responsável']);
+  salvar(1, '2', { aprovadaCepEm: '2026-11-15' });
+  assert.deepEqual(etapa(1), ['treinada', '2026-11-05', 'Submeter ao CEP-UCS']);
+  assert.throws(() => salvar(1, '3', { submetidaEm: '2026-11-20', segurancaEm: '2026-11-20' }), /só se aplica antes da submissão/);
+  salvar(1, '3', { submetidaEm: '2026-11-20' });
+  assert.equal(etapa(1)[1], '2026-11-05');
+
+  // Coordenador: o parecer do CEP é a aprovação; sem ela, a medida deixa de valer.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', papel: 'coordenador' });
+  assert.throws(() => salvar(2, '', Object.assign({ aprovadaCepEm: '2026-11-15' }, nova)), /no parecer do CEP/);
+  salvar(2, '', Object.assign({ treinamentoEm: '2026-11-11', submetidaEm: '2026-11-12' }, nova));
+  assert.deepEqual(etapa(2), ['submetida', '2026-11-05', 'Arquivar o parecer do CEP']);
+  salvar(2, '1', { manifestacaoEm: '2026-12-01', manifestacaoTipo: 'nao_aprovada' });
+  assert.equal(etapa(2)[1], '');
+});
+
+test('emenda submetida antes do campo da aprovação continua editável, e a aba antiga ganha as colunas', () => {
+  const { server, ss, painel } = comFicha();
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-11-01', treinamentoEm: '2026-11-10', aprovadaCepEm: '2026-11-12', submetidaEm: '2026-11-20' });
+  const aba = ss.getSheetByName('Regulatorio_Emendas');
+  aba.rows.forEach((linha) => { linha.length = 20; });
+  assert.equal(painel().emendas[0].etapa.vigenteDesde, '2026-11-20');
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '1', observacoes: 'Conferida', aprovadaCepEm: '' });
+  assert.deepEqual([painel().emendas[0].observacoes, painel().emendas[0].aprovadaCepEm], ['Conferida', '']);
+  assert.deepEqual(plain(aba.rows[0].slice(20)), ['Aprovada_CEP_Responsavel_Em', 'Implementada_Seguranca_Em']);
 });
 
 test('relatório: rascunho, número, envio travado e errata que vira a base do próximo', () => {
@@ -303,11 +356,14 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   const textos = (xml) => [...xml.matchAll(/<w:t [^>]*>([^<]*)</g)].map((m) => m[1]).filter(Boolean);
   const [, tabular, consolidado] = estado.html.split(/>Relatório (?:Tabular|Consolidado)</);
   assert.equal(tabular.split('<w:tr>').length - 1, 3, 'cabeçalho e uma linha em branco por evento');
+  assert.doesNotMatch(tabular, /Acrescentar linhas/);
+  assert.match(server.regWordTabular_(61), /são 61 eventos, e a tabela tem 60/);
   assert.equal(textos(tabular.split('</w:tr>')[0]).slice(-14)[0], 'Participante (ID)');
   const linha = (rotulo) => textos(consolidado.split('>' + rotulo + '<')[1].split('</w:tr>')[0]);
   assert.deepEqual([linha('Distribuição absoluta de EAGs¹'), linha('Quantidade de participantes na pesquisa')], [['2'], ['8']]);
   assert.deepEqual(linha('Hospitalização ou prolongamento da hospitalização'), ['1', '12,50%', '1', '12,50%', '2', '25,00%']);
   assert.match(consolidado, />RELATÓRIO CONSOLIDADO DE EVENTOS OCORRIDOS NO CENTRO DE PESQUISA</);
+  assert.match(consolidado, /graves ocorridos no centro de pesquisa desde o início do estudo\./);
   assert.deepEqual(linha('TOTAL³:'), ['2', '25,00%', '1', '12,50%', '3', '37,50%']);
   assert.ok(!estado.word['word/media/logo.png'], 'sem logo incorporado, o documento sai sem ele');
   // Logo com a proporção do arquivo, e texto colado sem caracteres que impedem a abertura.

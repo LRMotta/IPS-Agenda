@@ -14,14 +14,14 @@ JavaScript in this Apps Script project:
   at RPC/input boundaries, and the NUL-removal regex in `WebApp.gs` have
   line-level exceptions. `no-useless-assignment` is a warning in `.gs` so
   possible redundant initializations stay visible without blocking the build.
-- `IndexAgendaScripts.html` also uses the recommended correctness rules,
-  including `no-undef` and `no-unreachable`. Its processor preserves source line
+- `IndexAgendaScripts.html` and `IndexRegulatorioScripts.html` also use the
+  recommended correctness rules, including `no-undef` and `no-unreachable`. Their processor preserves source line
   numbers, masks HTML and neutralizes Apps Script templates. Shared global
   declarations and exports from browser IIFEs are collected from the root HTML
   files, so calls across includes are recognized. Browser and Google RPC globals
   are allowed; unused globals are not flagged. No autofix is enabled.
 - Other HTML files and inline handlers remain covered by
-  `tools/validate-syntax.js`. The Agenda lint does not evaluate template logic or
+  `tools/validate-syntax.js`. The HTML lint does not evaluate template logic or
   check whether a global is available in every conditional include at runtime.
 
 The `verify` script runs syntax validation, ESLint, then the existing Node test

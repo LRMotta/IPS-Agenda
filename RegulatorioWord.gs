@@ -63,7 +63,7 @@ function regWordTabular_(eagTotal) {
   var linhas = [regWordLinha_(REG_WORD_TABULAR_.map(function(coluna, i) { return regWordCelula_(coluna[0], larguras[i], { negrito: true, tamanho: 14 }); }), { cabecalho: true, inteira: true })];
   var total = Math.min(Math.max(Number(eagTotal) || 0, 1), REG_WORD_TABULAR_MAX_LINHAS_);
   for (var n = 0; n < total; n++) linhas.push(regWordLinha_(larguras.map(function(l) { return regWordCelula_('', l); }), { altura: 480 }));
-  return regWordTabela_(larguras, linhas);
+  return regWordTabela_(larguras, linhas) + (eagTotal > total ? regWordParagrafo_('[Acrescentar linhas: são ' + eagTotal + ' eventos, e a tabela tem ' + total + ']', { antes: 120, realce: true }) : '');
 }
 
 function regWordConsolidado_(consolidado, totais) {
@@ -91,7 +91,7 @@ function regWordConsolidado_(consolidado, totais) {
   });
   function nota(texto) { return regWordParagrafo_(texto, { tamanho: 14, antes: 40, junto: true }); }
   return regWordParagrafo_('RELATÓRIO CONSOLIDADO DE EVENTOS OCORRIDOS NO CENTRO DE PESQUISA', { negrito: true, depois: 80, junto: true }) + regWordTabela_([5400, 1900], resumo) +
-    nota('¹ Distribuição absoluta de EAGs corresponde ao número total de eventos adversos graves ocorridos no período do relatório. Este número pode não ser igual à quantidade de participantes que apresentaram eventos adversos graves, pois um participante pode ter apresentado mais de um evento.') +
+    nota('¹ Distribuição absoluta de EAGs corresponde ao número total de eventos adversos graves ocorridos no centro de pesquisa desde o início do estudo. Este número pode não ser igual à quantidade de participantes que apresentaram eventos adversos graves, pois um participante pode ter apresentado mais de um evento.') +
     regWordParagrafo_('Distribuição relativa de EAGs', { negrito: true, antes: 120, depois: 80, junto: true }) + regWordTabela_(larguras, linhas) +
     nota('² Tipos de EAGs corresponde ao critério de gravidade de cada EAG, conforme descrito no item 3.4. da Carta Circular 13/2020.') +
     nota('³ Os valores da tabela podem apresentar diferenças entre a quantidade absoluta de EAG e o valor absoluto total, pois um mesmo participante pode ter apresentado um evento adverso grave que se enquadre em mais de um critério de gravidade, o que resultará em um valor absoluto total maior que o número total de EAG.');

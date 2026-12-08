@@ -10,7 +10,7 @@ module.exports = [
   },
   js.configs.recommended,
   {
-    files: ['IndexAgendaScripts.html'],
+    files: ['IndexAgendaScripts.html', 'IndexRegulatorioScripts.html'],
     plugins: {
       'apps-script-html': {
         processors: {

@@ -21,7 +21,8 @@ Colunas criadas depois da 1ª publicação ficam no fim da aba (`acrescentadas`)
 gravação seguinte na aba completa o cabeçalho.
 
 A ficha usa o ID do Cadastro de Projetos. O CAAE identifica o estudo fora do app; os apelidos ligam as grafias
-das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhum.
+das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhum. O CEP responsável pela análise é
+"CEP-UCS" ou "Outro", com o nome; o app não o deduz do papel do IPS.
 
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
 um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
@@ -58,15 +59,36 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Relatório consolidado de EAG:** com "Houve", a tela pede todos os eventos do centro desde o início do estudo, por critério
   de gravidade, relacionados ou não. Não é só o período, e os percentuais são sobre os randomizados do próprio relatório. Para numerar, todo
   evento precisa estar classificado; um evento pode ter mais de um critério, então a soma pode passar do total, mas nenhum
-  tipo pode.
+  tipo pode. A nota ¹ do modelo dizia "no período do relatório"; no documento, diz "desde o início do estudo", que é o
+  número da tabela.
 - **Documento:** com eventos adversos graves, Word em página deitada (`RegulatorioWord.gs`): carta, relatório tabular com as
   14 colunas e uma linha em branco por evento, consolidado e assinatura. O conteúdo do tabular vem do patrocinador e é
-  colado no Word; o relato clínico não é gravado no app. Número corrigido só no Word não volta para o app. Sem eventos,
+  colado no Word; o relato clínico não é gravado no app. Acima de 60 eventos, um aviso realçado pede as linhas que faltam. Número corrigido só no Word não volta para o app. Sem eventos,
   PDF. Relatório enviado antes do consolidado continua em PDF.
 - **Depois do envio:** números travados. A errata guarda de/para, motivo, autor e data; o documento enviado não
   muda, e o valor corrigido é a base do próximo.
 - **Cartas:** sequência por ano, sem repetir. Com nenhuma carta no app, o primeiro número é obrigatório e continua a
   planilha. Carta cancelada mantém o número ocupado. Cancelar a carta de um relatório não enviado devolve o rascunho.
+- **Número da carta:** nas telas, mensagens e tarefas aparece como `IPS/Reg. 008/2026`; nos documentos, "Protocolo IPS/Reg. nº 008/2026",
+  como no modelo. Na planilha, número e ano ficam em colunas próprias, sem o prefixo. A busca aceita `8/2026`, `008/2026` e o prefixo.
+- **Indicadores no topo** (`regIndicadoresHtml`, calculados no navegador sobre a mesma leitura):
+  - Estudos acompanhados: fichas com prazo ou aguardando o final, e incompletas só de estudo ativo.
+  - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
+  - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
+    fora, porque marcam estudo em análise. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
+  - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
+    têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
+  - Cartas do ano: sem as canceladas.
+- **Lista de estudos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
+  estudo não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
+  filtro, busca e ordem.
+- **TCLE vigente:** a versão da emenda com vigência mais recente. Não aparece quando não há versão registrada ou quando uma emenda
+  importada, sem vigência conhecida, foi submetida depois dela: o app não afirma o que não sabe. A versão inicial não é registrada.
+- **Lista de cartas:** o tipo (ícone e filtro) vem do relatório vinculado, do modelo ou do assunto escrito. O destinatário só
+  aparece quando não é o CEP. "—" em Envio é carta importada, sem data de envio. A lista de anos aparece com dois anos ou mais.
+- **Janela do estudo:** identificação e próximo relatório em cartões, e linha do tempo com filtros (só os grupos que existem).
+  Carta de relatório aparece junto do relatório. "Nova carta" e "Nova emenda" já abrem com o estudo escolhido.
+  "Imprimir" abre a folha A4 com o cabeçalho dos relatórios da Agenda (`agendaPrintShell`) e segue o filtro da linha do tempo.
 - **Cartas com modelo:** evento adverso grave, desvio de protocolo, violação do protocolo e submissão. Pela lei, violação é o
   desvio que pode comprometer os dados, a pesquisa ou os participantes (LV); quem classifica é o Regulatório. Exigem estudo e quem assina ("De"). O app
   gera o Word com número, data, título, CAAE, texto do modelo e assinatura. O que falta completar sai realçado em amarelo e é
@@ -75,9 +97,18 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   investigação, pesquisador e centro de pesquisa (IX), que é como a lei chama o IPS. O consolidado é dos eventos do centro.
   Quem assina é "Pesquisador Responsável", expressão que a lei usa no TCLE; "investigador principal" não aparece nela.
   Relatório enviado antes (coluna `Termos` vazia) mantém "pacientes", "nosso centro" e "Investigador Principal".
-- **Emendas:** a submissão exige treinamento registrado. Centro participante: vigente desde a submissão. Coordenador
-  ou unicêntrico: vigente com a aprovação. O papel é copiado da ficha ao criar a emenda. Prazos em dias úteis, com os
-  feriados do app: 40 para o parecer (10 + 30), 10 para responder a pendência e 10 para a nova análise.
+- **Emendas:** a submissão exige treinamento registrado. Centro participante: exige também a data em que o CEP responsável
+  aprovou (Lei 14.874/2024, art. 16; Informe Técnico da Inaep, itens 2.9 e 6.3), e a emenda é vigente desde a submissão ao
+  CEP-UCS (PA 107), que só registra. Emenda importada ou submetida antes desse campo fica sem a data. Coordenador ou
+  unicêntrico: vigente com a aprovação. Implementação imediata por segurança (art. 16, § 1º): vigente desde ela, com os
+  demais passos ainda em "Para fazer"; não aprovada, deixa de valer. O papel é copiado da ficha ao criar a emenda.
+- **Prazos do CEP nas emendas** (Lei 14.874/2024, art. 14, e Despacho Inaep 2/2026), em dias úteis, com os feriados do app:
+  - Parecer, com o IPS coordenador: 40 da submissão. É o teto de 10 para o aceite documental e 30 para o parecer; o app não
+    registra a data do aceite.
+  - Resposta à pendência: 10. O CEP pode prorrogar, com suspensão total de até 20; o app não registra a prorrogação.
+  - Depois da resposta: o saldo do prazo do parecer, que fica suspenso durante a pendência. Só a última pendência é
+    gravada: outra manifestação depois da resposta apaga a data da resposta (o histórico fica no Audit_Log), e, com mais de
+    uma pendência, o prazo mostrado pode ser anterior ao legal.
 
 ## Documento
 
@@ -102,7 +133,7 @@ Ordem: CAAE, pacotes iniciais e emendas, prazos, cartas.
   relatório por mais 6 meses equivale a 12 meses. A cor das células não vem na colagem: tudo a partir da legenda ou de
   "ENCERRADOS" é ignorado, e estudo não ativo é recusado.
 - **Cartas:** No., Ano, Data, De, Para, Projeto, Assunto, ProDoc, OBS. O número não comprova envio: "Enviada em" fica em
-  branco ("Não informado") e não gera tarefa. Números repetidos ficam de fora até a correção.
+  branco ("—" na lista) e não gera tarefa. Números repetidos ficam de fora até a correção.
 
 Os números do último relatório não estão nas planilhas e são digitados no primeiro relatório feito no app.
 
