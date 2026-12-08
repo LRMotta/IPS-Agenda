@@ -172,6 +172,78 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.deepEqual([ficha.id, ficha.versao, ficha.apelidos], ['P1', '2', ['Alfa Um', 'Alfa 1']]);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
 
+      // Aguardando relatório final: campos só nessa opção, sem atraso em Para fazer, e o registro já abre como Final.
+      await botao('Abrir').first().click();
+      await botao('Editar ficha').click();
+      assert.equal(await page.locator('#regFinalDesde').isVisible(), false);
+      await page.locator('#regAcompanhar').selectOption('Final');
+      await page.locator('#regFinalDesde').fill('2026-11-03');
+      await page.locator('#regFinalMotivo').fill('Aguardando patrocinador, COV');
+      await page.locator('#regFinalMotivo').scrollIntoViewIfNeeded();
+      await foto('ficha-final');
+      await botao('Salvar ficha').click();
+      const espera = await ultima(page, 'salvarRegulatorioEstudo');
+      assert.deepEqual([espera.acompanhar, espera.finalDesde, espera.finalMotivo], ['Final', '2026-11-03', 'Aguardando patrocinador, COV']);
+      await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
+      const aguarda = painel();
+      Object.assign(aguarda.estudos[0], { acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'Aguardando patrocinador, COV',
+        prazoRelatorio: { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'Aguardando patrocinador, COV' } });
+      // O Apps Script pode entregar o valor nulo como ausente: aqui a tarefa vem sem `dias`.
+      aguarda.tarefas[0] = { tipo: 'final', id: '', projetoId: 'P1', titulo: 'Enviar o relatório final', detalhe: 'Aguardando patrocinador, COV', prazo: '', desde: '2026-11-03' };
+      await responder(page, 'getRegulatorioPainel', aguarda);
+      await botao('Abrir').first().click();
+      assert.match(await page.locator('#regModalCorpo').innerText(), /Aguardando relatório final[^]*Desde 03\/11\/2026: Aguardando patrocinador, COV/);
+      assert.equal(await botao('Relatório parcial').count(), 0);
+      await foto('estudo-final');
+      await page.locator('#modalRegulatorio .modal-close').click();
+      await page.locator('#regTabFazer').click();
+      assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Desde 03\/11\/2026[^]*Enviar o relatório final[^]*COV/);
+      await foto('fazer-final');
+      await semRolagemLateral('Para fazer com relatório final');
+      await botao('Registrar envio').click();
+      assert.equal(await page.locator('#regTipo').inputValue(), 'final');
+      await page.locator('#regEnviada').fill('2026-12-07');
+      await botao('Registrar relatório').click();
+      const enviado = await ultima(page, 'registrarRegulatorioRelatorioAnterior');
+      assert.deepEqual([enviado.projetoId, enviado.tipo, enviado.enviadoEm], ['P1', 'final', '2026-12-07']);
+      await responder(page, 'registrarRegulatorioRelatorioAnterior', { ok: true, message: 'Relatório registrado.' });
+      await responder(page, 'getRegulatorioPainel', painel());
+
+      // Subestudos: ficha própria dentro do projeto, que deixa de ser cobrado pela própria ficha.
+      await page.locator('#regTabEstudos').click();
+      await botao('Abrir').first().click();
+      await botao('Novo subestudo').click();
+      await page.locator('#regSubestudo').fill('SUB001');
+      await page.locator('#regCaae').fill('22345678900001234');
+      await foto('subestudo-novo');
+      await botao('Salvar ficha').click();
+      const sub = await ultima(page, 'salvarRegulatorioEstudo');
+      assert.deepEqual([sub.principalId, sub.subestudo, sub.versao, sub.id.length >= 16], ['P1', 'SUB001', '', true]);
+      await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
+      const comSub = painel();
+      ['SUB001', 'SUB002'].forEach((nome, i) => {
+        comSub.projetos.push({ id: 'sub-ficticio-000' + i, principalId: 'P2', nome: 'BETA <b> · ' + nome, codigo: nome, investigador: 'Dr. Exemplo', titulo: 'Título ' + nome, ativo: true, selecionado: true });
+        comSub.estudos.push(Object.assign({}, comSub.estudos[0], { id: 'sub-ficticio-000' + i, principalId: 'P2', subestudo: nome, titulo: '', apelidos: [], prazoRelatorio: { situacao: 'proximo', prazo: '2026-12-23', dias: 16, origem: 'aprovacao', base: '2026-06-23' } }));
+      });
+      await responder(page, 'getRegulatorioPainel', comSub);
+      assert.match(await page.locator('#regLista tbody tr').nth(1).innerText(), /BETA <b>[^]*Por subestudo[^]*Abrir/);
+      assert.match(await page.locator('#regLista tbody tr').nth(2).innerText(), /BETA <b> · SUB001[^]*Em 16 dias/);
+      await foto('estudos-subestudos');
+      await semRolagemLateral('Estudos com subestudos');
+      await botao('Abrir').nth(1).click();
+      assert.match(await page.locator('#regModalCorpo').innerText(), /SUB001[^]*23\/12\/2026[^]*SUB002/);
+      await foto('estudo-subestudos');
+      await page.locator('#regModalCorpo').getByRole('button', { name: 'Ver', exact: true }).first().click();
+      assert.equal(await botao('Novo subestudo').count(), 0);
+      assert.match(await page.locator('#regModalCorpo').innerText(), /Subestudo de BETA <b>/);
+      const contagens = await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length);
+      await botao('Relatório parcial').click();
+      assert.match(await page.locator('#regModalCorpo').innerText(), /não separa os participantes por subestudo/);
+      assert.equal(await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length), contagens);
+      await page.locator('#modalRegulatorio .modal-close').click();
+      await page.locator('#regTabFazer').click();
+      assert.doesNotMatch(await page.locator('#regLista').innerText(), /sem ficha/);
+
       // Cartas e emendas.
       await page.locator('#regTabCartas').click();
       await page.locator('#regBusca').fill('310/2026');

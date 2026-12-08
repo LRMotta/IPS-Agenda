@@ -120,6 +120,43 @@ test('prazo: base por estudo no 1º relatório, último envio depois, e final en
   assert.deepEqual(painel().tarefas, []);
 });
 
+test('aguardando relatório final: fica em Para fazer sem atraso até o envio do final', () => {
+  const { server, painel } = comFicha({ dataSubmissao: '2026-01-10' });
+  assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'vencido');
+  const espera = { id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'Aguardando patrocinador, COV' };
+  assert.throws(() => server.salvarRegulatorioEstudo(Object.assign({}, espera, { finalDesde: '' })), /desde quando e por que/);
+  assert.throws(() => server.salvarRegulatorioEstudo(Object.assign({}, espera, { finalMotivo: ' ' })), /desde quando e por que/);
+  assert.throws(() => server.salvarRegulatorioEstudo(Object.assign({}, espera, { finalDesde: '2026-12-08' })), /Aguarda desde/);
+  server.salvarRegulatorioEstudo(espera);
+  assert.deepEqual(painel().estudos[0].prazoRelatorio, { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'Aguardando patrocinador, COV' });
+  assert.deepEqual(painel().tarefas, [{ tipo: 'final', id: '', projetoId: 'P1', titulo: 'Enviar o relatório final', detalhe: 'Aguardando patrocinador, COV', prazo: '', dias: null, desde: '2026-11-03' }]);
+  // A importação dos prazos completa o histórico sem devolver o estudo à cobrança do parcial.
+  const colado = { tipo: 'prazos', texto: 'ALFA\t10/04/2026\t10/10/2026' };
+  assert.equal(server.simularRegulatorioImportacao(colado).resumo.nova, 1);
+  server.confirmarRegulatorioImportacao(Object.assign({ novasEsperadas: 1 }, colado));
+  assert.deepEqual(painel().tarefas.map((t) => t.tipo), ['final']);
+  server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'final', enviadoEm: '2026-12-07', totais: {} });
+  assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'encerrado');
+  assert.deepEqual(painel().tarefas, []);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, acompanhar: 'Sim' });
+  assert.deepEqual([painel().estudos[0].finalDesde, painel().estudos[0].finalMotivo], ['', '']);
+});
+
+test('aba de estudos da versão 430: lida sem as colunas novas e completada na próxima gravação', () => {
+  const { server, ss, painel } = comFicha();
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo'];
+  assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
+  aba.rows.forEach((linha) => { linha.length = 17; });
+  assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-15', '']);
+  assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
+  assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
+  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '']);
+  aba.rows[0][17] = 'Outra';
+  assert.throws(() => painel(), /colunas diferentes/);
+});
+
 test('ficha: versão, CAAE, data-base e apelido de outro estudo', () => {
   const { server } = comFicha({ apelidos: ['Alfa Um', 'alfa-um'] });
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '' }), /alterado por outro usuário/);
@@ -343,4 +380,44 @@ test('módulo no menu, na rota direta e com includes na ordem', () => {
   assert.ok(posicao('IndexRegulatorioContent') > 0 && posicao('IndexRegulatorioContent') < posicao('IndexContentAfterStock'));
   assert.ok(posicao('IndexRegulatorioScripts') > posicao('IndexCoreScripts'));
   assert.match(readProjectFile('IndexContent.html'), /data-page="regulatorio" onclick="irPara\('regulatorio'\)"/);
+});
+
+test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () => {
+  const { server, ss, estado, painel } = setup();
+  const cartas = '35\t2026\t04/02/2026\tIPS\tCEP\tSUB 001\tPacote inicial\r\n36\t2026\t04/02/2026\tIPS\tCEP\tSUB002\tPacote inicial';
+  server.confirmarRegulatorioImportacao({ tipo: 'cartas', texto: cartas, novasEsperadas: 2 });
+  const novo = (n, nome, extra) => Object.assign({ id: id(n), versao: '', principalId: 'P1', subestudo: nome }, extra);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(1, ' ')), /nome do subestudo/);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(1, 'BET-002')), /já identifica outro/);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(1, 'SUB001', { principalId: 'P9' })), /Cadastro de Projetos/);
+  assert.equal(ss.getSheetByName('Regulatorio_Estudos'), null);
+
+  assert.match(server.salvarRegulatorioEstudo(novo(1, 'SUB001', { caae: '12345678900001234' })).message, /ALFA · SUB001 salva\. 1 carta vinculada/);
+  assert.match(server.salvarRegulatorioEstudo(novo(1, 'SUB001')).message, /já registrado/);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(2, 'sub-001')), /já identifica outro/);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(2, 'SUB002', { caae: '12345678900001234' })), /CAAE já está/);
+  assert.throws(() => server.salvarRegulatorioEstudo(novo(3, 'SUB003', { principalId: id(1) })), /Cadastro de Projetos/, 'sem subestudo de subestudo');
+  server.salvarRegulatorioEstudo(novo(2, 'SUB002', { titulo: 'Título próprio' }));
+  assert.ok(estado.mudancas.some((m) => m.note === 'Vínculo com o subestudo'));
+  assert.deepEqual(painel().cartas.map((c) => c.projetoId), [id(1), id(2)]);
+  assert.equal(server.simularRegulatorioImportacao({ tipo: 'cartas', texto: cartas }).resumo.existe, 2);
+  assert.deepEqual(painel().projetos.filter((p) => p.principalId).map((p) => [p.id, p.nome, p.investigador, p.titulo, p.ativo]), [
+    [id(1), 'ALFA · SUB001', 'Dra. Fictícia', 'Título de ALFA\nSubestudo: SUB001', true], [id(2), 'ALFA · SUB002', 'Dra. Fictícia', 'Título próprio', true]]);
+
+  const importar = (tipo, texto, novas) => server.confirmarRegulatorioImportacao({ tipo, texto, novasEsperadas: novas });
+  importar('estudos', 'SUB002\t22345678900001234', 1);
+  importar('emendas', ['SUB001', 'SUB002'].map((n) => '\tt\t' + n + '\tPACOTE INICIAL\t15/04/26\tAprovado\t23/06/26\r\n\tt\t' + n + '\tEmenda 1\t12/08/26\tAprovado\t26/08/26').join('\r\n'), 4);
+  importar('prazos', 'SUB001\t23/12/26\r\nSUB002\t19/10/26\t19/04/27', 2);
+  const d = painel();
+  assert.deepEqual(d.estudos.map((e) => [e.id, e.caae, e.prazoRelatorio.prazo]), [[id(1), '12345678.9.0000.1234', '2026-12-23'], [id(2), '22345678.9.0000.1234', '2027-04-19']]);
+  assert.deepEqual(d.emendas.map((e) => e.projetoId), [id(1), id(2)]);
+  assert.deepEqual(d.tarefas.map((t) => [t.tipo, t.projetoId, t.dias]), [['relatorio', id(1), 16]]);
+  assert.deepEqual(plain(server.getRegulatorioContagem(id(1))).contagem, {});
+
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(10), projetoId: id(1) }));
+  server.numerarRegulatorioRelatorio({ id: id(10), versao: '1', cartaId: id(11), data: HOJE });
+  assert.equal(server.gerarRegulatorioRelatorioPdf(id(10)).fileName, 'Rel_Parcial_ALFA_SUB001_37-2026.pdf');
+  const ficha = painel().estudos[0];
+  server.salvarRegulatorioEstudo({ id: ficha.id, versao: ficha.versao, subestudo: 'SUB001-A' });
+  assert.deepEqual([painel().estudos[0].principalId, painel().projetos.find((p) => p.id === id(1)).nome], ['P1', 'ALFA · SUB001-A']);
 });
