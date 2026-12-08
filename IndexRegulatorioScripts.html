@@ -174,8 +174,8 @@ function regItens(aba, q) {
   });
 }
 
-// Submissão inicial no formato da emenda, com as datas da ficha. Centro participante: o projeto chega aprovado pelo CEP do coordenador
-// e conclui na submissão ao CEP-UCS (Regulatório, 08/12/2026). Coordenador: conclui na aprovação; datas iguais marcam análise em curso.
+// Submissão inicial no formato da emenda, com as datas da ficha. Conclui quando a aprovação do CEP é registrada (08/12/2026).
+// Aprovação igual à submissão conclui no participante, que já chega aprovado pelo CEP do coordenador; no coordenador, marca análise em curso.
 function regIniciais() {
   var d = REG.dados;
   return d.estudos.filter(function(f) { return f.dataAnuencia || f.dataSubmissao || f.dataAprovacao; }).map(function(f) {
@@ -183,9 +183,9 @@ function regIniciais() {
     // Com relatório enviado, encerrado ou fora do cadastro ativo, a data que falta é histórico, e não tarefa.
     var historico = !p || !p.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(f.prazoRelatorio.situacao) >= 0 ||
       d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
-    if (coordenador ? aprovada : f.dataSubmissao) etapa = ['concluida', coordenador ? 'Aprovada pelo CEP' : 'Submetida ao CEP-UCS', ''];
+    if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', coordenador ? 'Aprovada pelo CEP' : 'Submetida ao CEP-UCS', ''];
     else if (historico) etapa = ['sem_data', coordenador ? 'Aprovação não informada' : 'Submissão não informada', ''];
-    else if (f.dataSubmissao) etapa = ['submetida', 'Submetida, em análise', 'Registrar a aprovação do CEP'];
+    else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Submetida, em análise' : 'Submetida, aguarda parecer', 'Registrar a aprovação do CEP'];
     else etapa = ['recebida', 'A submeter', 'Submeter ao CEP-UCS'];
     return { inicial: true, id: f.id, projetoId: f.id, titulo: 'Submissão inicial', papel: f.papel, situacao: 'ativa', tcleVersao: '', cartaId: '',
       recebidaEm: f.dataAnuencia || f.dataAprovacao, submetidaEm: f.dataSubmissao, anuenciaEm: f.dataAnuencia, aprovadaEm: aprovada,

@@ -777,36 +777,38 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       await folha.screenshot({ path: path.join(pasta, 'regulatorio-impressao-emendas.png') });
       await folha.close();
     }
-    // Submissão inicial: participante conclui na submissão; coordenador, na aprovação; histórico sem data não vira pendência.
+    // Submissão inicial: conclui com a aprovação registrada; datas iguais só concluem no participante; histórico não vira pendência.
     const datas = (id, papel, dataAnuencia, dataSubmissao, dataAprovacao, extra) => ficha(id, Object.assign({ papel, dataAnuencia, dataSubmissao, dataAprovacao }, extra));
-    const ids = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9'];
+    const ids = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'I10'];
     await carregar({
-      projetos: ids.map((id) => projeto(id, id, { ativo: id !== 'I7' })), emendas: [vigente(1, '', '2026-02-01', { projetoId: 'I1' })], cartas: [],
+      projetos: ids.map((id) => projeto(id, id, { ativo: id !== 'I7' && id !== 'I10' })), emendas: [vigente(1, '', '2026-02-01', { projetoId: 'I1' })], cartas: [],
       relatorios: [Object.assign({}, base.relatorios[0], { projetoId: 'I8' })],
       estudos: [
         datas('I1', 'participante', '', '2026-03-10', '2026-03-10'), datas('I2', 'participante', '', '2026-03-11', ''), datas('I3', 'participante', '2026-11-03', '', ''),
         datas('I4', 'coordenador', '2026-09-01', '2026-10-01', '2026-10-01'), datas('I5', 'coordenador', '', '2026-01-05', '2026-02-06'), datas('I6', 'coordenador', '', '', ''),
-        datas('I7', 'participante', '2020-01-01', '', ''), datas('I8', 'coordenador', '', '2025-01-01', '2025-01-01'), datas('I9', 'coordenador', '', '2026-11-30', '')
+        datas('I7', 'participante', '2020-01-01', '', ''), datas('I8', 'coordenador', '', '2025-01-01', '2025-01-01'), datas('I9', 'coordenador', '', '2026-11-30', ''),
+        datas('I10', 'participante', '', '2026-03-12', '')
       ]
     });
     await page.locator('#regTabFazer').click();
     await page.locator('#regTabEmendas').click();
     assert.equal(await page.locator('#regFiltroTipo').inputValue(), '', 'trocar de aba limpa o tipo');
     const projetos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('.reg-estudo-link').textContent).join(' '));
-    assert.equal(await projetos(), 'I9 I3 I4');
+    assert.equal(await projetos(), 'I9 I3 I4 I2');
     assert.match(await linhaEmenda(0), /Submissão inicial .*Submetida, em análise .*Subm\. 30\/11\/2026 .*Registrar a aprovação do CEP/);
     assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
     assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
+    assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Registrar a aprovação do CEP/);
     await foto('principal-submissoes');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Submissões ' + width);
     await filtro(/Concluídas 4/).click();
     await page.locator('#regFiltroTipo').selectOption('inicial');
-    assert.equal(await projetos(), 'I2 I1 I5');
+    assert.equal(await projetos(), 'I10 I1 I5');
     assert.match(await linhaEmenda(1), /Submetida ao CEP-UCS Subm\. 10\/03\/2026/);
     assert.match(await linhaEmenda(2), /Aprovada pelo CEP Subm\. 05\/01\/2026 · Aprov\. 06\/02\/2026/);
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
     assert.match(await page.evaluate(() => window.impressos.at(-1)), /Concluídas · Submissões iniciais · 3 submissões[^]*Aprovada pelo CEP/);
-    await filtro(/Todas 8/).click();
+    await filtro(/Todas 9/).click();
     assert.match((await page.locator('#regLista').innerText()).replace(/\s+/g, ' '), /Aprovação não informada.*Submissão não informada/);
     await linhas.first().getByRole('button', { name: 'Abrir', exact: true }).click();
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'I9');

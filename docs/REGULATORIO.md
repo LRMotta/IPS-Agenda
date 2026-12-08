@@ -92,8 +92,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
   próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir" leva à janela do projeto. Ficha sem nenhuma das três
   datas não aparece. Não gera tarefa em Para fazer.
-  - Centro participante: concluída na submissão ao CEP-UCS, porque o projeto já chega aprovado pelo CEP do coordenador (Regulatório,
-    08/12/2026). O parecer administrativo posterior, na Plataforma Brasil, não é controlado.
+  - Centro participante: depois da submissão ao CEP-UCS, fica em andamento como "Submetida, aguarda parecer" até a data de aprovação
+    entrar na ficha (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
+    Histórico submetido sem aprovação conta como concluído.
   - Coordenador: concluída na aprovação; aprovação igual à submissão é análise em curso.
   - Sem a data que conclui, fica em andamento só em projeto ativo, sem relatório enviado e sem espera pelo final; nos demais, aparece
     apenas em "Todas", como data não informada.
