@@ -85,7 +85,10 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
     abaixo e não medem o CEP-UCS. Embaixo, só os últimos 12 meses e a mediana das emendas: da submissão à manifestação do CEP
     ou, a partir de 5 emendas com data de recebimento (as importadas não têm), do recebimento à submissão pelo IPS, que no
     centro participante inclui a espera pelo CEP responsável. Mediana, média, n e o ranking de cada etapa ficam na janela
-    "Tempos do Regulatório", aberta pelo cartão.
+    "Tempos do Regulatório", aberta pelo cartão. Na janela, a etapa do IPS se chama "Emendas: tempo do IPS". No ranking do
+    pacote inicial, a pílula laranja "Pendência do CEP em dd/mm/aaaa" vem do campo opcional "Pendência do CEP em" da ficha
+    (`pendenciaInicialEm`, coluna `Pendencia_Inicial_Em` no fim de `Regulatorio_Estudos`; entre a submissão e a aprovação). Só
+    explica a demora: não muda prazo, etapa nem o cálculo dos tempos (09/12/2026).
   - Cartas do ano: sem as canceladas.
 - **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do projeto abre o painel dele; o botão
   da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o

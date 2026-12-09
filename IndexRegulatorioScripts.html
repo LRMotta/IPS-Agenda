@@ -314,7 +314,7 @@ function regTempos(pares, hoje) {
   }
   // Os dados da etapa, do mais demorado ao mais rápido; no empate, o que terminou antes.
   var lista = validos.map(function(p) {
-    return { inicio: p[0], fim: p[1], dias: Math.round((Date.parse(p[1]) - Date.parse(p[0])) / 86400000), projetoId: p[2] || '', detalhe: p[3] || '' };
+    return { inicio: p[0], fim: p[1], dias: Math.round((Date.parse(p[1]) - Date.parse(p[0])) / 86400000), projetoId: p[2] || '', detalhe: p[3] || '', pendencia: p[4] || '' };
   }).sort(function(a, b) { return b.dias - a.dias || (a.fim < b.fim ? -1 : (a.fim > b.fim ? 1 : 0)); });
   return { geral: resumo(validos), recente: resumo(validos.filter(function(p) { return p[1] > corte; })), lista: lista };
 }
@@ -322,7 +322,7 @@ function regTempos(pares, hoje) {
 function regTodosTempos(d) {
   var emendas = d.emendas.filter(function(e) { return e.situacao !== 'cancelada'; });
   return {
-    inicial: regTempos(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao, f.id]; }), d.hoje),
+    inicial: regTempos(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao, f.id, '', f.pendenciaInicialEm]; }), d.hoje),
     equipe: regTempos(emendas.map(function(e) { return [e.recebidaEm, e.submetidaEm, e.projetoId, e.titulo]; }), d.hoje),
     emenda: regTempos(emendas.filter(function(e) { return e.manifestacaoTipo !== 'pendencia'; }).map(function(e) { return [e.submetidaEm, e.manifestacaoEm, e.projetoId, e.titulo]; }), d.hoje)
   };
@@ -384,7 +384,7 @@ function regAbrirIndicador(id) {
 var REG_ETAPAS_TEMPO = [
   ['inicial', 'Pacote inicial', 'Da submissão à aprovação', 'schedule', 'blue', 'blue'],
   ['emenda', 'Emendas: CEP', 'Da submissão à manifestação do CEP', 'difference', 'purple', 'purple'],
-  ['equipe', 'Emendas: IPS', 'Do recebimento à submissão pelo IPS', 'outgoing_mail', 'teal', 'green']
+  ['equipe', 'Emendas: tempo do IPS', 'Do recebimento à submissão pelo IPS', 'outgoing_mail', 'teal', 'green']
 ];
 
 function regAbrirTempos(aberta) {
@@ -406,6 +406,7 @@ function regAbrirTempos(aberta) {
       var mediana = i === (n - 1) >> 1 || i === n >> 1;
       return '<tr' + (mediana ? ' class="reg-mediana"' : '') + '><td class="reg-ordem">' + (i + 1) + 'º</td>' +
         '<td>' + regProjetoCelula(r.projetoId, regProjetoNome(r.projetoId) || 'Sem projeto') + regSub(r.detalhe) +
+        (r.pendencia ? ' ' + regChip('Pendência do CEP em ' + regBr(r.pendencia), 'orange') : '') +
         '<span class="reg-sub reg-periodo">' + regBr(r.inicio) + ' a ' + regBr(r.fim) + '</span></td>' +
         '<td class="reg-data">' + regBr(r.inicio) + '</td><td class="reg-data">' + regBr(r.fim) + '</td>' +
         '<td class="reg-dias"><span class="reg-dias-valor"><strong>' + regEmDias(r.dias) + '</strong>' + (mediana ? ' ' + regChip('mediana', 'blue') : '') + '</span>' +
@@ -428,7 +429,7 @@ function regAbrirTempos(aberta) {
       '<li>A mediana é o valor do meio: um projeto muito demorado não a distorce.</li>' +
       '<li>Os últimos 12 meses contam pela data final de cada etapa.</li>' +
       '<li>Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora: no coordenador, marcam projeto ainda em análise; no participante, o projeto já chega aprovado, e a data não mede o CEP-UCS.</li>' +
-      '<li>O tempo do CEP inclui as pendências.</li>' +
+      '<li>O tempo do CEP inclui as pendências. No pacote inicial, a pílula laranja mostra a pendência registrada na ficha do projeto.</li>' +
       '<li>Do recebimento à submissão, só contam as emendas com data de recebimento, que não existe nas importadas. No centro participante, esse tempo inclui a espera pela aprovação do CEP responsável.</li></ul></details>'
   });
 }
@@ -1017,6 +1018,7 @@ function regAbrirFicha(id, principalId) {
       regCampo('regAnuencia', 'Anuência', f.dataAnuencia, { data: true }) +
       regCampo('regSubmissao', 'Submissão ao CEP-UCS', f.dataSubmissao, { data: true }) +
       regCampo('regAprovacao', 'Aprovação do CEP', f.dataAprovacao, { data: true }) +
+      regCampo('regPendenciaInicial', 'Pendência do CEP em', f.pendenciaInicialEm, { data: true, dica: 'Se o CEP emitiu pendência na submissão inicial. Aparece no ranking de tempos.' }) +
       regCampo('regTreinamentoFicha', 'Equipe treinada em', f.dataTreinamento, { data: true, dica: regDicaTreinamento(principalId || id) }) +
       '</div>' + regSecao('Relatórios') + '<div class="form-grid">' +
       regCampo('regBase', '1º relatório conta da', f.basePrimeiroRelatorio, { opcoes: [['', 'A definir'], ['submissao', 'Submissão ao CEP-UCS'], ['aprovacao', 'Aprovação do CEP']], dica: 'Projetos com histórico: aprovação. Projetos novos: submissão.' }) +
@@ -1050,7 +1052,7 @@ function regSalvarFicha() {
   if (f.principalId) sub.principalId = f.principalId;
   regGravar({ method: 'salvarRegulatorioEstudo', payload: Object.assign(sub, {
     id: REG.form.id, versao: REG.form.versao, caae: regValor('regCaae'), papel: regValor('regPapel'), cepResponsavel: cep,
-    dataAnuencia: regValor('regAnuencia'), dataSubmissao: regValor('regSubmissao'), dataAprovacao: regValor('regAprovacao'), dataTreinamento: regValor('regTreinamentoFicha'),
+    dataAnuencia: regValor('regAnuencia'), dataSubmissao: regValor('regSubmissao'), dataAprovacao: regValor('regAprovacao'), dataTreinamento: regValor('regTreinamentoFicha'), pendenciaInicialEm: regValor('regPendenciaInicial'),
     basePrimeiroRelatorio: regValor('regBase'), periodicidade: regValor('regPeriodo'), acompanhar: regValor('regAcompanhar'),
     finalDesde: espera ? regValor('regFinalDesde') : '', finalMotivo: espera ? regValor('regFinalMotivo') : '',
     apelidos: regValor('regApelidos').split('\n').map(function(t) { return t.trim(); }).filter(Boolean), observacoes: regValor('regObs')

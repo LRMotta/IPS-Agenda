@@ -185,14 +185,14 @@ test('aguardando relatório final: fica em Para fazer sem atraso até o envio do
 test('aba de estudos da versão 430: lida sem as colunas novas e completada na próxima gravação', () => {
   const { server, ss, painel } = comFicha();
   const aba = ss.getSheetByName('Regulatorio_Estudos');
-  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento'];
+  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento', 'Pendencia_Inicial_Em'];
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
   aba.rows.forEach((linha) => { linha.length = 17; });
   assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-31', '']);
   assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
-  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '']);
+  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '', '']);
   aba.rows[0][17] = 'Outra';
   assert.throws(() => painel(), /colunas diferentes/);
 });
@@ -206,11 +206,31 @@ test('aba de estudos da versão 436: lida sem Data_Treinamento; a data manual é
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-12-31' }), /Equipe treinada em: a data não pode ser futura/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '31/07/2026' }), /Equipe treinada em: informe uma data válida/);
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-08-03' });
-  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento']);
-  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03']);
+  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento', 'Pendencia_Inicial_Em']);
+  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03', '']);
   // Campo omitido não apaga o valor.
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança no treinamento' });
   assert.equal(painel().estudos[0].dataTreinamento, '2026-08-03');
+});
+
+test('pendência do CEP na submissão inicial: opcional, entre a submissão e a aprovação, gravada no fim e mantida quando omitida', () => {
+  const { server, ss, painel } = comFicha();
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  aba.rows.forEach((linha) => { linha.length = 23; });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '');
+  assert.equal(aba.rows[0].length, 23, 'leitura não altera a aba');
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-06-10' }), /não pode ser anterior à submissão/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-25' }), /não pode ser posterior à aprovação/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '31/07/2026' }), /Pendência do CEP em: informe uma data válida/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-01' });
+  assert.deepEqual(plain(aba.rows[0].slice(23)), ['Pendencia_Inicial_Em']);
+  assert.deepEqual(plain(aba.rows[1].slice(23)), ['2026-07-01']);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança na pendência' });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '2026-07-01');
+  // A aprovação não pode ir para antes da pendência registrada.
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '3', dataAprovacao: '2026-06-20' }), /não pode ser posterior à aprovação/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '3', pendenciaInicialEm: '' });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '');
 });
 
 test('ficha: versão, CAAE, data-base e apelido de outro estudo', () => {

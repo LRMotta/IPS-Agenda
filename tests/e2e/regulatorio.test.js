@@ -505,7 +505,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       ficha('P1', { dataSubmissao: '2026-01-01', dataAprovacao: '2026-01-11', prazoRelatorio: base.estudos[0].prazoRelatorio }),
       ficha('P3', { papel: 'coordenador', dataSubmissao: '2026-01-01', dataAprovacao: '2026-01-21' }),
       // Antigo e muito demorado: fora dos últimos 12 meses e sem puxar a mediana.
-      ficha('P4', { dataSubmissao: '2024-01-01', dataAprovacao: '2024-07-19' }),
+      ficha('P4', { dataSubmissao: '2024-01-01', dataAprovacao: '2024-07-19', pendenciaInicialEm: '2024-02-15' }),
       // Datas iguais não entram no tempo do CEP.
       ficha('P5', { dataSubmissao: '2026-11-01', dataAprovacao: '2026-11-01', prazoRelatorio: { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'COV' } }),
       // Incompleta de estudo não ativo não é acompanhada.
@@ -562,12 +562,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await cartao(3).click();
     const tempos = (await page.locator('#regModalCorpo .reg-tempos-cartoes').innerText()).replace(/\s+/g, ' ');
     assert.match(tempos, /PACOTE INICIAL 20 dias Da submissão à aprovação média 77 dias · n = 3 12 meses: 15 dias · n = 2/);
-    assert.match(tempos, /EMENDAS: IPS 24 dias Do recebimento à submissão pelo IPS média 24 dias · n = 1/);
+    assert.match(tempos, /EMENDAS: TEMPO DO IPS 24 dias Do recebimento à submissão pelo IPS média 24 dias · n = 1/);
     assert.equal(await page.locator('#modalRegulatorio .modal-header-icon').innerText(), 'schedule');
     // Ranking: o cartão clicado escolhe a etapa; do mais demorado ao mais rápido, com o(s) do meio marcados como mediana.
     const etapas = page.locator('#regModalCorpo [data-reg-acao="ranking-tempo"]');
     assert.deepEqual(await etapas.evaluateAll((els) => els.map((el) => [el.textContent.replace(/\s+/g, ' ').trim(), el.getAttribute('aria-pressed')])),
-      [['Pacote inicial 3', 'true'], ['Emendas: CEP 2', 'false'], ['Emendas: IPS 1', 'false']]);
+      [['Pacote inicial 3', 'true'], ['Emendas: CEP 2', 'false'], ['Emendas: tempo do IPS 1', 'false']]);
     const visivel = page.locator('#regModalCorpo .reg-ranking:not([hidden])');
     assert.equal(await visivel.getAttribute('data-reg-tempo'), 'inicial');
     const dias = (await visivel.locator('tbody .reg-dias strong').allInnerTexts()).map((t) => parseInt(t, 10));
@@ -575,6 +575,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.deepEqual(dias, dias.slice().sort((a, b) => b - a));
     assert.deepEqual(await visivel.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => tr.classList.contains('reg-mediana'))), [false, true, false]);
     assert.equal(dias[1], 20, 'o do meio é a mediana');
+    // Pendência registrada na ficha: pílula só no projeto que a teve.
+    assert.deepEqual(await visivel.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => (tr.querySelector('.chip-orange') || {}).textContent || '')), ['Pendência do CEP em 15/02/2024', '', '']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral nos tempos ' + width);
     await foto('principal-tempos');
     await etapas.nth(1).click();
@@ -915,8 +917,9 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
       await page.locator('#regModalCorpo').getByRole('button', { name: 'Editar ficha' }).click();
       assert.equal(await page.locator('#regTreinamentoFichaDica').innerText(), 'Em branco, vale a 1ª SIV concluída na Agenda. Encontrada: 04/02/2026.');
       await page.locator('#regTreinamentoFicha').fill('2026-02-10');
+      await page.locator('#regPendenciaInicial').fill('2026-01-15');
       await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar ficha' }).click();
-      assert.equal((await ultima(page, 'salvarRegulatorioEstudo')).dataTreinamento, '2026-02-10');
+      assert.deepEqual(await ultima(page, 'salvarRegulatorioEstudo').then((p) => [p.dataTreinamento, p.pendenciaInicialEm]), ['2026-02-10', '2026-01-15']);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
       // Salvar recarrega o painel e usa o cache da SIV, sem reler a Agenda; Atualizar relê.
       const chamadasSiv = () => page.evaluate(() => window.pending.filter((p) => p.method === 'getProjetosSivDatas').length);
