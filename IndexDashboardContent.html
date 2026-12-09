@@ -142,9 +142,9 @@
           </div>
         </div>
         <p class="dash-transport-note" id="dashAgendaQualidade" role="status" hidden></p>
-        <details class="dash-agenda-details" id="dashAgendaAtendimentos">
-          <summary>Atendimentos e monitoria</summary>
-        <div class="dash-agenda-details-body">
+        <section class="dash-agenda-section" id="dashAgendaAtendimentos" aria-labelledby="dashAgendaAtendimentosTitle">
+          <h3 class="dash-agenda-section-title" id="dashAgendaAtendimentosTitle">Atendimentos e monitoria</h3>
+        <div class="dash-agenda-section-body">
         <h3 class="chart-card-title" id="dashAgendaCardsTitle">Visitas realizadas por mês</h3>
         <div class="dash-grid dash-month-grid dash-spaced" id="dashAgendaMesCards" aria-labelledby="dashAgendaCardsTitle"></div>
         <div class="dash-grid dash-grid-2 dash-spaced">
@@ -184,10 +184,10 @@
           </div>
         </div>
         </div>
-        </details>
-        <details class="dash-agenda-details" id="dashAgendaTransportes">
-          <summary>Transportes de amostras</summary>
-        <div class="dash-agenda-details-body">
+        </section>
+        <section class="dash-agenda-section" id="dashAgendaTransportes" aria-labelledby="dashAgendaTransportesTitle">
+          <h3 class="dash-agenda-section-title" id="dashAgendaTransportesTitle">Transportes de amostras</h3>
+        <div class="dash-agenda-section-body">
         <div class="dash-grid dash-grid-2 dash-transport-grid">
           <div class="chart-card">
             <h3 class="chart-card-title" id="chartAgendaCourierAnoTitle"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> Couriers</h3>
@@ -204,7 +204,7 @@
           <p class="dash-transport-note">Fonte: destino na Agenda; no histórico, descrição do material quando identifica um único laboratório cadastrado. “Destino não identificado na Agenda” não comprova agendamento sem destino.</p>
         </details>
         </div>
-        </details>
+        </section>
       </section>
       </div>
       <div class="dash-tabpanel" role="tabpanel" id="dashPanel-regulatorio" aria-labelledby="dashTab-regulatorio" hidden>

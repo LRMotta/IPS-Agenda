@@ -1119,11 +1119,10 @@
     return false;
   }
 
-  // Canvas sem gráfico mostra "Sem dados"; os detalhes fechados da Agenda só desenham ao abrir.
+  // Canvas sem gráfico mostra "Sem dados".
   function dashDesenharVazios_(aba) {
     dashCanvasDaAba_(aba).forEach(function(canvas) {
-      var details = canvas.closest && canvas.closest('#dashAgendaAtendimentos, #dashAgendaTransportes');
-      if ((!details || details.open) && !_dashCharts[canvas.id]) dashboardDrawEmptyChart_(canvas, 'Sem dados disponíveis');
+      if (!_dashCharts[canvas.id]) dashboardDrawEmptyChart_(canvas, 'Sem dados disponíveis');
     });
   }
 
@@ -1483,26 +1482,12 @@
       protocols: ag.visitasPorProtocolo || [], monitoring: ag.monitoriaPorProtocolo || [],
       doctors: ag.visitasPorMedico || [], cancellations: ag.cancelReagPorProtocolo || [], couriers: ag.courierUsoAno || [], transportLabs: ag.transporteLaboratoriosAno || []
     });
-    if (dashAgendaDetailsOpen_()) {
     renderDashAgendaPairChart('chartAgendaProt', data.protocols, 'Visitas', 'rgba(18,102,241,.72)');
     renderDashTransportChart_('chartAgendaMonProt', data.monitoring, 'Sem dados para o período selecionado');
     renderDashAgendaPairChart('chartAgendaMedico', data.doctors, 'Visitas', 'rgba(46,125,50,.72)');
     renderDashAgendaPairChart('chartAgendaCancelProt', data.cancellations, 'Cancel./Reag.', 'rgba(198,40,40,.72)');
-    }
-    if (dashAgendaTransportDetailsOpen_()) {
-      renderDashTransportChart_('chartAgendaCourierAno', data.couriers);
-      renderDashTransportChart_('chartAgendaTransportLabs', data.transportLabs);
-    }
-  }
-
-  function dashAgendaDetailsOpen_() {
-    var details = document.getElementById('dashAgendaAtendimentos');
-    return !details || details.open;
-  }
-
-  function dashAgendaTransportDetailsOpen_() {
-    var details = document.getElementById('dashAgendaTransportes');
-    return !details || details.open;
+    renderDashTransportChart_('chartAgendaCourierAno', data.couriers);
+    renderDashTransportChart_('chartAgendaTransportLabs', data.transportLabs);
   }
 
   function dashAgendaPeriodoLabel() {
@@ -1605,7 +1590,6 @@
     }
     function labels(arr) { return (arr || []).map(function(p) { return p.label; }); }
     function values(arr) { return (arr || []).map(function(p) { return p.value || 0; }); }
-    if (dashAgendaDetailsOpen_()) {
     if (visitasPeriodo.length) {
       _setChartHeight('chartAgendaVisitasMes', visitasPeriodo.length, 20, 220, 320);
       _barH('chartAgendaVisitasMes', labels(visitasPeriodo), [{ label: 'Visitas', data: values(visitasPeriodo), backgroundColor: 'rgba(18,102,241,.72)', borderRadius: 4 }]);
@@ -1623,7 +1607,6 @@
     if (dias.length) {
       _setChartHeight('chartAgendaDiaSemana', dias.length, 28, 220, 320);
       _barH('chartAgendaDiaSemana', labels(dias), [{ label: 'Visitas', data: values(dias), backgroundColor: DASH_CORES.slice(0, 7), borderRadius: 4 }]);
-    }
     }
 
     renderDashboardAgendaPeriodCharts(aggregate);
@@ -1683,14 +1666,6 @@
         }).observe(pg, { attributes: true, attributeFilter: ['class'] });
       }
       bindDashboardChartCopyButtons();
-      var agendaDetails = document.getElementById('dashAgendaAtendimentos');
-      if (agendaDetails) agendaDetails.addEventListener('toggle', function() {
-        if (agendaDetails.open) renderDashboardAgendaPeriodoResumo();
-      });
-      var transportDetails = document.getElementById('dashAgendaTransportes');
-      if (transportDetails) transportDetails.addEventListener('toggle', function() {
-        if (transportDetails.open) renderDashboardAgendaPeriodoResumo();
-      });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _attachDashEvents);
     else _attachDashEvents();
@@ -1710,20 +1685,9 @@
     w.document.close();
   }
 
-  // Imprime a aba ativa, identificada no cabeçalho. Na Agenda, abre os detalhes para desenhar todos os gráficos.
+  // Imprime a aba ativa, identificada no cabeçalho.
   function dashboardPrintHtml() {
-    var closedDetails = _dashAba !== 'agenda' ? [] : ['dashAgendaAtendimentos', 'dashAgendaTransportes'].map(function(id) {
-      return document.getElementById(id);
-    }).filter(function(details) { return details && !details.open; });
-    try {
-      if (closedDetails.length) {
-        closedDetails.forEach(function(details) { details.open = true; });
-        renderDashboardAgendaPeriodoResumo();
-      }
-      return dashboardPrintHtmlContent_();
-    } finally {
-      closedDetails.forEach(function(details) { details.open = false; });
-    }
+    return dashboardPrintHtmlContent_();
   }
 
   function dashboardPrintCorpo_(aba) {

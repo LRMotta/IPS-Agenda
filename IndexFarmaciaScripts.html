@@ -78,6 +78,8 @@ function farmaciaEstoqueReset() {
   document.getElementById('farmaciaLocationsResults').textContent = '';
   document.getElementById('farmaciaLocationForm').reset();
   document.getElementById('farmaciaInitialStorageStatus').textContent = '';
+  document.getElementById('farmaciaReceiptStorageStatus').textContent = '';
+  farmaciaResetLastLocation();
   document.getElementById('farmaciaStockPanel').hidden = true;
   ['farmaciaProductsResults','farmaciaInventoryResults','farmaciaLocationsResults','farmaciaProbesResults'].forEach(function(id) { document.getElementById(id).textContent = ''; });
   document.getElementById('farmaciaStockStatus').textContent = '';
@@ -260,10 +262,10 @@ function farmaciaInitialUnitChanged() {
   farmaciaInitialStorageCheck();
 }
 
-function farmaciaInitialStorageCheck() {
+function farmaciaStorageCheckMessage(unitId, productId) {
   var data = FARMACIA_STOCK.data || {};
-  var unit = (data.storageUnits || []).find(function(item) { return item.id === document.getElementById('farmaciaInitialUnit').value; });
-  var product = (data.products || []).find(function(item) { return item.id === document.getElementById('farmaciaInitialProduct').value; });
+  var unit = (data.storageUnits || []).find(function(item) { return item.id === unitId; });
+  var product = (data.products || []).find(function(item) { return item.id === productId; });
   var storage = product && product.storage, message = 'Selecione produto, equipamento e posição. Condições adicionais exigem conferência.';
   if (unit && product) {
     if (unit.status !== 'active') message = 'Equipamento em manutenção ou indisponível. Revisar armazenamento.';
@@ -271,7 +273,90 @@ function farmaciaInitialStorageCheck() {
     else if (unit.min < storage.min || unit.max > storage.max) message = 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.';
     else message = 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.';
   }
-  document.getElementById('farmaciaInitialStorageStatus').textContent = message;
+  return message;
+}
+
+function farmaciaInitialStorageCheck() {
+  document.getElementById('farmaciaInitialStorageStatus').textContent = farmaciaStorageCheckMessage(document.getElementById('farmaciaInitialUnit').value, document.getElementById('farmaciaInitialProduct').value);
+}
+
+function farmaciaReceiptStorageCheck() {
+  document.getElementById('farmaciaReceiptStorageStatus').textContent = farmaciaStorageCheckMessage(document.getElementById('farmaciaReceiptUnit').value, document.getElementById('farmaciaReceiptProduct').value);
+}
+
+// Última localização de armazenamento ativo do produto, derivada só do estoque já carregado (sem RPC).
+// Retorno do participante fica de fora: a gaveta de quarentena não serve de sugestão para entrada nova.
+// Vale a mais recente entre entradas, transferências integrais, chegadas de transporte e revalidações;
+// registros com saldo físico vêm antes dos zerados. Sem locationRef válido, só o rótulo histórico.
+function farmaciaLastProductLocation(data, productId) {
+  if (!data || !productId) return null;
+  var movements = data.movements || [], units = data.storageUnits || [], best = null;
+  var origins = { receipt:true, initial:true, transport:true, revalidation:true };
+  (data.positions || []).forEach(function(position, index) {
+    if (!position || position.productId !== productId || position.returned === true || position.origin === 'return' || !origins[position.origin]) return;
+    if (!position.location && !(position.locationRef && position.locationRef.unitId)) return;
+    var at = String(position.registeredAt || ''), order = -1;
+    movements.forEach(function(movement, movementIndex) {
+      var transfer = movement && movement.type === 'MOVEMENT' && movement.data && movement.data.action === 'transfer' && movement.data.positionId === position.id;
+      if (!transfer && !(movement && movement.id === position.id)) return;
+      order = movementIndex;
+      if (transfer && String(movement.registeredAt || '') > at) at = String(movement.registeredAt || '');
+    });
+    var candidate = { position:position, stock:Number(position.physical) > 0, at:at, order:order, index:index };
+    if (!best || (candidate.stock !== best.stock ? candidate.stock : candidate.at !== best.at ? candidate.at > best.at :
+      candidate.order !== best.order ? candidate.order > best.order : candidate.index > best.index)) best = candidate;
+  });
+  if (!best) return null;
+  var ref = best.position.locationRef && best.position.locationRef.unitId && best.position.locationRef.position ? best.position.locationRef : null;
+  var unit = ref && units.find(function(item) { return item.id === ref.unitId; });
+  var status = !ref ? 'legacy' : !unit || unit.deleted || (unit.positions || []).indexOf(ref.position) === -1 ? 'missing' : unit.status !== 'active' ? 'unavailable' : 'active';
+  var label = best.position.location || (unit ? unit.code + ' → ' + ref.position : '');
+  return { label:label, locationRef:status === 'active' ? { unitId:ref.unitId, position:ref.position } : null, status:status, positionId:best.position.id };
+}
+
+function farmaciaLastLocationMessage(last) {
+  if (!last) return 'Sem localização anterior registrada para este produto neste estudo e classe.';
+  var text = 'Última localização deste produto: ' + last.label + '.';
+  if (last.status === 'unavailable') text += ' O equipamento está em manutenção ou indisponível; escolha outro local.';
+  else if (last.status === 'missing') text += ' Equipamento ou posição fora do catálogo atual; escolha outro local.';
+  else if (last.status === 'legacy') text += ' Registro anterior ao catálogo de equipamentos; escolha o local.';
+  return text;
+}
+
+// Nota fixa + pré-seleção. Só sobrescreve campos vazios ou preenchidos pela pré-seleção anterior;
+// a escolha manual é preservada. Atribuição programática não dispara input/change (não marca o modal).
+function farmaciaApplyLastLocation(form, productId, unitId, locationId, noteId, refreshPositions) {
+  var note = document.getElementById(noteId), unitSelect = document.getElementById(unitId), locationSelect = document.getElementById(locationId);
+  FARMACIA_STOCK.autoLocation = FARMACIA_STOCK.autoLocation || {};
+  var auto = FARMACIA_STOCK.autoLocation[form] || null;
+  var automatic = (!unitSelect.value && !locationSelect.value) || (!!auto && unitSelect.value === auto.unitId && locationSelect.value === auto.position);
+  if (!productId) {
+    note.hidden = true; note.textContent = '';
+    if (auto && automatic) { unitSelect.value = ''; refreshPositions(); locationSelect.value = ''; }
+    FARMACIA_STOCK.autoLocation[form] = null;
+    return;
+  }
+  var last = farmaciaLastProductLocation(FARMACIA_STOCK.data, productId);
+  note.textContent = farmaciaLastLocationMessage(last);
+  note.hidden = false;
+  if (!automatic) { FARMACIA_STOCK.autoLocation[form] = null; return; }
+  if (last && last.locationRef && Array.prototype.some.call(unitSelect.options, function(option) { return option.value === last.locationRef.unitId; })) {
+    unitSelect.value = last.locationRef.unitId;
+    refreshPositions();
+    locationSelect.value = last.locationRef.position;
+    if (locationSelect.value === last.locationRef.position) { FARMACIA_STOCK.autoLocation[form] = { unitId:last.locationRef.unitId, position:last.locationRef.position, productId:productId }; return; }
+  }
+  if (auto) { unitSelect.value = ''; refreshPositions(); locationSelect.value = ''; }
+  FARMACIA_STOCK.autoLocation[form] = null;
+}
+
+function farmaciaResetLastLocation(form) {
+  FARMACIA_STOCK.autoLocation = FARMACIA_STOCK.autoLocation || {};
+  (form ? [form] : ['receipt', 'initial']).forEach(function(key) {
+    FARMACIA_STOCK.autoLocation[key] = null;
+    var note = document.getElementById(key === 'receipt' ? 'farmaciaReceiptLastLocation' : 'farmaciaInitialLastLocation');
+    note.hidden = true; note.textContent = '';
+  });
 }
 
 function farmaciaProductControlChanged() {
@@ -316,6 +401,9 @@ function farmaciaInitialProductChanged() {
   else document.getElementById('farmaciaInitialKit').value = '';
   document.getElementById('farmaciaInitialLifecycleStatus').hidden = !product || product.supplySource !== 'sponsor';
   farmaciaLotFieldsMode('farmaciaInitialLot', 'farmaciaInitialExpiry', product);
+  farmaciaApplyLastLocation('initial', product ? product.id : '', 'farmaciaInitialUnit', 'farmaciaInitialLocation', 'farmaciaInitialLastLocation', function() {
+    farmaciaPositionOptions('farmaciaInitialUnit', 'farmaciaInitialLocation');
+  });
   farmaciaInitialStorageCheck();
   farmaciaInitialExpiryChanged();
 }
@@ -492,6 +580,7 @@ function farmaciaPositionOptions(unitId, locationId) {
 
 function farmaciaReceiptUnitChanged() {
   farmaciaPositionOptions('farmaciaReceiptUnit', 'farmaciaReceiptLocation');
+  farmaciaReceiptStorageCheck();
 }
 
 function farmaciaReceiptProductChanged() {
@@ -505,6 +594,10 @@ function farmaciaReceiptProductChanged() {
   input.min = input.step;
   if (kit) input.value = '1';
   else document.getElementById('farmaciaReceiptKit').value = '';
+  farmaciaApplyLastLocation('receipt', product ? product.id : '', 'farmaciaReceiptUnit', 'farmaciaReceiptLocation', 'farmaciaReceiptLastLocation', function() {
+    farmaciaPositionOptions('farmaciaReceiptUnit', 'farmaciaReceiptLocation');
+  });
+  farmaciaReceiptStorageCheck();
 }
 
 function farmaciaOpenReceipt() {
@@ -513,6 +606,7 @@ function farmaciaOpenReceipt() {
   var form = document.getElementById('farmaciaReceiptForm');
   form.reset();
   FARMACIA_STOCK.receiptToken = '';
+  farmaciaResetLastLocation('receipt');
   farmaciaRenderReceiptOptions(FARMACIA_STOCK.data);
   document.getElementById('farmaciaReceiptReceivedOn').value = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   document.querySelector('#farmaciaModal-receipt .farmacia-dialog-status').textContent = '';

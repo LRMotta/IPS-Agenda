@@ -24,6 +24,10 @@ O cadastro usa o ID do Cadastro de Projetos. O CAAE identifica o estudo fora do 
 das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhum. O CEP responsável pela análise é
 "CEP-UCS" ou "Outro", com o nome; o app não o deduz do papel do IPS.
 
+**Anuência institucional:** o campo opcional "Anuência institucional" (`dataAnuencia`, coluna `Data_Anuencia`) é a
+autorização da instituição antes da submissão ao CEP-UCS, e não a aprovação ou o parecer do CEP (que ficam em "Aprovação do CEP").
+Na linha do tempo do projeto o marco se chama "Anuência institucional"; no rastro da aba Submissões fica "Anuência", para não alongar a linha.
+
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
 um apêndice por intervenção). Cada subestudo é um cadastro com ID próprio e `Projeto_Principal_ID`, criado em "Novo
 subestudo", em "Mais ações" na janela do projeto ou no cadastro ainda não preenchido. Cartas, emendas e relatórios usam o ID do subestudo como se fosse o do

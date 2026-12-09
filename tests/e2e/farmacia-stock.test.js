@@ -1598,3 +1598,87 @@ test('persiana do equipamento consulta os projetos uma vez, mostra só chips e a
     }
   } finally {await browser.close();}
 });
+
+test('recebimento e inventário mostram a última localização fixa, pré-selecionam e preservam a escolha manual', async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try {
+    for (const width of [1280,390]) {
+      const {page,errors}=await fixture(browser,width);
+      const data=lifecycleData();
+      data.storageUnits.push({id:'UNIT-2',code:'IPS RB-02',model:'Refrigerador',room:'Farmácia',min:2,max:8,status:'maintenance',positions:['Gaveta 1'],revision:1});
+      data.products.push({id:'PR2',name:'Segundo produto fictício',category:'medicine',presentation:'Caixa',unit:'caixa',control:'quantity',supplySource:'sponsor'},
+        {id:'PR3',name:'Terceiro produto fictício',category:'medicine',presentation:'Ampola',unit:'ampola',control:'quantity',supplySource:'sponsor'});
+      // IN1 foi transferida integralmente para a Prateleira 2 depois da contagem.
+      Object.assign(data.positions[0],{location:'IPS AF-01 → Prateleira 2',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'},revision:'MV1'});
+      data.movements.push({id:'MV1',type:'MOVEMENT',registeredAt:'2026-10-21T13:00:00.000Z',author:'farmacia@example.invalid',
+        data:{positionId:'IN1',action:'transfer',quantity:10,locationRef:{unitId:'UNIT-1',position:'Prateleira 2'},location:'IPS AF-01 → Prateleira 2'}});
+      // Retorno segregado mais recente não vira sugestão.
+      data.positions.push({id:'RT1',revision:'RT1',productId:'PR1',lot:'L-TESTE',expiry:'2027-10-31',kit:'',physical:1,available:0,pending:0,blocked:1,initialBlocked:1,
+        origin:'return',returned:true,location:'IPS AF-01 → Prateleira 1',locationRef:{unitId:'UNIT-1',position:'Prateleira 1'},countedOn:'2026-10-21',
+        author:'farmacia@example.invalid',registeredAt:'2026-10-21T14:00:00.000Z'});
+      data.positions.push({id:'IN2',revision:'IN2',productId:'PR2',lot:'L-DOIS',expiry:'2027-10-31',kit:'',physical:3,available:0,pending:3,blocked:0,
+        origin:'receipt',location:'IPS RB-02 → Gaveta 1',locationRef:{unitId:'UNIT-2',position:'Gaveta 1'},countedOn:'2026-10-20',
+        author:'farmacia@example.invalid',registeredAt:'2026-10-20T12:00:00.000Z'});
+      await openStock(page,data);
+      const state=()=>page.evaluate(()=>({unit:document.getElementById('farmaciaReceiptUnit').value,location:document.getElementById('farmaciaReceiptLocation').value,
+        note:document.getElementById('farmaciaReceiptLastLocation').hidden?null:document.getElementById('farmaciaReceiptLastLocation').textContent,
+        storage:document.getElementById('farmaciaReceiptStorageStatus').textContent}));
+
+      await page.locator('#farmaciaReceiptAction').click();
+      await page.evaluate(()=>window.pending.at(-1).success({remetentes:[]}));
+      assert.equal(await page.evaluate(()=>window.appHasUnsavedChanges('farmaciaModal-receipt')),false);
+      assert.deepEqual(await state(),{unit:'',location:'',note:null,storage:'Selecione produto, equipamento e posição. Condições adicionais exigem conferência.'});
+      assert.equal(await page.locator('#farmaciaReceiptLastLocation').getAttribute('role'),'status');
+
+      await page.locator('#farmaciaReceiptProduct').selectOption('PR1');
+      let current=await state();
+      assert.equal(current.note,'Última localização deste produto: IPS AF-01 → Prateleira 2.');
+      assert.equal(current.unit,'UNIT-1'); assert.equal(current.location,'Prateleira 2');
+      assert.match(current.storage,/Faixa de temperatura não definida/);
+
+      // Troca para produto cujo equipamento está em manutenção: limpa a pré-seleção anterior e mantém o rótulo histórico.
+      await page.locator('#farmaciaReceiptProduct').selectOption('PR2');
+      current=await state();
+      assert.match(current.note,/^Última localização deste produto: IPS RB-02 → Gaveta 1\. .*manutenção ou indisponível/);
+      assert.equal(current.unit,''); assert.equal(current.location,'');
+
+      // Volta a PR1 (pré-seleção), escolha manual e troca para produto sem histórico: escolha preservada, nota fixa.
+      await page.locator('#farmaciaReceiptProduct').selectOption('PR1');
+      assert.equal((await state()).location,'Prateleira 2');
+      await page.locator('#farmaciaReceiptLocation').selectOption('Prateleira 1');
+      assert.equal((await state()).note,'Última localização deste produto: IPS AF-01 → Prateleira 2.');
+      await page.locator('#farmaciaReceiptProduct').selectOption('PR3');
+      current=await state();
+      assert.equal(current.note,'Sem localização anterior registrada para este produto neste estudo e classe.');
+      assert.equal(current.unit,'UNIT-1'); assert.equal(current.location,'Prateleira 1');
+      await page.locator('#farmaciaModal-receipt .modal-close').click();
+      if (await page.locator('#confirmUnsaved').count() && await page.locator('#confirmUnsaved').evaluate(el=>el.classList.contains('open'))) await page.locator('#btnConfirmUnsaved').click();
+
+      // Reabrir limpa nota e pré-seleção.
+      await page.locator('#farmaciaReceiptAction').click();
+      assert.deepEqual((await state()).note,null);
+      assert.equal((await state()).unit,'');
+      await page.locator('#farmaciaModal-receipt .modal-close').click();
+
+      // Inventário inicial: escolha manual antes do produto é preservada; nota mostra a última localização.
+      await openForm(page,'stock');
+      assert.equal(await page.evaluate(()=>window.appHasUnsavedChanges('farmaciaModal-initial')),false);
+      assert.equal(await page.locator('#farmaciaInitialLastLocation').isHidden(),true);
+      await page.locator('#farmaciaInitialProduct').selectOption('PR1');
+      assert.equal(await page.locator('#farmaciaInitialLastLocation').textContent(),'Última localização deste produto: IPS AF-01 → Prateleira 2.');
+      assert.equal(await page.locator('#farmaciaInitialUnit').inputValue(),'UNIT-1');
+      assert.equal(await page.locator('#farmaciaInitialLocation').inputValue(),'Prateleira 2');
+      await page.locator('#farmaciaInitialProduct').selectOption('PR3');
+      assert.equal(await page.locator('#farmaciaInitialUnit').inputValue(),'');
+      assert.match(await page.locator('#farmaciaInitialLastLocation').textContent(),/Sem localização anterior/);
+      await page.locator('#farmaciaInitialUnit').selectOption('UNIT-1');
+      await page.locator('#farmaciaInitialLocation').selectOption('Prateleira 1');
+      await page.locator('#farmaciaInitialProduct').selectOption('PR1');
+      assert.equal(await page.locator('#farmaciaInitialLocation').inputValue(),'Prateleira 1');
+      assert.equal(await page.locator('#farmaciaInitialLastLocation').textContent(),'Última localização deste produto: IPS AF-01 → Prateleira 2.');
+      assert.match(await page.locator('#farmaciaInitialStorageStatus').textContent(),/Faixa de temperatura não definida/);
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

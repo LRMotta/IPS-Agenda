@@ -66,7 +66,7 @@ test('Dashboard responsivo: títulos, filtros, tabelas acessíveis e navegação
       assert.deepEqual(await page.locator('canvas').evaluateAll(canvases => canvases.map(canvas =>
         Boolean(document.getElementById(canvas.getAttribute('aria-labelledby'))))), Array(22).fill(true));
       assert.deepEqual(await page.locator('section').evaluateAll(sections => sections.map(section =>
-        section.contains(document.getElementById(section.getAttribute('aria-labelledby'))))), Array(16).fill(true));
+        section.contains(document.getElementById(section.getAttribute('aria-labelledby'))))), Array(18).fill(true));
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       const stockCols = await page.locator('#dashEstoqueBlock .dash-grid').evaluate(el => window.getComputedStyle(el).gridTemplateColumns.split(' ').length);
       assert.equal(stockCols, width === 390 ? 2 : 5);

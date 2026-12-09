@@ -134,3 +134,71 @@ test('estoque: linhas em ordem alfabética do produto, depois validade mais pró
   assert.deepEqual(ordem, ['6', '3', '5', '1', '8', '2', '7', '4']);
   assert.deepEqual(positions.map((p) => p.id), ['1', '2', '3', '4', '5', '6', '7', '8'], 'não altera a lista original');
 });
+
+test('última localização: entrada mais recente, transferência posterior, retorno segregado, equipamento inativo e legado', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(funcoes('IndexFarmaciaScripts.html', ['farmaciaLastProductLocation', 'farmaciaLastLocationMessage']), ctx);
+  const units = [
+    { id: 'U1', code: 'IPS AF-01', status: 'active', positions: ['Gaveta 3', 'Gaveta 4'] },
+    { id: 'U2', code: 'IPS RB-02', status: 'maintenance', positions: ['Prateleira 1'] },
+    { id: 'U3', code: 'IPS QT-01', status: 'active', positions: ['Quarentena'] }
+  ];
+  const entry = (id, at, ref, extra) => Object.assign({ id, productId: 'P1', origin: 'receipt', registeredAt: at, physical: 5,
+    locationRef: ref, location: ref ? units.find((u) => u.id === ref.unitId).code + ' → ' + ref.position : 'Armário antigo' }, extra || {});
+  const base = { storageUnits: units, movements: [{ id: 'E1', type: 'RECEIPT' }, { id: 'E2', type: 'INITIAL' }],
+    positions: [entry('E1', '2026-11-01T10:00:00.000Z', { unitId: 'U1', position: 'Gaveta 3' }),
+      entry('E2', '2026-10-01T10:00:00.000Z', { unitId: 'U1', position: 'Gaveta 4' }, { origin: 'initial' })] };
+
+  // Recebimento mais recente vence; outro produto não interfere; sem produto, nada.
+  let last = ctx.farmaciaLastProductLocation(base, 'P1');
+  assert.equal(last.label, 'IPS AF-01 → Gaveta 3');
+  assert.deepEqual(JSON.parse(JSON.stringify(last.locationRef)), { unitId: 'U1', position: 'Gaveta 3' });
+  assert.equal(last.status, 'active');
+  assert.equal(ctx.farmaciaLastProductLocation(base, 'P2'), null);
+  assert.equal(ctx.farmaciaLastProductLocation(base, ''), null);
+  assert.equal(ctx.farmaciaLastLocationMessage(last), 'Última localização deste produto: IPS AF-01 → Gaveta 3.');
+  assert.match(ctx.farmaciaLastLocationMessage(null), /Sem localização anterior/);
+
+  // Transferência integral posterior da entrada antiga passa a ser a mais recente.
+  const transferred = JSON.parse(JSON.stringify(base));
+  transferred.positions[1].locationRef = { unitId: 'U1', position: 'Gaveta 3' };
+  transferred.positions[1].location = 'IPS AF-01 → Gaveta 3';
+  transferred.positions[0].locationRef = { unitId: 'U1', position: 'Gaveta 4' };
+  transferred.positions[0].location = 'IPS AF-01 → Gaveta 4';
+  transferred.movements.push({ id: 'M1', type: 'MOVEMENT', registeredAt: '2026-12-01T10:00:00.000Z', data: { action: 'transfer', positionId: 'E2' } });
+  assert.equal(ctx.farmaciaLastProductLocation(transferred, 'P1').label, 'IPS AF-01 → Gaveta 3');
+
+  // Retorno do participante (quarentena) não é sugerido, mesmo sendo o mais recente.
+  const withReturn = JSON.parse(JSON.stringify(base));
+  withReturn.positions.push(entry('R1', '2026-12-05T10:00:00.000Z', { unitId: 'U3', position: 'Quarentena' }, { origin: 'return', returned: true }));
+  assert.equal(ctx.farmaciaLastProductLocation(withReturn, 'P1').label, 'IPS AF-01 → Gaveta 3');
+
+  // Chegada de transporte e revalidação contam; saldo físico zerado perde para registro com saldo.
+  const lifecycle = JSON.parse(JSON.stringify(base));
+  lifecycle.positions.push(entry('T1', '2026-12-02T10:00:00.000Z', { unitId: 'U1', position: 'Gaveta 4' }, { origin: 'transport' }));
+  assert.equal(ctx.farmaciaLastProductLocation(lifecycle, 'P1').label, 'IPS AF-01 → Gaveta 4');
+  lifecycle.positions[2].physical = 0;
+  assert.equal(ctx.farmaciaLastProductLocation(lifecycle, 'P1').label, 'IPS AF-01 → Gaveta 3');
+
+  // Equipamento em manutenção: rótulo histórico sem locationRef para pré-seleção.
+  const inactive = JSON.parse(JSON.stringify(base));
+  inactive.positions.push(entry('E3', '2026-12-03T10:00:00.000Z', { unitId: 'U2', position: 'Prateleira 1' }));
+  last = ctx.farmaciaLastProductLocation(inactive, 'P1');
+  assert.equal(last.label, 'IPS RB-02 → Prateleira 1');
+  assert.equal(last.locationRef, null);
+  assert.equal(last.status, 'unavailable');
+  assert.match(ctx.farmaciaLastLocationMessage(last), /manutenção ou indisponível/);
+
+  // Equipamento excluído ou posição removida do catálogo.
+  const deleted = JSON.parse(JSON.stringify(inactive));
+  deleted.storageUnits[1].deleted = true;
+  assert.equal(ctx.farmaciaLastProductLocation(deleted, 'P1').status, 'missing');
+
+  // Legado sem locationRef: só o rótulo histórico.
+  const legacy = JSON.parse(JSON.stringify(base));
+  legacy.positions.push(entry('E4', '2026-12-04T10:00:00.000Z', null));
+  last = ctx.farmaciaLastProductLocation(legacy, 'P1');
+  assert.equal(last.label, 'Armário antigo');
+  assert.equal(last.locationRef, null);
+  assert.equal(last.status, 'legacy');
+});

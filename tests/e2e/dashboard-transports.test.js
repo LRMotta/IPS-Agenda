@@ -10,7 +10,7 @@ const { readProjectFile } = require('../helpers/load-app-script');
 const { dashboardAgendaFixture } = require('../helpers/dashboard-agenda-fixture');
 const { FakeSheet } = require('../helpers/fake-spreadsheet');
 
-test('transportes: barras, filtros, detalhes sob demanda e impressão no desktop e celular', async t => {
+test('transportes: barras, filtros, seções abertas e impressão no desktop e celular', async t => {
   const f = dashboardAgendaFixture(), i = f.server.AGENDA_CFG.idx;
   const labs = new FakeSheet('LabCentral', [['ID', 'Nome', '', '', 'Cidade'],
     ['a', 'LABCORP (INDIANAPOLIS)', '', '', 'Indianapolis, IN'],
@@ -62,19 +62,20 @@ test('transportes: barras, filtros, detalhes sob demanda e impressão no desktop
       assert.equal(await page.locator('#dashAgendaBlock').isVisible(), true);
       assert.equal(page.url(), 'about:blank');
       assert.equal(await page.title(), 'Transportes — QA local');
-      assert.equal(await page.locator('#dashAgendaAtendimentos').getAttribute('open'), null);
-      const transportDetails = page.locator('#dashAgendaTransportes');
-      assert.equal(await transportDetails.getAttribute('open'), null);
-      assert.deepEqual(await page.evaluate(() => Object.keys(window._dashCharts)), []);
-      assert.equal(await page.locator('#chartAgendaCourierAnoData, #chartAgendaTransportLabsData').count(), 0);
+      // Sem persianas: as duas seções aparecem abertas, com título, e os gráficos já desenhados.
+      assert.equal(await page.locator('#dashAgendaBlock details#dashAgendaAtendimentos, #dashAgendaBlock details#dashAgendaTransportes').count(), 0);
+      assert.equal(await page.getByRole('heading', { name: 'Atendimentos e monitoria', exact: true }).isVisible(), true);
+      assert.equal(await page.getByRole('heading', { name: 'Transportes de amostras', exact: true }).isVisible(), true);
+      assert.equal(await page.locator('#chartAgendaCourierAno').isVisible(), true);
+      assert.equal(await page.locator('#chartAgendaVisitasMes').isVisible(), true);
+      const chartsIniciais = await page.evaluate(() => Object.keys(window._dashCharts).sort());
+      for (const id of ['chartAgendaCourierAno', 'chartAgendaTransportLabs', 'chartAgendaVisitasMes', 'chartAgendaProt', 'chartAgendaDiaSemana']) {
+        assert.ok(chartsIniciais.includes(id), id + ' desenhado ao abrir a aba');
+      }
       await page.getByRole('combobox', { name: 'Período', exact: true }).selectOption('mes');
       await page.getByRole('combobox', { name: 'Mês', exact: true }).selectOption('12');
-      assert.deepEqual(await page.evaluate(() => Object.keys(window._dashCharts)), []);
-      await transportDetails.locator('summary').first().click();
-      await page.waitForFunction(() => !!window._dashCharts.chartAgendaCourierAno);
       assert.deepEqual(await page.evaluate(() => window._dashCharts.chartAgendaCourierAno.data.labels), ['Marken']);
       await page.getByRole('combobox', { name: 'Período', exact: true }).selectOption('ano');
-      assert.deepEqual(await page.evaluate(() => Object.keys(window._dashCharts).sort()), ['chartAgendaCourierAno', 'chartAgendaTransportLabs']);
       const chart = await page.evaluate(() => {
         const c = window._dashCharts.chartAgendaCourierAno;
         return { labels: c.data.labels, series: c.data.datasets.map(d => ({ label: d.label, data: d.data })), stacked: c.options.scales.x.stacked };
@@ -143,42 +144,26 @@ test('transportes: barras, filtros, detalhes sob demanda e impressão no desktop
       await page.setViewportSize({ width, height: Math.max(900, captureHeight) });
       await page.locator('#dashAgendaBlock').screenshot({ path: path.join(artifacts, 'dashboard-transports-' + width + '.png') });
       await page.setViewportSize({ width, height: 900 });
-      await page.locator('#dashAgendaAtendimentos > summary').click();
-      await page.waitForFunction(() => !!window._dashCharts.chartAgendaVisitasMes && !!window._dashCharts.chartAgendaProt);
-      const expandedHeight = await page.locator('#dashAgendaBlock').evaluate(e => e.getBoundingClientRect().height);
-      await page.locator('#dashAgendaAtendimentos > summary').click();
-      const compactHeight = await page.locator('#dashAgendaBlock').evaluate(e => e.getBoundingClientRect().height);
-      assert.ok(compactHeight < expandedHeight - 800);
-      await page.evaluate(() => { window.transportChartBeforeClose = window._dashCharts.chartAgendaCourierAno; });
-      await transportDetails.locator('summary').first().click();
+      const blockHeight = await page.locator('#dashAgendaBlock').evaluate(e => e.getBoundingClientRect().height);
       await page.getByRole('combobox', { name: 'Período', exact: true }).selectOption('mes');
       await page.getByRole('combobox', { name: 'Mês', exact: true }).selectOption('12');
-      assert.ok((await page.evaluate(() => window._dashCharts.chartAgendaCourierAno.data.labels)).includes('Pinex'), 'Persiana fechada não atualiza os gráficos');
+      assert.deepEqual(await page.evaluate(() => window._dashCharts.chartAgendaCourierAno.data.labels), ['Marken']);
       assert.equal(await page.locator('#dashAgendaVisitasAno').textContent(), '0');
+      assert.ok((await page.locator('#chartAgendaVisitasMesData').textContent()).includes('Sem dados'));
       const print = await page.evaluate(() => dashboardPrintHtml());
       assert.ok(print.includes('Laboratórios de destino'));
       assert.ok(print.includes('Visitas realizadas por mês'));
-      assert.equal(await page.locator('#dashAgendaAtendimentos').getAttribute('open'), null);
-      assert.equal(await transportDetails.getAttribute('open'), null);
-      assert.deepEqual(await page.evaluate(() => window._dashCharts.chartAgendaCourierAno.data.labels), ['Marken']);
-      await transportDetails.locator('summary').first().click();
-      await page.waitForFunction(() => document.getElementById('dashAgendaTransportes').open && window._dashCharts.chartAgendaCourierAno.data.labels.length === 1);
-      assert.equal(await page.evaluate(() => window._dashCharts.chartAgendaCourierAno === window.transportChartBeforeClose), true, 'Reabrir reaproveita a instância');
-      await page.locator('#dashAgendaAtendimentos > summary').click();
-      assert.ok((await page.locator('#chartAgendaVisitasMesData').textContent()).includes('Sem dados'));
-      await page.locator('#dashAgendaAtendimentos > summary').click();
       await page.getByRole('combobox', { name: 'Mês', exact: true }).selectOption('3');
       assert.equal(await page.evaluate(() => !!window._dashCharts.chartAgendaCourierAno), false);
       assert.ok((await page.locator('#chartAgendaTransportLabsData').textContent()).includes('Sem transportes'));
       await page.evaluate(() => window.dashboardSectionAvailability_('dashAgendaBlock', false));
-      await page.locator('#dashAgendaAtendimentos > summary').click();
       await page.evaluate(() => dashboardPrintHtml());
       assert.equal(await page.locator('#dashAgendaVisitasAno').textContent(), 'Dados indisponíveis');
       assert.equal(await page.locator('#dashAgendaTotalAno').textContent(), 'Dados indisponíveis');
       await page.evaluate(s => { window.dashboardSectionAvailability_('dashAgendaBlock', true); renderDashboardAgenda(s); }, summary);
       assert.equal(await page.locator('#dashAgendaVisitasAno').textContent(), '0');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-      t.diagnostic(`${width}px: Agenda compacta ${Math.round(compactHeight)}px; expandida ${Math.round(expandedHeight)}px; nenhum gráfico inicial da Agenda; 2 de Transporte e 7 de atendimentos sob demanda.`);
+      t.diagnostic(`${width}px: Agenda com seções abertas ${Math.round(blockHeight)}px; gráficos de atendimentos e transportes desenhados ao abrir a aba.`);
       assert.deepEqual(errors, []);
       await page.close();
     }

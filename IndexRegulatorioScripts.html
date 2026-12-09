@@ -899,7 +899,7 @@ function regEventosEstudo(id, ficha) {
   function evento(tipo, icone, data, texto, carta, chips, acao) {
     eventos.push({ tipo: tipo, icone: icone, data: data, texto: texto, numero: carta ? regNumeroCarta(carta) : '', chips: (chips || []).filter(Boolean), acao: acao || '' });
   }
-  if (ficha) [['dataAnuencia', 'Anuência', 'event_available'], ['dataSubmissao', 'Submissão ao CEP-UCS', 'send'], ['dataAprovacao', 'Aprovação do CEP', 'verified']].forEach(function(c) {
+  if (ficha) [['dataAnuencia', 'Anuência institucional', 'event_available'], ['dataSubmissao', 'Submissão ao CEP-UCS', 'send'], ['dataAprovacao', 'Aprovação do CEP', 'verified']].forEach(function(c) {
     if (ficha[c[0]]) evento('marco', c[2], ficha[c[0]], c[1]);
   });
   // Treinamento da submissão inicial: a SIV da Agenda ou a data da ficha.
@@ -1059,7 +1059,7 @@ function regAbrirFicha(id, principalId) {
       regCampo('regCep', 'CEP responsável pela análise', daUcs ? REG_CEP_UCS : (cep ? 'outro' : ''), { aoMudar: 'regMostrarCep()', opcoes: [['', 'A definir'], [REG_CEP_UCS, 'CEP-UCS (Universidade de Caxias do Sul)'], ['outro', 'Outro']],
         dica: 'O que aprova o projeto e as emendas. Em centro participante, costuma ser o do centro coordenador.' }) +
       regCampo('regCepOutro', 'Nome do CEP', daUcs ? '' : cep, { max: 160, obrigatorio: true }) +
-      regCampo('regAnuencia', 'Anuência', f.dataAnuencia, { data: true }) +
+      regCampo('regAnuencia', 'Anuência institucional', f.dataAnuencia, { data: true, dica: 'Autorização da instituição antes da submissão ao CEP-UCS (opcional).' }) +
       regCampo('regSubmissao', 'Submissão ao CEP-UCS', f.dataSubmissao, { data: true }) +
       regCampo('regAprovacao', 'Aprovação do CEP', f.dataAprovacao, { data: true }) +
       regCampo('regPendenciaInicial', 'Pendência do CEP em', f.pendenciaInicialEm, { data: true, dica: 'Se o CEP emitiu pendência na submissão inicial. Aparece no ranking de tempos.' }) +
