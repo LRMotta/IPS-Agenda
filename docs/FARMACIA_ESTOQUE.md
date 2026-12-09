@@ -84,6 +84,37 @@ e formulários anteriores e descarta respostas obsoletas.
   Não há correção por nova contagem inicial, exclusão ou edição das entradas nesta
   entrega. Recebimentos do patrocinador são entradas distintas, nunca novas contagens iniciais.
 
+### Última localização do produto (Recebimento e Inventário inicial)
+
+Ao escolher o produto em "Registrar recebimento" ou "Inventário inicial", uma nota fixa
+abaixo de Equipamento/Posição (`#farmaciaReceiptLastLocation` e
+`#farmaciaInitialLastLocation`, `role="status"`) mostra a última localização de
+armazenamento ativo daquele produto no estudo e classe carregados, por exemplo
+"Última localização deste produto: IPS AF-01 → Gaveta 3.". Sem histórico, informa que
+não há localização anterior. A nota depende só do produto: trocar equipamento ou
+posição à mão não a altera.
+
+- O cálculo (`farmaciaLastProductLocation`) é feito no cliente sobre `positions` e
+  `movements` já carregados, sem RPC nova e sem mudar o ledger. Considera entradas
+  (`RECEIPT`, `INITIAL`), transferências integrais (`MOVEMENT`/`transfer`, que movem a
+  posição), chegadas de transporte para armazenamento (`origin: 'transport'`) e
+  revalidações (`origin: 'revalidation'`). Retornos do participante (`returned` ou
+  `origin: 'return'`) ficam de fora, para não sugerir a gaveta de quarentena.
+- Vale o registro com saldo físico; entre eles, o de `registeredAt` (da entrada ou da
+  transferência) mais recente, com desempate pela ordem do histórico. Sem nenhum com
+  saldo, vale o mais recente.
+- Pré-seleção: se a localização tem `locationRef` de equipamento ativo, não excluído e
+  com a posição no catálogo, Equipamento e Posição são preenchidos quando estão vazios
+  ou quando vieram da pré-seleção do produto anterior. Escolha manual é preservada.
+- Equipamento em manutenção/indisponível, excluído, posição fora do catálogo ou registro
+  legado sem `locationRef`: nada é pré-selecionado e a nota mostra o rótulo histórico
+  com o aviso correspondente.
+- O recebimento também mostra o aviso de conservação/situação do equipamento
+  (`#farmaciaReceiptStorageStatus`), com a mesma regra do inventário inicial.
+- Nota e estado da pré-seleção são limpos ao abrir os formulários e em
+  `farmaciaEstoqueReset()`. Os valores são atribuídos sem disparar eventos, então abrir
+  o modal não o marca como alterado.
+
 ## Base do ciclo de vida do patrocinador
 
 Produtos novos exigem `supplySource`: `sponsor` (fornecido pelo patrocinador) ou
