@@ -27,7 +27,8 @@ test('Agenda agregada preserva filtros, gráficos e únicos sem eventos no deskt
         window.AgendaRules={countsIn:function(){throw new Error('Eventos não devem ser recalculados');}};
         window.esc=v=>String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');` });
       await page.addScriptTag({ content: readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, '') });
-      await page.evaluate(s => { document.getElementById('dashAgendaBlock').style.display=''; renderDashboardAgenda(s); }, summary);
+      // A Agenda fica na própria aba; aqui só o painel é exibido para exercitar o renderizador.
+      await page.evaluate(s => { document.getElementById('dashPanel-agenda').hidden=false; document.getElementById('dashAgendaBlock').style.display=''; renderDashboardAgenda(s); }, summary);
       assert.equal(await page.title(), 'Agenda agregada — QA local');
       assert.equal(page.url(), 'about:blank');
       assert.deepEqual(await page.locator('#dashAgendaPeriodAno option').evaluateAll(els => els.map(el => el.value)), ['2027', '2026']);
@@ -76,8 +77,13 @@ test('Dashboard agregado preserva indicadores e atalhos no desktop e celular', a
         window.codexNormText=v=>String(v||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim();
         window.projetoEstaAtivo_=p=>p.classificacaoStatus==='ativo';
         window.esc=v=>String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        window.isEmbeddedModuleEnabled=()=>true;
-        window.abrirModuloPrincipal=(page,query)=>{window.selected={page,query};};` });
+        // Dashboard na SPA: o KPI troca de página em memória e aplica o filtro, sem recarregar.
+        window.abrirModuloPrincipal=window.navegarParaRotaWebApp=()=>{throw new Error('recarga de página');};
+        window.CURRENT_PAGE='dashboard';window.getCurrentPage=()=>window.CURRENT_PAGE;
+        window.irPara=page=>{window.CURRENT_PAGE=page;window.selected={page};};
+        window._participantes=[];window._projetos=[];
+        window.parSetGrupo=grupo=>{window.selected.filtro=grupo;};
+        window.projetosAplicarFiltroDashboard_=(filtro,valor,keys)=>{window.selected.filtro=filtro;window.selected.keys=Object.keys(keys||{}).sort();};` });
       await page.addScriptTag({ content: readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, '') });
       const server = runFile('WebApp.gs');
       const summary = JSON.parse(JSON.stringify(server.dashboardAgregarParticipantes_([
@@ -99,9 +105,13 @@ test('Dashboard agregado preserva indicadores e atalhos no desktop e celular', a
       assert.equal(await page.locator('#kpiAtivos').textContent(), '2');
       assert.equal(await page.locator('#kpiZeroRecrut').textContent(), '1');
       await page.locator('#kpiAtivos').locator('..').click();
-      assert.deepEqual(await page.evaluate(() => window.selected), { page: 'participantes', query: 'dashFiltro=participantesAtivos' });
+      await page.waitForFunction(() => window.selected && window.selected.filtro);
+      assert.deepEqual(await page.evaluate(() => window.selected), { page: 'participantes', filtro: 'ativos' });
+      await page.evaluate(() => { window.CURRENT_PAGE = 'dashboard'; });
       await page.locator('#kpiZeroRecrut').locator('..').press('Enter');
-      assert.match((await page.evaluate(() => window.selected)).query, /dashFiltro=recrutZero&dashKeys=sem%20recrutados%7Cb/);
+      await page.waitForFunction(() => window.selected && window.selected.filtro);
+      assert.deepEqual(await page.evaluate(() => window.selected), { page: 'projetos', filtro: 'recrutZero', keys: ['b', 'sem recrutados'] });
+      assert.equal(page.url(), 'about:blank');
       const artifacts = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
       fs.mkdirSync(artifacts, { recursive: true });
       await page.screenshot({ path: path.join(artifacts, 'dashboard-aggregated-' + width + '.png') });

@@ -198,7 +198,7 @@ const READ_RPCS = [
   'getReqExamesPreloadProjetoEditor', 'getReqExamesPreloadProjetoLists', 'buscarEmailDoLocal', 'getGmailSignature', 'getProjetoFormConfig',
   'getMedicoFormConfig', 'getProjetos', 'getSoAVisitasProjeto', 'getAgendaVisitasSoASugeridas', 'validarReplicacaoCiclosSoA', 'validarImportacaoSoA',
   'getBracosProjeto', 'getParticipantes', 'getParticipanteFormConfig', 'previsualizarDuplicidadesMonitores', 'getMonitores', 'getPrestadores',
-  'getDashboardData', 'getPendenciasOperacionais', 'getItensEstoque', 'getModelosEstoqueSoAPorProjeto', 'getPedidosEstoque',
+  'getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData', 'getPendenciasOperacionais', 'getItensEstoque', 'getModelosEstoqueSoAPorProjeto', 'getPedidosEstoque',
   'getPlanejamentoPedidoEstoque', 'getKitsAgendaBaixaStatus', 'getDescartesEstoque', 'getMovimentacoesEstoqueV2', 'getMovimentacoesEstoqueV3',
   'getEstoque', 'getKitsAgendaReservaStatus', 'getEstoqueVisualizacao', 'getMovimentacoesEstoque', 'getEquipamentosFornecidos',
   'getMedicamentosRecebidos', 'getDadosFormularioAgenda', 'getInfoParticipante', 'getUltimaVisita', 'getJornadaParticipante',

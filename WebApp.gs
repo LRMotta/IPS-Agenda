@@ -94,26 +94,9 @@ function codexDoGet_(e, traceId) {
 
   var page = e && e.parameter ? e.parameter.page : 'index';
 
-  if (page === 'dashboard') {
-    var tplDashboard = codexDoGetTemplate_('Index', traceId);
-    tplDashboard.includeEstoque = false;
-    tplDashboard.includeDashboard = true;
-    tplDashboard.paginaInicial = 'dashboard';
-    // Index.html sempre resolve esta variavel de template, inclusive fora da Agenda.
-    // O shell antecipado so se aplica a pagina principal da Agenda.
-    tplDashboard.agendaCanaryShell = false;
-    tplDashboard.inlineBootstrap = null;
-    tplDashboard.agendaAbrirInicial = '';
-    tplDashboard.buscaInicial = '';
-    tplDashboard.dashboardFiltroInicial = '';
-    tplDashboard.dashboardFiltroKeys = '';
-    return codexDoGetEvaluate_(tplDashboard, 'IPS | UCS', 'dashboard', traceId);
-  }
-
   if ((page === 'estoque' || page === 'pedidos' || page === 'estoque-view') && !codexEstoqueCongelado_()) {
     var tplEstoque = codexDoGetTemplate_('Index', traceId);
     tplEstoque.includeEstoque = true;
-    tplEstoque.includeDashboard = false;
     tplEstoque.paginaInicial = page === 'pedidos'
       ? 'pedidos'
       : (page === 'estoque-view' ? 'visualizacao' : codexInitialPage_(e && e.parameter && e.parameter.pagina, true));
@@ -135,11 +118,13 @@ function codexDoGet_(e, traceId) {
     return codexDoGetEvaluate_(tplTransporte, 'IPS | Transporte de Mat. Biologico', 'transporte', traceId);
   }
 
-  // default — página principal
+  // default — página principal. O Dashboard faz parte da SPA; ?page=dashboard
+  // só escolhe a página inicial (links antigos continuam válidos).
   var tplIndex = codexDoGetTemplate_('Index', traceId);
   tplIndex.includeEstoque = false;
-  tplIndex.includeDashboard = false;
-  tplIndex.paginaInicial = codexInitialPage_(e && e.parameter && e.parameter.pagina, false);
+  tplIndex.paginaInicial = page === 'dashboard'
+    ? 'dashboard'
+    : codexInitialPage_(e && e.parameter && e.parameter.pagina, false);
   tplIndex.agendaAbrirInicial = e && e.parameter ? String(e.parameter.agendaId || '') : '';
   tplIndex.buscaInicial = '';
   tplIndex.dashboardFiltroInicial = e && e.parameter ? (e.parameter.dashFiltro || '') : '';
@@ -156,7 +141,7 @@ function codexDoGet_(e, traceId) {
       return codexDoGetInlineBootstrap_(traceId, inlineMeta);
     }, inlineMeta)
     : null;
-  return codexDoGetEvaluate_(tplIndex, 'IPS | UCS', 'index', traceId);
+  return codexDoGetEvaluate_(tplIndex, 'IPS | UCS', page === 'dashboard' ? 'dashboard' : 'index', traceId);
 }
 
 // Mantida junto à superfície RPC do Web App: alguns deployments legados não
@@ -6117,7 +6102,7 @@ function excluirBracoProjeto(idBraco) {
   });
 }
 
-// Ativo somente durante getDashboardData; não reutiliza dados entre RPCs.
+// Ativo somente durante as RPCs do Dashboard; não reutiliza dados entre RPCs.
 var CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = null;
 
 function measureDashboardProjetos_(stage, callback) {
@@ -8428,7 +8413,8 @@ function getDashboardData(request) {
   CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = { rows: null, sheet: null, traceId: traceId };
   try {
   Logger.log('[getDashboardData] Iniciando...');
-  var diag = { erros: [], avisos: [], secoes: { agenda: true, estoque: true }, projetos: [], participantesResumo: dashboardAgregarParticipantes_([]) };
+  // Aba inicial do Dashboard: somente Projetos e Participantes.
+  var diag = { secao: 'projetos', erros: [], avisos: [], secoes: { projetos: true }, projetos: [], participantesResumo: dashboardAgregarParticipantes_([]) };
 
   function str(v) { return v == null ? '' : String(v); }
 
@@ -8474,41 +8460,7 @@ function getDashboardData(request) {
     diag.erros.push('getParticipantes: ' + e.message);
   }
 
-  try {
-    diag.estoqueResumo = codexEstoqueCongelado_()
-      ? { lotes: 0, ok: 0, baixo: 0, vencidos: 0, proximosValidade: 0 }
-      : measure('stock', function() { return getEstoqueDashboardResumo_(); });
-  } catch(e) {
-    Logger.log('[getDashboardData] ERRO estoque: ' + e.message);
-    diag.secoes.estoque = false;
-    diag.avisos.push('Estoque: dados indisponíveis. Tente atualizar novamente.');
-    diag.estoqueResumo = { lotes: 0, ok: 0, baixo: 0, vencidos: 0, proximosValidade: 0 };
-  }
-
-  try {
-    diag.agendaResumo = measure('agenda', function() { return getAgendaDashboardResumo_(); });
-  } catch(e) {
-    Logger.log('[getDashboardData] ERRO agenda: ' + e.message);
-    diag.secoes.agenda = false;
-    diag.avisos.push('Agenda: dados indisponíveis. Tente atualizar novamente.');
-    diag.agendaResumo = {
-      totalAno: 0,
-      visitasRealizadasAno: 0,
-      participantesAtendidosAno: 0,
-      labCentralAno: 0,
-      monitoriaDiasAno: 0,
-      visitasMes: [],
-      visitasPorProtocolo: [],
-      monitoriaPorProtocolo: [],
-      visitasPorMedico: [],
-      labCentralMes: [],
-      visitasPorDiaSemana: [],
-      cancelReagPorProtocolo: [],
-      courierUsoAno: [],
-      transporteLaboratoriosAno: [],
-      eventosPeriodo: []
-    };
-  }
+  // Agenda, Regulatório e Estoque têm RPCs próprias, chamadas só quando a aba é aberta.
   // Pendências possui RPC própria; seus cálculos não são consumidos pelo Dashboard.
 
   Logger.log('[getDashboardData] Retornando. Erros: ' + JSON.stringify(diag.erros));
@@ -8520,6 +8472,86 @@ function getDashboardData(request) {
   } finally {
     CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = previousAgendaDisplayContext;
   }
+  });
+}
+
+// Abas do Dashboard carregadas sob demanda: cada RPC autoriza, mede as etapas e devolve só a própria seção.
+// Uma falha de leitura vira aviso com secoes[secao] = false; o cliente não guarda essa resposta no cache.
+function dashboardSecaoRpc_(operation, secao, request, fill) {
+  var traceId = codexBootstrapTraceId_(request);
+  var totalMeta = { traceId: traceId, rowCount: 0, responseBytes: 0 };
+  function measure(stage, callback) {
+    return codexMeasureReadPerformance_(operation, stage, { traceId: traceId }, callback);
+  }
+  return codexMeasureReadPerformance_(operation, 'total', totalMeta, function() {
+    measure('access', function() { codexAssertCanRead_(); });
+    var previousAgendaDisplayContext = CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_;
+    CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = { rows: null, sheet: null, traceId: traceId };
+    try {
+      var out = { secao: secao, erros: [], avisos: [], secoes: {} };
+      out.secoes[secao] = true;
+      fill(measure, out, totalMeta);
+      measure('serialize', function() {
+        try { totalMeta.responseBytes = codexSerializedByteLength_(JSON.stringify(out)); } catch (ignored) {}
+      });
+      return out;
+    } finally {
+      CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = previousAgendaDisplayContext;
+    }
+  });
+}
+
+function dashboardAgendaResumoVazio_() {
+  return {
+    totalAno: 0, visitasRealizadasAno: 0, participantesAtendidosAno: 0, labCentralAno: 0, monitoriaDiasAno: 0,
+    visitasMes: [], visitasPorProtocolo: [], monitoriaPorProtocolo: [], visitasPorMedico: [], labCentralMes: [],
+    visitasPorDiaSemana: [], cancelReagPorProtocolo: [], courierUsoAno: [], transporteLaboratoriosAno: [], eventosPeriodo: []
+  };
+}
+
+function getDashboardAgendaData(request) {
+  return dashboardSecaoRpc_('getDashboardAgendaData', 'agenda', request, function(measure, out) {
+    try {
+      out.agendaResumo = measure('agenda', function() { return getAgendaDashboardResumo_(); });
+    } catch (e) {
+      Logger.log('[getDashboardAgendaData] ERRO agenda: ' + e.message);
+      out.secoes.agenda = false;
+      out.avisos.push('Agenda: dados indisponíveis. Tente atualizar novamente.');
+      out.agendaResumo = dashboardAgendaResumoVazio_();
+    }
+  });
+}
+
+function getDashboardRegulatorioData(request) {
+  return dashboardSecaoRpc_('getDashboardRegulatorioData', 'regulatorio', request, function(measure, out) {
+    try {
+      out.regulatorioResumo = measure('regulatorio', function() { return getRegulatorioDashboardResumo_(); });
+    } catch (e) {
+      Logger.log('[getDashboardRegulatorioData] ERRO regulatorio: ' + e.message);
+      out.secoes.regulatorio = false;
+      out.avisos.push('Regulatório: dados indisponíveis. Tente atualizar novamente.');
+      out.regulatorioResumo = null;
+    }
+  });
+}
+
+// Estoque congelado: nenhuma leitura de Estoque; o cliente também não exibe a aba.
+function getDashboardEstoqueData(request) {
+  return dashboardSecaoRpc_('getDashboardEstoqueData', 'estoque', request, function(measure, out) {
+    var vazio = { lotes: 0, ok: 0, baixo: 0, vencidos: 0, proximosValidade: 0 };
+    if (codexEstoqueCongelado_()) {
+      out.congelado = true;
+      out.estoqueResumo = vazio;
+      return;
+    }
+    try {
+      out.estoqueResumo = measure('stock', function() { return getEstoqueDashboardResumo_(); });
+    } catch (e) {
+      Logger.log('[getDashboardEstoqueData] ERRO estoque: ' + e.message);
+      out.secoes.estoque = false;
+      out.avisos.push('Estoque: dados indisponíveis. Tente atualizar novamente.');
+      out.estoqueResumo = vazio;
+    }
   });
 }
 

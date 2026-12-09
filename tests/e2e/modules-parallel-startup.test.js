@@ -35,7 +35,8 @@ test('Dashboard e cadastro abrem com consulta paralela, sem duplicação ou erro
             window.CADASTROS_BOOTSTRAP_CACHE = {};
             window.CADASTROS_BOOTSTRAP_IN_FLIGHT = {};
             window.CADASTROS_BOOTSTRAP_CACHE_TTL_MS = 300000;
-            window.isEmbeddedModuleEnabled = name => name === 'dashboard' && initialRoute === 'dashboard';
+            // Dashboard na SPA: nenhuma rota isolada nesta abertura.
+            window.isEmbeddedModuleEnabled = () => false;
             window.codexClientNow_ = () => 0;
             window.codexClientBootstrapTraceId_ = () => 'modules-startup';
             window.codexClientBootstrapPayloadBytes_ = () => 0;

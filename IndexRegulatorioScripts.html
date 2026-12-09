@@ -73,6 +73,8 @@ function carregarRegulatorio() {
       regEl('regStatus').textContent = 'Regulatório atualizado.';
       regEl('regIndicadores').innerHTML = regIndicadoresHtml(dados);
       regAba(REG.aba);
+      // Cartão do Dashboard aberto em outra janela: aplica a aba e o filtro na primeira leitura.
+      if (typeof applyDashboardPendingFilter_ === 'function') applyDashboardPendingFilter_('regulatorio');
     },
     onFailure: function(erro) {
       if (!atual()) return;
@@ -300,6 +302,16 @@ function regIndicadoresHtml(d) {
       [comPendencia ? comPendencia + ' com pendência do CEP' : '', atrasadas ? regQtd(atrasadas, 'atrasada', 'atrasadas') : '']) +
     cartao('tempos', 'inicial', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo) +
     cartao('indicador', 'cartas', 'amber', 'mail', 'Cartas em ' + ano, String(doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length), [ultima ? 'Última: ' + regNumeroCarta(ultima) : '', semEnvio ? semEnvio + ' sem envio' : '']);
+}
+
+// Cartões do Dashboard: abrem a mesma aba e o mesmo filtro dos cartões do módulo.
+var REG_INDICADORES_DASHBOARD = ['estudos', 'relatorios', 'emendas', 'tempos', 'cartas'];
+
+function regAbrirIndicadorDashboard(id) {
+  if (!REG.dados || REG_INDICADORES_DASHBOARD.indexOf(id) < 0) return false;
+  if (id === 'tempos') regAbrirTempos('inicial');
+  else regAbrirIndicador(id);
+  return true;
 }
 
 function regAbrirIndicador(id) {

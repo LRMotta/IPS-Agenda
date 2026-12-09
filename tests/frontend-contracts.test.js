@@ -173,3 +173,21 @@ test('recebimentos e movimentações da Farmácia mantêm RPCs públicas usadas 
     assert.ok(source.includes('runner.' + name + '(payload)'), name);
   }
 });
+
+test('Dashboard: cada aba tem RPC pública própria, autorizada e medida no servidor', () => {
+  const rpcNames = referencedRpcNames([{ fileName: 'IndexDashboard.html', source: readProjectFile('IndexDashboard.html') }]);
+  const publicFunctions = publicServerFunctionNames();
+  const webapp = readProjectFile('WebApp.gs');
+  const corpo = (nome) => webapp.slice(webapp.indexOf('function ' + nome + '('), webapp.indexOf('\n}\n', webapp.indexOf('function ' + nome + '(')));
+  assert.match(corpo('getDashboardData'), /codexAssertCanRead_\(\)/);
+  assert.match(corpo('getDashboardData'), /codexMeasureReadPerformance_\('getDashboardData'/);
+  assert.match(corpo('dashboardSecaoRpc_'), /measure\('access', function\(\) \{ codexAssertCanRead_\(\); \}\)/);
+  assert.match(corpo('dashboardSecaoRpc_'), /codexMeasureReadPerformance_\(operation, 'total'/);
+  for (const name of ['getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData']) {
+    assert.ok(rpcNames.has(name), 'interface não chama ' + name);
+    assert.ok(publicFunctions.has(name), name + ' não é pública');
+    if (name !== 'getDashboardData') assert.ok(corpo(name).includes("dashboardSecaoRpc_('" + name + "'"), name);
+  }
+  // A abertura (aba inicial) não lê Agenda, Estoque nem Regulatório.
+  assert.doesNotMatch(corpo('getDashboardData'), /getAgendaDashboardResumo_|getEstoqueDashboardResumo_|getRegulatorioDashboardResumo_/);
+});

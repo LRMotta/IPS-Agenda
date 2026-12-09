@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, renderDashboard, renderDashboardAgenda, dashboardPrintHtml, renderDashTransportChart_ */
+/* global window, document, renderDashboardAgenda, dashboardPrintHtml, renderDashTransportChart_ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -51,7 +51,15 @@ test('transportes: barras, filtros, detalhes sob demanda e impressão no desktop
       await page.addScriptTag({ content: 'window.esc=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");' });
       await page.addScriptTag({ content: 'window.projetoEstaAtivo_=p=>p.classificacaoStatus==="ativo";window.codexNormText=v=>String(v||"").toLowerCase();' });
       await page.addScriptTag({ content: readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, '') });
-      await page.evaluate(s => renderDashboard({ projetos: [], participantes: [], agendaResumo: s, estoqueResumo: {} }), summary);
+      // A Agenda tem aba e RPC próprias: abre a aba e responde com o resumo agregado do servidor.
+      await page.evaluate(s => {
+        const run = (ok, fail) => ({ withSuccessHandler: fn => run(fn, fail), withFailureHandler: fn => run(ok, fn),
+          getDashboardAgendaData: () => setTimeout(() => ok({ secoes: { agenda: true }, agendaResumo: s }), 0) });
+        window.google = { script: { run: run() } };
+        window.dashAtivarAba('agenda');
+      }, summary);
+      await page.waitForFunction(() => document.getElementById('dashPanelStatus-agenda').hidden);
+      assert.equal(await page.locator('#dashAgendaBlock').isVisible(), true);
       assert.equal(page.url(), 'about:blank');
       assert.equal(await page.title(), 'Transportes — QA local');
       assert.equal(await page.locator('#dashAgendaAtendimentos').getAttribute('open'), null);

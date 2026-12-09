@@ -38,8 +38,8 @@ STATE.transporte = STATE.transporte || {};
 var APP_ROUTE = window.APP_ROUTE = window.APP_ROUTE || {};
 APP_ROUTE.pages = TITULOS;
 APP_ROUTE.estoquePages = ['visualizacao', 'itens', 'pedidos', 'descartes', 'movimentacoes', 'relatorios'];
+// Só o Estoque ainda é uma rota isolada; o Dashboard faz parte da SPA.
 APP_ROUTE.embeddedModules = {
-  dashboard: function() { return !!window.INDEX_DASHBOARD_ENABLED; },
   estoque: function() { return !!window.INDEX_ESTOQUE_ENABLED; }
 };
 var AUDIT_LOG_ROWS = [];
@@ -612,13 +612,13 @@ function appReloadWebAppAfterVersionNotice() {
 
 function appCurrentWebAppReloadQuery() {
   var pagina = getCurrentPage() || String(window.INDEX_INITIAL_PAGE || 'agenda');
-  if (isEmbeddedModuleEnabled('dashboard') || pagina === 'dashboard') return '?page=dashboard';
   if (isEmbeddedModuleEnabled('estoque')) {
     var estoquePagina = getEstoqueRoutePage(pagina === 'estoque-view' ? 'visualizacao' : 'itens');
     if (estoquePagina === 'visualizacao') return '?page=estoque-view';
     return '?page=estoque&pagina=' + encodeURIComponent(estoquePagina || 'itens');
   }
   if (pagina === 'agenda' || !pagina) return '';
+  if (pagina === 'dashboard') return '?page=dashboard';
   return '?pagina=' + encodeURIComponent(pagina);
 }
 
@@ -832,7 +832,7 @@ function appInlineBootstrapUsavel_(data, request) {
 
 function appInitialBootstrapRequest_() {
   var page = String(window.INDEX_INITIAL_PAGE || 'agenda');
-  if (isEmbeddedModuleEnabled('dashboard') || isEmbeddedModuleEnabled('estoque')) return { page: '' };
+  if (page === 'dashboard' || isEmbeddedModuleEnabled('estoque')) return { page: '' };
   if (page !== 'agenda') return { page: page };
   // Deve reproduzir a janela inicial da Agenda: semana atual, anterior e
   // posterior. O servidor valida ambas as datas antes de ler a planilha.
@@ -852,7 +852,7 @@ function appInitialBootstrapRequest_() {
 
 function abrirShellInicialPendencias_() {
   if (String(window.INDEX_INITIAL_PAGE || 'agenda') !== 'pendencias' ||
-      isEmbeddedModuleEnabled('dashboard') || isEmbeddedModuleEnabled('estoque') ||
+      isEmbeddedModuleEnabled('estoque') ||
       typeof carregarPendencias !== 'function') return;
   // A consulta tem sua própria autorização no servidor. A estrutura não
   // depende do perfil e não oferece ações sobre dados antes da resposta.
@@ -863,14 +863,14 @@ function abrirShellInicialPendencias_() {
 function abrirShellInicialAgendaCanario_() {
   if (!window.INDEX_INITIAL_AGENDA_CANARY_SHELL ||
       String(window.INDEX_INITIAL_PAGE || 'agenda') !== 'agenda' ||
-      isEmbeddedModuleEnabled('dashboard') || isEmbeddedModuleEnabled('estoque')) return;
+      isEmbeddedModuleEnabled('estoque')) return;
   // Não inicia RPCs nem ações enquanto perfil, permissões e dados do bootstrap
   // ainda não foram aplicados; revela somente a estrutura visual da página.
   irPara('agenda', { initial: true, shellOnly: true });
 }
 
 function abrirShellInicialDashboard_() {
-  if (!isEmbeddedModuleEnabled('dashboard') || isEmbeddedModuleEnabled('estoque') ||
+  if (String(window.INDEX_INITIAL_PAGE || 'agenda') !== 'dashboard' || isEmbeddedModuleEnabled('estoque') ||
       typeof carregarDashboard !== 'function') return;
   // O cache da sessão só será exibido após aplicar o perfil do bootstrap.
   // Quando existe uma entrada, mantém o caminho normal de validação do cache.
@@ -882,7 +882,7 @@ function abrirShellInicialDashboard_() {
 }
 
 function precarregarCadastroInicial_() {
-  if (isEmbeddedModuleEnabled('dashboard') || isEmbeddedModuleEnabled('estoque')) return;
+  if (isEmbeddedModuleEnabled('estoque')) return;
   var page = String(window.INDEX_INITIAL_PAGE || 'agenda');
   // Os demais cadastros ainda podem migrar cabeçalhos ou criar abas na leitura;
   // preserva sua abertura após o bootstrap, sem antecipar esses efeitos.
@@ -896,10 +896,6 @@ function precarregarCadastroInicial_() {
 function abrirPaginaInicialApp() {
   if (APP_USER_NAVIGATED && getCurrentPage()) return;
   var pagina = String(window.INDEX_INITIAL_PAGE || 'agenda');
-  if (isEmbeddedModuleEnabled('dashboard')) {
-    irPara('dashboard', { initial: true });
-    return;
-  }
   if (isEmbeddedModuleEnabled('estoque') && typeof irParaEstoqueApp === 'function') {
     if (pagina === 'estoque-view') pagina = 'visualizacao';
     if (APP_ROUTE.estoquePages.indexOf(pagina) === -1) pagina = 'itens';
@@ -908,10 +904,6 @@ function abrirPaginaInicialApp() {
       var buscaInicial = document.getElementById('evSearch');
       if (buscaInicial) buscaInicial.value = String(window.INDEX_INITIAL_SEARCH || '');
     } else irParaEstoqueApp(pagina || 'itens');
-    return;
-  }
-  if (pagina === 'dashboard') {
-    abrirModuloDashboard();
     return;
   }
   irPara(pagina || 'agenda', { initial: true, goToday: (pagina || 'agenda') === 'agenda' });
@@ -956,12 +948,9 @@ function abrirModuloEstoque(pagina, busca) {
   navegarParaRotaWebApp(query);
 }
 
+// O Dashboard está sempre na SPA: troca de página em memória, sem recarregar.
 function abrirModuloDashboard() {
-  if (isEmbeddedModuleEnabled('dashboard')) {
-    irPara('dashboard');
-    return;
-  }
-  navegarParaRotaWebApp('?page=dashboard');
+  irPara('dashboard');
 }
 
 function abrirModuloPrincipal(pagina) {
@@ -1013,6 +1002,13 @@ function projetoEstaConcluido_(p) {
 function applyDashboardPendingFilter_(pagina) {
   var filtro = String(DASHBOARD_PENDING_FILTER || '');
   if (!filtro) return;
+  if (pagina === 'regulatorio') {
+    if (filtro.indexOf('reg-') !== 0) return;
+    DASHBOARD_PENDING_FILTER = '';
+    DASHBOARD_PENDING_KEYS = '';
+    if (typeof regAbrirIndicadorDashboard === 'function') regAbrirIndicadorDashboard(filtro.slice(4));
+    return;
+  }
   if (pagina === 'participantes') {
     if (filtro !== 'participantes' && filtro !== 'participantesAtivos') return;
     DASHBOARD_PENDING_FILTER = '';
@@ -1267,16 +1263,8 @@ function irPara(pagina, options) {
     appClearUnsavedChanges();
     irPara(pagina);
   })) return;
-  if (!isEmbeddedModuleEnabled('dashboard') && pagina === 'dashboard') {
-    abrirModuloDashboard();
-    return;
-  }
   if (!isEmbeddedModuleEnabled('estoque') && pagina === 'estoque-view') {
     abrirModuloEstoque('visualizacao');
-    return;
-  }
-  if (isEmbeddedModuleEnabled('dashboard') && pagina !== 'dashboard') {
-    abrirModuloPrincipal(pagina);
     return;
   }
   if (isEmbeddedModuleEnabled('estoque') && pagina !== 'estoque-view') {

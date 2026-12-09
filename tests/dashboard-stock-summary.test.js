@@ -30,7 +30,7 @@ function fixture() {
 test('Dashboard preserva agrupamentos, categoria única por lote e limites de validade sem consultar reservas', () => {
   const f = fixture();
   const original = JSON.stringify(f.rows);
-  const result = f.server.getDashboardData();
+  const result = f.server.getDashboardEstoqueData();
   assert.deepEqual(JSON.parse(JSON.stringify(result.estoqueResumo)), { lotes: 7, ok: 3, baixo: 1, vencidos: 2, outros: 1, proximosValidade: 2 });
   assert.equal(f.calls.stock, 1);
   assert.equal(f.calls.reservations, 0);
@@ -48,7 +48,7 @@ test('Dashboard preserva agrupamentos, categoria única por lote e limites de va
 test('Dashboard com Estoque vazio não consulta reservas e mantém zero nos indicadores', () => {
   const f = fixture();
   f.server.getEstoqueLinhas_ = () => [];
-  const result = f.server.getDashboardData();
+  const result = f.server.getDashboardEstoqueData();
   assert.equal(Object.values(result.estoqueResumo).every(value => value === 0), true);
   assert.equal(f.calls.reservations, 0);
 });
@@ -56,7 +56,26 @@ test('Dashboard com Estoque vazio não consulta reservas e mantém zero nos indi
 test('autorização do Dashboard precede a leitura resumida de Estoque', () => {
   const f = fixture();
   f.server.codexAssertCanRead_ = () => { throw new Error('Acesso negado'); };
-  assert.throws(() => f.server.getDashboardData(), /Acesso negado/);
+  assert.throws(() => f.server.getDashboardEstoqueData(), /Acesso negado/);
   assert.equal(f.calls.stock, 0);
   assert.equal(f.calls.reservations, 0);
+});
+
+test('Estoque congelado: aba sem leitura de Estoque, nem na abertura nem na RPC própria', () => {
+  const f = fixture();
+  f.server.estoqueModuloCongelado_ = () => true;
+  const result = f.server.getDashboardEstoqueData();
+  assert.equal(result.congelado, true);
+  assert.equal(Object.values(result.estoqueResumo).every(value => value === 0), true);
+  assert.equal(f.calls.access, 1);
+  f.server.getDashboardData();
+  assert.equal(f.calls.stock, 0);
+  assert.equal(f.calls.reservations, 0);
+});
+
+test('abertura do Dashboard não lê Estoque mesmo com o módulo ativo', () => {
+  const f = fixture();
+  const result = f.server.getDashboardData();
+  assert.equal(Object.hasOwn(result, 'estoqueResumo'), false);
+  assert.equal(f.calls.stock, 0);
 });

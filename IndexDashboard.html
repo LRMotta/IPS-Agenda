@@ -13,9 +13,25 @@
   var _dashAgendaResumoAtual = {};
   var _dashAgendaPeriod = { tipo: 'ano', ano: new Date().getFullYear(), mes: new Date().getMonth() + 1 };
   var _dashKpiRecrutZeroKeys = {};
-  var DASHBOARD_SESSION_CACHE_KEY = 'codexDashboardData:v3';
-  var DASHBOARD_SESSION_CACHE_VERSION = '2026.10.07-transport-destination-source-v8';
+  // Cache de sessão por aba, com chave e versão próprias. A aba Projetos e Participantes usa as variáveis _dash* acima.
+  var DASHBOARD_SESSION_CACHE_KEY = 'codexDashboardData:projetos:v4';
+  var DASHBOARD_SESSION_CACHE_VERSION = '2026.12.09-dashboard-abas-v1';
   var DASHBOARD_SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
+  // Chart.js não bloqueia a abertura do app: é baixado só na primeira visita ao Dashboard.
+  var DASH_CHART_JS_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js';
+  var DASH_CHART_JS_TIMEOUT_MS = 20000;
+  var _dashChartJsPromise = null;
+  // Abas do Dashboard. Só a primeira é consultada na abertura; as demais, na primeira vez que são abertas.
+  var DASH_ABAS = ['projetos', 'agenda', 'regulatorio', 'estoque'];
+  var DASH_ABA_ROTULOS = { projetos: 'Projetos e Participantes', agenda: 'Agenda e Transportes', regulatorio: 'Regulatório', estoque: 'Estoque' };
+  var DASH_SECOES_SOB_DEMANDA = {
+    agenda: { method: 'getDashboardAgendaData', render: function(d) { return renderDashboardAgendaSecao_(d); } },
+    regulatorio: { method: 'getDashboardRegulatorioData', render: function(d) { return renderDashboardRegulatorio_(d); } },
+    estoque: { method: 'getDashboardEstoqueData', render: function(d) { return renderDashboardEstoqueSecao_(d); } }
+  };
+  var _dashAba = 'projetos';
+  // aba -> { data, loadedAt, loading, queued, pedido, renderPendente }
+  var _dashSecoes = {};
   var DASH_CORES  = ['#1266f1','#0d47a1','#1976d2','#00796b','#2e7d32','#6a1b9a','#e65100','#c62828','#f9a825','#37474f','#546e7a','#4a148c','#00838f','#558b2f','#bf360c'];
 
   function dashboardLoadingState_(busy, message) {
@@ -28,8 +44,8 @@
   }
 
   function dashboardRevalidarEmBackground_() {
-    if (document.hidden || !_dashInited || !_dashLoadedAt ||
-        Date.now() - _dashLoadedAt < DASHBOARD_SESSION_CACHE_TTL_MS) return;
+    var loadedAt = _dashAba === 'projetos' ? (_dashInited ? _dashLoadedAt : 0) : dashSecaoEstado_(_dashAba).loadedAt;
+    if (document.hidden || !loadedAt || Date.now() - loadedAt < DASHBOARD_SESSION_CACHE_TTL_MS) return;
     var active = typeof getCurrentPage === 'function' ? getCurrentPage() === 'dashboard' :
       !!(document.getElementById('page-dashboard') && document.getElementById('page-dashboard').classList.contains('active'));
     if (active) carregarDashboard(false, { silent: true });
@@ -42,14 +58,132 @@
     if (typeof window.addEventListener === 'function') window.addEventListener('focus', dashboardRevalidarEmBackground_);
   }
 
+  // Baixa o Chart.js uma única vez (promessa compartilhada). Em falha, a próxima visita tenta de novo.
+  function dashCarregarChartJs_() {
+    if (typeof Chart !== 'undefined') return Promise.resolve(true);
+    if (_dashChartJsPromise) return _dashChartJsPromise;
+    var falhou = false;
+    var promessa = new Promise(function(resolve, reject) {
+      var script = {};
+      var timer = null;
+      function terminar(erro) {
+        if (timer) clearTimeout(timer);
+        script.onload = script.onerror = null;
+        if (!erro && typeof Chart !== 'undefined') { resolve(true); return; }
+        falhou = true;
+        if (_dashChartJsPromise === promessa) _dashChartJsPromise = null;
+        if (script.parentNode) script.parentNode.removeChild(script);
+        reject(erro || new Error('Chart.js não carregou.'));
+      }
+      try {
+        script = document.createElement('script');
+        script.src = DASH_CHART_JS_URL;
+        script.async = true;
+        script.onload = function() { terminar(null); };
+        script.onerror = function() { terminar(new Error('Chart.js não carregou.')); };
+        timer = setTimeout(function() { terminar(new Error('Chart.js demorou para carregar.')); }, DASH_CHART_JS_TIMEOUT_MS);
+        (document.head || document.documentElement).appendChild(script);
+      } catch (erro) { terminar(erro); }
+    });
+    // Falha síncrona (sem document/script): não guarda a promessa rejeitada.
+    _dashChartJsPromise = falhou ? null : promessa;
+    return promessa;
+  }
+
+  // Download do Chart.js em andamento (primeira visita): a consulta segue em paralelo e
+  // só o desenho espera. Em falha, desenha mesmo assim: os gráficos mostram "Chart.js não carregou".
+  function dashAguardandoGraficos_() {
+    return typeof Chart === 'undefined' && !!_dashChartJsPromise;
+  }
+
+  function dashAposGraficos_(fn, antes) {
+    return function() {
+      var self = this, args = arguments;
+      if (antes) antes();
+      if (!dashAguardandoGraficos_()) return fn.apply(self, args);
+      var seguir = function() { fn.apply(self, args); };
+      _dashChartJsPromise.then(seguir, seguir);
+    };
+  }
+
+  // Cache de sessão válido da aba (sem desenhar nem apagar): decide se vale esperar o Chart.js.
+  function dashTemCacheSessao_(aba) {
+    try {
+      var raw = window.sessionStorage && sessionStorage.getItem(dashboardSessionCacheKey_(aba));
+      var cached = raw ? JSON.parse(raw) : null;
+      var cachedAt = Number(cached && cached.cachedAt || 0);
+      return !!(cached && cached.data && cached.version === DASHBOARD_SESSION_CACHE_VERSION && cachedAt &&
+        Date.now() - cachedAt <= DASHBOARD_SESSION_CACHE_TTL_MS);
+    } catch (e) { return false; }
+  }
+
+  // Exibir do cache não consulta o servidor; com o Chart.js a caminho, espera e repete a chamada.
+  function dashEsperarGraficosParaCache_(aba, repetir) {
+    if (!dashAguardandoGraficos_() || !dashTemCacheSessao_(aba)) return false;
+    dashEstadoCarregamento_(aba, true, 'Carregando os gráficos do Dashboard.');
+    var seguir = function() {
+      dashEstadoCarregamento_(aba, false);
+      repetir();
+    };
+    _dashChartJsPromise.then(seguir, seguir);
+    return true;
+  }
+
+  // Carrega a aba ativa. As outras abas não são consultadas.
   function carregarDashboard(forcar, options) {
-    options = options || {};
     setupDashboardAutoRefreshListeners_();
+    if (typeof Chart === 'undefined') dashCarregarChartJs_().then(null, function() {});
+    dashCarregarAbaAtiva_(forcar, options);
+  }
+
+  function dashCarregarAbaAtiva_(forcar, options) {
+    if (_dashAba !== 'projetos') {
+      dashCarregarSecao_(_dashAba, forcar, options);
+      return;
+    }
+    dashCarregarProjetos_(forcar, options);
+  }
+
+  // Botão "Atualizar dados": recarrega a aba ativa e invalida as demais, que recarregam quando visitadas.
+  function dashAtualizarDados() {
+    dashInvalidarOutrasAbas_(_dashAba);
+    carregarDashboard(true);
+  }
+
+  function dashInvalidarOutrasAbas_(ativa) {
+    DASH_ABAS.forEach(function(aba) {
+      if (aba === ativa) return;
+      dashRemoverCacheSessao_(aba);
+      if (aba === 'projetos') {
+        _dashLoadedAt = 0;
+        // Resposta pedida antes do clique: descartada e substituída por uma consulta nova.
+        if (_dashLoading) _dashRefreshQueued = true;
+        return;
+      }
+      var st = dashSecaoEstado_(aba);
+      st.loadedAt = 0;
+      // Uma resposta em curso foi pedida antes do clique: o pedido novo a descarta.
+      if (st.loading) st.pedido++;
+    });
+  }
+
+  function dashRemoverCacheSessao_(aba) {
+    try {
+      if (window.sessionStorage) sessionStorage.removeItem(dashboardSessionCacheKey_(aba));
+    } catch (ignore) {}
+  }
+
+  function dashboardSessionCacheKey_(aba) {
+    return aba === 'projetos' ? DASHBOARD_SESSION_CACHE_KEY : 'codexDashboardData:' + aba + ':v4';
+  }
+
+  function dashCarregarProjetos_(forcar, options) {
+    options = options || {};
     if (_dashLoading) {
       // O clique em Atualizar exige uma consulta iniciada depois do clique.
       if (forcar) {
         _dashRefreshQueued = true;
-        dashboardLoadingState_(true, 'Atualizando dados do Dashboard.');
+        dashEstadoCarregamento_('projetos', true, 'Atualizando dados do Dashboard.');
       }
       return;
     }
@@ -59,6 +193,7 @@
         if (window.sessionStorage) sessionStorage.removeItem(DASHBOARD_SESSION_CACHE_KEY);
       } catch (ignore) {}
     }
+    if (!forcar && dashEsperarGraficosParaCache_('projetos', function() { dashCarregarProjetos_(forcar, options); })) return;
     if (!forcar && dashboardRenderFromSessionCache()) {
       _dashInited = true;
       return;
@@ -73,13 +208,13 @@
       kpiEl.style.opacity = '.45';
       kpiEl.style.pointerEvents = 'none';
     }
-    if (!silent) dashboardLoadingState_(true, 'Atualizando dados do Dashboard.');
+    if (!silent) dashEstadoCarregamento_('projetos', true, 'Atualizando dados do Dashboard.');
     var perf = typeof codexStartClientReadPerformance_ === 'function' ? codexStartClientReadPerformance_('getDashboardData', forcar) : null;
     function finishRefresh() {
       _dashLoading = false;
       if (_dashRefreshQueued) {
         _dashRefreshQueued = false;
-        carregarDashboard(true);
+        dashCarregarProjetos_(true);
       }
     }
     function refreshFailure(error) {
@@ -92,12 +227,11 @@
       _dashLoadedAt = preserved ? previousLoadedAt : 0;
       if (preserved) _dashLastData = previousData;
       if (kpiEl && !silent) { kpiEl.style.opacity = '1'; kpiEl.style.pointerEvents = ''; }
-      dashboardLoadingState_(false, preserved ? 'Não foi possível atualizar. Os dados anteriores continuam disponíveis.' : 'Não foi possível atualizar os dados.');
+      dashEstadoCarregamento_('projetos', false, preserved ? 'Não foi possível atualizar. Os dados anteriores continuam disponíveis.' : 'Não foi possível atualizar os dados.');
       if (!silent) mostrarErroDashboard(error);
     }
     google.script.run
-      .withSuccessHandler(function(d) {
-        if (perf) perf.rpc(true);
+      .withSuccessHandler(dashAposGraficos_(function(d) {
         var applied = false;
         try {
           if (_dashRefreshQueued) return;
@@ -119,7 +253,7 @@
             if (perf) perf.measure('session_cache_write', function() { dashboardStoreSessionCache(d || {}); });
             else dashboardStoreSessionCache(d || {});
           }
-          dashboardLoadingState_(false, _dashInited ? ((d && d.avisos || []).length ? 'Dados atualizados com avisos.' : 'Dados do Dashboard atualizados.') : 'Não foi possível atualizar os dados.');
+          dashEstadoCarregamento_('projetos', false, _dashInited ? ((d && d.avisos || []).length ? 'Dados atualizados com avisos.' : 'Dados do Dashboard atualizados.') : 'Não foi possível atualizar os dados.');
           applied = !!_dashInited;
         } catch(err) {
           refreshFailure(err);
@@ -127,7 +261,7 @@
           if (perf) perf.finish(applied);
           finishRefresh();
         }
-      })
+      }, function() { if (perf) perf.rpc(true); }))
       .withFailureHandler(function(e) {
         if (perf) { perf.rpc(false); perf.finish(false); }
         try {
@@ -164,17 +298,19 @@
     }
   }
 
-  function dashboardStoreSessionCache(data) {
+  // aba: omitida na aba Projetos e Participantes.
+  function dashboardStoreSessionCache(data, aba) {
+    var key = dashboardSessionCacheKey_(aba || 'projetos');
     try {
       if (!window.sessionStorage) return;
       data = data || {};
       if (data.erros && data.erros.length) return;
-      if (data.secoes && Object.keys(data.secoes).some(function(key) { return data.secoes[key] === false; })) {
-        sessionStorage.removeItem(DASHBOARD_SESSION_CACHE_KEY);
+      if (data.secoes && Object.keys(data.secoes).some(function(k) { return data.secoes[k] === false; })) {
+        sessionStorage.removeItem(key);
         return;
       }
       data._dashboardCachedAt = Date.now();
-      sessionStorage.setItem(DASHBOARD_SESSION_CACHE_KEY, JSON.stringify({
+      sessionStorage.setItem(key, JSON.stringify({
         version: DASHBOARD_SESSION_CACHE_VERSION,
         cachedAt: data._dashboardCachedAt,
         expiresAt: data._dashboardCachedAt + DASHBOARD_SESSION_CACHE_TTL_MS,
@@ -183,14 +319,232 @@
     } catch (e) {}
   }
 
-  function mostrarErroDashboard(msg) {
-    var old = document.getElementById('dashErrorBox');
+  // Entrada válida do cache de uma aba sob demanda, ou null. Entrada vencida ou de outra versão é apagada.
+  function dashSecaoDoCacheSessao_(aba) {
+    var key = dashboardSessionCacheKey_(aba);
+    try {
+      if (!window.sessionStorage) return null;
+      var raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      var cached = JSON.parse(raw);
+      var cachedAt = Number(cached && cached.cachedAt || 0);
+      if (!cached || !cached.data || cached.version !== DASHBOARD_SESSION_CACHE_VERSION || !cachedAt ||
+          Date.now() - cachedAt > DASHBOARD_SESSION_CACHE_TTL_MS) {
+        sessionStorage.removeItem(key);
+        return null;
+      }
+      cached.data._dashboardCachedAt = cachedAt;
+      return cached.data;
+    } catch (e) {
+      dashRemoverCacheSessao_(aba);
+      return null;
+    }
+  }
+
+  function mostrarErroDashboard(msg, aba) {
+    aba = aba || 'projetos';
+    var id = aba === 'projetos' ? 'dashErrorBox' : 'dashErrorBox-' + aba;
+    var old = document.getElementById(id);
     if (old) old.remove();
-    var page = document.getElementById('page-dashboard');
-    if (!page) return;
-    page.insertAdjacentHTML('afterbegin',
-      '<div id="dashErrorBox" role="alert" style="background:#fce8e6;border:1.5px solid #f4b5b2;border-radius:10px;padding:16px;color:#b3261e;font-size:13px;margin-bottom:12px;white-space:pre-line">' +
+    var alvo = document.getElementById('dashPanel-' + aba) || document.getElementById('page-dashboard');
+    if (!alvo) return;
+    alvo.insertAdjacentHTML('afterbegin',
+      '<div id="' + id + '" role="alert" style="background:#fce8e6;border:1.5px solid #f4b5b2;border-radius:10px;padding:16px;color:#b3261e;font-size:13px;margin-bottom:12px;white-space:pre-line">' +
       '<strong>Erro ao carregar dashboard:</strong> ' + esc(typeof appErrorMessage === 'function' ? appErrorMessage(msg) : msg) + '</div>');
+  }
+
+  function dashRemoverErro_(aba) {
+    var old = document.getElementById(aba === 'projetos' ? 'dashErrorBox' : 'dashErrorBox-' + aba);
+    if (old) old.remove();
+  }
+
+  // ── Abas ──
+
+  function dashAbaDisponivel_(aba) {
+    if (DASH_ABAS.indexOf(aba) < 0) return false;
+    // Estoque congelado: sem aba e sem consulta.
+    return aba !== 'estoque' || window.INDEX_ESTOQUE_CONGELADO !== true;
+  }
+
+  function dashSecaoEstado_(aba) {
+    return _dashSecoes[aba] = _dashSecoes[aba] || { data: null, loadedAt: 0, loading: false, queued: false, pedido: 0, renderPendente: false };
+  }
+
+  // Só a aba ativa controla o botão, o aviso de carregamento e aria-busy.
+  function dashEstadoCarregamento_(aba, busy, message) {
+    if (aba !== _dashAba) return;
+    dashboardLoadingState_(busy, message);
+  }
+
+  function dashAtivarAba(aba) {
+    if (!dashAbaDisponivel_(aba)) aba = 'projetos';
+    _dashAba = aba;
+    DASH_ABAS.forEach(function(nome) {
+      var tab = document.getElementById('dashTab-' + nome);
+      var panel = document.getElementById('dashPanel-' + nome);
+      var ativa = nome === aba;
+      if (tab) {
+        tab.classList.toggle('active', ativa);
+        tab.setAttribute('aria-selected', ativa ? 'true' : 'false');
+        tab.tabIndex = ativa ? 0 : -1;
+      }
+      if (panel) panel.hidden = !ativa;
+    });
+    var page = document.getElementById('page-dashboard');
+    if (page && page.setAttribute) page.setAttribute('data-print-title', 'Dashboard Gerencial · ' + DASH_ABA_ROTULOS[aba]);
+    dashRedimensionarGraficos_(aba);
+    var carregando = aba === 'projetos' ? _dashLoading : dashSecaoEstado_(aba).loading;
+    dashboardLoadingState_(carregando, carregando ? 'Carregando ' + DASH_ABA_ROTULOS[aba] + '.' : '');
+    dashAtualizarTs_();
+    carregarDashboard(false);
+  }
+
+  function dashTabsTecla(event) {
+    var visiveis = DASH_ABAS.filter(dashAbaDisponivel_);
+    var atual = visiveis.indexOf(_dashAba);
+    var destino = { ArrowRight: atual + 1, ArrowLeft: atual - 1, Home: 0, End: visiveis.length - 1 }[event.key];
+    if (destino === undefined) return;
+    event.preventDefault();
+    dashAtivarAba(visiveis[(destino + visiveis.length) % visiveis.length]);
+    var tab = document.getElementById('dashTab-' + _dashAba);
+    if (tab) tab.focus();
+  }
+
+  function dashPrepararAbas_() {
+    var estoque = document.getElementById('dashTab-estoque');
+    if (estoque) estoque.hidden = !dashAbaDisponivel_('estoque');
+    var page = document.getElementById('page-dashboard');
+    if (page && page.setAttribute) page.setAttribute('data-print-title', 'Dashboard Gerencial · ' + DASH_ABA_ROTULOS[_dashAba]);
+  }
+
+  // Gráfico criado com o painel oculto ganha o tamanho certo quando o painel aparece.
+  function dashRedimensionarGraficos_(aba) {
+    var panel = document.getElementById('dashPanel-' + aba);
+    if (!panel || !panel.contains) return;
+    Object.keys(_dashCharts).forEach(function(id) {
+      var chart = _dashCharts[id], canvas = document.getElementById(id);
+      if (canvas && panel.contains(canvas) && chart && typeof chart.resize === 'function') {
+        try { chart.resize(); } catch (ignore) {}
+      }
+    });
+  }
+
+  function dashAtualizarTs_() {
+    var el = document.getElementById('dashTs');
+    if (!el) return;
+    var data = _dashAba === 'projetos' ? (_dashInited && _dashLastData) : dashSecaoEstado_(_dashAba).data;
+    var at = data && data._dashboardCachedAt;
+    el.textContent = at ? 'Atualizado: ' + new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  }
+
+  // estado: 'carregando', 'erro' ou 'oculto'.
+  function dashPainelStatus_(aba, estado) {
+    var el = document.getElementById('dashPanelStatus-' + aba);
+    if (!el) return;
+    el.hidden = estado === 'oculto';
+    if (estado === 'carregando') el.innerHTML = '<div class="spinner"></div>Carregando…';
+    if (estado === 'erro') el.textContent = 'Não foi possível carregar esta seção. Use "Atualizar dados" para tentar de novo.';
+  }
+
+  function dashRespostaIncompleta_(d) {
+    return !d || typeof d !== 'object' || Array.isArray(d) || d.erro || d.ok === false || !!(d.erros && d.erros.length) ||
+      !!(d.secoes && Object.keys(d.secoes).some(function(key) { return d.secoes[key] === false; }));
+  }
+
+  function dashRenderSecao_(aba, d) {
+    var st = dashSecaoEstado_(aba);
+    st.renderPendente = false;
+    var ok = DASH_SECOES_SOB_DEMANDA[aba].render(d || {});
+    if (aba === _dashAba) dashAtualizarTs_();
+    return ok;
+  }
+
+  // Abas sob demanda: uma consulta por vez em cada aba. Respostas pedidas antes de "Atualizar dados" são descartadas,
+  // e cada resposta só altera o painel da própria aba; painel oculto é desenhado quando a aba é aberta.
+  function dashCarregarSecao_(aba, forcar, options) {
+    options = options || {};
+    var cfg = DASH_SECOES_SOB_DEMANDA[aba];
+    if (!cfg || !dashAbaDisponivel_(aba)) return;
+    var st = dashSecaoEstado_(aba);
+    if (st.renderPendente && st.data && aba === _dashAba) dashRenderSecao_(aba, st.data);
+    if (st.loading) {
+      if (forcar) {
+        st.queued = true;
+        dashEstadoCarregamento_(aba, true, 'Atualizando ' + DASH_ABA_ROTULOS[aba] + '.');
+      }
+      return;
+    }
+    if (!forcar && st.data && st.loadedAt && Date.now() - st.loadedAt < DASHBOARD_SESSION_CACHE_TTL_MS) return;
+    if (forcar) dashRemoverCacheSessao_(aba);
+    else if (!st.data) {
+      if (dashEsperarGraficosParaCache_(aba, function() { dashCarregarSecao_(aba, forcar, options); })) return;
+      var cached = dashSecaoDoCacheSessao_(aba);
+      if (cached && dashRenderSecao_(aba, cached)) {
+        st.data = cached;
+        st.loadedAt = cached._dashboardCachedAt;
+        return;
+      }
+    }
+    st.loading = true;
+    var pedido = ++st.pedido;
+    var silent = !!st.data && (!forcar || options.silent === true);
+    var previous = st.data, previousLoadedAt = st.loadedAt;
+    if (!silent) {
+      if (!st.data) dashPainelStatus_(aba, 'carregando');
+      dashEstadoCarregamento_(aba, true, 'Carregando ' + DASH_ABA_ROTULOS[aba] + '.');
+    }
+    var perf = typeof codexStartClientReadPerformance_ === 'function' ? codexStartClientReadPerformance_(cfg.method, forcar) : null;
+    function concluir(descartada) {
+      st.loading = false;
+      if (st.queued) {
+        st.queued = false;
+        dashCarregarSecao_(aba, true);
+      } else if (descartada && aba === _dashAba) dashCarregarSecao_(aba, false);
+    }
+    function falhar(error, tentouRender) {
+      var preservado = !!previous;
+      if (tentouRender && previous) {
+        try { preservado = !!dashRenderSecao_(aba, previous); } catch (ignore) { preservado = false; }
+      }
+      st.data = preservado ? previous : null;
+      st.loadedAt = preservado ? previousLoadedAt : 0;
+      dashPainelStatus_(aba, preservado ? 'oculto' : 'erro');
+      dashEstadoCarregamento_(aba, false, preservado ? 'Não foi possível atualizar. Os dados anteriores continuam disponíveis.' : 'Não foi possível carregar os dados.');
+      if (!silent) mostrarErroDashboard(error, aba);
+    }
+    google.script.run
+      .withSuccessHandler(dashAposGraficos_(function(d) {
+        var descartada = pedido !== st.pedido, applied = false, tentouRender = false;
+        try {
+          if (descartada || st.queued) return;
+          // Uma resposta parcial não substitui dados completos já exibidos.
+          if (silent && dashRespostaIncompleta_(d)) throw new Error('Atualização incompleta do Dashboard.');
+          if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('Resposta inválida do Dashboard.');
+          d._dashboardCachedAt = Date.now();
+          st.data = d;
+          st.loadedAt = d._dashboardCachedAt;
+          tentouRender = true;
+          if (aba !== _dashAba) st.renderPendente = true;
+          else if (!(perf ? perf.measure('render', function() { return dashRenderSecao_(aba, d); }) : dashRenderSecao_(aba, d))) {
+            throw new Error('Não foi possível exibir os dados do Dashboard.');
+          }
+          dashboardStoreSessionCache(d, aba);
+          dashEstadoCarregamento_(aba, false, (d.avisos || []).length ? 'Dados atualizados com avisos.' : 'Dados do Dashboard atualizados.');
+          applied = true;
+        } catch (err) {
+          falhar(err, tentouRender);
+        } finally {
+          if (perf) perf.finish(applied);
+          concluir(descartada);
+        }
+      }, function() { if (perf) perf.rpc(true); }))
+      .withFailureHandler(function(e) {
+        if (perf) { perf.rpc(false); perf.finish(false); }
+        var descartada = pedido !== st.pedido;
+        try {
+          if (!descartada && !st.queued) falhar(e, false);
+        } finally { concluir(descartada); }
+      })[cfg.method](perf ? perf.request : {});
   }
 
   function _agg(lista, campo) {
@@ -327,13 +681,17 @@
     _dashBindKpi('kpiZeroRecrut', 'recrutZero', 'Recrutamento aberto sem participantes ativos');
   }
 
+  // Troca de página em memória e aplica o filtro quando a lista terminar de carregar.
+  // A primeira consulta pode levar alguns segundos; para se o usuário sair da página.
+  var DASH_KPI_APPLY_TENTATIVAS = 200;
   function dashWaitAndApply(page, applyFn) {
     if (typeof irPara === 'function') irPara(page);
     var attempts = 0;
     function retry() {
       attempts++;
+      if (typeof getCurrentPage === 'function' && getCurrentPage() !== page) return;
       if (applyFn()) return;
-      if (attempts < 30) setTimeout(retry, 120);
+      if (attempts < DASH_KPI_APPLY_TENTATIVAS) setTimeout(retry, 120);
     }
     setTimeout(retry, 120);
   }
@@ -352,23 +710,19 @@
     return !!(body && body.querySelector('.loading-row'));
   }
 
-  function dashOpenMainWithFilter(page, filtro, keys) {
-    if (typeof isEmbeddedModuleEnabled === 'function' && isEmbeddedModuleEnabled('dashboard') && typeof abrirModuloPrincipal === 'function') {
-      var query = 'dashFiltro=' + encodeURIComponent(filtro || '');
-      if (keys) query += '&dashKeys=' + encodeURIComponent(keys);
-      abrirModuloPrincipal(page, query);
-      return true;
-    }
-    return false;
-  }
-
-  function dashRecrutZeroKeysParam() {
-    return Object.keys(_dashKpiRecrutZeroKeys || {}).join('|');
+  // Abre o Regulatório na mesma aba e filtro do cartão do módulo (regAbrirIndicadorDashboard).
+  function dashOpenRegulatorio(id) {
+    dashWaitAndApply('regulatorio', function() {
+      return typeof regAbrirIndicadorDashboard === 'function' && regAbrirIndicadorDashboard(id);
+    });
   }
 
   function dashOpenKpi(target) {
+    if (String(target).indexOf('reg-') === 0) {
+      dashOpenRegulatorio(String(target).slice(4));
+      return;
+    }
     if (target === 'projetosAtivos') {
-      if (dashOpenMainWithFilter('projetos', target)) return;
       dashWaitAndApply('projetos', function() {
         if (dashListIsLoading('bodyProjetos')) return false;
         if (typeof projetosAplicarFiltroDashboard_ !== 'function' || typeof _projetos === 'undefined' || !Array.isArray(_projetos)) return false;
@@ -378,7 +732,6 @@
       return;
     }
     if (target === 'participantes') {
-      if (dashOpenMainWithFilter('participantes', target)) return;
       dashWaitAndApply('participantes', function() {
         if (dashListIsLoading('bodyParticipantes')) return false;
         if (typeof parSetGrupo !== 'function' || typeof _participantes === 'undefined' || !Array.isArray(_participantes)) return false;
@@ -389,7 +742,6 @@
       return;
     }
     if (target === 'participantesAtivos') {
-      if (dashOpenMainWithFilter('participantes', target)) return;
       dashWaitAndApply('participantes', function() {
         if (dashListIsLoading('bodyParticipantes')) return false;
         if (typeof parSetGrupo !== 'function' || typeof _participantes === 'undefined' || !Array.isArray(_participantes)) return false;
@@ -400,7 +752,6 @@
       return;
     }
     if (target === 'recrutZero') {
-      if (dashOpenMainWithFilter('projetos', target, dashRecrutZeroKeysParam())) return;
       dashWaitAndApply('projetos', function() {
         if (dashListIsLoading('bodyProjetos')) return false;
         if (typeof projetosAplicarFiltroDashboard_ !== 'function' || typeof _projetos === 'undefined' || !Array.isArray(_projetos)) return false;
@@ -413,7 +764,6 @@
   function dashOpenCoordinator(coordenador) {
     coordenador = String(coordenador || '').trim();
     if (!coordenador || coordenador === 'N/A' || coordenador === 'Outros') return;
-    if (dashOpenMainWithFilter('projetos', 'coordenador', coordenador)) return;
     dashWaitAndApply('projetos', function() {
       if (dashListIsLoading('bodyProjetos')) return false;
       if (typeof projetosAplicarFiltroDashboard_ !== 'function' || typeof _projetos === 'undefined' || !Array.isArray(_projetos)) return false;
@@ -628,36 +978,20 @@
       if (!document.getElementById(id)) _destroyChart(id);
     });
     if (d.erros && d.erros.length) {
-      Object.keys(_dashCharts).forEach(_destroyChart);
-      Array.prototype.forEach.call(document.querySelectorAll('#page-dashboard canvas[id]'), function(canvas) {
+      dashCanvasDaAba_('projetos').forEach(function(canvas) {
         dashboardDrawEmptyChart_(canvas, 'Dados indisponíveis');
       });
       ['kpiProjetos', 'kpiPart', 'kpiAtivos', 'kpiZeroRecrut'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.textContent = '—';
       });
-      ['dashAgendaBlock', 'dashEstoqueBlock'].forEach(function(id) {
-        var el = document.getElementById(id);
-        if (el) el.style.display = 'none';
-      });
       mostrarErroDashboard(d.erros.join('\n'));
       return false;
     }
-    if (typeof Chart === 'undefined') {
-      Object.keys(_dashCharts).forEach(_destroyChart);
-      Array.prototype.forEach.call(document.querySelectorAll('#page-dashboard canvas[id]'), function(canvas) {
-        dashboardDrawEmptyChart_(canvas, 'Gráfico indisponível');
-      });
-      mostrarErroDashboard('Chart.js não carregou. Verifique a conexão com a internet e recarregue a página.');
-      return false;
-    }
-    // Restaura as dimensões antes de criar gráficos após uma falha parcial.
-    dashboardSectionAvailability_('dashAgendaBlock', true);
-    dashboardSectionAvailability_('dashEstoqueBlock', true);
+    if (!dashChartDisponivel_('projetos')) return false;
     var proj = d.projetos || [];
     var part = d.participantes || [];
     var partResumo = d.participantesResumo;
-    var est = d.estoqueResumo || {};
     var projetosAtivos = proj.filter(projetoEstaAtivo_);
     var projetosPart = proj.filter(_isProjetoContaParticipantesDash);
     var partProjetoStats = partResumo ? partResumo.porProjeto : dashboardParticipantProjectStats(part);
@@ -676,9 +1010,11 @@
     document.getElementById('kpiAtivos').textContent   = ativosCount || '0';
     document.getElementById('kpiZeroRecrut').textContent = recrutZero.length || '0';
     bindDashboardKpiClicks();
-    var now = new Date(d._dashboardCachedAt || Date.now());
-    document.getElementById('dashTs').textContent =
-      'Atualizado: ' + now.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
+    if (_dashAba === 'projetos') {
+      var now = new Date(d._dashboardCachedAt || Date.now());
+      document.getElementById('dashTs').textContent =
+        'Atualizado: ' + now.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
+    }
     var faseMap  = _agg(projetosAtivos, 'fase');
     var faseKeys = _sortDesc(faseMap);
     if (faseKeys.length) _doughnut('chartFase', faseKeys, faseKeys.map(function(k){ return faseMap[k]; }));
@@ -764,23 +1100,147 @@
       _setChartHeight('chartCoord', coordPairs.length, 28, 240, 440);
       _barH('chartCoord', coordPairs.map(function(p){ return p.label; }), [{ label: 'Projetos', data: coordPairs.map(function(p){ return p.value; }), backgroundColor: DASH_CORES.slice(0, coordPairs.length), borderRadius: 4 }], dashOpenCoordinator);
     } else dashboardDrawEmptyChart_(document.getElementById('chartCoord'), 'Sem dados disponíveis');
-    var sections = d.secoes || {};
-    dashboardSectionAvailability_('dashAgendaBlock', sections.agenda !== false);
-    if (perf) {
-      perf.measure('render_agenda', function() { renderDashboardAgenda(d.agendaResumo || {}); });
-      perf.measure('render_stock', function() { renderDashboardEstoque(est); });
-    } else {
-      renderDashboardAgenda(d.agendaResumo || {});
-      renderDashboardEstoque(est);
-    }
-    Array.prototype.forEach.call(document.querySelectorAll('#page-dashboard canvas[id]'), function(canvas) {
+    dashDesenharVazios_('projetos');
+    if (d.avisos && d.avisos.length) mostrarErroDashboard(d.avisos.join('\n'));
+    bindDashboardChartCopyButtons();
+    return true;
+  }
+
+  // Canvas da aba. Sem os painéis (testes isolados), vale a página inteira.
+  function dashCanvasDaAba_(aba) {
+    var panel = document.getElementById('dashPanel-' + aba);
+    return Array.prototype.slice.call(document.querySelectorAll(panel ? '#dashPanel-' + aba + ' canvas[id]' : '#page-dashboard canvas[id]') || []);
+  }
+
+  function dashChartDisponivel_(aba) {
+    if (typeof Chart !== 'undefined') return true;
+    dashCanvasDaAba_(aba).forEach(function(canvas) { dashboardDrawEmptyChart_(canvas, 'Gráfico indisponível'); });
+    mostrarErroDashboard('Chart.js não carregou. Verifique a conexão com a internet e recarregue a página.', aba);
+    return false;
+  }
+
+  // Canvas sem gráfico mostra "Sem dados"; os detalhes fechados da Agenda só desenham ao abrir.
+  function dashDesenharVazios_(aba) {
+    dashCanvasDaAba_(aba).forEach(function(canvas) {
       var details = canvas.closest && canvas.closest('#dashAgendaAtendimentos, #dashAgendaTransportes');
       if ((!details || details.open) && !_dashCharts[canvas.id]) dashboardDrawEmptyChart_(canvas, 'Sem dados disponíveis');
     });
-    dashboardSectionAvailability_('dashEstoqueBlock', sections.estoque !== false);
-    if (window.INDEX_ESTOQUE_CONGELADO === true) document.getElementById('dashEstoqueBlock').style.display = 'none';
-    if (d.avisos && d.avisos.length) mostrarErroDashboard(d.avisos.join('\n'));
+  }
+
+  // Comum às abas sob demanda: some o "Carregando", avisos da seção e botões de cópia.
+  function dashFinalizarSecao_(aba, d) {
+    dashPainelStatus_(aba, 'oculto');
+    dashDesenharVazios_(aba);
+    if (d.avisos && d.avisos.length) mostrarErroDashboard(d.avisos.join('\n'), aba);
     bindDashboardChartCopyButtons();
+  }
+
+  function renderDashboardAgendaSecao_(d) {
+    dashRemoverErro_('agenda');
+    if (!dashChartDisponivel_('agenda')) return false;
+    var block = document.getElementById('dashAgendaBlock');
+    dashboardSectionAvailability_('dashAgendaBlock', !(d.secoes && d.secoes.agenda === false));
+    renderDashboardAgenda(d.agendaResumo || {});
+    if (block) block.style.display = '';
+    dashFinalizarSecao_('agenda', d);
+    return true;
+  }
+
+  function renderDashboardEstoqueSecao_(d) {
+    dashRemoverErro_('estoque');
+    var block = document.getElementById('dashEstoqueBlock');
+    // Congelado: nada é exibido, mesmo que a resposta chegue.
+    if (window.INDEX_ESTOQUE_CONGELADO === true || d.congelado) {
+      if (block) block.style.display = 'none';
+      dashPainelStatus_('estoque', 'oculto');
+      return true;
+    }
+    dashboardSectionAvailability_('dashEstoqueBlock', !(d.secoes && d.secoes.estoque === false));
+    if (!(d.secoes && d.secoes.estoque === false)) renderDashboardEstoque(d.estoqueResumo || {});
+    dashFinalizarSecao_('estoque', d);
+    return true;
+  }
+
+  // ── Regulatório: resumo já agregado no servidor (getRegulatorioDashboardResumo_) ──
+
+  function dashRegQtd_(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+
+  function dashRegDias_(valor) {
+    if (valor === null || valor === undefined) return '—';
+    var n = Math.round(valor);
+    return n + (n === 1 ? ' dia' : ' dias');
+  }
+
+  // Cartão: valor, apoio (partes vazias somem) e destaque de atraso.
+  function dashRegKpi_(id, valor, apoio, alerta) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = valor;
+    var apoioEl = document.getElementById(id + 'Apoio');
+    if (apoioEl) apoioEl.textContent = (apoio || []).filter(Boolean).join(' · ');
+    var card = el && el.closest ? el.closest('.dash-kpi') : null;
+    if (card && card.classList) card.classList.toggle('dash-kpi-alerta', !!alerta);
+  }
+
+  function dashRegGrafico_(canvasId, linhas, rotulo) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    if (!linhas.some(function(l) { return l[1] > 0; })) {
+      dashboardDrawEmptyChart_(canvas, 'Sem dados disponíveis');
+      return;
+    }
+    _setChartHeight(canvasId, linhas.length, 34, 200, 320);
+    _barH(canvasId, linhas.map(function(l) { return l[0]; }), [{ label: rotulo, data: linhas.map(function(l) { return l[1]; }),
+      backgroundColor: linhas.map(function(l) { return l[2]; }), borderRadius: 4 }]);
+  }
+
+  function bindDashboardRegulatorioKpis_() {
+    _dashBindKpi('dashRegProjetos', 'reg-estudos', 'Projetos em andamento no Regulatório');
+    _dashBindKpi('dashRegRelatorios', 'reg-relatorios', 'Relatórios no Regulatório');
+    _dashBindKpi('dashRegSubmissoes', 'reg-emendas', 'Submissões em andamento no Regulatório');
+    _dashBindKpi('dashRegTempo', 'reg-tempos', 'Tempos do Regulatório');
+    _dashBindKpi('dashRegCartas', 'reg-cartas', 'Cartas do Regulatório');
+  }
+
+  function renderDashboardRegulatorio_(d) {
+    dashRemoverErro_('regulatorio');
+    var r = d.regulatorioResumo;
+    var block = document.getElementById('dashRegBlock');
+    if (block) block.style.display = '';
+    var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas'];
+    if ((d.secoes && d.secoes.regulatorio === false) || !r) {
+      ids.forEach(function(id) { dashRegKpi_(id, 'Dados indisponíveis', [], false); });
+      dashCanvasDaAba_('regulatorio').forEach(function(canvas) { dashboardDrawEmptyChart_(canvas, 'Dados indisponíveis'); });
+      dashFinalizarSecao_('regulatorio', d);
+      return true;
+    }
+    if (!dashChartDisponivel_('regulatorio')) return false;
+    var rel = r.relatorios, sub = r.submissoes, tempos = r.tempos, cartas = r.cartas, perfil = r.perfil;
+    dashRegKpi_('dashRegProjetos', String(r.projetos.andamento), [
+      r.projetos.coordenador ? r.projetos.coordenador + ' como coordenador' : '',
+      r.projetos.fichaPendente ? r.projetos.fichaPendente + ' com ficha pendente' : '']);
+    dashRegKpi_('dashRegRelatorios', rel.noPrazoPct === null ? '—' : rel.noPrazoPct + '%', [
+      rel.vencidos ? dashRegQtd_(rel.vencidos, 'atrasado', 'atrasados') : '',
+      rel.proximos ? dashRegQtd_(rel.proximos, 'próximo em 45 dias', 'próximos em 45 dias') : '',
+      rel.aguardaFinal ? dashRegQtd_(rel.aguardaFinal, 'aguarda o final', 'aguardam o final') : ''], rel.vencidos > 0);
+    dashRegKpi_('dashRegSubmissoes', String(sub.andamento), [
+      sub.pendencia ? sub.pendencia + ' com pendência do CEP' : '',
+      sub.atrasadas ? sub.atrasadas + ' com prazo vencido' : ''], sub.atrasadas > 0);
+    dashRegKpi_('dashRegTempo', dashRegDias_(tempos.inicial.mediana), !tempos.inicial.n ? ['Sem datas para calcular'] : [
+      tempos.inicial.recenteN ? 'Últimos 12 meses: ' + dashRegDias_(tempos.inicial.recenteMediana) : '',
+      tempos.emendas.n ? (tempos.emendas.origem === 'equipe' ? 'emendas no IPS: ' : 'emendas: ') + dashRegDias_(tempos.emendas.mediana) : '']);
+    var cartasLbl = document.getElementById('dashRegCartasLbl');
+    if (cartasLbl) cartasLbl.textContent = 'Cartas emitidas em ' + cartas.ano;
+    dashRegKpi_('dashRegCartas', String(cartas.emitidas), [cartas.ultima ? 'Última: ' + cartas.ultima : '', cartas.semEnvio ? cartas.semEnvio + ' sem envio' : '']);
+    bindDashboardRegulatorioKpis_();
+    dashRegGrafico_('chartRegRelatorios', [['Em dia', rel.emDia, '#2e7d32'], ['Próximos 45 dias', rel.proximos, '#f9a825'],
+      ['Atrasados', rel.vencidos, '#c62828'], ['Aguardando relatório final', rel.aguardaFinal, '#6a1b9a'], ['Ficha pendente', rel.fichaPendente, '#90a4ae']], 'Projetos');
+    dashRegGrafico_('chartRegSubmissoes', [['A submeter / Equipe', sub.aSubmeter, '#e65100'], ['Submetidas em análise', sub.emAnalise, '#1266f1'],
+      ['Com pendência do CEP', sub.pendencia, '#c62828']], 'Submissões');
+    // "Não informado" só aparece quando existe: o app não deduz papel nem CEP.
+    dashRegGrafico_('chartRegPerfil', [['Centro participante', perfil.participante, '#00796b'], ['Coordenador ou unicêntrico', perfil.coordenador, '#0d47a1'],
+      ['Papel não informado', perfil.papelNaoInformado, '#90a4ae'], ['CEP-UCS', perfil.cepUcs, '#1976d2'], ['Outro CEP', perfil.cepOutro, '#6a1b9a'],
+      ['CEP não informado', perfil.cepNaoInformado, '#b0bec5']].filter(function(l) { return l[1] > 0 || l[0].indexOf('não informado') < 0; }), 'Projetos');
+    dashFinalizarSecao_('regulatorio', d);
     return true;
   }
 
@@ -1210,7 +1670,8 @@
   (function() {
     function _attachDashEvents() {
       var btn = document.getElementById('btnDashRefresh');
-      if (btn) { btn.addEventListener('click', function() { carregarDashboard(true); }); }
+      if (btn) { btn.addEventListener('click', dashAtualizarDados); }
+      dashPrepararAbas_();
       var printBtn = document.getElementById('btnDashPrint');
       if (printBtn) { printBtn.addEventListener('click', imprimirDashboard); }
       var pg = document.getElementById('page-dashboard');
@@ -1249,8 +1710,9 @@
     w.document.close();
   }
 
+  // Imprime a aba ativa, identificada no cabeçalho. Na Agenda, abre os detalhes para desenhar todos os gráficos.
   function dashboardPrintHtml() {
-    var closedDetails = ['dashAgendaAtendimentos', 'dashAgendaTransportes'].map(function(id) {
+    var closedDetails = _dashAba !== 'agenda' ? [] : ['dashAgendaAtendimentos', 'dashAgendaTransportes'].map(function(id) {
       return document.getElementById(id);
     }).filter(function(details) { return details && !details.open; });
     try {
@@ -1264,29 +1726,36 @@
     }
   }
 
+  function dashboardPrintCorpo_(aba) {
+    if (aba !== 'projetos' && !dashSecaoEstado_(aba).data) return '<div class="empty">Os dados desta aba ainda não foram carregados.</div>';
+    if (aba === 'agenda') return dashboardPrintAgendaKpis();
+    if (aba === 'regulatorio') return dashboardPrintKpiSection('Indicadores do Regulatório', '#dashRegKpis > .dash-kpi');
+    if (aba === 'estoque') return window.INDEX_ESTOQUE_CONGELADO === true ? '' : dashboardPrintKpiSection('Indicadores de Estoque', '#dashEstoqueBlock .dash-kpi');
+    return dashboardPrintKpiSection('Resumo geral', '#dashKpis > .dash-kpi');
+  }
+
   function dashboardPrintHtmlContent_() {
     var emitted = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-    return '<!doctype html><html><head><meta charset="utf-8"><title>Dashboard Gerencial</title>' +
+    var rotulo = DASH_ABA_ROTULOS[_dashAba] || '';
+    return '<!doctype html><html><head><meta charset="utf-8"><title>Dashboard Gerencial · ' + esc(rotulo) + '</title>' +
       '<style>' +
       '@page{size:A4 landscape;margin:8mm}' +
       '*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0;background:#fff}.no-print{position:fixed;right:12px;top:12px;border:1px solid #c5d5fb;background:#1266f1;color:#fff;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer;z-index:2}' +
       '.head{display:flex;align-items:center;gap:14px;border-bottom:2px solid #1266f1;padding:0 0 8px;margin-bottom:10px}.head img{height:34px;width:auto;object-fit:contain}.brand-text{font-weight:800;color:#1266f1;font-size:18px}.head h1{font-size:18px;margin:0;color:#0b3f8a}.head p{font-size:10px;color:#64748b;margin:2px 0 0}' +
-      '.section{margin:0 0 10px;break-inside:avoid}.section-title{font-size:9px;text-transform:uppercase;letter-spacing:.7px;color:#475569;font-weight:800;margin:0 0 5px}.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.kpi{border:1px solid #d8e2f0;border-radius:6px;padding:7px 8px;background:#f8fbff;min-height:42px}.kpi-value{font-size:18px;line-height:1;font-weight:800;color:#0b3f8a;margin-bottom:3px}.kpi-label{font-size:7.8px;text-transform:uppercase;letter-spacing:.45px;color:#64748b;font-weight:800}' +
+      '.section{margin:0 0 10px;break-inside:avoid}.section-title{font-size:9px;text-transform:uppercase;letter-spacing:.7px;color:#475569;font-weight:800;margin:0 0 5px}.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(42mm,1fr));gap:6px}.kpi{border:1px solid #d8e2f0;border-radius:6px;padding:7px 8px;background:#f8fbff;min-height:42px}.kpi-value{font-size:18px;line-height:1;font-weight:800;color:#0b3f8a;margin-bottom:3px}.kpi-label{font-size:7.8px;text-transform:uppercase;letter-spacing:.45px;color:#64748b;font-weight:800}.kpi-apoio{font-size:8px;color:#475569;margin-top:3px}' +
       '.charts{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.chart{border:1px solid #d8e2f0;border-radius:6px;padding:7px;break-inside:avoid;background:#fff}.chart h2{font-size:8.5px;text-transform:uppercase;letter-spacing:.55px;color:#475569;margin:0 0 5px}.chart img{display:block;width:100%;height:42mm;object-fit:contain}.empty{border:1px dashed #cbd5e1;border-radius:6px;color:#94a3b8;font-size:11px;padding:18px;text-align:center}' +
       '@media print{body{margin:0}.no-print{display:none}.chart,.section{break-inside:avoid}}' +
       '</style></head><body><button class="no-print" onclick="window.print()">Imprimir</button>' +
-      dashboardPrintHeader(emitted) +
-      dashboardPrintKpiSection('Resumo geral', '#dashKpis > .dash-kpi') +
-      dashboardPrintAgendaKpis() +
-      (window.INDEX_ESTOQUE_CONGELADO === true ? '' : dashboardPrintKpiSection('Indicadores de Estoque', '#dashEstoqueBlock .dash-kpi')) +
-      dashboardPrintCharts() +
+      dashboardPrintHeader(emitted, rotulo) +
+      dashboardPrintCorpo_(_dashAba) +
+      dashboardPrintCharts(_dashAba) +
       '<script>window.onload=function(){setTimeout(function(){window.print();},350);};<\/script></body></html>';
   }
 
-  function dashboardPrintHeader(emitted) {
+  function dashboardPrintHeader(emitted, rotulo) {
     var logo = (typeof getPatientDisplayLogoSrc === 'function' ? getPatientDisplayLogoSrc() : '') || ((document.querySelector('.nav-brand img') || {}).src || '');
     var logoHtml = logo ? '<img src="' + esc(logo) + '" alt="IPS | UCS">' : '<div class="brand-text">IPS | UCS</div>';
-    return '<div class="head">' + logoHtml + '<div><h1>Dashboard Gerencial</h1><p>Emitido em ' + esc(emitted || '') + ' · IPS | UCS</p></div></div>';
+    return '<div class="head">' + logoHtml + '<div><h1>Dashboard Gerencial' + (rotulo ? ' · ' + esc(rotulo) : '') + '</h1><p>Emitido em ' + esc(emitted || '') + ' · IPS | UCS</p></div></div>';
   }
 
   function dashboardPrintKpiSection(title, selector) {
@@ -1311,11 +1780,14 @@
   function dashboardPrintKpiCard(el) {
     var valueEl = el.querySelector('.dash-kpi-val');
     var labelEl = el.querySelector('.dash-kpi-lbl');
-    return '<div class="kpi"><div class="kpi-value">' + esc(dashboardPrintText(valueEl)) + '</div><div class="kpi-label">' + esc(dashboardPrintText(labelEl)) + '</div></div>';
+    var apoio = dashboardPrintText(el.querySelector('.dash-kpi-apoio'));
+    return '<div class="kpi"><div class="kpi-value">' + esc(dashboardPrintText(valueEl)) + '</div><div class="kpi-label">' + esc(dashboardPrintText(labelEl)) + '</div>' +
+      (apoio ? '<div class="kpi-apoio">' + esc(apoio) + '</div>' : '') + '</div>';
   }
 
-  function dashboardPrintCharts() {
-    var charts = Array.prototype.slice.call(document.querySelectorAll('#page-dashboard canvas')).filter(function(canvas) {
+  function dashboardPrintCharts(aba) {
+    var painel = aba && document.getElementById('dashPanel-' + aba) ? '#dashPanel-' + aba : '#page-dashboard';
+    var charts = Array.prototype.slice.call(document.querySelectorAll(painel + ' canvas')).filter(function(canvas) {
       return dashboardPrintVisible(canvas) && canvas.width && canvas.height;
     }).map(function(canvas) {
       var title = dashboardPrintCanvasTitle(canvas);

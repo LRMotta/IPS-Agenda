@@ -602,3 +602,119 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
   server.salvarRegulatorioEstudo({ id: ficha.id, versao: ficha.versao, subestudo: 'SUB001-A' });
   assert.deepEqual([painel().estudos[0].principalId, painel().projetos.find((p) => p.id === id(1)).nome], ['P1', 'ALFA · SUB001-A']);
 });
+
+// Grava os registros direto nas abas, já no formato da planilha.
+function comRegistros(f, tabelas) {
+  Object.entries(tabelas).forEach(([tabela, registros]) => {
+    const linhas = registros.map((r) => f.server.regLinha_(tabela, Object.assign({ versao: '1' }, r)));
+    f.ss.sheets[f.server.REG_TABELAS_[tabela].aba] = new FakeSheet(f.server.REG_TABELAS_[tabela].aba, [f.server.regCabecalhos_(tabela), ...linhas]);
+  });
+}
+
+function cenarioDashboard() {
+  const f = setup();
+  f.ss.sheets.Projetos.rows.push(projeto('P4', 'DELTA', 'DEL-004'), projeto('P5', 'PLATAFORMA', 'PLA-005'));
+  comRegistros(f, {
+    estudos: [
+      { id: 'P1', papel: 'participante', cepResponsavel: 'CEP-UCS', dataSubmissao: '2026-06-15', dataAprovacao: '2026-07-20', basePrimeiroRelatorio: 'submissao', periodicidade: '6', acompanhar: 'Sim' },
+      { id: 'P2', papel: 'coordenador', cepResponsavel: 'cep/ucs', dataSubmissao: '2026-11-20', basePrimeiroRelatorio: 'aprovacao', periodicidade: '12', acompanhar: 'Sim' },
+      { id: 'P3', papel: 'participante', acompanhar: 'Sim' },
+      { id: id(11), principalId: 'P5', subestudo: 'APX-A', papel: 'participante', cepResponsavel: 'CEP Hospital X', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', basePrimeiroRelatorio: 'aprovacao', periodicidade: '12', acompanhar: 'Sim' },
+      { id: id(12), principalId: 'P5', subestudo: 'APX-B', acompanhar: 'Final', finalDesde: '2026-10-01', finalMotivo: 'COV do patrocinador' }
+    ],
+    emendas: [
+      { id: id(21), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-09-01', treinamentoEm: '2026-09-05', submetidaEm: '2026-09-10', manifestacaoEm: '2026-09-20', manifestacaoTipo: 'pendencia', situacao: 'ativa' },
+      { id: id(22), projetoId: 'P2', papel: 'coordenador', recebidaEm: '2026-10-01', treinamentoEm: '2026-10-02', submetidaEm: '2026-10-05', manifestacaoEm: '2026-11-01', manifestacaoTipo: 'aprovada', situacao: 'ativa' },
+      { id: id(23), projetoId: id(11), papel: 'participante', recebidaEm: '2026-11-30', situacao: 'ativa' },
+      { id: id(24), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-08-01', situacao: 'cancelada' }
+    ],
+    cartas: [
+      { id: id(31), numero: '7', ano: '2026', data: '2026-03-01', projetoId: 'P1', assunto: 'Ofício', enviadaEm: '2026-03-02', situacao: 'ativa' },
+      { id: id(32), numero: '8', ano: '2026', data: '2026-04-01', projetoId: 'P1', assunto: 'Ofício', situacao: 'ativa' },
+      { id: id(33), numero: '9', ano: '2026', data: '2026-05-01', projetoId: 'P2', assunto: 'Ofício', situacao: 'cancelada' },
+      { id: id(34), numero: '30', ano: '2025', data: '2025-05-01', projetoId: 'P2', assunto: 'Ofício', situacao: 'ativa', origem: 'importada' }
+    ]
+  });
+  return f;
+}
+
+// Indicadores do módulo, calculados no navegador sobre o mesmo painel: [valor, apoio] de cada cartão.
+function cartoesDoModulo(painel) {
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel;
+  const html = context.regIndicadoresHtml(painel);
+  const valores = [...html.matchAll(/<span class="stat-value">([^<]*)<\/span><span class="stat-label">([^<]*)<\/span><span class="proj-stat-sub">([^<]*)<\/span>/g)];
+  return { cartoes: valores.map((m) => [m[1], m[3]]), rotulos: valores.map((m) => m[2]), emDias: context.regEmDias };
+}
+
+test('resumo do Dashboard repete os números dos indicadores do módulo, sem lista bruta e sem criar abas', () => {
+  const f = cenarioDashboard();
+  const abas = Object.keys(f.ss.sheets).length;
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  assert.equal(Object.keys(f.ss.sheets).length, abas);
+  assert.equal(f.estado.lock.acquired, 0);
+  // Só números agregados: nenhuma lista de registros vai ao Dashboard.
+  ['estudos', 'emendas', 'tarefas'].forEach((campo) => assert.equal(Object.hasOwn(r, campo), false, campo));
+  assert.ok(Object.values(r).every((v) => !Array.isArray(v)));
+  assert.equal(JSON.stringify(r).includes('Ofício'), false);
+
+  // Subestudos contam um a um; o principal dividido (P5, sem ficha) não conta. P3 (inativo, ficha incompleta) é histórico.
+  assert.deepEqual(r.projetos, { andamento: 5, coordenador: 1, fichaPendente: 2 });
+  assert.deepEqual(r.relatorios, { comPrazo: 2, emDia: 0, proximos: 1, vencidos: 1, aguardaFinal: 1, fichaPendente: 2, noPrazoPct: 50 });
+  // Submissão inicial do coordenador em análise + emenda com pendência (prazo vencido) + emenda recebida. A cancelada não entra.
+  assert.deepEqual(r.submissoes, { andamento: 3, aSubmeter: 1, emAnalise: 1, pendencia: 1, atrasadas: 1 });
+  assert.equal(r.submissoes.aSubmeter + r.submissoes.emAnalise + r.submissoes.pendencia, r.submissoes.andamento);
+  // Mediana de 35 e 40 dias; P2 (submissão sem aprovação) fica de fora. Emendas: menos de 5 com recebimento, vale o CEP.
+  assert.deepEqual(r.tempos, { inicial: { n: 2, mediana: 37.5, recenteN: 1, recenteMediana: 35 }, emendas: { n: 1, mediana: 27, origem: 'cep' } });
+  assert.deepEqual(r.cartas, { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 });
+  assert.deepEqual(r.perfil, { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 1, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 });
+
+  const modulo = cartoesDoModulo(f.painel());
+  const qtd = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  const apoio = (...partes) => partes.filter(Boolean).join(' · ');
+  const t = r.tempos;
+  assert.deepEqual(modulo.cartoes, [
+    [String(r.projetos.andamento), apoio(r.projetos.coordenador && r.projetos.coordenador + ' como coordenador', r.projetos.fichaPendente && r.projetos.fichaPendente + ' com ficha pendente')],
+    [r.relatorios.noPrazoPct + '%', apoio(qtd(r.relatorios.vencidos, 'atrasado', 'atrasados'), qtd(r.relatorios.proximos, 'próximo', 'próximos'), qtd(r.relatorios.aguardaFinal, 'aguarda final', 'aguardam final'))],
+    [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
+    [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
+    [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')]
+  ]);
+  assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
+});
+
+test('resumo do Dashboard: abas inexistentes dão zeros, e as emendas da equipe valem a partir de 5', () => {
+  const vazio = plain(setup().server.getRegulatorioDashboardResumo_());
+  assert.equal(vazio.relatorios.noPrazoPct, null);
+  assert.equal(vazio.tempos.inicial.mediana, null);
+  assert.deepEqual(vazio.submissoes, { andamento: 0, aSubmeter: 0, emAnalise: 0, pendencia: 0, atrasadas: 0 });
+  // Projetos ativos sem ficha: em andamento e com ficha pendente; nenhum entra no perfil ético.
+  assert.deepEqual(vazio.projetos, { andamento: 2, coordenador: 0, fichaPendente: 2 });
+  assert.equal(vazio.perfil.total, 0);
+
+  const f = cenarioDashboard();
+  const emendas = [1, 2, 3, 4, 5].map((n) => ({ id: id(40 + n), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-10-0' + n, treinamentoEm: '2026-10-10',
+    submetidaEm: '2026-10-1' + n, manifestacaoEm: '2026-11-20', manifestacaoTipo: 'ciencia', situacao: 'ativa' }));
+  comRegistros(f, { emendas });
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  assert.deepEqual(r.tempos.emendas, { n: 5, mediana: 10, origem: 'equipe' });
+  assert.deepEqual(cartoesDoModulo(f.painel()).cartoes[3][1].split(' · ').at(-1), 'emendas no IPS: 10 dias');
+});
+
+test('RPC do Dashboard autoriza antes de ler o Regulatório e transforma falha de leitura em aviso', () => {
+  const f = cenarioDashboard();
+  const dados = plain(f.server.getDashboardRegulatorioData({}));
+  assert.deepEqual(dados.secoes, { regulatorio: true });
+  assert.equal(dados.regulatorioResumo.projetos.andamento, 5);
+  f.estado.email = 'fora@example.invalid';
+  assert.throws(() => f.server.getDashboardRegulatorioData({}), /nao esta autorizado/);
+  f.estado.email = 'consulta@example.invalid';
+  f.ss.sheets.Regulatorio_Cartas.rows[0][1] = 'Outra coluna';
+  const falha = plain(f.server.getDashboardRegulatorioData({}));
+  assert.equal(falha.secoes.regulatorio, false);
+  assert.equal(falha.regulatorioResumo, null);
+  assert.match(falha.avisos[0], /Regulatório: dados indisponíveis/);
+});

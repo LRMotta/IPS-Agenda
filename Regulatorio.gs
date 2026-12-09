@@ -477,16 +477,15 @@ function regSemLinha_(registro) {
   return regMesclar_(registro);
 }
 
-function getRegulatorioPainel() {
-  var access = regAcesso_();
-  var hoje = regHoje_();
-  var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
+// Fichas com os prazos e emendas com a etapa: a mesma regra serve ao painel do módulo e ao resumo do Dashboard.
+// Os feriados só são lidos quando algum prazo em dias úteis precisa deles.
+function regCalcular_(dados, hoje) {
   var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); }) ||
     dados.estudos.some(function(f) { return f.papel === 'coordenador' && f.dataSubmissao && (!f.dataAprovacao || f.dataAprovacao === f.dataSubmissao); });
   var feriados = precisaFeriados ? getAgendaFeriadosPendenciasMap_() : {};
   var projetos = regComSubestudos_(regProjetos_(), dados.estudos);
-  var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+  return {
+    projetos: projetos,
     estudos: dados.estudos.map(function(e) {
       var out = regSemLinha_(e);
       out.apelidos = regJson_(e.apelidos, []);
@@ -494,6 +493,22 @@ function getRegulatorioPainel() {
       out.prazoInicial = regPrazoInicial_(out, projetos, dados.relatorios, feriados);
       return out;
     }),
+    emendas: dados.emendas.map(function(e) {
+      var out = regSemLinha_(e);
+      out.etapa = regEmendaEtapa_(e, feriados);
+      return out;
+    })
+  };
+}
+
+function getRegulatorioPainel() {
+  var access = regAcesso_();
+  var hoje = regHoje_();
+  var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
+  var calculo = regCalcular_(dados, hoje);
+  var painel = {
+    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: calculo.projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+    estudos: calculo.estudos,
     cartas: dados.cartas.map(regSemLinha_),
     relatorios: dados.relatorios.map(function(r) {
       var out = regSemLinha_(r);
@@ -503,14 +518,125 @@ function getRegulatorioPainel() {
       out.consolidado = regJson_(r.consolidado, {});
       return out;
     }),
-    emendas: dados.emendas.map(function(e) {
-      var out = regSemLinha_(e);
-      out.etapa = regEmendaEtapa_(e, feriados);
-      return out;
-    })
+    emendas: calculo.emendas
   };
   painel.tarefas = regTarefas_(painel, hoje);
   return painel;
+}
+
+// ── Resumo para o Dashboard ──────────────────────────────────
+// Só os números já agregados: a lista completa continua exclusiva de getRegulatorioPainel.
+// As regras repetem as dos indicadores do módulo (regIndicadoresHtml, regItens, regContar, regPassaFiltro,
+// regIniciais e regTodosTempos em IndexRegulatorioScripts.html); tests/regulatorio.test.js confere os dois lados.
+// A autorização é de quem chama (getDashboardRegulatorioData). Lê as abas sem criá-las.
+
+function getRegulatorioDashboardResumo_() {
+  var hoje = regHoje_();
+  var dados = regLerTudo_(getCodexSpreadsheet_());
+  var calculo = regCalcular_(dados, hoje);
+  return regResumoDashboard_({ hoje: hoje, projetos: calculo.projetos, estudos: calculo.estudos, emendas: calculo.emendas,
+    cartas: dados.cartas, relatorios: dados.relatorios });
+}
+
+function regSubestudosDe_(projetos, id) {
+  return projetos.filter(function(p) { return p.principalId === id; });
+}
+
+// Mesmo conjunto da aba Projetos sem busca: projetos com ficha ou ativos.
+function regItensProjetos_(d) {
+  return d.projetos.map(function(p) { return { p: p, f: regAchar_(d.estudos, p.id) }; }).filter(function(item) { return item.f || item.p.ativo; });
+}
+
+function regFiltroProjeto_(d, filtro, item) {
+  if (!filtro) return true;
+  var situacao = item.f ? item.f.prazoRelatorio.situacao : '';
+  if (filtro === 'prazo') return situacao === 'vencido' || situacao === 'proximo';
+  if (filtro === 'final') return situacao === 'aguarda_final';
+  // Ficha incompleta de estudo não ativo é histórico.
+  var encerrado = situacao === 'encerrado' || situacao === 'nao_acompanha' || (situacao === 'incompleta' && !item.p.ativo);
+  if (filtro === 'encerrado') return encerrado;
+  if (filtro === 'andamento') return !encerrado;
+  return (!item.f || (situacao === 'incompleta' && item.p.ativo)) && !regSubestudosDe_(d.projetos, item.p.id).length;
+}
+
+// O projeto dividido em subestudos é só o título do grupo: quem conta são os subestudos.
+function regContaProjeto_(d, filtro, item) {
+  var grupo = (!item.f || item.f.prazoRelatorio.situacao === 'incompleta') && regSubestudosDe_(d.projetos, item.p.id).length;
+  return !grupo && regFiltroProjeto_(d, filtro, item);
+}
+
+// Submissão inicial no formato da emenda, com as datas da ficha (regIniciais no navegador).
+function regIniciais_(d) {
+  return d.estudos.filter(function(f) { return f.dataAnuencia || f.dataSubmissao || f.dataAprovacao; }).map(function(f) {
+    var p = regAchar_(d.projetos, f.id), coordenador = f.papel === 'coordenador', aprovada = f.dataAprovacao !== f.dataSubmissao ? f.dataAprovacao : '', etapa;
+    var historico = !p || !p.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(f.prazoRelatorio.situacao) >= 0 ||
+      d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
+    if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', ''];
+    else if (historico) etapa = ['sem_data', ''];
+    else if (f.dataSubmissao) etapa = ['submetida', 'Registrar a aprovação do CEP'];
+    else etapa = ['recebida', 'Submeter ao CEP-UCS'];
+    return { inicial: true, projetoId: f.id, etapa: { etapa: etapa[0], proximo: etapa[1], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '' } };
+  });
+}
+
+function regMediana_(dias) {
+  var d = dias.slice().sort(function(a, b) { return a - b; });
+  return d.length ? (d[(d.length - 1) >> 1] + d[d.length >> 1]) / 2 : null;
+}
+
+// pares: [início, fim]. Sem uma das datas, com o fim antes do início ou no mesmo dia, o registro não entra.
+function regTempos_(pares, hoje) {
+  var corte = (Number(hoje.slice(0, 4)) - 1) + hoje.slice(4);
+  var validos = pares.filter(function(p) { return p[0] && p[1] && p[1] > p[0]; });
+  function resumo(lista) {
+    var dias = lista.map(function(p) { return regDiasEntre_(p[0], p[1]); });
+    return { n: dias.length, mediana: regMediana_(dias) };
+  }
+  return { geral: resumo(validos), recente: resumo(validos.filter(function(p) { return p[1] > corte; })) };
+}
+
+function regCepUcs_(cep) { return /^cep[\s\/-]*ucs$/i.test(regTexto_(cep)); }
+
+function regResumoDashboard_(d) {
+  var itens = regItensProjetos_(d);
+  var contados = itens.filter(function(item) { return regContaProjeto_(d, 'andamento', item); });
+  function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
+  var vencidos = situacao('vencido'), proximos = situacao('proximo'), emDia = situacao('em_dia'), comPrazo = vencidos + proximos + emDia;
+  var fichaPendente = itens.filter(function(item) { return regContaProjeto_(d, 'incompleta', item); }).length;
+
+  var submissoes = regIniciais_(d).concat(d.emendas).filter(function(e) { return !!e.etapa.proximo; });
+  function naEtapa(nomes) { return submissoes.filter(function(e) { return nomes.indexOf(e.etapa.etapa) >= 0; }).length; }
+
+  var emendas = d.emendas.filter(function(e) { return e.situacao !== 'cancelada'; });
+  var inicial = regTempos_(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao]; }), d.hoje);
+  var equipe = regTempos_(emendas.map(function(e) { return [e.recebidaEm, e.submetidaEm]; }), d.hoje);
+  var cep = regTempos_(emendas.filter(function(e) { return e.manifestacaoTipo !== 'pendencia'; }).map(function(e) { return [e.submetidaEm, e.manifestacaoEm]; }), d.hoje);
+  // Com poucas emendas recebidas pelo app, a mediana da equipe ainda não diz nada: até lá, vale o tempo do CEP.
+  var daEquipe = equipe.geral.n >= 5, tempoEmenda = daEquipe ? equipe : cep;
+
+  var ano = d.hoje.slice(0, 4);
+  var doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; });
+  var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
+
+  var comFicha = contados.filter(function(item) { return item.f; });
+  function papel(nome) { return comFicha.filter(function(item) { return item.f.papel === nome; }).length; }
+  var cepUcs = comFicha.filter(function(item) { return regCepUcs_(item.f.cepResponsavel); }).length;
+  var cepOutro = comFicha.filter(function(item) { return regTexto_(item.f.cepResponsavel) && !regCepUcs_(item.f.cepResponsavel); }).length;
+
+  return {
+    ok: true, hoje: d.hoje,
+    projetos: { andamento: contados.length, coordenador: contados.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }).length, fichaPendente: fichaPendente },
+    relatorios: { comPrazo: comPrazo, emDia: emDia, proximos: proximos, vencidos: vencidos, aguardaFinal: situacao('aguarda_final'), fichaPendente: fichaPendente,
+      noPrazoPct: comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) : null },
+    submissoes: { andamento: submissoes.length, aSubmeter: naEtapa(['recebida', 'treinada']), emAnalise: naEtapa(['submetida']), pendencia: naEtapa(['pendencia']),
+      atrasadas: submissoes.filter(function(e) { return e.etapa.prazo && regDiasEntre_(d.hoje, e.etapa.prazo) < 0; }).length },
+    tempos: { inicial: { n: inicial.geral.n, mediana: inicial.geral.mediana, recenteN: inicial.recente.n, recenteMediana: inicial.recente.mediana },
+      emendas: { n: tempoEmenda.geral.n, mediana: tempoEmenda.geral.mediana, origem: daEquipe ? 'equipe' : 'cep' } },
+    cartas: { ano: ano, emitidas: doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length, ultima: ultima ? regRotuloCarta_(ultima) : '',
+      semEnvio: d.cartas.filter(function(c) { return c.situacao !== 'cancelada' && !c.enviadaEm && c.origem !== 'importada'; }).length },
+    perfil: { total: comFicha.length, participante: papel('participante'), coordenador: papel('coordenador'), papelNaoInformado: comFicha.length - papel('participante') - papel('coordenador'),
+      cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro }
+  };
 }
 
 // Contagem do cadastro só para conferência: o cadastro do app não cobre o histórico anterior a 2026.

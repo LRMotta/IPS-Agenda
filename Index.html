@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <base target="_top">
-<? if (includeDashboard) { ?>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<? if (paginaInicial === 'dashboard') { ?>
+  <!-- Só a abertura direta do Dashboard antecipa o download; o script é executado sob demanda (dashCarregarChartJs_). -->
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js">
 <? } ?>
   <script>
     window.INDEX_ESTOQUE_ENABLED = JSON.parse(<?= codexJsonForScript_(Boolean(includeEstoque)) ?>);
     window.INDEX_ESTOQUE_CONGELADO = JSON.parse(<?= codexJsonForScript_(Boolean(codexEstoqueCongelado_())) ?>);
-    window.INDEX_DASHBOARD_ENABLED = JSON.parse(<?= codexJsonForScript_(Boolean(includeDashboard)) ?>);
     window.INDEX_INITIAL_PAGE = JSON.parse(<?= codexJsonForScript_(paginaInicial || 'agenda') ?>);
     window.INDEX_INITIAL_AGENDA_CANARY_SHELL = JSON.parse(<?= codexJsonForScript_(Boolean(agendaCanaryShell)) ?>);
     window.INDEX_INLINE_BOOTSTRAP = JSON.parse(<?= codexJsonForScript_(inlineBootstrap || null) ?>);
@@ -24,18 +24,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0" rel="stylesheet">
 <?!= include('IndexStyles'); ?>
-<? if (includeDashboard) { ?>
 <?!= include('IndexDashboardStyles'); ?>
-<? } ?>
 <?!= include('IndexStylesAfterDashboard'); ?>
 <?!= include('IndexTransporteCentralStyles'); ?>
 <?!= include('IndexRegulatorioStyles'); ?>
 </head>
 <body>
 <?!= include('IndexContent'); ?>
-<? if (includeDashboard) { ?>
 <?!= include('IndexDashboardContent'); ?>
-<? } ?>
 <?!= include('IndexContentAfterDashboard'); ?>
 <? if (includeEstoque) { ?>
 <?!= include('IndexEstoqueContent'); ?>
@@ -53,9 +49,7 @@
 <?!= include('IndexFarmaciaCiclo'); ?>
 <?!= include('IndexFarmaciaDocumentos'); ?>
 <?!= include('SharedSoAPlanningImport'); ?>
-<? if (includeDashboard) { ?>
 <?!= include('IndexDashboard'); ?>
-<? } ?>
 <?!= include('IndexPendenciasScripts'); ?>
 <?!= include('IndexTransporteCentralScripts'); ?>
 <?!= include('IndexTransporteCentralEnvio'); ?>

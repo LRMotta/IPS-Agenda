@@ -1,5 +1,5 @@
 'use strict';
-/* global window */
+/* global window, document */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readProjectFile } = require('../helpers/load-app-script');
@@ -22,7 +22,8 @@ test('Dashboard mede consulta e render no navegador preservando botão, indicado
       window.esc=v=>String(v||'');
       window.projetoEstaAtivo_=()=>true;
       window.google={script:{run:{withSuccessHandler(fn){this.success=fn;return this;},withFailureHandler(fn){this.failure=fn;return this;},
-      getDashboardData(request){window.measuredRequest=request;setTimeout(()=>this.success({projetos:[],participantesResumo:{total:12,ativos:8,porProjeto:{},cidades:{}},estoqueResumo:{},agendaResumo:{}}),10);}}}};` });
+      getDashboardData(request){window.measuredRequest=request;setTimeout(()=>this.success({projetos:[],participantesResumo:{total:12,ativos:8,porProjeto:{},cidades:{}}}),10);},
+      getDashboardAgendaData(request){window.agendaRequest=request;const ok=this.success;setTimeout(()=>ok({secoes:{agenda:true},agendaResumo:{}}),10);}}}};` });
     await page.addScriptTag({ content: readProjectFile('IndexDashboard.html').replace(/^\s*<script>\s*/i, '').replace(/\s*<\/script>\s*$/i, '') });
     await page.evaluate(() => {
       window.dashboardRenderFromSessionCache = () => false;
@@ -35,8 +36,19 @@ test('Dashboard mede consulta e render no navegador preservando botão, indicado
     assert.equal(await page.locator('#btnDashRefresh').isEnabled(), true);
     assert.equal(await page.locator('#kpiPart').textContent(), '12');
     assert.equal(await page.locator('#kpiAtivos').textContent(), '8');
-    assert.deepEqual(logs.map(e => e.stage), ['rpc', 'render_agenda', 'render_stock', 'render', 'session_cache_write', 'total']);
+    // Abertura: só Projetos e Participantes; a Agenda não é consultada nem desenhada.
+    assert.deepEqual(logs.map(e => e.stage), ['rpc', 'render', 'session_cache_write', 'total']);
     assert.equal(logs.every(e => e.success && e.traceId === logs[0].traceId && e.durationMs >= 0), true);
+    assert.equal(await page.evaluate(() => window.agendaRequest), undefined);
+    const antes = logs.length;
+    await page.locator('#dashTab-agenda').click();
+    await page.waitForFunction(() => document.getElementById('dashPanelStatus-agenda').hidden);
+    assert.equal(await page.locator('#dashAgendaBlock').isVisible(), true);
+    assert.equal(await page.locator('#dashKpis').isVisible(), false);
+    const agenda = logs.slice(antes);
+    assert.deepEqual(agenda.map(e => e.stage), ['rpc', 'render', 'total']);
+    assert.equal(agenda.every(e => e.success && e.traceId === agenda[0].traceId && e.traceId !== logs[0].traceId), true);
+    assert.equal(await page.evaluate(() => window.agendaRequest.traceId), agenda[0].traceId);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
