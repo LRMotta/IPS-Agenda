@@ -845,12 +845,21 @@ function transporteDocumentosSemEnvioPendencias_(agora) {
   });
 }
 
+// Anexos que o proprio app poe no rascunho com nome fixo (guia da OCASA e peticao de fiscalizacao) nao contam: o minimo
+// de anexos (transporteAnexosMinimosEnvio_) quer a CE mais os documentos assinados e digitalizados, anexados a mao.
+var TRANSPORTE_ANEXOS_DO_APP_RE_ = /^(Guia_OCASA_[A-Za-z0-9]+|Peticao_Fiscalizacao_[A-Za-z0-9_-]*)\.pdf$/i;
+
 function transporteMensagemAnexos_(message) {
+  var anexos;
   try {
-    return message.getAttachments({ includeInlineImages: false, includeAttachments: true }) || [];
+    anexos = message.getAttachments({ includeInlineImages: false, includeAttachments: true }) || [];
   } catch (e) {
-    return message.getAttachments ? (message.getAttachments() || []) : [];
+    anexos = message.getAttachments ? (message.getAttachments() || []) : [];
   }
+  return anexos.filter(function(anexo) {
+    var nome = anexo && typeof anexo.getName === 'function' ? String(anexo.getName() || '') : '';
+    return !TRANSPORTE_ANEXOS_DO_APP_RE_.test(nome);
+  });
 }
 
 function transporteMonitorarEnviosPorEmail_(agendaId) {

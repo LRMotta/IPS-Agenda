@@ -764,6 +764,14 @@ test('MARKEN e OCASA com so a CE anexada nao concluem o envio; demais couriers s
     // Nova execução não promove pelo número de anexos já gravado.
     assert.equal(server.transporteMonitorarEnviosPorEmail_().enviados, 0);
   }
+  // Guia da OCASA e petição de fiscalização vão no rascunho pelo app e não contam: CE + guia + petição sem os documentos
+  // assinados ficam com 1 anexo; com os documentos, 2.
+  const doApp = [{ getName: () => 'MB11_CE.pdf' }, { getName: () => 'Guia_OCASA_PK2AAA000001.pdf' }, { getName: () => 'Peticao_Fiscalizacao_PK2AAA000001.pdf' }];
+  const semDocs = monitorFixture({ courier: 'OCASA', status: 'Docs gerados', attachments: doApp });
+  assert.deepEqual([semDocs.server.transporteMonitorarEnviosPorEmail_().enviados, semDocs.server.transporteOperacoesRows_()[0].anexos], [0, 1]);
+  const comDocs = monitorFixture({ courier: 'OCASA', status: 'Docs gerados', attachments: doApp.concat([{ getName: () => 'Documentos assinados.pdf' }]) });
+  assert.equal(comDocs.server.transporteMonitorarEnviosPorEmail_().enviados, 1);
+  assert.equal(comDocs.server.transporteOperacoesRows_()[0].anexos, 2);
   for (const [courier, esperado] of [['MARKEN', 2], ['OCASA', 2], ['PINEX (Agendamento)', 1], ['DHL', 0], ['DHL Ambiente', 0]]) {
     assert.equal(monitorFixture({ courier }).server.transporteAnexosMinimosEnvio_(courier), esperado, courier);
   }

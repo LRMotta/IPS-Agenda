@@ -41,6 +41,9 @@ mesmo laboratório. A empresa do assunto do e-mail é a da conta, não a do dest
 - A guia guardada segue no rascunho do pedido de coleta (com a CE), sem precisar ser digitalizada, e no e-mail de
   peticionamento (ver `TRANSPORTE_PETICIONAMENTO.md`). O registro guarda `rascunhoGuia` (`sim`/`nao`); com `nao` (seguiu sem
   conferir ou o Drive falhou), o passo Enviar tem um item em destaque para anexar o PDF da guia.
+- O monitor de envio exige 2 anexos na MARKEN e na OCASA (a CE e os documentos assinados e digitalizados) e não conta
+  `Guia_OCASA_<AWB>.pdf` nem `Peticao_Fiscalizacao_<AWB>.pdf`, que o app põe no rascunho (`TRANSPORTE_ANEXOS_DO_APP_RE_`).
+  Sem isso, CE + guia já completariam o mínimo sem os documentos.
 
 ## Leitura do PDF
 
