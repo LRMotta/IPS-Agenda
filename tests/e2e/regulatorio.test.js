@@ -546,10 +546,10 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regLista').getByRole('button', { name: 'Ver projetos' }).click();
     assert.equal(await filtro(/Ficha pendente/).getAttribute('aria-pressed'), 'true');
     await page.locator('#regTabFazer').click();
-    await filtro(/Emendas 1/).click();
+    await filtro(/Submissões 1/).click();
     assert.equal(await page.locator('#regLista .reg-nota').count(), 0, 'o aviso de prazos só cabe em Tudo e Relatórios');
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
-    assert.match(await page.evaluate(() => window.impressos.at(-1)), /Regulatório · Para fazer<\/h1><p>Emendas · 1 tarefa · Emitido em[^]*COD-1 · Dra\. Fictícia[^]*Arquivar a manifestação/);
+    assert.match(await page.evaluate(() => window.impressos.at(-1)), /Regulatório · Para fazer<\/h1><p>Submissões · 1 tarefa · Emitido em[^]*COD-1 · Dra\. Fictícia[^]*Arquivar a manifestação/);
 
     await cartao(1).click();
     assert.equal(await filtro(/Relatórios 1/).getAttribute('aria-pressed'), 'true');
@@ -782,7 +782,11 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.equal(await titulos(), '3');
     await filtro(/Todas 6/).click();
     assert.equal(await titulos(), '432165');
-    assert.match(await linhaEmenda(5), /Subm\. 01\/03\/2026 · Ciência em 31\/03\/2026 .*treinamento não informado/);
+    // Importada sem treinamento: só "—" na célula e uma nota para a lista toda.
+    assert.match(await linhaEmenda(5), /Subm\. 01\/03\/2026 · Ciência em 31\/03\/2026 — —/);
+    assert.doesNotMatch(await page.locator('#regLista tbody').innerText(), /treinamento não informado/);
+    assert.match(await page.locator('#regLista .reg-nota').innerText(), /— em Vigente desde: emenda importada da planilha, sem data de treinamento/);
+    assert.equal(await linhas.first().locator('td[data-rotulo="Submissão"] .reg-a-emenda').count(), 1);
     assert.equal(await linhas.nth(4).getAttribute('class'), 'reg-cancelada');
     for (const [busca, achadas] of [['320/2026', '2'], ['c-zeta', '32'], ['aguarda parecer', '42']]) {
       await page.locator('#regBusca').fill(busca);
@@ -808,16 +812,25 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       estudos: [
         datas('I1', 'participante', '', '2026-03-10', '2026-03-10'), datas('I2', 'participante', '', '2026-03-11', ''), datas('I3', 'participante', '2026-11-03', '', ''),
         datas('I4', 'coordenador', '2026-09-01', '2026-10-01', '2026-10-01'), datas('I5', 'coordenador', '', '2026-01-05', '2026-02-06'), datas('I6', 'coordenador', '', '', ''),
-        datas('I7', 'participante', '2020-01-01', '', ''), datas('I8', 'coordenador', '', '2025-01-01', '2025-01-01'), datas('I9', 'coordenador', '', '2026-11-30', ''),
+        datas('I7', 'participante', '2020-01-01', '', ''), datas('I8', 'coordenador', '', '2025-01-01', '2025-01-01'), datas('I9', 'coordenador', '', '2026-11-30', '', { prazoInicial: '2027-01-27' }),
         datas('I10', 'participante', '', '2026-03-12', '')
-      ]
+      ],
+      tarefas: [{ tipo: 'inicial', id: 'I9', projetoId: 'I9', titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial', prazo: '2027-01-27', dias: 51, desde: '2026-11-30' }]
     });
+    // A tarefa da submissão inicial entra em Submissões e abre o projeto.
+    await page.locator('#regTabFazer').click();
+    await filtro(/Submissões 1/).click();
+    assert.match((await linhas.first().innerText()).replace(/\s+/g, ' '), /send Registrar a aprovação do CEP Submissão inicial/);
+    await linhas.first().getByRole('button', { name: 'Abrir projeto' }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'I9');
+    await page.locator('#modalRegulatorio .modal-close').click();
     await page.locator('#regTabFazer').click();
     await page.locator('#regTabEmendas').click();
     assert.equal(await page.locator('#regFiltroTipo').inputValue(), '', 'trocar de aba limpa o tipo');
     const projetos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('.reg-estudo-link').textContent).join(' '));
     assert.equal(await projetos(), 'I9 I3 I4 I2');
-    assert.match(await linhaEmenda(0), /Submissão inicial .*Submetida, em análise .*Subm\. 30\/11\/2026 .*Registrar a aprovação do CEP/);
+    assert.match(await linhaEmenda(0), /send Submissão inicial .*Submetida, em análise .*Subm\. 30\/11\/2026 .*Registrar a aprovação do CEP .*até 27\/01\/2027/);
+    assert.match(await linhaEmenda(1), /Submeter ao CEP-UCS Abrir projeto\s*$/, 'sem prazo fora do coordenador em análise');
     assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
     assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
     assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Registrar a aprovação do CEP/);
@@ -832,7 +845,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await page.evaluate(() => window.impressos.at(-1)), /Concluídas · Submissões iniciais · 3 submissões[^]*Aprovada pelo CEP/);
     await filtro(/Todas 9/).click();
     assert.match((await page.locator('#regLista').innerText()).replace(/\s+/g, ' '), /Aprovação não informada.*Submissão não informada/);
-    await linhas.first().getByRole('button', { name: 'Abrir', exact: true }).click();
+    await linhas.first().getByRole('button', { name: 'Abrir projeto', exact: true }).click();
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'I9');
     await page.locator('#modalRegulatorio .modal-close').click();
     // Só concluídas: a aba abre vazia e diz onde estão.

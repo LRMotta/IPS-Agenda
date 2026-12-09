@@ -49,8 +49,8 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Relatório final:** mesmo formulário, números (com óbitos) e documento do parcial. O tipo pode ser trocado enquanto é
   rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
   prazos. Final enviado fora do app continua em "Relatório já enviado", em "Mais ações" na janela do projeto.
-- **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo e cartas
-  sem envio. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
+- **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo,
+  submissão inicial do IPS coordenador em análise e cartas sem envio. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
@@ -95,8 +95,13 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
-  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir" leva à janela do projeto. Ficha sem nenhuma das três
-  datas não aparece. Não gera tarefa em Para fazer.
+  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir projeto" leva à janela do projeto. Ficha sem nenhuma das
+  três datas não aparece. Na coluna Submissão, o ícone separa os tipos, como na aba Cartas: `send` verde na inicial, `difference` roxo
+  na emenda.
+  - Prazo e tarefa (09/12/2026): só com o IPS coordenador ou unicêntrico em análise, o mesmo prazo do parecer das emendas (40 dias
+    úteis da submissão, abaixo), calculado no servidor (`regPrazoInicial_`, campo `prazoInicial` da ficha) com os feriados. A tarefa
+    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra na ficha. No participante, sem prazo nem tarefa: o
+    projeto chega aprovado pelo CEP do coordenador e o CEP-UCS só registra. Histórico (regra abaixo) também não gera.
   - Centro participante: depois da submissão ao CEP-UCS, fica em andamento como "Submetida, aguarda parecer" até a data de aprovação
     entrar na ficha (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
     Histórico submetido sem aprovação conta como concluído.
@@ -105,7 +110,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
     apenas em "Todas", como data não informada.
 - **Lista de submissões:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
-  coluna diz o motivo; "treinamento não informado" é da importada, cuja planilha não traz essa data. A busca inclui código,
+  coluna diz o motivo ("aguarda aprovação", "aguarda submissão"). Na importada, cuja planilha não traz o treinamento, a célula fica só
+  com "—", e uma nota abaixo da lista explica uma vez (09/12/2026: a frase repetida em quase todo o histórico poluía a coluna).
+  Concluídas seguem pela data de submissão, como o "Subm." do rastro, e não pela última movimentação. A busca inclui código,
   investigador, etapa e número da carta. "Imprimir" segue filtro e busca.
 - **TCLE vigente:** a versão da emenda com vigência mais recente. Não aparece quando não há versão registrada ou quando uma emenda
   importada, sem vigência conhecida, foi submetida depois dela: o app não afirma o que não sabe. A versão inicial não é registrada.

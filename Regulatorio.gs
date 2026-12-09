@@ -415,9 +415,22 @@ function regEmendaEtapa_(emenda, feriados) {
   return out;
 }
 
+// Submissão inicial do IPS coordenador ou unicêntrico, em análise: o mesmo prazo do CEP da emenda (art. 14 da Lei 14.874/2024).
+// No participante, o projeto chega aprovado pelo CEP do coordenador e não há prazo. Aprovação igual à submissão marca análise em curso.
+// Histórico (projeto fora do cadastro ativo, encerrado ou com relatório enviado) não vira cobrança: mesma regra de regIniciais no cliente.
+function regPrazoInicial_(ficha, projetos, relatorios, feriados) {
+  if (ficha.papel !== 'coordenador' || !ficha.dataSubmissao || (ficha.dataAprovacao && ficha.dataAprovacao !== ficha.dataSubmissao)) return '';
+  var projeto = regAchar_(projetos, ficha.id);
+  var historico = !projeto || !projeto.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(ficha.prazoRelatorio.situacao) >= 0 ||
+    relatorios.some(function(r) { return r.projetoId === ficha.id && r.situacao === 'enviado'; });
+  return historico ? '' : regSomarDiasUteis_(ficha.dataSubmissao, REG_DIAS_UTEIS_PARECER_, feriados || {});
+}
+
 function regTarefas_(dados, hoje) {
   var tarefas = [];
   dados.estudos.forEach(function(ficha) {
+    if (ficha.prazoInicial) tarefas.push({ tipo: 'inicial', id: ficha.id, projetoId: ficha.id, titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial',
+      prazo: ficha.prazoInicial, dias: regDiasEntre_(hoje, ficha.prazoInicial), desde: ficha.dataSubmissao });
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
     if (prazo.situacao === 'aguarda_final' && !(aberto && aberto.tipo === 'final')) tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
@@ -468,14 +481,17 @@ function getRegulatorioPainel() {
   var access = regAcesso_();
   var hoje = regHoje_();
   var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
-  var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); });
+  var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); }) ||
+    dados.estudos.some(function(f) { return f.papel === 'coordenador' && f.dataSubmissao && (!f.dataAprovacao || f.dataAprovacao === f.dataSubmissao); });
   var feriados = precisaFeriados ? getAgendaFeriadosPendenciasMap_() : {};
+  var projetos = regComSubestudos_(regProjetos_(), dados.estudos);
   var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regComSubestudos_(regProjetos_(), dados.estudos), camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
     estudos: dados.estudos.map(function(e) {
       var out = regSemLinha_(e);
       out.apelidos = regJson_(e.apelidos, []);
       out.prazoRelatorio = regPrazoRelatorio_(e, dados.relatorios, hoje);
+      out.prazoInicial = regPrazoInicial_(out, projetos, dados.relatorios, feriados);
       return out;
     }),
     cartas: dados.cartas.map(regSemLinha_),

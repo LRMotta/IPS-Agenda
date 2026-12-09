@@ -135,6 +135,26 @@ test('prazo do relatório: até o fim do mês da data calculada, sem atrasar o a
   assert.deepEqual([prazo('2026-06-01', '2026-10-17').situacao, prazo('2026-06-01', '2026-10-16').situacao], ['proximo', 'em_dia'], '45 dias antes da data calculada');
 });
 
+test('submissão inicial do coordenador em análise: prazo do CEP e tarefa até a aprovação', () => {
+  const { server, painel } = comFicha({ papel: 'coordenador', dataSubmissao: '2026-11-20', dataAprovacao: '' });
+  // 40 dias úteis (aceite + parecer), sem 08/12 e 25/12.
+  assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
+  assert.deepEqual(painel().tarefas, [{ tipo: 'inicial', id: 'P1', projetoId: 'P1', titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial', prazo: '2027-01-19', dias: 43, desde: '2026-11-20' }]);
+  // Aprovação igual à submissão é análise em curso no coordenador.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-11-20' });
+  assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo nem tarefa.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'participante', dataAprovacao: '' });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  // Histórico: com relatório enviado, a data que falta não vira cobrança.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador' });
+  assert.equal(painel().tarefas.length, 1);
+  server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-12-01', totais: {} });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas.filter((t) => t.tipo === 'inicial')], ['', []]);
+});
+
 test('aguardando relatório final: fica em Para fazer sem atraso até o envio do final', () => {
   const { server, painel } = comFicha({ dataSubmissao: '2026-01-10' });
   assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'vencido');
