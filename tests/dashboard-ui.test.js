@@ -164,46 +164,28 @@ test('transportes usam segmentos empilhados e totais iguais no tooltip e tabela'
   assert.equal(table[3].data[0], 7);
 });
 
-test('impressão abre detalhes para renderizar todos os gráficos e restaura estado mesmo se falhar', () => {
-  for (const agendaOpen of [false, true]) for (const transportOpen of [false, true]) {
-    const agenda = { open: agendaOpen }, transport = { open: transportOpen };
-    const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {},
-      getElementById: id => id === 'dashAgendaAtendimentos' ? agenda : transport } });
-    // Fora da aba Agenda, a impressão não mexe nos detalhes da Agenda.
-    context.renderDashboardAgendaPeriodoResumo = () => assert.fail('aba Projetos não renderiza a Agenda');
-    context.dashboardPrintHtmlContent_ = () => 'projetos';
-    assert.equal(context.dashboardPrintHtml(), 'projetos');
-    assert.equal(agenda.open, agendaOpen);
-    context._dashAba = 'agenda';
-    let renders = 0;
-    context.renderDashboardAgendaPeriodoResumo = () => { assert.equal(agenda.open && transport.open, true); renders++; };
-    context.dashboardPrintHtmlContent_ = () => { assert.equal(agenda.open && transport.open, true); return 'impressão completa'; };
+test('impressão usa a aba ativa sem renderizar a Agenda de novo', () => {
+  const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {}, getElementById: () => null } });
+  context.renderDashboardAgendaPeriodoResumo = () => assert.fail('impressão não redesenha a Agenda');
+  context.dashboardPrintHtmlContent_ = () => 'impressão completa';
+  for (const aba of ['projetos', 'agenda']) {
+    context._dashAba = aba;
     assert.equal(context.dashboardPrintHtml(), 'impressão completa');
-    assert.equal(agenda.open, agendaOpen);
-    assert.equal(transport.open, transportOpen);
-    assert.equal(renders, agendaOpen && transportOpen ? 0 : 1);
-    context.dashboardPrintHtmlContent_ = () => { throw new Error('falha de impressão'); };
-    assert.throws(() => context.dashboardPrintHtml(), /falha de impressão/);
-    assert.equal(agenda.open, agendaOpen);
-    assert.equal(transport.open, transportOpen);
   }
 });
 
-test('Transportes adia a renderização enquanto fechado e usa o agregado atual ao expandir', () => {
-  const transport = { open: false }, agenda = { open: false };
-  const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {},
-    getElementById: id => id === 'dashAgendaTransportes' ? transport : agenda } });
-  const calls = [];
-  context.renderDashTransportChart_ = (id, rows) => calls.push([id, rows]);
-  context.renderDashAgendaPairChart = () => { throw new Error('Atendimentos fechado'); };
-  const aggregate = { couriers: [{ label: 'Marken', value: 2 }], transportLabs: [{ label: 'Lab A', value: 2 }] };
+test('Agenda desenha atendimentos e transportes juntos, com o agregado atual', () => {
+  const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {}, getElementById: () => null } });
+  const transport = [], pairs = [];
+  context.renderDashTransportChart_ = (id, rows) => transport.push([id, rows]);
+  context.renderDashAgendaPairChart = id => pairs.push(id);
+  const aggregate = { protocols: [], monitoring: [], doctors: [], cancellations: [],
+    couriers: [{ label: 'Marken', value: 2 }], transportLabs: [{ label: 'Lab A', value: 2 }] };
   context.renderDashboardAgendaPeriodCharts(aggregate);
-  assert.equal(calls.length, 0);
-  transport.open = true;
-  context.renderDashboardAgendaPeriodCharts(aggregate);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0][1], aggregate.couriers);
-  assert.equal(calls[1][1], aggregate.transportLabs);
+  assert.deepEqual(pairs, ['chartAgendaProt', 'chartAgendaMedico', 'chartAgendaCancelProt']);
+  assert.deepEqual(transport.map(c => c[0]), ['chartAgendaMonProt', 'chartAgendaCourierAno', 'chartAgendaTransportLabs']);
+  assert.equal(transport[1][1], aggregate.couriers);
+  assert.equal(transport[2][1], aggregate.transportLabs);
 });
 
 test('agregação única mantém KPIs e séries da Agenda em ano, mês e global', () => {
