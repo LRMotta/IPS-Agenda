@@ -1211,7 +1211,7 @@ function regRelatorioHtml_(relatorio, carta, logoSrc) {
     '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:30pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
     '.tot{font-size:10pt;line-height:1.2;table-layout:fixed;margin:0 0 12pt;border-top:1px solid #bfbfbf}.tot td{border-bottom:1px solid #bfbfbf;padding:2.5pt 4pt}.tot .n{text-align:right;font-weight:bold}' +
     '.ass{margin-top:42pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #7f7f7f;width:230pt;margin:0 auto;padding-top:4pt}.papel{font-size:10pt}' +
-    '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:7pt;line-height:1.25;color:#595959}</style></head><body>' +
+    '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:6.5pt;line-height:1.25;color:#595959}</style></head><body>' +
     (logoSrc ? '<div class="logo"><img src="' + e(logoSrc) + '"></div>' : '') +
     '<p class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</p><p class="data">Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</p>' +
     '<p class="dest">' + regDestinatario_(relatorio).map(function(linha) { return linha[1] ? '<b>' + linha[0] + '</b>' : linha[0]; }).join('<br>') + '</p>' +

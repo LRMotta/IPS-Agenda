@@ -204,7 +204,8 @@ function regWordBlob_(documento, logoSrc, nome) {
   function relacoes(itens) {
     return xml + '<Relationships xmlns="' + pacote + 'relationships">' + itens.map(function(item, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + oficina + item[0] + '" Target="' + item[1] + '"/>'; }).join('') + '</Relationships>';
   }
-  var cinza = { tamanho: 14, cor: '595959' };
+  // 6,5 pt: as linhas ficam com a largura do rodapé do papel timbrado do setor (memorando, ~12 cm), 09/12/2026.
+  var cinza = { tamanho: 13, cor: '595959' };
   function campo(nomeCampo) {
     function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + cinza.cor + '"/><w:sz w:val="' + cinza.tamanho + '"/><w:szCs w:val="' + cinza.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
     return parte('<w:fldChar w:fldCharType="begin"/>') + parte('<w:instrText xml:space="preserve"> ' + nomeCampo + ' </w:instrText>') + parte('<w:fldChar w:fldCharType="separate"/>') + parte('<w:t>1</w:t>') + parte('<w:fldChar w:fldCharType="end"/>');

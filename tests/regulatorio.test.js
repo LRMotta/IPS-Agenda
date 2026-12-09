@@ -424,12 +424,15 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   // Carta em pé, anexos deitados, e o rodapé do papel timbrado com a página.
   assert.deepEqual([...estado.html.matchAll(/<w:pgSz w:w="(\d+)"/g)].map((m) => m[1]), ['11907', '16840']);
   assert.match(estado.word['word/footer1.xml'], /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03[^]*Página [^]* PAGE [^]* NUMPAGES /);
+  // 6,5 pt, na largura do rodapé do papel timbrado do setor.
+  assert.deepEqual([...new Set(estado.word['word/footer1.xml'].match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="13"/>']);
   // Sem eventos, a tabela é descartada e o documento volta a ser PDF.
   versao = 5;
   salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
   server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /^<!doctype html>/);
   assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<\/p><p class="data">Caxias do Sul, [^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS<\/b><\/p>[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
+  assert.match(estado.html, /\.rodape\{[^}]*font-size:6\.5pt/);
   assert.deepEqual(plain(server.regLinhasReferencia_('Título\r\n\ncaae: 123\nProtocolo X')), [['Ref.:', 'Título'], ['CAAE:', '123'], ['', 'Protocolo X']]);
   // Aba criada antes da coluna: lida sem ela.
   const aba = ss.getSheetByName('Regulatorio_Relatorios');
