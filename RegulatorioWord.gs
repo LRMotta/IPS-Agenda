@@ -206,8 +206,10 @@ function regWordBlob_(documento, logoSrc, nome) {
   }
   // 6,5 pt: as linhas ficam com a largura do rodapé do papel timbrado do setor (memorando, ~12 cm), 09/12/2026.
   var cinza = { tamanho: 13, cor: '595959' };
+  // "Página X de Y" fora do bloco do endereço: à direita, acima da linha, em 8 pt e cinza mais escuro (09/12/2026).
+  var pagina = { tamanho: 16, cor: '404040' };
   function campo(nomeCampo) {
-    function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + cinza.cor + '"/><w:sz w:val="' + cinza.tamanho + '"/><w:szCs w:val="' + cinza.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
+    function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + pagina.cor + '"/><w:sz w:val="' + pagina.tamanho + '"/><w:szCs w:val="' + pagina.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
     return parte('<w:fldChar w:fldCharType="begin"/>') + parte('<w:instrText xml:space="preserve"> ' + nomeCampo + ' </w:instrText>') + parte('<w:fldChar w:fldCharType="separate"/>') + parte('<w:t>1</w:t>') + parte('<w:fldChar w:fldCharType="end"/>');
   }
   function rodape(texto, opts) { return regWordParagrafo_(texto, Object.assign({ alinhar: 'center', depois: 10 }, cinza, opts)); }
@@ -221,8 +223,9 @@ function regWordBlob_(documento, logoSrc, nome) {
     ['word/styles.xml', xml + '<w:styles ' + REG_WORD_NS_ + '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>' +
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'],
     ['word/header1.xml', xml + regWordCabecalho_(logo)],
-    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '>' + REG_RODAPE_.map(function(linha, i, todas) { return rodape(linha, i ? { depois: i === todas.length - 1 ? 60 : 10 } : { linha: 'BFBFBF', linhaEspaco: 6 }); }).join('') +
-      rodape(regWordTrecho_('Página ', cinza) + campo('PAGE') + regWordTrecho_(' de ', cinza) + campo('NUMPAGES'), { trechos: true }) + '</w:ftr>']
+    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '>' +
+      regWordParagrafo_(regWordTrecho_('Página ', pagina) + campo('PAGE') + regWordTrecho_(' de ', pagina) + campo('NUMPAGES'), { trechos: true, alinhar: 'right', depois: 60 }) +
+      REG_RODAPE_.map(function(linha, i) { return rodape(linha, i ? {} : { linha: 'BFBFBF', linhaEspaco: 6 }); }).join('') + '</w:ftr>']
   ];
   var blobs = partes.map(function(parte) { return Utilities.newBlob(parte[1], 'application/xml', parte[0]); });
   if (logo) {

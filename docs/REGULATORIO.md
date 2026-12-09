@@ -170,7 +170,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; protocolo à direita, no tamanho do texto, e a data
 abaixo, com mais espaço sob o logo (09/12/2026); "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS", com a sigla
 na mesma linha; Ref. e CAAE em colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`. O rodapé sai em 6,5 pt no Word e no PDF
-(09/12/2026): em 7 pt, as linhas passavam ~1 cm da largura do rodapé do memorando do setor (imagem de 12,5 cm).
+(09/12/2026): em 7 pt, as linhas passavam ~1 cm da largura do rodapé do memorando do setor (imagem de 12,5 cm). Fonte Arial
+mantida: o memorando não embute a Metropolis (o rodapé dele é imagem). No Word, "Página X de Y" fica à direita, acima da linha
+cinza, em 8 pt e cinza mais escuro, separado do endereço; o PDF (carta sem eventos) não tem número de página.
 Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna `Termos` vazia, mantém os termos e o endereçamento antigos.
 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é

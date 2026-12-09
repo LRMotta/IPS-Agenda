@@ -423,9 +423,13 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   assert.match(estado.html, />Ref\.:<[^]*>&lt;w:r&gt;A B &amp; C<\/w:t><\/w:r><\/w:p>[^]*>CAAE<\/w:t>[^]*>&lt;w:r&gt;<\/w:t>/);
   // Carta em pé, anexos deitados, e o rodapé do papel timbrado com a página.
   assert.deepEqual([...estado.html.matchAll(/<w:pgSz w:w="(\d+)"/g)].map((m) => m[1]), ['11907', '16840']);
-  assert.match(estado.word['word/footer1.xml'], /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03[^]*Página [^]* PAGE [^]* NUMPAGES /);
-  // 6,5 pt, na largura do rodapé do papel timbrado do setor.
-  assert.deepEqual([...new Set(estado.word['word/footer1.xml'].match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="13"/>']);
+  // Página X de Y à direita, em 8 pt, acima da linha; o endereço em 6,5 pt, na largura do rodapé do papel timbrado do setor.
+  const rodape = estado.word['word/footer1.xml'].split('</w:p>');
+  assert.match(rodape[0], /<w:jc w:val="right"\/>[^]*Página [^]* PAGE [^]* NUMPAGES /);
+  assert.deepEqual([...new Set(rodape[0].match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="16"/>']);
+  assert.match(rodape[1], /<w:pBdr><w:top [^>]*w:color="BFBFBF"\/><\/w:pBdr>[^]*Rua Francisco Getúlio Vargas/);
+  assert.match(rodape.slice(1).join(''), /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03/);
+  assert.deepEqual([...new Set(rodape.slice(1).join('').match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="13"/>']);
   // Sem eventos, a tabela é descartada e o documento volta a ser PDF.
   versao = 5;
   salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
