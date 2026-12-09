@@ -145,11 +145,18 @@ test('submissão inicial do coordenador em análise: prazo do CEP e tarefa até 
   assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
   assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
-  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo nem tarefa.
+  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo, e a tarefa é só arquivar o parecer
+  // administrativo, como na aba Submissões em "Em andamento".
   server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'participante', dataAprovacao: '' });
-  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', [{ tipo: 'inicial', id: 'P1', projetoId: 'P1', titulo: 'Arquivar o parecer do CEP-UCS', detalhe: 'Submissão inicial', prazo: '', dias: null, desde: '2026-11-20' }]]);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
+  assert.deepEqual(painel().tarefas, []);
+  // Antes da submissão ("A submeter"), também é tarefa.
+  const aSubmeter = painel();
+  aSubmeter.estudos[0] = { ...aSubmeter.estudos[0], dataSubmissao: '', dataAprovacao: '', dataAnuencia: '2026-11-10' };
+  assert.deepEqual(plain(server.regTarefas_(aSubmeter, '2026-12-07')).map((t) => [t.titulo, t.desde, t.prazo]), [['Submeter ao CEP-UCS', '2026-11-10', '']]);
   // Histórico: com relatório enviado, a data que falta não vira cobrança.
-  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador' });
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador', dataAprovacao: '' });
   assert.equal(painel().tarefas.length, 1);
   server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-12-01', totais: {} });
   assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas.filter((t) => t.tipo === 'inicial')], ['', []]);

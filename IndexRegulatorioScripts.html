@@ -184,7 +184,7 @@ function regIniciais() {
       d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
     if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', coordenador ? 'Aprovada pelo CEP' : 'Submetida ao CEP-UCS', ''];
     else if (historico) etapa = ['sem_data', coordenador ? 'Aprovação não informada' : 'Submissão não informada', ''];
-    else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Submetida, em análise' : 'Submetida, aguarda parecer', 'Registrar a aprovação do CEP'];
+    else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Submetida, em análise' : 'Submetida, aguarda parecer', coordenador ? 'Registrar a aprovação do CEP' : 'Arquivar o parecer do CEP-UCS'];
     else etapa = ['recebida', 'A submeter', 'Submeter ao CEP-UCS'];
     return { inicial: true, id: f.id, projetoId: f.id, titulo: 'Submissão inicial', papel: f.papel, situacao: 'ativa', tcleVersao: '', cartaId: '',
       recebidaEm: f.dataAnuencia || f.dataAprovacao, submetidaEm: f.dataSubmissao, anuenciaEm: f.dataAnuencia, aprovadaEm: aprovada,

@@ -833,7 +833,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhaEmenda(1), /Submeter ao CEP-UCS Abrir projeto\s*$/, 'sem prazo fora do coordenador em análise');
     assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
     assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
-    assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Registrar a aprovação do CEP/);
+    assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Arquivar o parecer do CEP-UCS/);
     await foto('principal-submissoes');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Submissões ' + width);
     await filtro(/Concluídas 4/).click();

@@ -50,7 +50,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
   prazos. Final enviado fora do app continua em "Relatório já enviado", em "Mais ações" na janela do projeto.
 - **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo,
-  submissão inicial do IPS coordenador em análise e cartas sem envio. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
+  submissões iniciais em andamento e cartas sem envio. As tarefas de submissão são as mesmas linhas de "Em andamento" na aba Submissões. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
@@ -100,8 +100,10 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   na emenda.
   - Prazo e tarefa (09/12/2026): só com o IPS coordenador ou unicêntrico em análise, o mesmo prazo do parecer das emendas (40 dias
     úteis da submissão, abaixo), calculado no servidor (`regPrazoInicial_`, campo `prazoInicial` da ficha) com os feriados. A tarefa
-    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra na ficha. No participante, sem prazo nem tarefa: o
-    projeto chega aprovado pelo CEP do coordenador e o CEP-UCS só registra. Histórico (regra abaixo) também não gera.
+    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra na ficha. No participante, sem prazo: o projeto chega
+    aprovado pelo CEP do coordenador e o CEP-UCS não reanalisa (diretrizes de 12/08/2026). Desde 09/12/2026 a tarefa é
+    "Arquivar o parecer do CEP-UCS" (o administrativo da Plataforma Brasil), para Para fazer e "Em andamento" mostrarem as
+    mesmas submissões; "A submeter" também vira tarefa ("Submeter ao CEP-UCS"). Histórico (regra abaixo) não gera.
   - Centro participante: depois da submissão ao CEP-UCS, fica em andamento como "Submetida, aguarda parecer" até a data de aprovação
     entrar na ficha (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
     Histórico submetido sem aprovação conta como concluído.

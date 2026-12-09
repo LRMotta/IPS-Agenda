@@ -429,14 +429,19 @@ function regPrazoInicial_(ficha, projetos, relatorios, feriados) {
 function regTarefas_(dados, hoje) {
   var tarefas = [];
   dados.estudos.forEach(function(ficha) {
-    if (ficha.prazoInicial) tarefas.push({ tipo: 'inicial', id: ficha.id, projetoId: ficha.id, titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial',
-      prazo: ficha.prazoInicial, dias: regDiasEntre_(hoje, ficha.prazoInicial), desde: ficha.dataSubmissao });
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
     if (prazo.situacao === 'aguarda_final' && !(aberto && aberto.tipo === 'final')) tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
     if (!aberto && prazo.situacao !== 'vencido' && prazo.situacao !== 'proximo') return;
     tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null, desde: prazo.calculada || prazo.desde || '',
       titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório ' : 'Concluir o relatório ') + aberto.tipo });
+  });
+  // Toda submissão inicial em andamento vira tarefa, como na aba Submissões. Só a do coordenador em análise tem prazo.
+  regIniciais_(dados).forEach(function(inicial) {
+    if (!inicial.etapa.proximo) return;
+    var prazo = inicial.etapa.prazo, ficha = regAchar_(dados.estudos, inicial.projetoId);
+    tarefas.push({ tipo: 'inicial', id: inicial.projetoId, projetoId: inicial.projetoId, titulo: inicial.etapa.proximo, detalhe: 'Submissão inicial',
+      prazo: prazo, dias: prazo ? regDiasEntre_(hoje, prazo) : null, desde: ficha.dataSubmissao || ficha.dataAnuencia || ficha.dataAprovacao });
   });
   dados.emendas.forEach(function(emenda) {
     if (!emenda.etapa.proximo) return;
@@ -573,7 +578,8 @@ function regIniciais_(d) {
       d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
     if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', ''];
     else if (historico) etapa = ['sem_data', ''];
-    else if (f.dataSubmissao) etapa = ['submetida', 'Registrar a aprovação do CEP'];
+    // No participante, o CEP-UCS não reanalisa (análise única): falta só arquivar o parecer administrativo.
+    else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Registrar a aprovação do CEP' : 'Arquivar o parecer do CEP-UCS'];
     else etapa = ['recebida', 'Submeter ao CEP-UCS'];
     return { inicial: true, projetoId: f.id, etapa: { etapa: etapa[0], proximo: etapa[1], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '' } };
   });
