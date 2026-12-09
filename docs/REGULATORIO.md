@@ -77,10 +77,15 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - Projetos em andamento: os mesmos números dos filtros "Em andamento" e "Ficha pendente" da aba Projetos. O projeto dividido em
     subestudos aparece como título do grupo, mas não conta; contam os subestudos.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
-  - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
-    fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS abaixo e não medem o CEP-UCS. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
-  - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
-    têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
+  - Submissões em andamento: o mesmo número do filtro "Em andamento" da aba Submissões (pacotes iniciais e emendas), sem o
+    filtro de tipo da aba. Embaixo, quantas têm pendência do CEP e quantas estão com o próximo passo atrasado; com atraso, o
+    cartão fica vermelho. Abre a aba Submissões em "Em andamento".
+  - CEP, pacote inicial (único cartão de tempos, 09/12/2026): mediana da submissão à aprovação, em dias corridos, incluindo
+    pendências. Datas iguais ficam de fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS
+    abaixo e não medem o CEP-UCS. Embaixo, só os últimos 12 meses e a mediana das emendas: da submissão à manifestação do CEP
+    ou, a partir de 5 emendas com data de recebimento (as importadas não têm), do recebimento à submissão pelo IPS, que no
+    centro participante inclui a espera pelo CEP responsável. Mediana, média, n e o ranking de cada etapa ficam na janela
+    "Tempos do Regulatório", aberta pelo cartão.
   - Cartas do ano: sem as canceladas.
 - **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do projeto abre o painel dele; o botão
   da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o

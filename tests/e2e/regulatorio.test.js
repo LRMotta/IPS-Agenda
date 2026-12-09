@@ -526,8 +526,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.deepEqual(textos, [
       ['5', 'Projetos em andamento', '1 como coordenador · 1 com ficha pendente'],
       ['66%', 'Relatórios no prazo', '1 atrasado · 1 aguarda final'],
-      ['20 dias', 'CEP: pacote inicial', 'Mediana · n = 3 · últimos 12 meses: 15 dias'],
-      ['25 dias', 'CEP: emendas', 'Mediana · n = 2 · últimos 12 meses: 25 dias · 1 em andamento'],
+      ['1', 'Submissões em andamento', ''],
+      ['20 dias', 'CEP: pacote inicial', 'Últimos 12 meses: 15 dias · emendas: 25 dias'],
       ['7', 'Cartas em 2026', 'Última: IPS/Reg. 310/2026 · 1 sem envio']
     ]);
     assert.match(await cartao(1).getAttribute('class'), /stat-accent-red/);
@@ -557,7 +557,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regBusca').fill('nada');
     assert.match(await page.locator('#regLista').innerText(), /Nenhuma tarefa encontrada/);
 
-    await cartao(2).click();
+    await cartao(3).click();
     const tempos = (await page.locator('#regModalCorpo .reg-tempos-cartoes').innerText()).replace(/\s+/g, ' ');
     assert.match(tempos, /PACOTE INICIAL 20 dias Da submissão à aprovação média 77 dias · n = 3 12 meses: 15 dias · n = 2/);
     assert.match(tempos, /EMENDAS: IPS 24 dias Do recebimento à submissão pelo IPS média 24 dias · n = 1/);
@@ -581,6 +581,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.equal(await page.locator('#regModalCorpo .reg-como').getAttribute('open'), null, 'a metodologia começa recolhida');
     await foto('principal-tempos-emendas');
     await page.locator('#modalRegulatorio .modal-close').click();
+
+    // Submissões em andamento: abre a aba no mesmo filtro, com o mesmo número.
+    await cartao(2).click();
+    assert.equal(await page.locator('#regTabEmendas').getAttribute('aria-selected'), 'true');
+    assert.equal(await filtro(/Em andamento 1/).getAttribute('aria-pressed'), 'true');
+    assert.equal(await linhas.count(), 1);
 
     // O cartão mostra o ano; a lista abre nele.
     await cartao(4).click();
@@ -756,6 +762,10 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Submissão"] strong').textContent.slice(-1)).join(''));
     assert.equal(await titulos(), '4321', 'prazo mais urgente no topo; sem prazo depois');
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
+    // O cartão conta pendência e atraso, sem o filtro de tipo da aba.
+    const submissoes = page.locator('#regIndicadores .stat-card').nth(2);
+    assert.match(await submissoes.locator('.proj-stat-sub').textContent(), /^1 com pendência do CEP · 1 atrasada$/);
+    assert.match(await submissoes.getAttribute('class'), /stat-accent-red/);
     const linhaEmenda = async (i) => (await linhas.nth(i).innerText()).replace(/\s+/g, ' ');
     assert.match(await linhaEmenda(0), /Respondida em 05\/10\/2026 .*20\/08\/2026 por segurança .*Atrasado 3 dias até 04\/12\/2026/);
     assert.doesNotMatch(await linhaEmenda(0), /IPS\/Reg\. 321/, 'carta cancelada não entra no rastro');
@@ -835,10 +845,10 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const recebidas = [2, 4, 6, 8, 90].map((dias, i) => emenda(20 + i, { recebidaEm: new Date(Date.UTC(2026, 2, 1) - dias * 86400000).toISOString().slice(0, 10) }));
     await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', Object.assign({}, dados, { emendas: recebidas }));
-    assert.match((await cartao(3).textContent()), /^6 diasEmendas: receber e submeterMediana · n = 5/);
+    assert.match((await cartao(3).textContent()), /emendas no IPS: 6 dias/);
     await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', painel({ projetos: [], estudos: [], cartas: [], relatorios: [], emendas: [], tarefas: [] }));
-    assert.match((await page.locator('#regIndicadores').textContent()), /^0Projetos.*—Relatórios.*—CEP: pacote inicialSem datas para calcular/);
+    assert.match((await page.locator('#regIndicadores').textContent()), /^0Projetos.*—Relatórios.*0Submissões em andamento.*—CEP: pacote inicialSem datas para calcular/);
     assert.deepEqual(erros, []);
     await page.close();
   }

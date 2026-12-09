@@ -274,24 +274,30 @@ function regIndicadoresHtml(d) {
     return '<button type="button" class="stat-card stat-accent-' + cor + ' proj-stat-link"' + (d ? '' : ' disabled') + ' data-reg-acao="' + acao + '" data-reg-id="' + id + '"><span class="stat-value">' + esc(valor) +
       '</span><span class="stat-label">' + esc(rotulo) + '</span><span class="proj-stat-sub">' + esc(apoio.filter(Boolean).join(' · ')) + '</span><span class="stat-icon" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span></button>';
   }
-  if (!d) return [['teal', 'folder_open', 'Projetos em andamento'], ['green', 'event_available', 'Relatórios no prazo'], ['blue', 'schedule', 'CEP: pacote inicial'], ['purple', 'difference', 'CEP: emendas'], ['amber', 'mail', 'Cartas no ano']]
+  if (!d) return [['teal', 'folder_open', 'Projetos em andamento'], ['green', 'event_available', 'Relatórios no prazo'], ['purple', 'difference', 'Submissões em andamento'], ['blue', 'schedule', 'CEP: pacote inicial'], ['amber', 'mail', 'Cartas no ano']]
     .map(function(c) { return cartao('', '', c[0], c[1], c[2], '—', []); }).join('');
   function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
   var vencidos = situacao('vencido'), proximos = situacao('proximo'), final = situacao('aguarda_final'), comPrazo = vencidos + proximos + situacao('em_dia');
   // Os mesmos números dos filtros da aba Projetos.
   var projetos = regItens('estudos', ''), pendentes = regContar('estudos', 'incompleta', projetos);
   var coordenador = regContar('estudos', 'andamento', projetos.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }));
-  var tempos = regTodosTempos(d), andamento = d.emendas.filter(function(e) { return e.etapa.proximo; }).length;
+  // Os mesmos números do filtro "Em andamento" da aba Submissões, sem o filtro de tipo escolhido lá.
+  var submissoes = regIniciais().concat(d.emendas).filter(function(e) { return regPassaFiltro('emendas', 'andamento', e); });
+  var comPendencia = submissoes.filter(function(e) { return e.etapa.etapa === 'pendencia'; }).length;
+  var atrasadas = submissoes.filter(function(e) { var dias = regDiasAte(e.etapa.prazo); return dias !== null && dias < 0; }).length;
+  // Um só cartão de tempos: o pacote inicial em destaque; mediana, n e o ranking ficam na janela.
   // Com poucas emendas recebidas pelo app, a mediana da equipe ainda não diz nada: até lá, vale o tempo do CEP.
-  var daEquipe = tempos.equipe.geral.n >= 5, emenda = daEquipe ? tempos.equipe : tempos.emenda;
-  function apoioTempo(t) { return t.geral.n ? ['Mediana', 'n = ' + t.geral.n, t.recente.n ? 'últimos 12 meses: ' + regEmDias(t.recente.mediana) : ''] : ['Sem datas para calcular']; }
+  var tempos = regTodosTempos(d), daEquipe = tempos.equipe.geral.n >= 5, emenda = daEquipe ? tempos.equipe : tempos.emenda;
+  var apoioTempo = !tempos.inicial.geral.n ? ['Sem datas para calcular'] : [tempos.inicial.recente.n ? 'Últimos 12 meses: ' + regEmDias(tempos.inicial.recente.mediana) : ''];
+  if (emenda.geral.n) apoioTempo.push((daEquipe ? 'emendas no IPS: ' : 'emendas: ') + regEmDias(emenda.geral.mediana));
   var ano = d.hoje.slice(0, 4), doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; }), semEnvio = d.cartas.filter(regSemEnvio).length;
   var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
   return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com ficha pendente' : '']) +
     cartao('indicador', 'relatorios', vencidos ? 'red' : 'green', vencidos ? 'event_busy' : 'event_available', 'Relatórios no prazo', comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) + '%' : '—',
       [vencidos ? regQtd(vencidos, 'atrasado', 'atrasados') : '', proximos ? regQtd(proximos, 'próximo', 'próximos') : '', final ? regQtd(final, 'aguarda final', 'aguardam final') : '']) +
-    cartao('tempos', 'inicial', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo(tempos.inicial)) +
-    cartao('tempos', daEquipe ? 'equipe' : 'emenda', 'purple', 'difference', daEquipe ? 'Emendas: receber e submeter' : 'CEP: emendas', regEmDias(emenda.geral.mediana), apoioTempo(emenda).concat(andamento ? andamento + ' em andamento' : '')) +
+    cartao('indicador', 'emendas', atrasadas ? 'red' : 'purple', 'difference', 'Submissões em andamento', String(submissoes.length),
+      [comPendencia ? comPendencia + ' com pendência do CEP' : '', atrasadas ? regQtd(atrasadas, 'atrasada', 'atrasadas') : '']) +
+    cartao('tempos', 'inicial', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo) +
     cartao('indicador', 'cartas', 'amber', 'mail', 'Cartas em ' + ano, String(doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length), [ultima ? 'Última: ' + regNumeroCarta(ultima) : '', semEnvio ? semEnvio + ' sem envio' : '']);
 }
 
