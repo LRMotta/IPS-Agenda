@@ -12,7 +12,7 @@ const B = 'bia@example.invalid';
 function servidor(book) {
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs',
-    'TransporteTarefas.gs', 'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs'], {
+    'TransporteTarefas.gs', 'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransporteGuiaOcasa.gs'], {
     Logger: { log() {} },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     LockService: { getDocumentLock: () => ({ tryLock: () => { ativo = true; return true; }, releaseLock() { ativo = false; } }) }

@@ -38,7 +38,9 @@ mesmo laboratório. A empresa do assunto do e-mail é a da conta, não a do dest
 - AWB de outro envio (histórico `AWB_Utilizadas`, Agenda ou outro preparo) é recusada.
 - AWB trocada: a anterior fica em `guiasTrocadas` e a tela lembra de avisar a OCASA ("Responder a todos" no e-mail da guia) até "Já resolvi". O app
   não cancela nada na OCASA.
-- A guia guardada segue no e-mail de peticionamento. Ver `TRANSPORTE_PETICIONAMENTO.md`.
+- A guia guardada segue no rascunho do pedido de coleta (com a CE), sem precisar ser digitalizada, e no e-mail de
+  peticionamento (ver `TRANSPORTE_PETICIONAMENTO.md`). O registro guarda `rascunhoGuia` (`sim`/`nao`); com `nao` (seguiu sem
+  conferir ou o Drive falhou), o passo Enviar tem um item em destaque para anexar o PDF da guia.
 
 ## Leitura do PDF
 

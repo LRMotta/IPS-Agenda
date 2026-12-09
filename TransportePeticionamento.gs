@@ -258,7 +258,7 @@ function transportePeticionamentoConcluir_(agendaId, slot, versao, usuario, opco
     var pdf = transportePeticaoPdfBlob_(registro, form);
     lap('pdf');
     // OCASA: a guia original segue junto, para quem peticiona comparar com o formulario.
-    var guia = transporteNormalizeCourierFromCodex_(registro.courier) === 'OCASA' ? transporteGuiaBlobPeticionamento_(registro) : null;
+    var guia = transporteNormalizeCourierFromCodex_(registro.courier) === 'OCASA' ? transporteGuiaBlob_(registro) : null;
     lap('guia_drive');
     var sexo = opcoes.sexo !== undefined ? opcoes.sexo : transportePeticionamentoSexo_(registro);
     lap('sexo_participante');

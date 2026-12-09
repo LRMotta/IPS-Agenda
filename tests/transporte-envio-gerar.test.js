@@ -18,7 +18,7 @@ function servidor(opcoes) {
   const propriedades = {};
   let ativo = false;
   const s = runFiles(['AgendaServerRules.gs', 'CadastroRules.gs', 'WebApp.gs', 'TransporteCodexConfig.gs', 'TransporteRegistros.gs',
-    'TransporteTarefas.gs', 'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs',
+    'TransporteTarefas.gs', 'TransporteEmails.gs', 'TransporteEnvio.gs', 'TransporteEnvioGerar.gs', 'TransporteGuiaOcasa.gs',
     'TransporteDocumentosHtml.gs', 'TransporteDocumentosGrade.gs', 'TransporteFolhaAgendamentoHtml.gs', 'TransporteLayoutsModelo.gs'], {
     Logger: { log() {} },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
@@ -257,6 +257,24 @@ test('envio internacional com dado faltando para a petição: gera o resto, avis
   assert.equal(plano(s.transporteRegistroLer_('ab12cd34', '1')).registro.rascunhoPeticao, 'nao');
   // O passo ANVISA mostra os bloqueios sem pedir o formulário de novo.
   assert.deepEqual([r.anvisa.ok, r.anvisa.erros], [false, ['O estudo não tem N° do CE no cadastro.']]);
+});
+
+test('OCASA: a guia guardada no passo AWB vai no rascunho; sem ela, o registro diz "nao"', () => {
+  const { s, anexos } = servidorInternacional();
+  s.transporteEnvioInternacional_ = () => false;
+  s.DriveApp.getFileById = (id) => { let nome = id; const blob = { getName: () => nome, setName: (n) => { nome = n; return blob; } }; return { getBlob: () => blob }; };
+  const base = { courier: 'OCASA', awb: 'PK2AAA000001' };
+  const guia = { guiaChave: s.transporteGuiaChave_(registro(base)), guiaConferida: 'sim', guiaArquivoId: 'GUIA-1', guiaArquivoNome: 'Guia_OCASA_PK2AAA000001.pdf' };
+  const r = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', abrir(s, Object.assign({}, base, guia)).versao, TOKEN));
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(anexos, [['Estudo X_CE.pdf', 'Guia_OCASA_PK2AAA000001.pdf']]);
+  assert.equal(r.draftGuia, 'sim');
+  assert.equal(plano(s.transporteRegistroLer_('ab12cd34', '1')).registro.rascunhoGuia, 'sim');
+  // Guia de outra AWB ou ausente: o rascunho sai sem ela e o passo Enviar pede para anexa-la.
+  const reg = registro({ courier: 'OCASA', awb: 'PK2AAA000001' });
+  assert.equal(s.transporteEnvioCriarRascunho_(Object.assign(reg, { guiaArquivoId: 'GUIA-1', guiaArquivoNome: 'Guia_OCASA_PK2BBB000002.pdf' }), {}).guiaAnexada, 'nao');
+  // Outra courier não leva guia nem marca o campo.
+  assert.equal(s.transporteEnvioCriarRascunho_(registro({ courier: 'MARKEN' }), {}).guiaAnexada, '');
 });
 
 test('envio nacional não gera petição', () => {

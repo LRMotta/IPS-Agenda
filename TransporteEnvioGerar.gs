@@ -67,6 +67,14 @@ function transporteEnvioCriarRascunho_(registro, opcoes) {
         try { anexos.push(DriveApp.getFileById(opcoes.peticaoFileId).getBlob()); peticaoAnexada = 'sim'; } catch (erroPeticao) { Logger.log('Peticao nao anexada ao rascunho.'); }
       }
     }
+    // OCASA: a guia (AWB) conferida e guardada no passo AWB vai junto; ninguem precisa digitaliza-la.
+    // 'sim'/'nao' no registro, como a CE: sem a guia guardada, o passo Enviar pede para anexa-la.
+    var guiaAnexada = '';
+    if (transporteNormalizeCourierFromCodex_(courier) === 'OCASA') {
+      var guia = transporteGuiaBlob_(registro);
+      if (guia) anexos.push(guia);
+      guiaAnexada = guia ? 'sim' : 'nao';
+    }
     lap('rc_anexos', anexos.length);
     var assinatura = transporteEnvioAssinatura_();
     lap('rc_assinatura');
@@ -81,7 +89,7 @@ function transporteEnvioCriarRascunho_(registro, opcoes) {
     try { draftId = rascunho && rascunho.getId ? String(rascunho.getId() || '') : ''; } catch (erroId) { draftId = ''; }
     if (!draftId) throw new Error('Rascunho criado sem confirmação do ID. Confira o Gmail.');
     var resultado = { ok: true, draftId: draftId, temperaturaPdf: email.temperaturaPdf || '', message: 'Rascunho criado com sucesso! Preserve a referência IPS-TRP no corpo ao enviar.',
-      subject: email.assunto, recipients: email.destinatarios.join(', '), ceAnexada: ceAnexada, peticaoAnexada: peticaoAnexada, userEmail: guard.userEmail, activeUserEmail: guard.activeUserEmail, requestedByEmail: guard.requestedByEmail };
+      subject: email.assunto, recipients: email.destinatarios.join(', '), ceAnexada: ceAnexada, peticaoAnexada: peticaoAnexada, guiaAnexada: guiaAnexada, userEmail: guard.userEmail, activeUserEmail: guard.activeUserEmail, requestedByEmail: guard.requestedByEmail };
     transporteGenerationCheckpoint_({ phase: 'DRAFT_READY', draft: resultado });
     return resultado;
   } catch (erro) {
@@ -292,6 +300,7 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
       draftSubject: rascunho.ok ? String(rascunho.subject || '') : '', draftRecipients: rascunho.ok ? String(rascunho.recipients || '') : '',
       draftCe: rascunho.ok ? String(rascunho.ceAnexada || '') : '',
       draftPeticao: rascunho.ok ? String(rascunho.peticaoAnexada || '') : '',
+      draftGuia: rascunho.ok ? String(rascunho.guiaAnexada || '') : '',
       peticaoFileId: peticao && peticao.fileId ? peticao.fileId : '', peticaoFileName: peticao && peticao.fileName ? peticao.fileName : '',
       peticaoWarning: peticao && peticao.erro ? peticao.erro : '',
       ce: transporteEnvioCeStatus_(registro.protocolo),
@@ -306,6 +315,8 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
       else delete registro.rascunhoCe;
       if (rascunho.peticaoAnexada) registro.rascunhoPeticao = String(rascunho.peticaoAnexada);
       else delete registro.rascunhoPeticao;
+      if (rascunho.guiaAnexada) registro.rascunhoGuia = String(rascunho.guiaAnexada);
+      else delete registro.rascunhoGuia;
     }
     // A peticao salva no Drive: o passo Enviar aponta o arquivo se for preciso anexa-la a mao.
     if (peticao && peticao.fileId) {

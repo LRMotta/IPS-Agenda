@@ -682,7 +682,8 @@
       { texto: comCe ? 'Imprima os documentos e a CE do estudo.' : 'Imprima os documentos.', extra: transpCentralHtmlImprimir(registro, resultado), requer: requer },
       { texto: comCe ? 'Assine à mão todas as vias dos documentos, onde for pedido. A CE não é assinada.' : 'Assine à mão todas as vias, onde for pedido.' }
     ];
-    if (!semDigitalizar) itens.push({ texto: comCe ? 'Digitalize uma via assinada de cada documento. A CE não precisa ser digitalizada.' : 'Digitalize uma via assinada de cada documento.' });
+    var semGuia = transpCentralGuiaRascunho(registro, resultado) === 'sim' ? 'A CE e a guia da OCASA não precisam ser digitalizadas: já estão no rascunho.' : 'A CE não precisa ser digitalizada.';
+    if (!semDigitalizar) itens.push({ texto: comCe ? 'Digitalize uma via assinada de cada documento. ' + semGuia : 'Digitalize uma via assinada de cada documento.' });
     return itens;
   }
 
@@ -780,6 +781,11 @@
     return nomes.length ? '<div class="tc-dim tc-imprimir-nomes">' + nomes.map(esc).join(' · ') + '</div>' : '';
   }
 
+  // Guia (AWB) da OCASA no rascunho: 'sim' ou 'nao'; vazio em outra courier ou em rascunho de versão anterior.
+  function transpCentralGuiaRascunho(registro, resultado) {
+    return String((resultado && resultado.draftGuia) || (registro && registro.rascunhoGuia) || '');
+  }
+
   function transpCentralHtmlEnviar(registro) {
     var r = TC_ENVIO.resultado;
     // Os documentos gerados são impressos e todas as vias assinadas à mão. Uma via de cada documento é digitalizada e vai
@@ -798,8 +804,16 @@
     var peticaoNoRascunho = String((r && r.draftPeticao) || (registro && registro.rascunhoPeticao) || '') === 'sim';
     var peticaoId = String((r && r.peticaoFileId) || (registro && registro.peticaoArquivoId) || '').trim();
     var peticaoNome = String((r && r.peticaoFileName) || (registro && registro.peticaoArquivoNome) || '').trim() || 'Petição de fiscalização';
+    // OCASA: a guia guardada no passo AWB vai no rascunho. 'nao': não foi guardada (seguiu sem conferir ou o Drive falhou).
+    var guiaRascunho = courier === 'OCASA' ? transpCentralGuiaRascunho(registro, r) : '';
+    var noRascunho = [];
+    if (ceRascunho === 'sim') noRascunho.push('a CE do estudo');
+    if (guiaRascunho === 'sim') noRascunho.push('a guia da OCASA');
+    if (peticaoNoRascunho && ceRascunho === 'sim') noRascunho.push('a petição de fiscalização');
+    var listaRascunho = noRascunho.length > 1 ? noRascunho.slice(0, -1).join(', ') + ' e ' + noRascunho[noRascunho.length - 1] : noRascunho.join('');
     var anexo = dhl ? 'O e-mail não leva anexos.' : (courier === 'MARKEN' || courier === 'OCASA'
-      ? (ceNaoAnexada ? '' : (ceRascunho === 'sim' ? 'O rascunho já traz a CE do estudo' + (peticaoNoRascunho ? ' e a petição de fiscalização' : '') + ' em anexo.' : 'Confira se o rascunho traz a CE do estudo em anexo; se não trouxer, anexe-a também.')) : '');
+      ? (ceNaoAnexada ? (guiaRascunho === 'sim' ? 'O rascunho já traz a guia da OCASA em anexo.' : '') : (ceRascunho === 'sim' ? 'O rascunho já traz ' + listaRascunho + ' em anexo.'
+        : 'Confira se o rascunho traz a CE do estudo em anexo; se não trouxer, anexe-a também.' + (guiaRascunho === 'sim' ? ' A guia da OCASA já está no rascunho.' : ''))) : '');
     var explicacao = r ? '' : '<p>Os documentos já foram gerados. Falta ' + (String((registro && registro.invoiceAssinadaId) || '').trim() ? 'anexar os documentos assinados e digitalizados e enviar o pedido de coleta à courier.' : soFormulario ? 'enviar o pré-agendamento à courier.' : (dhl ? 'assinar e enviar o pedido de coleta à courier.' : 'assinar, digitalizar e enviar o pedido de coleta à courier.')) + '</p>';
     var avisos = ((TC_ENVIO.dados && TC_ENVIO.dados.avisos) || []).map(function(a) { return '<p class="tc-aviso" role="note">' + esc(a) + '</p>'; }).join('');
     // Envio internacional com a GRU e o extrato prontos: anexar os dois é um passo próprio, antes de enviar.
@@ -821,6 +835,8 @@
     }
     // CE nao localizada na geracao: anexar a CE e um item proprio, em destaque.
     if (ceNaoAnexada) itens.push({ texto: 'A CE do estudo não foi localizada e não está no rascunho. Anexe-a também ao e-mail.', forte: true });
+    // Guia da OCASA não guardada no passo AWB: anexar o PDF que veio no e-mail da OCASA.
+    if (guiaRascunho === 'nao') itens.push({ texto: 'A guia (AWB) da OCASA não está no rascunho. Anexe ao e-mail o PDF da guia que veio no e-mail da OCASA.', forte: true });
     // Envio internacional com a GRU e o extrato prontos: anexar os dois e a petição de fiscalização é um item próprio,
     // antes de enviar. A OCASA pode bloquear o embarque se faltar qualquer um deles.
     if (gru && peticaoNoRascunho) itens.push({ texto: 'Anexe ao e-mail a GRU e o extrato. Eles estão na pasta deste envio, no servidor. A petição de fiscalização já está no rascunho.', forte: true });
