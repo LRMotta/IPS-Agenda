@@ -59,9 +59,9 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
   for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
-    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|confirmar|simular)Regulatorio/.test(n));
-    assert.equal(escritas.length, 11);
-    escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2), tipo: 'cartas', texto: '1' }), /não tem permissão/, email + ' ' + nome));
+    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar)Regulatorio/.test(n));
+    assert.equal(escritas.length, 9);
+    escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
   ['getRegulatorioPainel', 'getRegulatorioContagem', 'gerarRegulatorioRelatorio', 'gerarRegulatorioCarta'].forEach((nome) => assert.throws(() => server[nome]('P1'), /nao esta autorizado/, nome));
@@ -135,6 +135,26 @@ test('prazo do relatório: até o fim do mês da data calculada, sem atrasar o a
   assert.deepEqual([prazo('2026-06-01', '2026-10-17').situacao, prazo('2026-06-01', '2026-10-16').situacao], ['proximo', 'em_dia'], '45 dias antes da data calculada');
 });
 
+test('submissão inicial do coordenador em análise: prazo do CEP e tarefa até a aprovação', () => {
+  const { server, painel } = comFicha({ papel: 'coordenador', dataSubmissao: '2026-11-20', dataAprovacao: '' });
+  // 40 dias úteis (aceite + parecer), sem 08/12 e 25/12.
+  assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
+  assert.deepEqual(painel().tarefas, [{ tipo: 'inicial', id: 'P1', projetoId: 'P1', titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial', prazo: '2027-01-19', dias: 43, desde: '2026-11-20' }]);
+  // Aprovação igual à submissão é análise em curso no coordenador.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-11-20' });
+  assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo nem tarefa.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'participante', dataAprovacao: '' });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  // Histórico: com relatório enviado, a data que falta não vira cobrança.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador' });
+  assert.equal(painel().tarefas.length, 1);
+  server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-12-01', totais: {} });
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas.filter((t) => t.tipo === 'inicial')], ['', []]);
+});
+
 test('aguardando relatório final: fica em Para fazer sem atraso até o envio do final', () => {
   const { server, painel } = comFicha({ dataSubmissao: '2026-01-10' });
   assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'vencido');
@@ -145,10 +165,8 @@ test('aguardando relatório final: fica em Para fazer sem atraso até o envio do
   server.salvarRegulatorioEstudo(espera);
   assert.deepEqual(painel().estudos[0].prazoRelatorio, { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'Aguardando patrocinador, COV' });
   assert.deepEqual(painel().tarefas, [{ tipo: 'final', id: '', projetoId: 'P1', titulo: 'Enviar o relatório final', detalhe: 'Aguardando patrocinador, COV', prazo: '', dias: null, desde: '2026-11-03' }]);
-  // A importação dos prazos completa o histórico sem devolver o estudo à cobrança do parcial.
-  const colado = { tipo: 'prazos', texto: 'ALFA\t10/04/2026\t10/10/2026' };
-  assert.equal(server.simularRegulatorioImportacao(colado).resumo.nova, 1);
-  server.confirmarRegulatorioImportacao(Object.assign({ novasEsperadas: 1 }, colado));
+  // Um parcial registrado depois completa o histórico sem devolver o estudo à cobrança do parcial.
+  server.registrarRegulatorioRelatorioAnterior({ id: id(2), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-10-10', totais: {} });
   assert.deepEqual(painel().tarefas.map((t) => t.tipo), ['final']);
   server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'final', enviadoEm: '2026-12-07', totais: {} });
   assert.equal(painel().estudos[0].prazoRelatorio.situacao, 'encerrado');
@@ -501,104 +519,28 @@ test('contagem do cadastro é só conferência por estudo', () => {
   assert.deepEqual(plain(server.getRegulatorioContagem('P2').contagem), { selecionados: 0, ativos: 0, excluidosSelecao: 0 });
 });
 
-const CARTAS = ['No.\tAno\tData\tDe\tPara\tProjeto\tAssunto\tProDoc\tOBS',
-  '307\t2026\t01/12/2026\tIPS\tCEP-UCS\tALFA\tEmenda 2\tPD1\t',
-  '308\t2026\t02/12/26\tIPS\tCEP-UCS\tBeta Dois\t"Desvio\ncom ""aspas"""\t\t',
-  '309\t2026\t31/02/2026\tIPS\tCEP-UCS\tALFA\tEAG\t\t',
-  '145\t2026\t01/06/2026\tIPS\tCEP-UCS\tALFA\tA\t\t', '145\t2026\t02/06/2026\tIPS\tCEP-UCS\tALFA\tB\t\t', ''].join('\r\n');
+// Registros vindos da planilha antiga (origem "importada"), gravados direto na aba: o app não importa mais, mas eles continuam lá.
+function legado(server, ss, tabela, registros) {
+  const sh = server.regAbaEscrita_(ss, tabela);
+  const base = { cartas: server.regCartaNova_, emendas: server.regEmendaNova_ }[tabela];
+  registros.forEach((r) => sh.appendRow(server.regLinha_(tabela, Object.assign(base(r.id), { versao: '1', origem: 'importada' }, r))));
+}
 
-test('importação de cartas: simula sem gravar, importa só as novas e não altera divergentes', () => {
-  const { server, ss, painel } = setup();
-  const simulacao = plain(server.simularRegulatorioImportacao({ tipo: 'cartas', texto: CARTAS }));
-  assert.equal(ss.getSheetByName('Regulatorio_Cartas'), null);
-  assert.deepEqual(simulacao.resumo, { nova: 2, existe: 0, diverge: 0, repetida: 2, invalida: 1, sem_vinculo: 0 });
-  assert.equal(simulacao.itens[1].assunto, 'Desvio com "aspas"');
-  assert.deepEqual(simulacao.semVinculo, [{ texto: 'Beta Dois', linhas: 1 }]);
-  const payload = { tipo: 'cartas', texto: CARTAS, vinculos: [{ texto: 'Beta Dois', projetoId: 'P2' }], novasEsperadas: 2 };
-  assert.throws(() => server.confirmarRegulatorioImportacao(Object.assign({}, payload, { novasEsperadas: 3 })), /mudaram desde a simulação/);
-  assert.throws(() => server.confirmarRegulatorioImportacao(Object.assign({}, payload, { vinculos: [{ texto: 'ALFA', projetoId: 'P2' }] })), /já identifica outro/);
-  assert.equal(server.confirmarRegulatorioImportacao(payload).importadas, 2);
+test('registros importados da planilha antiga: carta sem cobrança de envio e emenda sem treinamento', () => {
+  const { server, ss, painel } = comFicha();
+  legado(server, ss, 'cartas', [{ id: id(40), numero: '307', ano: '2026', data: '2026-12-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Emenda 2' }]);
+  legado(server, ss, 'emendas', [{ id: id(41), projetoId: 'P1', titulo: 'Emenda 2', papel: 'participante', submetidaEm: '2026-12-04' }]);
   let dados = painel();
-  assert.deepEqual(dados.cartas.map((c) => [c.numero, c.projetoId, c.enviadaEm, c.origem]), [['307', 'P1', '', 'importada'], ['308', 'P2', '', 'importada']]);
-  assert.deepEqual(dados.tarefas, [], 'carta importada não vira cobrança de envio');
-  assert.deepEqual([dados.estudos[0].id, dados.estudos[0].apelidos, dados.estudos[0].prazoRelatorio.situacao], ['P2', ['Beta Dois'], 'incompleta']);
-  assert.equal(server.salvarRegulatorioCarta({ id: id(9), versao: '', data: HOJE, para: 'CEP', assunto: 'x' }).numero, '309');
-  const outra = plain(server.simularRegulatorioImportacao({ tipo: 'cartas', texto: CARTAS.replace('Emenda 2', 'Emenda 3') }));
-  assert.deepEqual(outra.itens.slice(0, 2).map((i) => i.situacao), ['diverge', 'existe']);
-  assert.throws(() => server.confirmarRegulatorioImportacao({ tipo: 'cartas', texto: CARTAS, novasEsperadas: 0 }), /Não há linhas novas/);
-});
-
-test('importação de CAAE: só preenche o que falta', () => {
-  const { server, painel } = comFicha();
-  const texto = ['APELIDO\tCAAE', 'ALFA\t99999999.9.0000.9999', 'BETA\t22222222.2.0000.2222', 'Nada\t33333333.3.0000.3333', 'GAMA\t123'].join('\n');
-  const simulacao = plain(server.simularRegulatorioImportacao({ tipo: 'estudos', texto }));
-  assert.deepEqual(simulacao.itens.map((i) => i.situacao), ['diverge', 'nova', 'sem_vinculo', 'invalida']);
-  server.confirmarRegulatorioImportacao({ tipo: 'estudos', texto, novasEsperadas: 1 });
-  assert.deepEqual(painel().estudos.map((e) => [e.id, e.caae]), [['P1', '12345678.9.0000.1234'], ['P2', '22222222.2.0000.2222']]);
-});
-
-const EMENDAS = ['CAEE\tTítulo\tApelido\tTipo\tSubmissão\tSituação\tAprovação',
-  'x\tT\tALFA\tPACOTE INICIAL\t10/01/2026\tAprovado\t26/01/2026',
-  'x\tT\tALFA\tEmenda 1\t10/05/2026\taprovado\t20/05/2026',
-  'x\tT\tALFA\tEmenda 2\t04/12/2026\tEm apreciação ética\t04/12/2026',
-  'x\tT\tALFA\tEmenda 3\t03/03/2025\tAprovado\t16/04/2026',
-  'x\tT\tALFA\tEmenda 4\t03/03/2026\tAprovado\t01/03/2026',
-  'x\tT\tALFA\tEmenda 5\t03/03/2027\tAprovado\t',
-  'x\tT\tALFA\tEmenda 6\t03/03/2026\tAprovado\tver parecer',
-  'x\tT\tOutro\tEmenda 1\t03/03/2026\tAprovado\t04/03/2026',
-  '#N/A\t#N/A\t\t\t\t\t'].join('\n');
-
-test('importação de emendas: pacote inicial vai para a ficha e nada é presumido', () => {
-  const { server, painel } = setup();
-  const simulacao = plain(server.simularRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS }));
-  assert.deepEqual(simulacao.itens.map((i) => i.situacao), ['nova', 'nova', 'nova', 'invalida', 'invalida', 'invalida', 'invalida', 'sem_vinculo']);
-  assert.match(simulacao.itens[2].avisos[0], /aprovação ignorada/);
-  assert.deepEqual(simulacao.itens.slice(3, 7).map((i) => /pacote inicial|anterior à submissão|futura|sem data/.exec(i.motivo)[0]), ['pacote inicial', 'anterior à submissão', 'futura', 'sem data']);
-  server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 3 });
-  let dados = painel();
-  assert.deepEqual([dados.estudos[0].dataSubmissao, dados.estudos[0].dataAprovacao, dados.estudos[0].basePrimeiroRelatorio], ['2026-01-10', '2026-01-26', '']);
-  assert.deepEqual(dados.emendas.map((e) => [e.titulo, e.etapa.etapa, e.etapa.rotulo, e.etapa.vigenteDesde, e.treinamentoEm]),
-    [['Emenda 1', 'concluida', 'Manifestação arquivada', '', ''], ['Emenda 2', 'submetida', 'Submetida', '', '']]);
-  assert.deepEqual(dados.tarefas.map((t) => [t.tipo, t.detalhe]), [['emenda', 'Emenda 2']]);
-  // Importar de novo não duplica; data corrigida na planilha aparece como divergência.
-  assert.throws(() => server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 0 }), /Não há linhas novas/);
-  const outra = plain(server.simularRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS.replace('10/05/2026', '11/05/2026') }));
-  assert.deepEqual(outra.itens.slice(0, 3).map((i) => i.situacao), ['existe', 'diverge', 'existe']);
+  assert.deepEqual(dados.cartas.map((c) => [c.numero, c.enviadaEm, c.origem]), [['307', '', 'importada']]);
+  assert.deepEqual(dados.emendas.map((e) => [e.titulo, e.etapa.etapa, e.etapa.vigenteDesde]), [['Emenda 2', 'submetida', '']]);
+  assert.deepEqual(dados.tarefas.filter((t) => t.tipo !== 'relatorio').map((t) => [t.tipo, t.detalhe]), [['emenda', 'Emenda 2']], 'carta importada não vira cobrança de envio');
+  assert.equal(server.salvarRegulatorioCarta({ id: id(9), versao: '', data: HOJE, para: 'CEP', assunto: 'x' }).numero, '308');
   // A importada aceita edição sem treinamento; com ele, a vigência volta a ser calculada.
-  const emenda = dados.emendas[1];
-  server.salvarRegulatorioEmenda({ id: emenda.id, versao: '1', manifestacaoTipo: 'ciencia', manifestacaoEm: HOJE });
-  server.salvarRegulatorioEmenda({ id: emenda.id, versao: '2', treinamentoEm: '2026-12-01' });
-  assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-04');
+  server.salvarRegulatorioEmenda({ id: id(41), versao: '1', manifestacaoTipo: 'ciencia', manifestacaoEm: HOJE });
+  server.salvarRegulatorioEmenda({ id: id(41), versao: '2', treinamentoEm: '2026-12-01' });
+  assert.equal(painel().emendas[0].etapa.vigenteDesde, '2026-12-04');
 });
 
-test('importação de prazos: última data é o próximo relatório e as anteriores são envios', () => {
-  const { server, painel } = setup();
-  const simular = (texto) => plain(server.simularRegulatorioImportacao({ tipo: 'prazos', texto })).itens;
-  const linha = (...colunas) => colunas.join('\t');
-  assert.match(simular(linha('ALFA', '26/07/2026'))[0].motivo, /pacote inicial/);
-  server.confirmarRegulatorioImportacao({ tipo: 'emendas', texto: EMENDAS, novasEsperadas: 3 });
-  // 26/01/2026 + 6 ou + 12 meses: o adiamento vira periodicidade de 12 meses.
-  assert.deepEqual([simular(linha('ALFA', '26/07/2026'))[0].periodicidade, simular(linha('ALFA', '26/01/2027'))[0].periodicidade], ['6', '12']);
-  assert.equal(simular(linha('ALFA', '10/07/2026'))[0].base, 'submissao');
-  assert.match(simular(linha('ALFA', '26/10/2026'))[0].motivo, /nem a 12 meses/);
-  assert.match(simular(linha('BETA', '19/10/2026', '19/04/2026'))[0].motivo, /não é posterior/);
-  assert.match(simular(linha('BETA', '19/10/2026', '19/12/2026'))[0].motivo, /do último envio/);
-  assert.match(simular(linha('BETA', 'XXXXX'))[0].motivo, /não reconhecida/);
-  assert.match(simular(linha('GAMA', '19/10/2026', '19/04/2027'))[0].motivo, /não está ativo/);
-  assert.equal(simular([linha('BETA', '19/10/2026', '19/04/2027'), linha('BETA', '19/10/2026', '19/04/2027')].join('\n'))[1].situacao, 'repetida');
-
-  const texto = ['Relatórios', linha('Estudo', '1º relatório'), linha('ALFA', '26/01/2027'), linha('BETA', '20/04/2026', '24/10/2026', '20/04/2027', ''), '',
-    'Vermelho=próximo rel', linha('ENCERRADOS', 'Data'), linha('GAMA', '01/01/2020')].join('\n');
-  const itens = simular(texto);
-  assert.deepEqual(itens.map((i) => [i.estudoTexto, i.situacao]), [['ALFA', 'nova'], ['BETA', 'nova']]);
-  assert.ok(itens[1].avisos.includes('No app, a data calculada será 24/04/2027'));
-  server.confirmarRegulatorioImportacao({ tipo: 'prazos', texto, novasEsperadas: 2 });
-  const dados = painel();
-  assert.deepEqual(dados.estudos.map((e) => [e.id, e.periodicidade, e.basePrimeiroRelatorio, e.prazoRelatorio.prazo]), [['P1', '12', 'aprovacao', '2027-01-31'], ['P2', '6', '', '2027-04-30']]);
-  assert.deepEqual(dados.relatorios.map((r) => [r.projetoId, r.enviadoEm, r.situacao, r.origem, r.totais]), [['P2', '2026-04-20', 'enviado', 'historico', {}], ['P2', '2026-10-24', 'enviado', 'historico', {}]]);
-  assert.deepEqual(simular(texto).map((i) => i.situacao), ['existe', 'existe']);
-  assert.equal(simular(linha('BETA', '20/04/2026', '20/10/2026'))[0].situacao, 'diverge');
-});
 
 test('aba com cabeçalho trocado interrompe antes de qualquer gravação', () => {
   const { server, ss } = comFicha();
@@ -623,8 +565,9 @@ test('módulo no menu, na rota direta e com includes na ordem', () => {
 
 test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () => {
   const { server, ss, estado, painel } = setup();
-  const cartas = '35\t2026\t04/02/2026\tIPS\tCEP\tSUB 001\tPacote inicial\r\n36\t2026\t04/02/2026\tIPS\tCEP\tSUB002\tPacote inicial';
-  server.confirmarRegulatorioImportacao({ tipo: 'cartas', texto: cartas, novasEsperadas: 2 });
+  // Cartas da planilha antiga, só com o nome escrito.
+  legado(server, ss, 'cartas', [{ id: id(40), numero: '35', ano: '2026', data: '2026-02-04', para: 'CEP', estudoTexto: 'SUB 001', assunto: 'Pacote inicial' },
+    { id: id(41), numero: '36', ano: '2026', data: '2026-02-04', para: 'CEP', estudoTexto: 'SUB002', assunto: 'Pacote inicial' }]);
   const novo = (n, nome, extra) => Object.assign({ id: id(n), versao: '', principalId: 'P1', subestudo: nome }, extra);
   assert.throws(() => server.salvarRegulatorioEstudo(novo(1, ' ')), /nome do subestudo/);
   assert.throws(() => server.salvarRegulatorioEstudo(novo(1, 'BET-002')), /já identifica outro/);
@@ -639,14 +582,13 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
   server.salvarRegulatorioEstudo(novo(2, 'SUB002', { titulo: 'Título próprio' }));
   assert.ok(estado.mudancas.some((m) => m.note === 'Vínculo com o subestudo'));
   assert.deepEqual(painel().cartas.map((c) => c.projetoId), [id(1), id(2)]);
-  assert.equal(server.simularRegulatorioImportacao({ tipo: 'cartas', texto: cartas }).resumo.existe, 2);
   assert.deepEqual(painel().projetos.filter((p) => p.principalId).map((p) => [p.id, p.nome, p.investigador, p.titulo, p.ativo]), [
     [id(1), 'ALFA · SUB001', 'Dra. Fictícia', 'Título de ALFA\nSubestudo: SUB001', true], [id(2), 'ALFA · SUB002', 'Dra. Fictícia', 'Título próprio', true]]);
 
-  const importar = (tipo, texto, novas) => server.confirmarRegulatorioImportacao({ tipo, texto, novasEsperadas: novas });
-  importar('estudos', 'SUB002\t22345678900001234', 1);
-  importar('emendas', ['SUB001', 'SUB002'].map((n) => '\tt\t' + n + '\tPACOTE INICIAL\t15/04/26\tAprovado\t23/06/26\r\n\tt\t' + n + '\tEmenda 1\t12/08/26\tAprovado\t26/08/26').join('\r\n'), 4);
-  importar('prazos', 'SUB001\t23/12/26\r\nSUB002\t19/10/26\t19/04/27', 2);
+  const datas = { dataSubmissao: '2026-04-15', dataAprovacao: '2026-06-23', basePrimeiroRelatorio: 'aprovacao', periodicidade: '6' };
+  painel().estudos.forEach((f) => server.salvarRegulatorioEstudo(Object.assign({ id: f.id, versao: f.versao }, datas, f.id === id(2) ? { caae: '22345678900001234' } : {})));
+  legado(server, ss, 'emendas', [id(1), id(2)].map((projetoId, i) => ({ id: id(30 + i), projetoId, titulo: 'Emenda 1', papel: 'participante', submetidaEm: '2026-08-12', manifestacaoEm: '2026-08-26', manifestacaoTipo: 'aprovada' })));
+  server.registrarRegulatorioRelatorioAnterior({ id: id(20), projetoId: id(2), tipo: 'parcial', enviadoEm: '2026-10-19', totais: {} });
   const d = painel();
   assert.deepEqual(d.estudos.map((e) => [e.id, e.caae, e.prazoRelatorio.prazo]), [[id(1), '12345678.9.0000.1234', '2026-12-31'], [id(2), '22345678.9.0000.1234', '2027-04-30']]);
   assert.deepEqual(d.emendas.map((e) => e.projetoId), [id(1), id(2)]);
@@ -659,4 +601,120 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
   const ficha = painel().estudos[0];
   server.salvarRegulatorioEstudo({ id: ficha.id, versao: ficha.versao, subestudo: 'SUB001-A' });
   assert.deepEqual([painel().estudos[0].principalId, painel().projetos.find((p) => p.id === id(1)).nome], ['P1', 'ALFA · SUB001-A']);
+});
+
+// Grava os registros direto nas abas, já no formato da planilha.
+function comRegistros(f, tabelas) {
+  Object.entries(tabelas).forEach(([tabela, registros]) => {
+    const linhas = registros.map((r) => f.server.regLinha_(tabela, Object.assign({ versao: '1' }, r)));
+    f.ss.sheets[f.server.REG_TABELAS_[tabela].aba] = new FakeSheet(f.server.REG_TABELAS_[tabela].aba, [f.server.regCabecalhos_(tabela), ...linhas]);
+  });
+}
+
+function cenarioDashboard() {
+  const f = setup();
+  f.ss.sheets.Projetos.rows.push(projeto('P4', 'DELTA', 'DEL-004'), projeto('P5', 'PLATAFORMA', 'PLA-005'));
+  comRegistros(f, {
+    estudos: [
+      { id: 'P1', papel: 'participante', cepResponsavel: 'CEP-UCS', dataSubmissao: '2026-06-15', dataAprovacao: '2026-07-20', basePrimeiroRelatorio: 'submissao', periodicidade: '6', acompanhar: 'Sim' },
+      { id: 'P2', papel: 'coordenador', cepResponsavel: 'cep/ucs', dataSubmissao: '2026-11-20', basePrimeiroRelatorio: 'aprovacao', periodicidade: '12', acompanhar: 'Sim' },
+      { id: 'P3', papel: 'participante', acompanhar: 'Sim' },
+      { id: id(11), principalId: 'P5', subestudo: 'APX-A', papel: 'participante', cepResponsavel: 'CEP Hospital X', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', basePrimeiroRelatorio: 'aprovacao', periodicidade: '12', acompanhar: 'Sim' },
+      { id: id(12), principalId: 'P5', subestudo: 'APX-B', acompanhar: 'Final', finalDesde: '2026-10-01', finalMotivo: 'COV do patrocinador' }
+    ],
+    emendas: [
+      { id: id(21), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-09-01', treinamentoEm: '2026-09-05', submetidaEm: '2026-09-10', manifestacaoEm: '2026-09-20', manifestacaoTipo: 'pendencia', situacao: 'ativa' },
+      { id: id(22), projetoId: 'P2', papel: 'coordenador', recebidaEm: '2026-10-01', treinamentoEm: '2026-10-02', submetidaEm: '2026-10-05', manifestacaoEm: '2026-11-01', manifestacaoTipo: 'aprovada', situacao: 'ativa' },
+      { id: id(23), projetoId: id(11), papel: 'participante', recebidaEm: '2026-11-30', situacao: 'ativa' },
+      { id: id(24), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-08-01', situacao: 'cancelada' }
+    ],
+    cartas: [
+      { id: id(31), numero: '7', ano: '2026', data: '2026-03-01', projetoId: 'P1', assunto: 'Ofício', enviadaEm: '2026-03-02', situacao: 'ativa' },
+      { id: id(32), numero: '8', ano: '2026', data: '2026-04-01', projetoId: 'P1', assunto: 'Ofício', situacao: 'ativa' },
+      { id: id(33), numero: '9', ano: '2026', data: '2026-05-01', projetoId: 'P2', assunto: 'Ofício', situacao: 'cancelada' },
+      { id: id(34), numero: '30', ano: '2025', data: '2025-05-01', projetoId: 'P2', assunto: 'Ofício', situacao: 'ativa', origem: 'importada' }
+    ]
+  });
+  return f;
+}
+
+// Indicadores do módulo, calculados no navegador sobre o mesmo painel: [valor, apoio] de cada cartão.
+function cartoesDoModulo(painel) {
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel;
+  const html = context.regIndicadoresHtml(painel);
+  const valores = [...html.matchAll(/<span class="stat-value">([^<]*)<\/span><span class="stat-label">([^<]*)<\/span><span class="proj-stat-sub">([^<]*)<\/span>/g)];
+  return { cartoes: valores.map((m) => [m[1], m[3]]), rotulos: valores.map((m) => m[2]), emDias: context.regEmDias };
+}
+
+test('resumo do Dashboard repete os números dos indicadores do módulo, sem lista bruta e sem criar abas', () => {
+  const f = cenarioDashboard();
+  const abas = Object.keys(f.ss.sheets).length;
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  assert.equal(Object.keys(f.ss.sheets).length, abas);
+  assert.equal(f.estado.lock.acquired, 0);
+  // Só números agregados: nenhuma lista de registros vai ao Dashboard.
+  ['estudos', 'emendas', 'tarefas'].forEach((campo) => assert.equal(Object.hasOwn(r, campo), false, campo));
+  assert.ok(Object.values(r).every((v) => !Array.isArray(v)));
+  assert.equal(JSON.stringify(r).includes('Ofício'), false);
+
+  // Subestudos contam um a um; o principal dividido (P5, sem ficha) não conta. P3 (inativo, ficha incompleta) é histórico.
+  assert.deepEqual(r.projetos, { andamento: 5, coordenador: 1, fichaPendente: 2 });
+  assert.deepEqual(r.relatorios, { comPrazo: 2, emDia: 0, proximos: 1, vencidos: 1, aguardaFinal: 1, fichaPendente: 2, noPrazoPct: 50 });
+  // Submissão inicial do coordenador em análise + emenda com pendência (prazo vencido) + emenda recebida. A cancelada não entra.
+  assert.deepEqual(r.submissoes, { andamento: 3, aSubmeter: 1, emAnalise: 1, pendencia: 1, atrasadas: 1 });
+  assert.equal(r.submissoes.aSubmeter + r.submissoes.emAnalise + r.submissoes.pendencia, r.submissoes.andamento);
+  // Mediana de 35 e 40 dias; P2 (submissão sem aprovação) fica de fora. Emendas: menos de 5 com recebimento, vale o CEP.
+  assert.deepEqual(r.tempos, { inicial: { n: 2, mediana: 37.5, recenteN: 1, recenteMediana: 35 }, emendas: { n: 1, mediana: 27, origem: 'cep' } });
+  assert.deepEqual(r.cartas, { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 });
+  assert.deepEqual(r.perfil, { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 1, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 });
+
+  const modulo = cartoesDoModulo(f.painel());
+  const qtd = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  const apoio = (...partes) => partes.filter(Boolean).join(' · ');
+  const t = r.tempos;
+  assert.deepEqual(modulo.cartoes, [
+    [String(r.projetos.andamento), apoio(r.projetos.coordenador && r.projetos.coordenador + ' como coordenador', r.projetos.fichaPendente && r.projetos.fichaPendente + ' com ficha pendente')],
+    [r.relatorios.noPrazoPct + '%', apoio(qtd(r.relatorios.vencidos, 'atrasado', 'atrasados'), qtd(r.relatorios.proximos, 'próximo', 'próximos'), qtd(r.relatorios.aguardaFinal, 'aguarda final', 'aguardam final'))],
+    [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
+    [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
+    [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')]
+  ]);
+  assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
+});
+
+test('resumo do Dashboard: abas inexistentes dão zeros, e as emendas da equipe valem a partir de 5', () => {
+  const vazio = plain(setup().server.getRegulatorioDashboardResumo_());
+  assert.equal(vazio.relatorios.noPrazoPct, null);
+  assert.equal(vazio.tempos.inicial.mediana, null);
+  assert.deepEqual(vazio.submissoes, { andamento: 0, aSubmeter: 0, emAnalise: 0, pendencia: 0, atrasadas: 0 });
+  // Projetos ativos sem ficha: em andamento e com ficha pendente; nenhum entra no perfil ético.
+  assert.deepEqual(vazio.projetos, { andamento: 2, coordenador: 0, fichaPendente: 2 });
+  assert.equal(vazio.perfil.total, 0);
+
+  const f = cenarioDashboard();
+  const emendas = [1, 2, 3, 4, 5].map((n) => ({ id: id(40 + n), projetoId: 'P1', papel: 'participante', recebidaEm: '2026-10-0' + n, treinamentoEm: '2026-10-10',
+    submetidaEm: '2026-10-1' + n, manifestacaoEm: '2026-11-20', manifestacaoTipo: 'ciencia', situacao: 'ativa' }));
+  comRegistros(f, { emendas });
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  assert.deepEqual(r.tempos.emendas, { n: 5, mediana: 10, origem: 'equipe' });
+  assert.deepEqual(cartoesDoModulo(f.painel()).cartoes[3][1].split(' · ').at(-1), 'emendas no IPS: 10 dias');
+});
+
+test('RPC do Dashboard autoriza antes de ler o Regulatório e transforma falha de leitura em aviso', () => {
+  const f = cenarioDashboard();
+  const dados = plain(f.server.getDashboardRegulatorioData({}));
+  assert.deepEqual(dados.secoes, { regulatorio: true });
+  assert.equal(dados.regulatorioResumo.projetos.andamento, 5);
+  f.estado.email = 'fora@example.invalid';
+  assert.throws(() => f.server.getDashboardRegulatorioData({}), /nao esta autorizado/);
+  f.estado.email = 'consulta@example.invalid';
+  f.ss.sheets.Regulatorio_Cartas.rows[0][1] = 'Outra coluna';
+  const falha = plain(f.server.getDashboardRegulatorioData({}));
+  assert.equal(falha.secoes.regulatorio, false);
+  assert.equal(falha.regulatorioResumo, null);
+  assert.match(falha.avisos[0], /Regulatório: dados indisponíveis/);
 });

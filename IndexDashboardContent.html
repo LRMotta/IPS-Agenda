@@ -1,5 +1,5 @@
     <!-- ═══ DASHBOARD ═══ -->
-    <div class="page" id="page-dashboard" aria-labelledby="dashPageTitle" aria-busy="false">
+    <div class="page" id="page-dashboard" aria-labelledby="dashPageTitle" aria-busy="false" data-print-title="Dashboard Gerencial · Projetos e Participantes">
       <h1 class="dash-sr-only" id="dashPageTitle">Dashboard Gerencial</h1>
       <div class="dash-page-actions">
         <button class="btn-refresh" id="btnDashRefresh">
@@ -11,6 +11,14 @@
         </button>
         <span class="dash-sr-only" id="dashLoadStatus" role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
+      <!-- Cada aba busca os próprios dados na primeira vez que é aberta (IndexDashboard.html: dashAtivarAba). -->
+      <div class="tc-tabs dash-tabs" id="dashTabs" role="tablist" aria-label="Seções do Dashboard" onkeydown="dashTabsTecla(event)">
+        <button type="button" class="tc-tab active" role="tab" id="dashTab-projetos" data-dash-tab="projetos" aria-selected="true" aria-controls="dashPanel-projetos" onclick="dashAtivarAba('projetos')">Projetos e Participantes</button>
+        <button type="button" class="tc-tab" role="tab" id="dashTab-agenda" data-dash-tab="agenda" aria-selected="false" aria-controls="dashPanel-agenda" tabindex="-1" onclick="dashAtivarAba('agenda')">Agenda e Transportes</button>
+        <button type="button" class="tc-tab" role="tab" id="dashTab-regulatorio" data-dash-tab="regulatorio" aria-selected="false" aria-controls="dashPanel-regulatorio" tabindex="-1" onclick="dashAtivarAba('regulatorio')">Regulatório</button>
+        <button type="button" class="tc-tab" role="tab" id="dashTab-estoque" data-dash-tab="estoque" aria-selected="false" aria-controls="dashPanel-estoque" tabindex="-1" onclick="dashAtivarAba('estoque')" hidden>Estoque</button>
+      </div>
+      <div class="dash-tabpanel" role="tabpanel" id="dashPanel-projetos" aria-labelledby="dashTab-projetos">
       <div class="dash-grid dash-grid-4 dash-spaced" id="dashKpis">
         <div class="dash-kpi">
           <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></div>
@@ -86,6 +94,9 @@
           <div class="chart-wrap" style="height:200px;"><canvas id="chartCoord" role="img" aria-labelledby="chartCoordTitle" aria-describedby="chartCoordData"></canvas></div>
         </section>
       </div>
+      </div>
+      <div class="dash-tabpanel" role="tabpanel" id="dashPanel-agenda" aria-labelledby="dashTab-agenda" hidden>
+      <div class="loading-row dash-panel-loading" id="dashPanelStatus-agenda"><div class="spinner"></div>Carregando…</div>
       <section aria-labelledby="dashAgendaTitle" class="chart-card dash-spaced" id="dashAgendaBlock" style="display:none;">
         <div class="dash-section-head">
           <h2 class="chart-card-title" id="dashAgendaTitle"><span class="material-symbols-outlined" aria-hidden="true">event_note</span> Indicadores da Agenda</h2>
@@ -195,7 +206,65 @@
         </div>
         </details>
       </section>
-      <section aria-labelledby="dashEstoqueTitle" class="chart-card dash-spaced" id="dashEstoqueBlock">
+      </div>
+      <div class="dash-tabpanel" role="tabpanel" id="dashPanel-regulatorio" aria-labelledby="dashTab-regulatorio" hidden>
+      <div class="loading-row dash-panel-loading" id="dashPanelStatus-regulatorio"><div class="spinner"></div>Carregando…</div>
+      <section aria-labelledby="dashRegTitle" class="dash-reg-block" id="dashRegBlock" style="display:none;">
+        <h2 class="dash-sr-only" id="dashRegTitle">Indicadores do Regulatório</h2>
+        <div class="dash-grid dash-grid-5 dash-spaced" id="dashRegKpis">
+          <div class="dash-kpi">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></div>
+            <div class="dash-kpi-val" id="dashRegProjetos">—</div>
+            <div class="dash-kpi-lbl">Projetos em andamento</div>
+            <div class="dash-kpi-apoio" id="dashRegProjetosApoio"></div>
+          </div>
+          <div class="dash-kpi" id="dashRegRelatoriosCard">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">event_available</span></div>
+            <div class="dash-kpi-val" id="dashRegRelatorios">—</div>
+            <div class="dash-kpi-lbl">Relatórios no prazo</div>
+            <div class="dash-kpi-apoio" id="dashRegRelatoriosApoio"></div>
+          </div>
+          <div class="dash-kpi" id="dashRegSubmissoesCard">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">difference</span></div>
+            <div class="dash-kpi-val" id="dashRegSubmissoes">—</div>
+            <div class="dash-kpi-lbl">Submissões em andamento</div>
+            <div class="dash-kpi-apoio" id="dashRegSubmissoesApoio"></div>
+          </div>
+          <div class="dash-kpi" title="Mediana da submissão à aprovação, em dias corridos; datas iguais ficam de fora">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">schedule</span></div>
+            <div class="dash-kpi-val" id="dashRegTempo">—</div>
+            <div class="dash-kpi-lbl">Tempo mediano CEP · pacote inicial</div>
+            <div class="dash-kpi-apoio" id="dashRegTempoApoio"></div>
+          </div>
+          <div class="dash-kpi" title="Sem as cartas canceladas">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">mail</span></div>
+            <div class="dash-kpi-val" id="dashRegCartas">—</div>
+            <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas no ano</div>
+            <div class="dash-kpi-apoio" id="dashRegCartasApoio"></div>
+          </div>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced">
+          <section aria-labelledby="chartRegRelatoriosTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegRelatoriosTitle"><span class="material-symbols-outlined" aria-hidden="true">assignment</span> Situação dos relatórios periódicos</h2>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegRelatorios" role="img" aria-labelledby="chartRegRelatoriosTitle" aria-describedby="chartRegRelatoriosData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegSubmissoesTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegSubmissoesTitle"><span class="material-symbols-outlined" aria-hidden="true">difference</span> Submissões em andamento por etapa</h2>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegSubmissoes" role="img" aria-labelledby="chartRegSubmissoesTitle" aria-describedby="chartRegSubmissoesData"></canvas></div>
+          </section>
+        </div>
+        <div class="dash-grid dash-spaced">
+          <section aria-labelledby="chartRegPerfilTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegPerfilTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> Perfil ético dos projetos em andamento</h2>
+            <p class="dash-transport-note" id="chartRegPerfilNote">Papel do IPS e CEP responsável pela análise, nos projetos e subestudos em andamento com ficha.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegPerfil" role="img" aria-labelledby="chartRegPerfilTitle" aria-describedby="chartRegPerfilNote chartRegPerfilData"></canvas></div>
+          </section>
+        </div>
+      </section>
+      </div>
+      <div class="dash-tabpanel" role="tabpanel" id="dashPanel-estoque" aria-labelledby="dashTab-estoque" hidden>
+      <div class="loading-row dash-panel-loading" id="dashPanelStatus-estoque"><div class="spinner"></div>Carregando…</div>
+      <section aria-labelledby="dashEstoqueTitle" class="chart-card dash-spaced" id="dashEstoqueBlock" style="display:none;">
         <h2 class="chart-card-title" id="dashEstoqueTitle"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Indicadores de Estoque</h2>
         <div class="dash-grid dash-grid-5">
           <div class="dash-kpi">
@@ -225,5 +294,6 @@
           </div>
         </div>
       </section>
+      </div>
     </div>
 

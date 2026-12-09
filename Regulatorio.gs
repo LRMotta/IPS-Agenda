@@ -13,10 +13,6 @@ var REG_EAG_MESES_ = '6';
 // Lei 14.874/2024, art. 14, em dias úteis: aceite documental (até 10) e parecer (até 30 do aceite), somados porque o app não registra o aceite; resposta a pendência.
 var REG_DIAS_UTEIS_PARECER_ = 10 + 30;
 var REG_DIAS_UTEIS_PENDENCIA_ = 10;
-var REG_IMPORTACAO_MAX_CARACTERES_ = 600000;
-var REG_IMPORTACAO_MAX_LINHAS_ = 3000;
-// Diferença aceita entre o próximo relatório da planilha e o prazo calculado no app; fora dela, a linha não entra.
-var REG_IMPORTACAO_TOLERANCIA_DIAS_ = 10;
 
 var REG_RASTRO_ = [['versao', 'Versao'], ['criadoEm', 'Criado_Em'], ['criadoPor', 'Criado_Por'], ['atualizadoEm', 'Atualizado_Em'], ['atualizadoPor', 'Atualizado_Por']];
 var REG_TABELAS_ = {
@@ -338,7 +334,7 @@ function regProjetos_() {
   }).filter(function(p) { return p.id && contagem[p.id] === 1; });
 }
 
-// Projetos e, logo após, os subestudos: cartas, emendas, relatórios e importações tratam os dois do mesmo jeito.
+// Projetos e, logo após, os subestudos: cartas, emendas e relatórios tratam os dois do mesmo jeito.
 function regComSubestudos_(projetos, fichas) {
   return projetos.concat(fichas.filter(function(f) { return f.principalId; }).map(function(f) {
     var principal = regAchar_(projetos, f.principalId);
@@ -419,9 +415,22 @@ function regEmendaEtapa_(emenda, feriados) {
   return out;
 }
 
+// Submissão inicial do IPS coordenador ou unicêntrico, em análise: o mesmo prazo do CEP da emenda (art. 14 da Lei 14.874/2024).
+// No participante, o projeto chega aprovado pelo CEP do coordenador e não há prazo. Aprovação igual à submissão marca análise em curso.
+// Histórico (projeto fora do cadastro ativo, encerrado ou com relatório enviado) não vira cobrança: mesma regra de regIniciais no cliente.
+function regPrazoInicial_(ficha, projetos, relatorios, feriados) {
+  if (ficha.papel !== 'coordenador' || !ficha.dataSubmissao || (ficha.dataAprovacao && ficha.dataAprovacao !== ficha.dataSubmissao)) return '';
+  var projeto = regAchar_(projetos, ficha.id);
+  var historico = !projeto || !projeto.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(ficha.prazoRelatorio.situacao) >= 0 ||
+    relatorios.some(function(r) { return r.projetoId === ficha.id && r.situacao === 'enviado'; });
+  return historico ? '' : regSomarDiasUteis_(ficha.dataSubmissao, REG_DIAS_UTEIS_PARECER_, feriados || {});
+}
+
 function regTarefas_(dados, hoje) {
   var tarefas = [];
   dados.estudos.forEach(function(ficha) {
+    if (ficha.prazoInicial) tarefas.push({ tipo: 'inicial', id: ficha.id, projetoId: ficha.id, titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial',
+      prazo: ficha.prazoInicial, dias: regDiasEntre_(hoje, ficha.prazoInicial), desde: ficha.dataSubmissao });
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
     if (prazo.situacao === 'aguarda_final' && !(aberto && aberto.tipo === 'final')) tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
@@ -468,20 +477,38 @@ function regSemLinha_(registro) {
   return regMesclar_(registro);
 }
 
-function getRegulatorioPainel() {
-  var access = regAcesso_();
-  var hoje = regHoje_();
-  var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
-  var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); });
+// Fichas com os prazos e emendas com a etapa: a mesma regra serve ao painel do módulo e ao resumo do Dashboard.
+// Os feriados só são lidos quando algum prazo em dias úteis precisa deles.
+function regCalcular_(dados, hoje) {
+  var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); }) ||
+    dados.estudos.some(function(f) { return f.papel === 'coordenador' && f.dataSubmissao && (!f.dataAprovacao || f.dataAprovacao === f.dataSubmissao); });
   var feriados = precisaFeriados ? getAgendaFeriadosPendenciasMap_() : {};
-  var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: regComSubestudos_(regProjetos_(), dados.estudos), camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+  var projetos = regComSubestudos_(regProjetos_(), dados.estudos);
+  return {
+    projetos: projetos,
     estudos: dados.estudos.map(function(e) {
       var out = regSemLinha_(e);
       out.apelidos = regJson_(e.apelidos, []);
       out.prazoRelatorio = regPrazoRelatorio_(e, dados.relatorios, hoje);
+      out.prazoInicial = regPrazoInicial_(out, projetos, dados.relatorios, feriados);
       return out;
     }),
+    emendas: dados.emendas.map(function(e) {
+      var out = regSemLinha_(e);
+      out.etapa = regEmendaEtapa_(e, feriados);
+      return out;
+    })
+  };
+}
+
+function getRegulatorioPainel() {
+  var access = regAcesso_();
+  var hoje = regHoje_();
+  var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
+  var calculo = regCalcular_(dados, hoje);
+  var painel = {
+    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: calculo.projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+    estudos: calculo.estudos,
     cartas: dados.cartas.map(regSemLinha_),
     relatorios: dados.relatorios.map(function(r) {
       var out = regSemLinha_(r);
@@ -491,14 +518,125 @@ function getRegulatorioPainel() {
       out.consolidado = regJson_(r.consolidado, {});
       return out;
     }),
-    emendas: dados.emendas.map(function(e) {
-      var out = regSemLinha_(e);
-      out.etapa = regEmendaEtapa_(e, feriados);
-      return out;
-    })
+    emendas: calculo.emendas
   };
   painel.tarefas = regTarefas_(painel, hoje);
   return painel;
+}
+
+// ── Resumo para o Dashboard ──────────────────────────────────
+// Só os números já agregados: a lista completa continua exclusiva de getRegulatorioPainel.
+// As regras repetem as dos indicadores do módulo (regIndicadoresHtml, regItens, regContar, regPassaFiltro,
+// regIniciais e regTodosTempos em IndexRegulatorioScripts.html); tests/regulatorio.test.js confere os dois lados.
+// A autorização é de quem chama (getDashboardRegulatorioData). Lê as abas sem criá-las.
+
+function getRegulatorioDashboardResumo_() {
+  var hoje = regHoje_();
+  var dados = regLerTudo_(getCodexSpreadsheet_());
+  var calculo = regCalcular_(dados, hoje);
+  return regResumoDashboard_({ hoje: hoje, projetos: calculo.projetos, estudos: calculo.estudos, emendas: calculo.emendas,
+    cartas: dados.cartas, relatorios: dados.relatorios });
+}
+
+function regSubestudosDe_(projetos, id) {
+  return projetos.filter(function(p) { return p.principalId === id; });
+}
+
+// Mesmo conjunto da aba Projetos sem busca: projetos com ficha ou ativos.
+function regItensProjetos_(d) {
+  return d.projetos.map(function(p) { return { p: p, f: regAchar_(d.estudos, p.id) }; }).filter(function(item) { return item.f || item.p.ativo; });
+}
+
+function regFiltroProjeto_(d, filtro, item) {
+  if (!filtro) return true;
+  var situacao = item.f ? item.f.prazoRelatorio.situacao : '';
+  if (filtro === 'prazo') return situacao === 'vencido' || situacao === 'proximo';
+  if (filtro === 'final') return situacao === 'aguarda_final';
+  // Ficha incompleta de estudo não ativo é histórico.
+  var encerrado = situacao === 'encerrado' || situacao === 'nao_acompanha' || (situacao === 'incompleta' && !item.p.ativo);
+  if (filtro === 'encerrado') return encerrado;
+  if (filtro === 'andamento') return !encerrado;
+  return (!item.f || (situacao === 'incompleta' && item.p.ativo)) && !regSubestudosDe_(d.projetos, item.p.id).length;
+}
+
+// O projeto dividido em subestudos é só o título do grupo: quem conta são os subestudos.
+function regContaProjeto_(d, filtro, item) {
+  var grupo = (!item.f || item.f.prazoRelatorio.situacao === 'incompleta') && regSubestudosDe_(d.projetos, item.p.id).length;
+  return !grupo && regFiltroProjeto_(d, filtro, item);
+}
+
+// Submissão inicial no formato da emenda, com as datas da ficha (regIniciais no navegador).
+function regIniciais_(d) {
+  return d.estudos.filter(function(f) { return f.dataAnuencia || f.dataSubmissao || f.dataAprovacao; }).map(function(f) {
+    var p = regAchar_(d.projetos, f.id), coordenador = f.papel === 'coordenador', aprovada = f.dataAprovacao !== f.dataSubmissao ? f.dataAprovacao : '', etapa;
+    var historico = !p || !p.ativo || ['encerrado', 'nao_acompanha', 'aguarda_final'].indexOf(f.prazoRelatorio.situacao) >= 0 ||
+      d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
+    if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', ''];
+    else if (historico) etapa = ['sem_data', ''];
+    else if (f.dataSubmissao) etapa = ['submetida', 'Registrar a aprovação do CEP'];
+    else etapa = ['recebida', 'Submeter ao CEP-UCS'];
+    return { inicial: true, projetoId: f.id, etapa: { etapa: etapa[0], proximo: etapa[1], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '' } };
+  });
+}
+
+function regMediana_(dias) {
+  var d = dias.slice().sort(function(a, b) { return a - b; });
+  return d.length ? (d[(d.length - 1) >> 1] + d[d.length >> 1]) / 2 : null;
+}
+
+// pares: [início, fim]. Sem uma das datas, com o fim antes do início ou no mesmo dia, o registro não entra.
+function regTempos_(pares, hoje) {
+  var corte = (Number(hoje.slice(0, 4)) - 1) + hoje.slice(4);
+  var validos = pares.filter(function(p) { return p[0] && p[1] && p[1] > p[0]; });
+  function resumo(lista) {
+    var dias = lista.map(function(p) { return regDiasEntre_(p[0], p[1]); });
+    return { n: dias.length, mediana: regMediana_(dias) };
+  }
+  return { geral: resumo(validos), recente: resumo(validos.filter(function(p) { return p[1] > corte; })) };
+}
+
+function regCepUcs_(cep) { return /^cep[\s\/-]*ucs$/i.test(regTexto_(cep)); }
+
+function regResumoDashboard_(d) {
+  var itens = regItensProjetos_(d);
+  var contados = itens.filter(function(item) { return regContaProjeto_(d, 'andamento', item); });
+  function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
+  var vencidos = situacao('vencido'), proximos = situacao('proximo'), emDia = situacao('em_dia'), comPrazo = vencidos + proximos + emDia;
+  var fichaPendente = itens.filter(function(item) { return regContaProjeto_(d, 'incompleta', item); }).length;
+
+  var submissoes = regIniciais_(d).concat(d.emendas).filter(function(e) { return !!e.etapa.proximo; });
+  function naEtapa(nomes) { return submissoes.filter(function(e) { return nomes.indexOf(e.etapa.etapa) >= 0; }).length; }
+
+  var emendas = d.emendas.filter(function(e) { return e.situacao !== 'cancelada'; });
+  var inicial = regTempos_(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao]; }), d.hoje);
+  var equipe = regTempos_(emendas.map(function(e) { return [e.recebidaEm, e.submetidaEm]; }), d.hoje);
+  var cep = regTempos_(emendas.filter(function(e) { return e.manifestacaoTipo !== 'pendencia'; }).map(function(e) { return [e.submetidaEm, e.manifestacaoEm]; }), d.hoje);
+  // Com poucas emendas recebidas pelo app, a mediana da equipe ainda não diz nada: até lá, vale o tempo do CEP.
+  var daEquipe = equipe.geral.n >= 5, tempoEmenda = daEquipe ? equipe : cep;
+
+  var ano = d.hoje.slice(0, 4);
+  var doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; });
+  var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
+
+  var comFicha = contados.filter(function(item) { return item.f; });
+  function papel(nome) { return comFicha.filter(function(item) { return item.f.papel === nome; }).length; }
+  var cepUcs = comFicha.filter(function(item) { return regCepUcs_(item.f.cepResponsavel); }).length;
+  var cepOutro = comFicha.filter(function(item) { return regTexto_(item.f.cepResponsavel) && !regCepUcs_(item.f.cepResponsavel); }).length;
+
+  return {
+    ok: true, hoje: d.hoje,
+    projetos: { andamento: contados.length, coordenador: contados.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }).length, fichaPendente: fichaPendente },
+    relatorios: { comPrazo: comPrazo, emDia: emDia, proximos: proximos, vencidos: vencidos, aguardaFinal: situacao('aguarda_final'), fichaPendente: fichaPendente,
+      noPrazoPct: comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) : null },
+    submissoes: { andamento: submissoes.length, aSubmeter: naEtapa(['recebida', 'treinada']), emAnalise: naEtapa(['submetida']), pendencia: naEtapa(['pendencia']),
+      atrasadas: submissoes.filter(function(e) { return e.etapa.prazo && regDiasEntre_(d.hoje, e.etapa.prazo) < 0; }).length },
+    tempos: { inicial: { n: inicial.geral.n, mediana: inicial.geral.mediana, recenteN: inicial.recente.n, recenteMediana: inicial.recente.mediana },
+      emendas: { n: tempoEmenda.geral.n, mediana: tempoEmenda.geral.mediana, origem: daEquipe ? 'equipe' : 'cep' } },
+    cartas: { ano: ano, emitidas: doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length, ultima: ultima ? regRotuloCarta_(ultima) : '',
+      semEnvio: d.cartas.filter(function(c) { return c.situacao !== 'cancelada' && !c.enviadaEm && c.origem !== 'importada'; }).length },
+    perfil: { total: comFicha.length, participante: papel('participante'), coordenador: papel('coordenador'), papelNaoInformado: comFicha.length - papel('participante') - papel('coordenador'),
+      cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro }
+  };
 }
 
 // Contagem do cadastro só para conferência: o cadastro do app não cobre o histórico anterior a 2026.
@@ -1105,365 +1243,4 @@ function gerarRegulatorioCarta(id) {
   var nome = (modelo.arquivo + '_' + projeto.nome + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.docx';
   var blob = regWordBlob_(regWordCarta_(carta, referencia), reqExamesLogoSrc_(), nome);
   return { ok: true, fileName: nome, mimeType: REG_WORD_MIME_, base64: Utilities.base64Encode(blob.getBytes()) };
-}
-
-// ── Importação com simulação ─────────────────────────────────
-
-// Texto copiado do Excel: colunas por tabulação; células com quebra de linha vêm entre aspas.
-function regLerColado_(texto) {
-  texto = String(texto == null ? '' : texto).replace(/\r\n?/g, '\n');
-  if (!texto.trim()) throw new Error('Cole as linhas copiadas da planilha.');
-  if (texto.length > REG_IMPORTACAO_MAX_CARACTERES_) throw new Error('São linhas demais de uma vez. Cole a planilha em partes.');
-  var linhas = [], linha = [], celula = '', aspas = false;
-  for (var i = 0; i < texto.length; i++) {
-    var c = texto.charAt(i);
-    if (aspas) {
-      if (c === '"' && texto.charAt(i + 1) === '"') { celula += '"'; i++; }
-      else if (c === '"') aspas = false;
-      else celula += c;
-    } else if (c === '"' && celula === '') aspas = true;
-    else if (c === '\t') { linha.push(celula); celula = ''; }
-    else if (c === '\n') { linha.push(celula); linhas.push(linha); linha = []; celula = ''; }
-    else celula += c;
-  }
-  linha.push(celula);
-  linhas.push(linha);
-  linhas = linhas.map(function(colunas, indice) {
-    return { linha: indice + 1, colunas: colunas.map(function(valor) { return valor.replace(/\s+/g, ' ').trim(); }) };
-  }).filter(function(item) { return item.colunas.some(Boolean); });
-  if (linhas.length > REG_IMPORTACAO_MAX_LINHAS_) throw new Error('São linhas demais de uma vez. Cole a planilha em partes.');
-  return linhas;
-}
-
-function regDataColada_(texto) {
-  var m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(texto);
-  var iso = m ? (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : texto;
-  return regIsoValida_(iso) ? iso : '';
-}
-
-function regSimularCartas_(linhas, base, hoje) {
-  var existentes = Object.create(null), vistas = Object.create(null);
-  base.cartas.forEach(function(c) { existentes[c.ano + '/' + Number(c.numero)] = c; });
-  // Cabeçalho e título da planilha: linhas antes da primeira com número.
-  var inicio = linhas.findIndex(function(item) { return /^\d{1,5}$/.test(item.colunas[0]); });
-  if (inicio < 0) throw new Error('Nenhuma carta reconhecida. Copie as colunas No., Ano, Data, De, Para, Projeto, Assunto, ProDoc e OBS.');
-  var itens = linhas.slice(inicio).map(function(item) {
-    var c = item.colunas;
-    var out = { linha: item.linha, numero: c[0] || '', ano: c[1] || '', data: regDataColada_(c[2] || ''), de: c[3] || '', para: c[4] || '', estudoTexto: c[5] || '',
-      assunto: c[6] || '', comprovante: c[7] || '', observacoes: c[8] || '', avisos: [] };
-    out.projetoId = base.indice[regNorm_(out.estudoTexto)] || '';
-    if (!/^\d{1,5}$/.test(out.numero) || Number(out.numero) < 1 || !/^20\d{2}$/.test(out.ano)) { out.situacao = 'invalida'; out.motivo = 'Número ou ano ausente'; return out; }
-    out.numero = String(Number(out.numero));
-    out.chave = out.ano + '/' + out.numero;
-    vistas[out.chave] = (vistas[out.chave] || 0) + 1;
-    if (!out.data || out.data > hoje) { out.situacao = 'invalida'; out.motivo = out.data ? 'Data futura: ' + regDataBr_(out.data) : 'Data ausente ou não reconhecida'; return out; }
-    if (!out.para || !out.assunto) { out.situacao = 'invalida'; out.motivo = 'Destinatário ou assunto ausente'; return out; }
-    if ([out.de, out.para, out.estudoTexto, out.comprovante].some(function(t) { return t.length > 160; }) || out.assunto.length > 300 || out.observacoes.length > 2000) { out.situacao = 'invalida'; out.motivo = 'Texto longo demais'; return out; }
-    if (out.data.slice(0, 4) !== out.ano) out.avisos.push('A data é de outro ano');
-    var atual = existentes[out.chave];
-    if (atual) {
-      var difere = [['data', 'data'], ['para', 'destinatário'], ['assunto', 'assunto'], ['estudoTexto', 'projeto']].filter(function(campo) {
-        // Carta criada no app não guarda a grafia da planilha: compara o estudo pelo vínculo.
-        if (campo[0] === 'estudoTexto' && atual.projetoId) return atual.projetoId !== out.projetoId;
-        return regNorm_(atual[campo[0]]) !== regNorm_(out[campo[0]]);
-      });
-      out.situacao = difere.length ? 'diverge' : 'existe';
-      out.motivo = difere.length ? 'Diferente no app: ' + difere.map(function(campo) { return campo[1]; }).join(', ') : 'Já está no app';
-      return out;
-    }
-    out.situacao = 'nova';
-    return out;
-  });
-  itens.forEach(function(item) {
-    if (item.chave && vistas[item.chave] > 1) { item.situacao = 'repetida'; item.motivo = 'Número repetido na planilha'; }
-  });
-  return itens;
-}
-
-function regSimularEstudos_(linhas, base) {
-  var porId = Object.create(null), porCaae = Object.create(null), contagem = Object.create(null);
-  base.fichas.forEach(function(f) { porId[f.id] = f; if (f.caae) porCaae[f.caae] = f.id; });
-  var itens = linhas.filter(function(item) { return regNorm_(item.colunas[0]) !== 'apelido' && regNorm_(item.colunas[1]) !== 'caae'; }).map(function(item) {
-    var out = { linha: item.linha, estudoTexto: item.colunas[0] || '', caae: item.colunas[1] || '', titulo: item.colunas[2] || '', projetoId: '', avisos: [] };
-    if (!out.estudoTexto || out.estudoTexto.length > 80) { out.situacao = 'invalida'; out.motivo = 'Apelido ausente ou longo demais'; return out; }
-    try { out.caae = regCaae_(out.caae); } catch (erro) { out.situacao = 'invalida'; out.motivo = erro.message; return out; }
-    if (!out.caae) { out.situacao = 'invalida'; out.motivo = 'Sem CAAE'; return out; }
-    out.projetoId = base.indice[regNorm_(out.estudoTexto)] || porCaae[out.caae] || '';
-    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Projeto não reconhecido no Cadastro de Projetos'; return out; }
-    var ficha = porId[out.projetoId];
-    if ((ficha && ficha.caae && ficha.caae !== out.caae) || (porCaae[out.caae] && porCaae[out.caae] !== out.projetoId)) { out.situacao = 'diverge'; out.motivo = 'O app tem outro CAAE para este projeto, ou este CAAE em outro projeto'; return out; }
-    contagem['p' + out.projetoId] = (contagem['p' + out.projetoId] || 0) + 1;
-    contagem['c' + out.caae] = (contagem['c' + out.caae] || 0) + 1;
-    out.situacao = ficha && ficha.caae && base.indice[regNorm_(out.estudoTexto)] === out.projetoId ? 'existe' : 'nova';
-    if (out.situacao === 'existe') out.motivo = 'Já está no app';
-    return out;
-  });
-  itens.forEach(function(item) {
-    if (item.projetoId && item.situacao !== 'diverge' && (contagem['p' + item.projetoId] > 1 || contagem['c' + item.caae] > 1)) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo projeto ou CAAE'; }
-  });
-  return itens;
-}
-
-function regMesmoTexto_(a, b) {
-  return regNorm_(a) === regNorm_(b);
-}
-
-// Pacote inicial preenche as datas da ficha; as demais linhas viram emendas. Data de aprovação só vale com situação aprovada.
-function regSimularEmendas_(linhas, base, hoje) {
-  var porId = Object.create(null), porCaae = Object.create(null), vistas = Object.create(null), inicial = Object.create(null);
-  base.fichas.forEach(function(f) { porId[f.id] = f; if (f.caae) porCaae[f.caae] = f.id; });
-  var itens = linhas.filter(function(item) { return item.colunas[2] && regNorm_(item.colunas[2]) !== 'apelido'; }).map(function(item) {
-    var c = item.colunas, caae;
-    try { caae = regCaae_(c[0]); } catch (erro) { caae = ''; }
-    var out = { linha: item.linha, estudoTexto: c[2], assunto: c[3] || '', submetidaEm: regDataColada_(c[4] || ''), aprovadaEm: '', avisos: [] };
-    out.projetoId = base.indice[regNorm_(out.estudoTexto)] || porCaae[caae] || '';
-    out.inicial = regNorm_(out.assunto) === regNorm_('Pacote inicial');
-    function invalida(motivo) { out.situacao = 'invalida'; out.motivo = motivo; return out; }
-    if (out.estudoTexto.length > 80 || !out.assunto || out.assunto.length > 200) return invalida('Apelido ou tipo ausente ou longo demais');
-    if (!out.submetidaEm || out.submetidaEm > hoje) return invalida(out.submetidaEm ? 'Submissão futura: ' + regDataBr_(out.submetidaEm) : 'Data de submissão ausente ou não reconhecida');
-    var aprovacao = regDataColada_(c[6] || '');
-    if (/^aprovad[oa]$/i.test(c[5] || '')) {
-      if (!aprovacao) return invalida('Aprovada sem data de aprovação reconhecida');
-      if (aprovacao > hoje || aprovacao < out.submetidaEm) return invalida('Aprovação em ' + regDataBr_(aprovacao) + (aprovacao > hoje ? ', data futura' : ', anterior à submissão'));
-      out.aprovadaEm = aprovacao;
-    } else if (!c[5]) return invalida('Situação ausente');
-    else if (c[6]) out.avisos.push('Data de aprovação ignorada: a situação é "' + c[5].slice(0, 60) + '"');
-    if (!out.projetoId) { out.situacao = 'sem_vinculo'; out.motivo = 'Projeto não reconhecido no Cadastro de Projetos'; return out; }
-    out.chave = out.projetoId + '|' + regNorm_(out.assunto) + '|' + (out.inicial ? '' : out.submetidaEm);
-    vistas[out.chave] = (vistas[out.chave] || 0) + 1;
-    if (out.inicial) inicial[out.projetoId] = out.submetidaEm;
-    return out;
-  });
-  itens.forEach(function(item) {
-    if (item.situacao) return;
-    var ficha = porId[item.projetoId] || {};
-    if (vistas[item.chave] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha igual para o mesmo projeto'; return; }
-    if (item.inicial) {
-      var difere = (ficha.dataSubmissao && ficha.dataSubmissao !== item.submetidaEm) || (ficha.dataAprovacao && item.aprovadaEm && ficha.dataAprovacao !== item.aprovadaEm);
-      item.situacao = difere ? 'diverge' : (ficha.dataSubmissao && (ficha.dataAprovacao || !item.aprovadaEm) ? 'existe' : 'nova');
-      if (item.situacao !== 'nova') item.motivo = difere ? 'A ficha tem outra data de submissão ou aprovação' : 'Já está no app';
-      return;
-    }
-    var primeira = inicial[item.projetoId] || ficha.dataSubmissao;
-    if (primeira && item.submetidaEm < primeira) { item.situacao = 'invalida'; item.motivo = 'Submissão em ' + regDataBr_(item.submetidaEm) + ', anterior à do pacote inicial (' + regDataBr_(primeira) + ')'; return; }
-    var iguais = base.emendas.filter(function(e) { return e.projetoId === item.projetoId && regMesmoTexto_(e.titulo, item.assunto); });
-    var mesma = iguais.filter(function(e) { return e.submetidaEm === item.submetidaEm; })[0];
-    if (mesma) {
-      var mudou = item.aprovadaEm && mesma.manifestacaoEm !== item.aprovadaEm;
-      item.situacao = mudou ? 'diverge' : 'existe';
-      item.motivo = mudou ? 'No app, a emenda está sem essa manifestação ou com outra data' : 'Já está no app';
-    } else if (iguais.length && /\d/.test(item.assunto)) { item.situacao = 'diverge'; item.motivo = 'O app tem esta emenda com outra data de submissão'; }
-    else item.situacao = 'nova';
-  });
-  return itens;
-}
-
-// Base e periodicidade que reproduzem o próximo relatório da planilha. Empate: aprovação, a regra dos estudos com histórico.
-function regDeduzirPrazo_(bases, proximo) {
-  var melhor = null;
-  bases.forEach(function(base) {
-    if (base.data) [6, 12].forEach(function(meses) {
-      var prazo = regSomarMeses_(base.data, meses), dias = Math.abs(regDiasEntre_(proximo, prazo));
-      if (dias <= REG_IMPORTACAO_TOLERANCIA_DIAS_ && (!melhor || dias < melhor.dias)) melhor = { base: base.nome, meses: String(meses), prazo: prazo, dias: dias };
-    });
-  });
-  return melhor;
-}
-
-// Controle de relatórios: nome e datas em ordem. A última data é o próximo relatório; as anteriores são envios.
-// A cor da planilha não vem na colagem, por isso a lista de encerrados (última data = envio final) nunca é lida.
-function regSimularPrazos_(linhas, base, hoje) {
-  var fim = linhas.findIndex(function(item) { return /^(vermelho|azul)\s*=|^encerrados$/i.test(item.colunas[0]); });
-  if (fim >= 0) linhas = linhas.slice(0, fim);
-  var contagem = Object.create(null);
-  var itens = linhas.filter(function(item) { return item.colunas[0] && regNorm_(item.colunas[0]) !== 'estudo' && item.colunas.slice(1).some(Boolean); }).map(function(item) {
-    var valores = item.colunas.slice(1).filter(Boolean), datas = valores.map(regDataColada_);
-    var out = { linha: item.linha, estudoTexto: item.colunas[0], assunto: '', envios: datas.slice(0, -1), proximo: datas[datas.length - 1], avisos: [] };
-    out.projetoId = base.indice[regNorm_(out.estudoTexto)] || '';
-    function parar(situacao, motivo) { out.situacao = situacao; out.motivo = motivo; return out; }
-    if (out.estudoTexto.length > 80) return parar('invalida', 'Nome do projeto longo demais');
-    if (datas.some(function(d) { return !d; })) return parar('invalida', 'Data não reconhecida: ' + valores[datas.indexOf('')].slice(0, 60));
-    out.assunto = 'próximo em ' + regDataBr_(out.proximo);
-    var ultimo = out.envios[out.envios.length - 1] || '';
-    if (ultimo > hoje) return parar('invalida', 'Envio em data futura: ' + regDataBr_(ultimo));
-    for (var i = 1; i < datas.length; i++) {
-      if (datas[i] <= datas[i - 1]) return parar('invalida', (i === datas.length - 1 ? 'Próximo relatório' : 'Relatório') + ' em ' + regDataBr_(datas[i]) + ', que não é posterior ao anterior (' + regDataBr_(datas[i - 1]) + ')');
-    }
-    if (!out.projetoId) return parar('sem_vinculo', 'Projeto não reconhecido no Cadastro de Projetos');
-    contagem[out.projetoId] = (contagem[out.projetoId] || 0) + 1;
-    if (!regAchar_(base.projetos, out.projetoId).ativo) return parar('invalida', 'O projeto não está ativo no Cadastro de Projetos');
-    var ficha = regAchar_(base.fichas, out.projetoId) || {};
-    if (!ultimo && !ficha.dataAprovacao && !ficha.dataSubmissao) return parar('invalida', 'Importe antes o pacote inicial: o 1º relatório conta da aprovação ou da submissão');
-    var regra = regDeduzirPrazo_(ultimo ? [{ nome: '', data: ultimo }] : [{ nome: 'aprovacao', data: ficha.dataAprovacao }, { nome: 'submissao', data: ficha.dataSubmissao }], out.proximo);
-    if (!regra) return parar('invalida', 'O próximo relatório não fica a 6 nem a 12 meses ' + (ultimo ? 'do último envio (' + regDataBr_(ultimo) + ')' : 'da aprovação ou da submissão'));
-    out.base = regra.base;
-    out.periodicidade = regra.meses;
-    out.avisos.push(regra.meses + ' meses ' + (ultimo ? 'do último envio, ' + regDataBr_(ultimo) : (regra.base === 'aprovacao' ? 'da aprovação, ' + regDataBr_(ficha.dataAprovacao) : 'da submissão, ' + regDataBr_(ficha.dataSubmissao))));
-    if (regra.dias) out.avisos.push('No app, a data calculada será ' + regDataBr_(regra.prazo));
-    var enviados = base.relatorios.filter(function(r) { return r.projetoId === out.projetoId && r.situacao === 'enviado'; });
-    if (enviados.some(function(r) { return r.enviadoEm > ultimo; })) return parar('diverge', 'O app tem um relatório enviado depois do último da planilha');
-    if ((ficha.periodicidade && ficha.periodicidade !== out.periodicidade) || (out.base && ficha.basePrimeiroRelatorio && ficha.basePrimeiroRelatorio !== out.base)) return parar('diverge', 'A ficha tem outra periodicidade ou data-base');
-    out.envios = out.envios.filter(function(data) { return !enviados.some(function(r) { return r.enviadoEm === data; }); });
-    var completa = ficha.periodicidade && (!out.base || ficha.basePrimeiroRelatorio) && !out.envios.length;
-    return completa ? parar('existe', 'Já está no app') : parar('nova', '');
-  });
-  itens.forEach(function(item) {
-    if (contagem[item.projetoId] > 1) { item.situacao = 'repetida'; item.motivo = 'Mais de uma linha para o mesmo projeto'; }
-  });
-  return itens;
-}
-
-// Vínculos escolhidos na tela (grafia → projeto). Grafia já reconhecida não pode ser desviada para outro estudo.
-function regVinculos_(valor, projetos, indice) {
-  valor = Array.isArray(valor) ? valor : [];
-  if (valor.length > 300) throw new Error('São vínculos demais de uma vez.');
-  return valor.map(function(item) {
-    var texto = regTexto_(item && item.texto, 80, 'Cada apelido'), chave = regNorm_(texto);
-    var projeto = regAchar_(projetos, regTexto_(item && item.projetoId));
-    if (!chave || !projeto) throw new Error('Selecione o projeto de cada vínculo.');
-    if (indice[chave] !== undefined && indice[chave] !== projeto.id) throw new Error('"' + texto + '" já identifica outro projeto.');
-    indice[chave] = projeto.id;
-    return { texto: texto, projetoId: projeto.id };
-  });
-}
-
-function regSimular_(ss, payload, hoje) {
-  var tipo = regOpcao_(payload.tipo, ['cartas', 'estudos', 'emendas', 'prazos'], 'Escolha o que importar.');
-  var linhas = regLerColado_(payload.texto);
-  var fichas = regLer_(ss, 'estudos');
-  var projetos = regComSubestudos_(regProjetos_(), fichas);
-  var indice = regIndiceEstudos_(projetos, fichas);
-  var vinculos = regVinculos_(payload.vinculos, projetos, indice);
-  var itens;
-  if (tipo === 'cartas') itens = regSimularCartas_(linhas, { cartas: regLer_(ss, 'cartas'), indice: indice }, hoje);
-  else if (tipo === 'estudos') itens = regSimularEstudos_(linhas, { fichas: fichas, indice: indice });
-  else if (tipo === 'emendas') itens = regSimularEmendas_(linhas, { fichas: fichas, emendas: regLer_(ss, 'emendas'), indice: indice }, hoje);
-  else itens = regSimularPrazos_(linhas, { fichas: fichas, relatorios: regLer_(ss, 'relatorios'), projetos: projetos, indice: indice }, hoje);
-  if (!itens.length) throw new Error('Nenhuma linha reconhecida. Confira as colunas copiadas.');
-  var resumo = { nova: 0, existe: 0, diverge: 0, repetida: 0, invalida: 0, sem_vinculo: 0 };
-  var semVinculo = Object.create(null);
-  itens.forEach(function(item) {
-    resumo[item.situacao]++;
-    var chave = regNorm_(item.estudoTexto);
-    if (!item.projetoId && chave && item.situacao !== 'invalida') {
-      if (!semVinculo[chave]) semVinculo[chave] = { texto: item.estudoTexto, linhas: 0 };
-      semVinculo[chave].linhas++;
-    }
-  });
-  return { tipo: tipo, itens: itens, resumo: resumo, vinculos: vinculos, projetos: projetos, fichas: fichas,
-    semVinculo: Object.keys(semVinculo).map(function(chave) { return semVinculo[chave]; }) };
-}
-
-// Só leitura: mostra o que entraria e o que diverge.
-function simularRegulatorioImportacao(payload) {
-  regAcessoEdicao_();
-  var simulacao = regSimular_(getCodexSpreadsheet_(), payload || {}, regHoje_());
-  return { ok: true, tipo: simulacao.tipo, itens: simulacao.itens, resumo: simulacao.resumo, semVinculo: simulacao.semVinculo };
-}
-
-// Refaz a simulação dentro do lock e grava somente as linhas novas. Nunca altera o que já está no app.
-function confirmarRegulatorioImportacao(payload) {
-  payload = payload || {};
-  return regEscrever_('confirmarRegulatorioImportacao', function(ctx) {
-    var simulacao = regSimular_(ctx.ss, payload, ctx.hoje);
-    var novas = simulacao.itens.filter(function(item) { return item.situacao === 'nova'; });
-    if (!novas.length) throw new Error('Não há linhas novas para importar.');
-    if (Number(payload.novasEsperadas) !== novas.length) throw new Error('Os dados mudaram desde a simulação. Simule de novo antes de importar.');
-    regImportarFichas_(ctx, simulacao, novas);
-    var registros = [];
-    if (simulacao.tipo === 'cartas') {
-      registros = novas.map(function(item) {
-        var carta = regCartaNova_('IMP-CARTA-' + item.ano + '-' + ('0000' + item.numero).slice(-5));
-        ['numero', 'ano', 'data', 'de', 'para', 'projetoId', 'estudoTexto', 'assunto', 'comprovante', 'observacoes'].forEach(function(campo) { carta[campo] = item[campo]; });
-        // Número reservado não comprova envio: "Enviada em" fica em branco até alguém registrar.
-        carta.origem = 'importada';
-        return regCarimbar_(ctx, carta, null);
-      });
-    } else if (simulacao.tipo === 'emendas') {
-      registros = novas.filter(function(item) { return !item.inicial; }).map(function(item) {
-        var emenda = regEmendaNova_('IMP-EMENDA-' + Utilities.getUuid());
-        var ficha = regAchar_(simulacao.fichas, item.projetoId);
-        emenda.projetoId = item.projetoId;
-        emenda.papel = ficha ? ficha.papel : 'participante';
-        emenda.titulo = item.assunto;
-        emenda.submetidaEm = item.submetidaEm;
-        emenda.manifestacaoEm = item.aprovadaEm;
-        emenda.manifestacaoTipo = !item.aprovadaEm ? '' : (emenda.papel === 'coordenador' ? 'aprovada' : 'ciencia');
-        emenda.origem = 'importada';
-        return regCarimbar_(ctx, emenda, null);
-      });
-    } else if (simulacao.tipo === 'prazos') {
-      novas.forEach(function(item) {
-        item.envios.forEach(function(data) {
-          var relatorio = regRelatorioNovo_('IMP-RELATORIO-' + Utilities.getUuid(), item.projetoId);
-          relatorio.enviadoEm = data;
-          relatorio.situacao = 'enviado';
-          relatorio.origem = 'historico';
-          registros.push(regCarimbar_(ctx, relatorio, null));
-        });
-      });
-    }
-    if (registros.length) {
-      var tabela = simulacao.tipo === 'prazos' ? 'relatorios' : simulacao.tipo;
-      var sh = regAbaEscrita_(ctx.ss, tabela);
-      regEscreverLinhas_(sh, sh.getLastRow() + 1, registros.map(function(registro) { return regLinha_(tabela, registro); }));
-    }
-    codexWriteAuditLog_(ctx.acao, REG_MODULO_, simulacao.tipo + ': ' + novas.length);
-    return { ok: true, importadas: novas.length, message: novas.length + (novas.length === 1 ? ' linha importada.' : ' linhas importadas.') };
-  });
-}
-
-// Preenche somente o que falta na ficha, com os apelidos confirmados na tela. O prazo só entra pela importação do controle de relatórios.
-function regImportarFichas_(ctx, simulacao, novas) {
-  var alteradas = Object.create(null);
-  function ficha(projetoId) {
-    if (!alteradas[projetoId]) {
-      var anterior = regAchar_(simulacao.fichas, projetoId);
-      alteradas[projetoId] = { anterior: anterior, nova: regMesclar_(anterior, regFichaNova_(projetoId)) };
-    }
-    return alteradas[projetoId].nova;
-  }
-  var projetoPorId = Object.create(null);
-  simulacao.projetos.forEach(function(p) { projetoPorId[p.id] = p; });
-  function apelidar(projetoId, texto) {
-    var alvo = ficha(projetoId), lista = regJson_(alvo.apelidos, []), chave = regNorm_(texto), projeto = projetoPorId[projetoId];
-    if (chave === regNorm_(projeto.nome) || chave === regNorm_(projeto.codigo) || lista.some(function(item) { return regNorm_(item) === chave; })) return;
-    if (lista.length >= 30) throw new Error('O projeto ' + projeto.nome + ' já tem 30 apelidos.');
-    alvo.apelidos = JSON.stringify(lista.concat([texto]));
-  }
-  simulacao.vinculos.forEach(function(vinculo) {
-    if (novas.some(function(item) { return regNorm_(item.estudoTexto) === regNorm_(vinculo.texto); })) apelidar(vinculo.projetoId, vinculo.texto);
-  });
-  if (simulacao.tipo === 'estudos') novas.forEach(function(item) {
-    var alvo = ficha(item.projetoId);
-    if (!alvo.caae) alvo.caae = item.caae;
-    apelidar(item.projetoId, item.estudoTexto);
-  });
-  if (simulacao.tipo === 'emendas') novas.forEach(function(item) {
-    var alvo = ficha(item.projetoId);
-    if (!item.inicial) return;
-    if (!alvo.dataSubmissao) alvo.dataSubmissao = item.submetidaEm;
-    if (!alvo.dataAprovacao) alvo.dataAprovacao = item.aprovadaEm;
-  });
-  if (simulacao.tipo === 'prazos') novas.forEach(function(item) {
-    var alvo = ficha(item.projetoId);
-    if (!alvo.periodicidade) alvo.periodicidade = item.periodicidade;
-    if (item.base && !alvo.basePrimeiroRelatorio) alvo.basePrimeiroRelatorio = item.base;
-  });
-  var ids = Object.keys(alteradas).filter(function(id) {
-    var item = alteradas[id];
-    return !item.anterior || regMudancas_('estudos', item.anterior, item.nova).some(function(m) { return String(m.oldValue) !== String(m.newValue); });
-  });
-  if (!ids.length) return;
-  var sh = regAbaEscrita_(ctx.ss, 'estudos');
-  var inclusoes = [], auditoria = [];
-  ids.forEach(function(id) {
-    var item = alteradas[id];
-    regCarimbar_(ctx, item.nova, item.anterior);
-    auditoria.push({ moduleName: REG_MODULO_, action: ctx.acao, recordId: id, changes: regMudancas_('estudos', item.anterior, item.nova), note: 'Importação' });
-    if (item.anterior) regEscreverLinhas_(sh, item.anterior._linha, [regLinha_('estudos', item.nova)]);
-    else inclusoes.push(regLinha_('estudos', item.nova));
-  });
-  if (inclusoes.length) regEscreverLinhas_(sh, sh.getLastRow() + 1, inclusoes);
-  codexWriteAuditChangesBatch_(auditoria);
 }

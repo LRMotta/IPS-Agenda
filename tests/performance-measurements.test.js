@@ -24,6 +24,7 @@ function fixture() {
   server.getParticipantesDashboardResumo_ = () => { read(20, 3, 4); return [{ nome: 'DADO_PRIVADO' }]; };
   server.getEstoqueLinhas_ = () => { read(30, 4, 5); return []; };
   server.getAgendaDashboardResumo_ = () => { read(40, 5, 6); return {}; };
+  server.getRegulatorioDashboardResumo_ = () => { read(15, 2, 2); return { ok: true }; };
   server.getDashboardPendencias_ = () => { throw new Error('Dashboard não deve calcular pendências'); };
   return { server, read, entries: () => logs.filter(line => line.startsWith('[CODEX_PERF] '))
     .map(line => JSON.parse(line.slice('[CODEX_PERF] '.length))) };
@@ -36,21 +37,46 @@ test('Dashboard mede cada etapa e total sem duplicar leituras ou alterar a respo
   assert.equal(result.projetos[0].nomeAbreviado, 'DADO_PRIVADO');
   const entries = f.entries();
   assert.equal(entries.every(entry => entry.traceId === 'dashboard-stage-test'), true);
-  assert.deepEqual(entries.map(entry => entry.stage), ['access', 'projects', 'participants', 'stock', 'agenda', 'serialize', 'total']);
-  assert.deepEqual(entries.slice(0, 5).map(entry => entry.durationMs), [5, 10, 20, 30, 40]);
+  // Abertura: somente Projetos e Participantes; Estoque e Agenda ficam para as próprias abas.
+  assert.deepEqual(entries.map(entry => entry.stage), ['access', 'projects', 'participants', 'serialize', 'total']);
+  assert.deepEqual(entries.slice(0, 3).map(entry => entry.durationMs), [5, 10, 20]);
   const total = entries.at(-1);
-  assert.equal(total.durationMs, 105);
-  assert.equal(total.instrumentedReadCalls, 5);
-  assert.equal(total.instrumentedCellsRead, 70);
+  assert.equal(total.durationMs, 35);
+  assert.equal(total.instrumentedReadCalls, 3);
+  assert.equal(total.instrumentedCellsRead, 20);
   assert.equal(total.rowCount, 2);
   assert.equal(total.responseBytes, Buffer.byteLength(JSON.stringify(result)));
   assert.equal(entries.some(entry => JSON.stringify(entry).includes('DADO_PRIVADO')), false);
 });
 
+test('abas sob demanda medem acesso, seção e total sob a própria operação', () => {
+  const f = fixture();
+  const casos = [
+    ['getDashboardAgendaData', 'agenda', 40, 32, 'agendaResumo'],
+    ['getDashboardRegulatorioData', 'regulatorio', 15, 6, 'regulatorioResumo'],
+    ['getDashboardEstoqueData', 'stock', 30, 22, 'estoqueResumo']
+  ];
+  for (const [rpc, stage, ms, cells, campo] of casos) {
+    const antes = f.entries().length;
+    const result = f.server[rpc]({ traceId: 'aba-' + stage + '-trace' });
+    assert.equal(Object.hasOwn(result, campo), true, rpc);
+    assert.equal(Object.hasOwn(result, 'projetos'), false, rpc);
+    const entries = f.entries().slice(antes);
+    assert.deepEqual(entries.map(entry => entry.operation + ':' + entry.stage),
+      ['access', stage, 'serialize', 'total'].map(nome => rpc + ':' + nome), rpc);
+    assert.equal(entries.every(entry => entry.traceId === 'aba-' + stage + '-trace'), true, rpc);
+    assert.equal(entries[1].durationMs, ms, rpc);
+    assert.equal(entries.at(-1).durationMs, 5 + ms, rpc);
+    assert.equal(entries.at(-1).instrumentedReadCalls, 2, rpc);
+    assert.equal(entries.at(-1).instrumentedCellsRead, cells, rpc);
+    assert.equal(entries.at(-1).responseBytes, Buffer.byteLength(JSON.stringify(result)), rpc);
+  }
+});
+
 test('falha parcial do Dashboard é marcada na etapa e conserva os fallbacks', () => {
   const f = fixture();
   f.server.getEstoqueLinhas_ = () => { f.read(30); throw new Error('DADO_PRIVADO'); };
-  const result = f.server.getDashboardData();
+  const result = f.server.getDashboardEstoqueData();
   assert.equal(result.secoes.estoque, false);
   assert.equal(result.estoqueResumo.lotes, 0);
   assert.equal(f.entries().find(entry => entry.stage === 'stock').success, false);
@@ -62,10 +88,14 @@ test('acesso negado não inicia consultas do Dashboard e preserva a exceção', 
   const f = fixture();
   const failure = new Error('negado');
   f.server.codexAssertCanRead_ = () => { throw failure; };
-  assert.throws(() => f.server.getDashboardData(), error => error === failure);
-  assert.deepEqual(f.entries().map(entry => entry.stage), ['access', 'total']);
-  assert.equal(f.entries().at(-1).instrumentedReadCalls, 0);
-  assert.equal(f.entries().every(entry => !entry.success), true);
+  for (const rpc of ['getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData']) {
+    const antes = f.entries().length;
+    assert.throws(() => f.server[rpc](), error => error === failure, rpc);
+    const entries = f.entries().slice(antes);
+    assert.deepEqual(entries.map(entry => entry.stage), ['access', 'total'], rpc);
+    assert.equal(entries.at(-1).instrumentedReadCalls, 0, rpc);
+    assert.equal(entries.every(entry => !entry.success), true, rpc);
+  }
 });
 
 test('bootstrap mede leituras por etapa e bytes UTF-8 mantendo o trace e contrato', () => {

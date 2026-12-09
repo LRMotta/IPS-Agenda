@@ -7,7 +7,8 @@ const { readProjectFile } = require('./helpers/load-app-script');
 function fixture(page, embedded = '') {
   const requests = [], renders = [];
   const context = vm.createContext({
-    window: { INDEX_INITIAL_PAGE: page }, Date, Math,
+    // Chart.js já carregado: o teste mede só a consulta antecipada.
+    window: { INDEX_INITIAL_PAGE: page }, Date, Math, Chart: function() {},
     document: { readyState: 'loading', addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] },
     CURRENT_ACCESS: { ok: false }, APP_USER_NAVIGATED: false,
     CADASTROS_BOOTSTRAP_CACHE: {}, CADASTROS_BOOTSTRAP_IN_FLIGHT: {}, CADASTROS_BOOTSTRAP_CACHE_TTL_MS: 120000,
@@ -44,7 +45,7 @@ function fixture(page, embedded = '') {
 for (const page of ['participantes', 'projetos', 'medicos', 'monitores', 'feriados', 'dashboard']) {
   for (const dataFirst of [true, false]) {
     test(page + ': consulta começa antes da resposta do bootstrap, dados chegam ' + (dataFirst ? 'antes' : 'depois'), () => {
-      const f = fixture(page, page === 'dashboard' ? 'dashboard' : '');
+      const f = fixture(page);
       f.context.startCodexAppOnce();
       assert.deepEqual(f.requests.map(r => r.method), ['getAppBootstrapData', page === 'dashboard' ? 'getDashboardData' : 'getCadastrosBootstrapData']);
       if (page !== 'dashboard') {
@@ -66,7 +67,7 @@ for (const page of ['participantes', 'projetos', 'medicos', 'monitores', 'feriad
 
 test('falha antecipada permite nova tentativa após bootstrap e não deixa cache pendente', () => {
   for (const page of ['participantes', 'dashboard']) {
-    const f = fixture(page, page === 'dashboard' ? 'dashboard' : '');
+    const f = fixture(page);
     f.context.startCodexAppOnce();
     f.requests[1].failure(new Error('falha simulada'));
     f.requests[0].success({});
@@ -88,7 +89,7 @@ test('navegação durante bootstrap não é substituída pelo cadastro antecipad
 });
 
 test('Dashboard com entrada de cache mantém validação e exibição após bootstrap, sem RPC extra', () => {
-  const f = fixture('dashboard', 'dashboard');
+  const f = fixture('dashboard');
   const data = { cached: true };
   const store = { getItem: () => JSON.stringify({ version: f.context.DASHBOARD_SESSION_CACHE_VERSION, cachedAt: Date.now(), data }) };
   f.context.window.sessionStorage = f.context.sessionStorage = store;
@@ -101,12 +102,15 @@ test('Dashboard com entrada de cache mantém validação e exibição após boot
 });
 
 test('somente a rota solicitada é antecipada; migrações, redirecionamentos e Estoque mantêm fluxo', () => {
-  for (const page of ['equipamentos', 'medicamentos', 'prestadores', 'labcentral', 'couriers', 'solicitantes', 'usuarios', 'agenda', 'estoque-view', 'dashboard']) {
+  // O Dashboard faz parte da SPA: abrir direto nele antecipa a consulta (testes acima).
+  for (const page of ['equipamentos', 'medicamentos', 'prestadores', 'labcentral', 'couriers', 'solicitantes', 'usuarios', 'agenda', 'estoque-view']) {
     const f = fixture(page);
     f.context.startCodexAppOnce();
     assert.equal(f.requests.length, 1, page);
   }
-  const stock = fixture('participantes', 'estoque');
-  stock.context.startCodexAppOnce();
-  assert.equal(stock.requests.length, 1);
+  for (const page of ['participantes', 'dashboard']) {
+    const stock = fixture(page, 'estoque');
+    stock.context.startCodexAppOnce();
+    assert.equal(stock.requests.length, 1, page);
+  }
 });

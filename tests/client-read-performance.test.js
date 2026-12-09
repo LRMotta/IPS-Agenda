@@ -13,6 +13,8 @@ function fixture(fileName) {
     window: { performance: { now: () => clock }, console: { info: line => entries.push(JSON.parse(line.slice('[CODEX_PERF_CLIENT] '.length))) } },
     Date, Math, document: { readyState: 'loading', getElementById: () => null, addEventListener() {}, querySelectorAll: () => [] },
     setTimeout: () => 1, clearTimeout() {},
+    // Chart.js já carregado: estes testes medem a RPC, não o download sob demanda.
+    Chart: function() {},
   });
   vm.runInContext(helpers, context);
   if (fileName) vm.runInContext(readProjectFile(fileName).replace(/^\s*<script>\s*/i, '').replace(/\s*<\/script>\s*$/i, ''), context);

@@ -43,7 +43,8 @@ test('Dashboard revalida silenciosamente sem bloquear indicadores e mantém dado
       });
       assert.equal(await page.title(), 'Dashboard — teste local');
       assert.equal(await page.locator('#kpiPart').textContent(), '12');
-      await page.locator('#dashAgendaPeriodTipo').selectOption('global');
+      // O período da Agenda fica na aba própria (oculta) e sobrevive às recargas de Projetos.
+      await page.locator('#dashAgendaPeriodTipo').evaluate(el => { el.value = 'global'; });
       const timestamp = await page.locator('#dashTs').textContent();
       await page.evaluate(() => {
         window._dashLoadedAt = Date.now() - window.DASHBOARD_SESSION_CACHE_TTL_MS - 1;

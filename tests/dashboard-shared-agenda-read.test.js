@@ -75,7 +75,7 @@ function fixture() {
       .map(line => JSON.parse(line.slice('[CODEX_PERF] '.length))) };
 }
 
-test('Dashboard elimina SIV e pendências sem alterar os campos consumidos pelos gráficos', () => {
+test('Dashboard abre só com Projetos e lê a Agenda uma vez, na aba própria, sem SIV nem pendências', () => {
   const f = fixture();
   const projects = plain(f.server.getProjetos());
   const pending = plain(f.server.getDashboardPendencias_([]));
@@ -91,11 +91,20 @@ test('Dashboard elimina SIV e pendências sem alterar os campos consumidos pelos
   assert.deepEqual(plain(data.avisos), []);
   Object.keys(data.projetos[0]).forEach(key => assert.deepEqual(plain(data.projetos[0][key]), projects[0][key], key));
   assert.equal(Object.hasOwn(data, 'pendencias'), false);
-  assert.deepEqual(plain(data.agendaResumo), agenda);
+  // A abertura não toca na Agenda nem no Estoque.
+  assert.equal(Object.hasOwn(data, 'agendaResumo'), false);
+  assert.equal(Object.hasOwn(data, 'estoqueResumo'), false);
+  assert.equal(f.counts.sheet, 0);
+  assert.equal(f.counts.raw, 0);
+  assert.equal(f.entries().at(-1).instrumentedReadCalls, 0);
+  const agendaData = f.server.getDashboardAgendaData();
+  assert.deepEqual(plain(agendaData.secoes), { agenda: true });
+  assert.equal(Object.hasOwn(agendaData, 'projetos'), false);
+  assert.deepEqual(plain(agendaData.agendaResumo), agenda);
   assert.equal(f.counts.display, 0);
   assert.equal(f.counts.raw, 1);
   assert.equal(f.counts.sheet, 1);
-  assert.equal(f.counts.access, 1);
+  assert.equal(f.counts.access, 2); // Uma autorização por RPC.
   assert.equal(f.sheet.writes, 0);
   assert.equal(f.server.CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_, null);
   assert.equal(f.entries().some(entry => ['pending', 'projects_siv'].includes(entry.stage)), false);
@@ -106,6 +115,7 @@ test('Dashboard elimina SIV e pendências sem alterar os campos consumidos pelos
 test('Projetos público conserva SIV mesmo recebendo argumento false e Pendências mantém dados atuais', () => {
   const f = fixture();
   f.server.getDashboardData();
+  f.server.getDashboardAgendaData();
   f.sheet.rows[1][f.cfg.idx.id] = 789;
   assert.equal(f.server.getDashboardPendencias_([]).transporteBackupNaoAgendado[0].agendaId, '00789');
   assert.equal(f.server.getProjetos(false)[0].dataSivFim, '11/01/2026');
@@ -119,9 +129,9 @@ test('cada Dashboard consulta novamente a Agenda e restaura contexto externo', (
   const f = fixture();
   const outer = { rows: null, sheet: { marker: 'outer' }, traceId: 'outer-trace' };
   f.server.CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = outer;
-  const first = plain(f.server.getDashboardData({ traceId: 'inner-trace' }));
+  const first = plain(f.server.getDashboardAgendaData({ traceId: 'inner-trace' }));
   f.sheet.rows.splice(1);
-  const second = f.server.getDashboardData();
+  const second = f.server.getDashboardAgendaData();
   assert.notDeepEqual(plain(second.agendaResumo), first.agendaResumo);
   assert.deepEqual(plain(second.erros), []);
   assert.equal(f.counts.sheet, 2);
@@ -131,6 +141,8 @@ test('cada Dashboard consulta novamente a Agenda e restaura contexto externo', (
   assert.equal(f.counts.access, 2); // Uma autorização fresca por RPC.
   assert.equal(f.server.CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_, outer);
   assert.equal(outer.sheet.marker, 'outer');
+  f.server.getDashboardData({ traceId: 'inner-trace' });
+  assert.equal(f.server.CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_, outer);
   const stages = f.entries().filter(entry => entry.stage.startsWith('projects_') && entry.traceId === 'inner-trace');
   assert.deepEqual(stages.map(entry => entry.stage), ['projects_sheet', 'projects_participants_stats']);
 });
@@ -152,12 +164,15 @@ test('falha de Agenda conserva Projetos e uma nova RPC recupera a leitura', () =
     if (++attempts === 1) throw new Error('preparação indisponível');
     return f.sheet;
   };
-  const data = f.server.getDashboardData();
+  assert.equal(f.server.getDashboardData().projetos.length, 1);
+  assert.equal(attempts, 0);
+  const data = f.server.getDashboardAgendaData();
   assert.equal(attempts, 1);
-  assert.equal(data.projetos.length, 1);
   assert.equal(data.secoes.agenda, false);
+  assert.equal(data.avisos.length, 1);
+  assert.equal(data.agendaResumo.totalAno, 0);
   assert.equal(f.server.CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_, null);
-  assert.equal(f.server.getDashboardData().secoes.agenda, true);
+  assert.equal(f.server.getDashboardAgendaData().secoes.agenda, true);
   assert.equal(attempts, 2);
 });
 
@@ -176,7 +191,7 @@ test('contexto é descartado se uma exceção interrompe a RPC', () => {
 test('acesso negado impede Dashboard e ambos os caminhos de Projetos antes de leituras', () => {
   const f = fixture();
   f.server.codexAssertCanRead_ = () => { throw new Error('acesso negado'); };
-  for (const call of [() => f.server.getDashboardData(), () => f.server.getProjetos(), () => f.server.getProjetosDados_(false)]) {
+  for (const call of [() => f.server.getDashboardData(), () => f.server.getDashboardAgendaData(), () => f.server.getProjetos(), () => f.server.getProjetosDados_(false)]) {
     assert.throws(call, /acesso negado/);
   }
   assert.equal(f.counts.sheet, 0);

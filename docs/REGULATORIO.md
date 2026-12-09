@@ -26,7 +26,7 @@ das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhu
 
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
 um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
-subestudo", em "Mais ações" na janela do projeto ou na ficha ainda não preenchida. Cartas, emendas, relatórios e importações usam o ID do subestudo como se fosse o do
+subestudo", em "Mais ações" na janela do projeto ou na ficha ainda não preenchida. Cartas, emendas e relatórios usam o ID do subestudo como se fosse o do
 projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter ficha. Ao criar o
 subestudo, as cartas sem vínculo com o mesmo nome escrito passam a ser dele. O cadastro de participantes não separa
 subestudos, por isso o relatório deles não mostra a contagem para conferência. Subestudo não é excluído: criado por
@@ -45,12 +45,12 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   aparece como atrasado. A janela do projeto mostra as duas datas. O relatório seguinte conta do envio real.
 - **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
   depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
-  atraso, mesmo depois de importar prazos, e sai ao registrar o envio do relatório final.
+  atraso, mesmo com envios parciais registrados depois, e sai ao registrar o envio do relatório final.
 - **Relatório final:** mesmo formulário, números (com óbitos) e documento do parcial. O tipo pode ser trocado enquanto é
   rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
   prazos. Final enviado fora do app continua em "Relatório já enviado", em "Mais ações" na janela do projeto.
-- **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo e cartas
-  sem envio. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
+- **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo,
+  submissão inicial do IPS coordenador em análise e cartas sem envio. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
@@ -77,10 +77,15 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - Projetos em andamento: os mesmos números dos filtros "Em andamento" e "Ficha pendente" da aba Projetos. O projeto dividido em
     subestudos aparece como título do grupo, mas não conta; contam os subestudos.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
-  - CEP, pacote inicial: mediana da submissão à aprovação, em dias corridos, incluindo pendências. Datas iguais ficam de
-    fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS abaixo e não medem o CEP-UCS. O cartão mostra também os últimos 12 meses; a janela, a média e o total.
-  - CEP, emendas: mediana da submissão à manifestação. A partir de 5 emendas com data de recebimento (as importadas não
-    têm), passa a mostrar do recebimento à submissão pelo IPS, que no centro participante inclui a espera pelo CEP responsável.
+  - Submissões em andamento: o mesmo número do filtro "Em andamento" da aba Submissões (pacotes iniciais e emendas), sem o
+    filtro de tipo da aba. Embaixo, quantas têm pendência do CEP e quantas estão com o próximo passo atrasado; com atraso, o
+    cartão fica vermelho. Abre a aba Submissões em "Em andamento".
+  - CEP, pacote inicial (único cartão de tempos, 09/12/2026): mediana da submissão à aprovação, em dias corridos, incluindo
+    pendências. Datas iguais ficam de fora: no coordenador, marcam projeto em análise; no participante, são a convenção do IPS
+    abaixo e não medem o CEP-UCS. Embaixo, só os últimos 12 meses e a mediana das emendas: da submissão à manifestação do CEP
+    ou, a partir de 5 emendas com data de recebimento (as importadas não têm), do recebimento à submissão pelo IPS, que no
+    centro participante inclui a espera pelo CEP responsável. Mediana, média, n e o ranking de cada etapa ficam na janela
+    "Tempos do Regulatório", aberta pelo cartão.
   - Cartas do ano: sem as canceladas.
 - **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do projeto abre o painel dele; o botão
   da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o
@@ -90,8 +95,13 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
-  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir" leva à janela do projeto. Ficha sem nenhuma das três
-  datas não aparece. Não gera tarefa em Para fazer.
+  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir projeto" leva à janela do projeto. Ficha sem nenhuma das
+  três datas não aparece. Na coluna Submissão, o ícone separa os tipos, como na aba Cartas: `send` verde na inicial, `difference` roxo
+  na emenda.
+  - Prazo e tarefa (09/12/2026): só com o IPS coordenador ou unicêntrico em análise, o mesmo prazo do parecer das emendas (40 dias
+    úteis da submissão, abaixo), calculado no servidor (`regPrazoInicial_`, campo `prazoInicial` da ficha) com os feriados. A tarefa
+    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra na ficha. No participante, sem prazo nem tarefa: o
+    projeto chega aprovado pelo CEP do coordenador e o CEP-UCS só registra. Histórico (regra abaixo) também não gera.
   - Centro participante: depois da submissão ao CEP-UCS, fica em andamento como "Submetida, aguarda parecer" até a data de aprovação
     entrar na ficha (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
     Histórico submetido sem aprovação conta como concluído.
@@ -100,12 +110,16 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
     apenas em "Todas", como data não informada.
 - **Lista de submissões:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
-  coluna diz o motivo; "treinamento não informado" é da importada, cuja planilha não traz essa data. A busca inclui código,
+  coluna diz o motivo ("aguarda aprovação", "aguarda submissão"). Na importada, cuja planilha não traz o treinamento, a célula fica só
+  com "—", e uma nota abaixo da lista explica uma vez (09/12/2026: a frase repetida em quase todo o histórico poluía a coluna).
+  Concluídas seguem pela data de submissão, como o "Subm." do rastro, e não pela última movimentação. A busca inclui código,
   investigador, etapa e número da carta. "Imprimir" segue filtro e busca.
 - **TCLE vigente:** a versão da emenda com vigência mais recente. Não aparece quando não há versão registrada ou quando uma emenda
   importada, sem vigência conhecida, foi submetida depois dela: o app não afirma o que não sabe. A versão inicial não é registrada.
 - **Lista de cartas:** o tipo (ícone e filtro) vem do relatório vinculado, do modelo ou do assunto escrito. O destinatário só
   aparece quando não é o CEP. "—" em Envio é carta importada, sem data de envio. A lista de anos aparece com dois anos ou mais.
+- **Coluna Projeto:** em todas as listas (e no ranking de Tempos), só a exceção aparece: a pílula "Coordenador" quando o IPS
+  coordena; participante não aparece. Em Projetos, o CEP responsável sai embaixo do projeto só quando não é o CEP-UCS.
 - **Janela do projeto:** identificação e próximo relatório em cartões, e linha do tempo com filtros (só os grupos que existem).
   Carta de relatório aparece junto do relatório. "Nova carta" e "Nova emenda" já abrem com o projeto escolhido.
   "Relatório já enviado" e "Novo subestudo", de uso raro, ficam em "Mais ações", à esquerda do rodapé.
@@ -141,28 +155,20 @@ Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é
 refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, que o Apps Script não acessa.
 
-## Importação
+## Dados importados da planilha antiga
 
-Botão "Importar" nas abas Projetos, Cartas e Submissões; na janela, escolher o que importar.
-Colar as linhas copiadas do Excel, simular, vincular nomes não reconhecidos e importar. A simulação não grava. A
-importação refaz a simulação dentro do lock e só inclui linhas novas; o que diverge do app nunca é alterado.
+A importação por colagem do Excel foi usada uma única vez, até a versão 435, para trazer CAAE, pacotes iniciais e
+emendas, prazos e cartas das planilhas antigas. Concluída a carga, o botão "Importar" e as RPCs de simulação e
+importação foram removidos (09/12/2026): a partir daí, tudo é registrado manualmente no app.
 
-Ordem: CAAE, pacotes iniciais e emendas, prazos, cartas.
+Os registros que vieram da planilha continuam com `Origem` = `importada`, e o app os trata assim:
 
-- **CAAE:** Apelido, CAAE. Preenche só fichas sem CAAE. As fichas criadas ficam sem data-base e periodicidade.
-- **Pacotes iniciais e emendas:** CAAE, Título, Apelido, Tipo, Submissão, Situação, Aprovação. "Pacote inicial" preenche
-  submissão e aprovação da ficha; o resto vira emenda. A data de aprovação só vale com situação aprovada. Emenda
-  anterior ao pacote inicial é recusada. A planilha não tem treinamento: sem ele, a vigência da emenda importada não é
-  calculada.
-- **Prazos:** Estudo e as datas do controle de relatórios. A última data é o próximo relatório; as anteriores entram
-  como enviados, sem números. O app deduz periodicidade (6 ou 12 meses) e, no 1º relatório, a data-base (aprovação no
-  empate), com tolerância de 10 dias; o prazo passa a ser o calculado. Fora disso, a linha não entra. Adiar o 1º
-  relatório por mais 6 meses equivale a 12 meses. A cor das células não vem na colagem: tudo a partir da legenda ou de
-  "ENCERRADOS" é ignorado, e estudo não ativo é recusado.
-- **Cartas:** No., Ano, Data, De, Para, Projeto, Assunto, ProDoc, OBS. O número não comprova envio: "Enviada em" fica em
-  branco ("—" na lista) e não gera tarefa. Números repetidos ficam de fora até a correção.
+- **Cartas:** o número não comprova envio. "Enviada em" fica em branco ("—" na lista) e não gera tarefa.
+- **Emendas:** a planilha não tinha recebimento, treinamento nem aprovação do CEP responsável. A emenda importada pode ser
+  editada sem essas datas, e sem o treinamento a vigência não é calculada.
+- **Subestudos:** cartas que vieram só com o nome escrito passam a ser do subestudo ao criá-lo com o mesmo nome.
 
-Os números do último relatório não estão nas planilhas e são digitados no primeiro relatório feito no app.
+Os números do último relatório não estavam nas planilhas e são digitados no primeiro relatório feito no app.
 
 ## Fora desta etapa
 

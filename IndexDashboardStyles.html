@@ -32,6 +32,19 @@
     .dash-chart-data button{font:inherit;background:none;border:0;color:var(--primary);text-decoration:underline;cursor:pointer;padding:0}
     @media(prefers-reduced-motion:reduce){#page-dashboard .dash-kpi-clickable,#page-dashboard .dash-chart-copy{transition:none}#page-dashboard .dash-kpi-clickable:hover{transform:none}}
 
+    /* Abas do Dashboard: mesmo desenho de .tc-tabs, repetido aqui porque a página do Dashboard também é testada isolada. */
+    #page-dashboard .dash-tabs{display:flex;gap:4px;border-bottom:1px solid #e0e6f0;margin:0 0 16px;overflow-x:auto}
+    #page-dashboard .dash-tabs .tc-tab{border:0;background:none;padding:10px 14px;font:600 12.5px 'Roboto',sans-serif;color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;min-height:44px}
+    #page-dashboard .dash-tabs .tc-tab:hover{color:var(--primary)}
+    #page-dashboard .dash-tabs .tc-tab.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:700}
+    #page-dashboard .dash-tabs .tc-tab:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+    #page-dashboard .dash-tabs .tc-tab[hidden],#page-dashboard .dash-tabpanel[hidden]{display:none}
+    #page-dashboard .dash-panel-loading[hidden]{display:none}
+    #page-dashboard .dash-panel-loading{margin-bottom:16px}
+    .dash-kpi-apoio{font-size:11.5px;color:var(--text-muted);line-height:1.4;margin-top:6px;min-height:16px}
+    .dash-kpi.dash-kpi-alerta{border-color:#f4b5b2;background:#fff8f7}
+    .dash-kpi.dash-kpi-alerta .dash-kpi-val{color:#b3261e}
+    .dash-kpi.dash-kpi-alerta .dash-kpi-icon .material-symbols-outlined{color:#b3261e}
     .dash-grid{display:grid;gap:16px}.dash-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}.dash-grid-5{grid-template-columns:repeat(5,minmax(0,1fr))}
     .dash-page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
     .dash-page-actions .btn-refresh{margin-bottom:0}
@@ -82,11 +95,12 @@
       @page{size:A4 landscape;margin:9mm}
       html,body{width:100%!important;height:auto!important;margin:0!important;background:#fff!important;color:#111827!important}
       body{overflow:visible!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-      .nav-drawer,.sidebar,.top-bar,.topbar,.user-chip,.btn-refresh,.dash-page-actions,.dash-period-controls,.modal-overlay,.ag-create-panel{display:none!important}
+      .nav-drawer,.sidebar,.top-bar,.topbar,.user-chip,.btn-refresh,.dash-page-actions,.dash-period-controls,.modal-overlay,.ag-create-panel,#page-dashboard .dash-tabs,#page-dashboard .dash-panel-loading{display:none!important}
+      #page-dashboard .dash-tabpanel[hidden]{display:none!important}
       .app,.main,.content{display:block!important;width:100%!important;max-width:none!important;min-height:0!important;height:auto!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}
       .page{display:none!important}
       #page-dashboard{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;background:#fff!important}
-      #page-dashboard::before{content:'Dashboard Gerencial';display:block;margin:0 0 8px;padding:0 0 6px;border-bottom:2px solid #1266f1;color:#0b3f8a;font-size:18px;font-weight:800}
+      #page-dashboard::before{content:attr(data-print-title);display:block;margin:0 0 8px;padding:0 0 6px;border-bottom:2px solid #1266f1;color:#0b3f8a;font-size:18px;font-weight:800}
       #page-dashboard .dash-section-head{margin:8px 0 6px!important}
       #page-dashboard .dash-grid{display:grid!important;gap:7px!important;margin-bottom:8px!important}
       #page-dashboard .dash-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))!important}

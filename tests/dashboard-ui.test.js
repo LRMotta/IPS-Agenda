@@ -16,6 +16,8 @@ function sourceBetween(source, startMarker, endMarker) {
 function dashboardContext(values) {
   const context = vm.createContext(Object.assign({
     window: {}, document: { readyState: 'loading', addEventListener() {} },
+    // Chart.js já carregado; o download sob demanda tem teste próprio.
+    Chart: function() {},
   }, values));
   vm.runInContext(readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
   return context;
@@ -167,6 +169,12 @@ test('impressão abre detalhes para renderizar todos os gráficos e restaura est
     const agenda = { open: agendaOpen }, transport = { open: transportOpen };
     const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {},
       getElementById: id => id === 'dashAgendaAtendimentos' ? agenda : transport } });
+    // Fora da aba Agenda, a impressão não mexe nos detalhes da Agenda.
+    context.renderDashboardAgendaPeriodoResumo = () => assert.fail('aba Projetos não renderiza a Agenda');
+    context.dashboardPrintHtmlContent_ = () => 'projetos';
+    assert.equal(context.dashboardPrintHtml(), 'projetos');
+    assert.equal(agenda.open, agendaOpen);
+    context._dashAba = 'agenda';
     let renders = 0;
     context.renderDashboardAgendaPeriodoResumo = () => { assert.equal(agenda.open && transport.open, true); renders++; };
     context.dashboardPrintHtmlContent_ = () => { assert.equal(agenda.open && transport.open, true); return 'impressão completa'; };
@@ -378,33 +386,40 @@ test('Dashboard renova dados após o TTL e enfileira atualização forçada sem 
   assert.ok(context._dashLoadedAt > Date.now() - 1000);
 });
 
-test('Dashboard informa falhas parciais de Agenda e Estoque e não as guarda no cache', () => {
+test('Dashboard informa falhas parciais de Agenda, Estoque e Regulatório e não as guarda no cache da aba', () => {
   const server = runFile('WebApp.gs', { Logger: { log() {} } });
   server.codexAssertCanRead_ = () => {};
   server.getProjetosDadosInterno_ = () => [];
   server.getParticipantesDashboardResumo_ = () => [];
   server.getEstoqueLinhas_ = () => { throw new Error('falha estoque'); };
   server.getAgendaDashboardResumo_ = () => { throw new Error('falha agenda'); };
+  server.getRegulatorioDashboardResumo_ = () => { throw new Error('falha regulatorio'); };
   server.getDashboardPendencias_ = () => ({});
-  const data = server.getDashboardData();
-  assert.equal(data.erros.length, 0);
-  assert.equal(data.secoes.estoque, false);
-  assert.equal(data.secoes.agenda, false);
-  assert.equal(data.avisos.length, 2);
-  let stored = 0;
-  let removed = 0;
-  const storage = { setItem() { stored++; }, removeItem() { removed++; } };
+  const rpcs = { agenda: 'getDashboardAgendaData', estoque: 'getDashboardEstoqueData', regulatorio: 'getDashboardRegulatorioData' };
+  const stored = [], removed = [];
+  const storage = { setItem(key) { stored.push(key); }, removeItem(key) { removed.push(key); } };
   const context = dashboardContext({ window: { sessionStorage: storage }, sessionStorage: storage });
-  context.dashboardStoreSessionCache(data);
-  assert.equal(stored, 0);
-  assert.equal(removed, 1);
+  // A falha de uma aba não afeta a abertura.
+  assert.deepEqual(JSON.parse(JSON.stringify(server.getDashboardData().secoes)), { projetos: true });
+  for (const [aba, rpc] of Object.entries(rpcs)) {
+    const data = server[rpc]();
+    assert.equal(data.erros.length, 0, aba);
+    assert.equal(data.secoes[aba], false, aba);
+    assert.equal(data.avisos.length, 1, aba);
+    context.dashboardStoreSessionCache(data, aba);
+  }
+  assert.equal(stored.length, 0);
+  assert.deepEqual(removed, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4']);
   server.getEstoqueLinhas_ = () => [];
   server.getAgendaDashboardResumo_ = () => ({});
-  const recovered = server.getDashboardData();
-  assert.equal(recovered.secoes.agenda, true);
-  assert.equal(recovered.secoes.estoque, true);
-  context.dashboardStoreSessionCache(recovered);
-  assert.equal(stored, 1);
+  server.getRegulatorioDashboardResumo_ = () => ({ ok: true });
+  for (const [aba, rpc] of Object.entries(rpcs)) {
+    const recovered = server[rpc]();
+    assert.equal(recovered.secoes[aba], true, aba);
+    context.dashboardStoreSessionCache(recovered, aba);
+  }
+  context.dashboardStoreSessionCache({ projetos: [] });
+  assert.deepEqual(stored, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4', 'codexDashboardData:projetos:v4']);
 });
 
 test('servidor classifica status de projeto uma unica vez com normalizacao', () => {
@@ -614,7 +629,7 @@ test('todos os gráficos do dashboard recebem cópia isolada em PNG', () => {
   const dashboard = readProjectFile('IndexDashboard.html');
   const content = readProjectFile('IndexDashboardContent.html');
   const canvasIds = Array.from(content.matchAll(/<canvas id="([^"]+)"/g), (match) => match[1]);
-  assert.equal(canvasIds.length, 19);
+  assert.equal(canvasIds.length, 22);
   assert.equal(new Set(canvasIds).size, canvasIds.length);
   assert.match(dashboard, /function copiarGraficoDashboard\(canvasId, button\)/);
   assert.match(dashboard, /new ClipboardItem\(\{ 'image\/png': blob \}\)/);
@@ -704,7 +719,9 @@ test('grafico de coordenadores abre projetos com o coordenador selecionado', () 
   assert.match(core, /filtro !== 'coordenador'/);
   assert.match(core, /normSelectValue\(p && p\.coordenador\) === coordenador/);
   assert.match(dashboard, /function dashOpenCoordinator\(coordenador\)/);
-  assert.match(dashboard, /dashOpenMainWithFilter\('projetos', 'coordenador', coordenador\)/);
+  // Dashboard na SPA: abre Projetos em memória e aplica o filtro do coordenador, sem recarregar a página.
+  assert.match(dashboard, /dashWaitAndApply\('projetos'[\s\S]*projetosAplicarFiltroDashboard_\('coordenador', coordenador\)/);
+  assert.doesNotMatch(dashboard, /dashOpenMainWithFilter|abrirModuloPrincipal|location\.href/);
   assert.match(dashboard, /_barH\('chartCoord',[\s\S]*dashOpenCoordinator\);/);
 });
 
