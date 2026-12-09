@@ -18,13 +18,15 @@ var REG_RASTRO_ = [['versao', 'Versao'], ['criadoEm', 'Criado_Em'], ['criadoPor'
 var REG_TABELAS_ = {
   // Uma ficha por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
   // acrescentadas: colunas finais criadas depois da 1ª publicação; a aba antiga é lida sem elas e completada na próxima gravação.
-  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 5, campos: [
+  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 6, campos: [
     ['id', 'Projeto_ID'], ['caae', 'CAAE'], ['papel', 'Papel_IPS'], ['cepResponsavel', 'CEP_Responsavel'],
     ['dataAprovacao', 'Data_Aprovacao'], ['dataAnuencia', 'Data_Anuencia'], ['dataSubmissao', 'Data_Submissao_CEP_UCS'],
     ['basePrimeiroRelatorio', 'Base_Primeiro_Relatorio'], ['periodicidade', 'Periodicidade_Meses'],
     ['apelidos', 'Apelidos_JSON'], ['acompanhar', 'Acompanhar'], ['observacoes', 'Observacoes']
   ].concat(REG_RASTRO_, [['finalDesde', 'Aguarda_Final_Desde'], ['finalMotivo', 'Aguarda_Final_Motivo'],
-    ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo']]) },
+    ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo'],
+    // Treinamento da equipe na submissão inicial, informado à mão. Em branco, vale a 1ª SIV concluída na Agenda (lida no navegador).
+    ['dataTreinamento', 'Data_Treinamento']]) },
   cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -696,7 +698,7 @@ function regApelidos_(valor, projetoId, projetos, fichas) {
 function regFichaNova_(projetoId) {
   return { id: projetoId, caae: '', papel: 'participante', cepResponsavel: '', dataAprovacao: '', dataAnuencia: '', dataSubmissao: '',
     basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '', finalDesde: '', finalMotivo: '',
-    principalId: '', subestudo: '', titulo: '' };
+    principalId: '', subestudo: '', titulo: '', dataTreinamento: '' };
 }
 
 // Cartas importadas antes do subestudo ficaram só com o nome escrito: ao criá-lo, passam a ser dele.
@@ -750,6 +752,7 @@ function salvarRegulatorioEstudo(payload) {
     if (regTem_(payload, 'dataAprovacao')) ficha.dataAprovacao = regData_(payload.dataAprovacao, 'Aprovação', ctx.hoje);
     if (regTem_(payload, 'dataAnuencia')) ficha.dataAnuencia = regData_(payload.dataAnuencia, 'Anuência', ctx.hoje);
     if (regTem_(payload, 'dataSubmissao')) ficha.dataSubmissao = regData_(payload.dataSubmissao, 'Submissão ao CEP-UCS', ctx.hoje);
+    if (regTem_(payload, 'dataTreinamento')) ficha.dataTreinamento = regData_(payload.dataTreinamento, 'Equipe treinada em', ctx.hoje);
     if (regTem_(payload, 'basePrimeiroRelatorio')) ficha.basePrimeiroRelatorio = regOpcao_(payload.basePrimeiroRelatorio, [''].concat(REG_BASES_), 'Escolha de qual data conta o 1º relatório.');
     if (regTem_(payload, 'periodicidade')) ficha.periodicidade = regOpcao_(payload.periodicidade, ['', '6', '12'], 'A periodicidade do relatório é de 6 ou 12 meses.');
     if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Final', 'Não'], 'Informe se o projeto deve ser acompanhado.');

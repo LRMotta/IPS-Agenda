@@ -78,12 +78,52 @@ test('bootstrap de Projetos não lê a Agenda para SIV; getProjetosSivDatas entr
   assert.equal(sivCalls, 0);
   assert.equal(result.data[0].dataSiv, '');
   assert.deepEqual(plain(f.server.getProjetosSivDatas()), {
-    P1: { dataSiv: '12/01/2026', dataSivInicio: '10/01/2026', dataSivFim: '12/01/2026' }
+    P1: { dataSiv: '12/01/2026', dataSivInicio: '10/01/2026', dataSivFim: '12/01/2026', primeiraSivInicio: '', primeiraSivFim: '', proximaSiv: '' }
   });
   assert.equal(sivCalls, 1);
   assert.equal(plain(f.server.getProjetos())[0].dataSivFim, '12/01/2026');
   f.users.rows[1][3] = 'Não';
   assert.throws(() => f.server.getProjetosSivDatas(), /inativo/);
+});
+
+test('getProjetosSivDatas: último bloco para o Cadastro, primeiro bloco e próxima SIV agendada para o Regulatório', () => {
+  const server = runFiles(['AgendaServerRules.gs', 'WebApp.gs'], {
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({}) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'reader@example.invalid' }) },
+    LockService: fakeDocumentLock().LockService
+  });
+  const idx = server.AGENDA_CFG.idx;
+  const linha = (projeto, data, status, tipo, visita) => {
+    const r = Array(52).fill('');
+    Object.assign(r, { [idx.projeto]: projeto, [idx.data]: data, [idx.status]: status, [idx.tipo]: tipo || 'SIV', [idx.visita]: visita || '' });
+    return r;
+  };
+  const rows = [
+    // Segunda SIV (troca de equipe), em bloco de 2 dias: continua sendo a do Cadastro de Projetos.
+    linha('Projeto simulado', '04/05/2026', 'Realizado'), linha('Projeto simulado', '05/05/2026', 'Realizado'),
+    // Primeira SIV: bloco de 10 a 12/01, fora de ordem na planilha.
+    linha('Projeto simulado', '12/01/2026', 'Concluído'), linha('Projeto simulado', '10/01/2026', 'Realizado'), linha('Projeto simulado', '11/01/2026', 'Realizado'),
+    linha('Projeto simulado', '20/02/2026', 'Cancelado'),
+    // Não concluídas: a passada não é "agendada"; das futuras, vale a mais próxima. Cancelada não conta.
+    linha('Projeto simulado', '01/03/2020', 'Agendado'), linha('Projeto simulado', '10/03/2099', 'Agendado'),
+    linha('Projeto simulado', '03/03/2099', 'Agendado'), linha('Projeto simulado', '01/03/2099', 'Cancelado'),
+    // Outro projeto, só com SIV agendada pelo código e visita de iniciação.
+    linha('OUTRO-COD', '15/06/2099', '', 'Visita', 'Iniciação do centro'),
+    linha('Projeto simulado', '01/01/2026', 'Realizado', 'Monitoria')
+  ];
+  let leituras = 0;
+  server.codexAssertCanRead_ = () => ({});
+  server.getDashboardAgendaSheetForRead_ = () => ({});
+  server.getDashboardAgendaDisplayRows_ = () => { leituras++; return rows; };
+  server.getCodexSheetDataByName_ = () => [['ID', 'Nome', 'Código'], ['P1', 'Projeto simulado', 'PROTOCOLO-SIMULADO'], ['P2', 'Outro', 'OUTRO-COD'], ['P3', 'Sem SIV', '']];
+  assert.deepEqual(plain(server.getProjetosSivDatas()), {
+    P1: { dataSiv: '05/05/2026', dataSivInicio: '04/05/2026', dataSivFim: '05/05/2026', primeiraSivInicio: '2026-01-10', primeiraSivFim: '2026-01-12', proximaSiv: '2099-03-03' },
+    P2: { dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: '', primeiraSivFim: '', proximaSiv: '2099-06-15' }
+  });
+  assert.equal(leituras, 1);
+  // Só a SIV agendada não muda o que o Cadastro de Projetos mostra.
+  server.getParticipantesStatsPorProjeto_ = () => ({});
+  assert.deepEqual(plain(server.getProjetos()).map((p) => [p.id, p.dataSiv, p.dataSivFim]), [['P1', '05/05/2026', '05/05/2026'], ['P2', '', ''], ['P3', '', '']]);
 });
 
 test('bootstrap de Médicos e Solicitantes não repete a leitura da ACL', () => {

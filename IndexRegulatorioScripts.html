@@ -1,7 +1,8 @@
 <script>
 // Regulatório: quatro abas sobre uma única leitura (getRegulatorioPainel) e uma janela reaproveitada para os formulários.
 // Regras e permissões são do servidor; aqui ficam só a apresentação e os avisos que não bloqueiam.
-var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {} };
+// siv: datas de SIV por ID de projeto (getProjetosSivDatas), em segunda etapa; null até chegar. estudo: janela do projeto aberta.
+var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
 var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
@@ -54,7 +55,8 @@ function regBotao(acao, id, rotulo, classe, icone) {
 
 // ── Carga e abas ──
 
-function carregarRegulatorio() {
+// forcarSiv: o botão Atualizar relê também a SIV na Agenda; as demais cargas usam o cache compartilhado.
+function carregarRegulatorio(forcarSiv) {
   if (!CURRENT_ACCESS.ok) return;
   var pedido = ++REG.pedido, email = CURRENT_ACCESS.email;
   function atual() { return pedido === REG.pedido && email === CURRENT_ACCESS.email; }
@@ -75,6 +77,7 @@ function carregarRegulatorio() {
       regAba(REG.aba);
       // Cartão do Dashboard aberto em outra janela: aplica a aba e o filtro na primeira leitura.
       if (typeof applyDashboardPendingFilter_ === 'function') applyDashboardPendingFilter_('regulatorio');
+      regCarregarSiv(forcarSiv === true);
     },
     onFailure: function(erro) {
       if (!atual()) return;
@@ -84,6 +87,55 @@ function carregarRegulatorio() {
       else regEl('regLista').innerHTML = '<div class="tc-empty">' + esc(appErrorMessage(erro)) + '</div>';
     }
   });
+}
+
+// SIV da Agenda: getRegulatorioPainel não lê a Agenda (a abertura não fica mais lenta). A data chega depois e só muda
+// a apresentação da submissão inicial (treinamento, vigência e linha do tempo): etapas, tarefas e contadores não dependem dela.
+function regCarregarSiv(force) {
+  var pedido = ++REG.pedidoSiv, email = CURRENT_ACCESS.email;
+  obterProjetosSiv_(force, function(mapa) {
+    // Resposta de um pedido anterior ou de outro usuário não substitui a atual; falha mantém o que já havia.
+    if (!mapa || pedido !== REG.pedidoSiv || email !== CURRENT_ACCESS.email) return;
+    REG.siv = mapa;
+    regAplicarSiv();
+  });
+}
+
+function regAplicarSiv() {
+  if (!REG.dados) return;
+  if (REG.aba === 'emendas') regRenderLista();
+  var aberta = regEl('modalRegulatorio').classList.contains('open');
+  // Janela do projeto ainda aberta: refaz com a SIV. Na ficha, só a dica do treinamento muda (o formulário fica como está).
+  if (aberta && REG.estudo && REG.estudo.janela === REG.janela) regAbrirEstudo(REG.estudo.id);
+  var dica = regEl('regTreinamentoFichaDica');
+  if (aberta && dica && REG.form.id) dica.textContent = regDicaTreinamento(REG.form.principalId || REG.form.id);
+}
+
+// Treinamento da equipe na submissão inicial. No IPS, a SIV só ocorre após a aprovação ética.
+// A data da ficha prevalece; em branco, vale o fim do 1º bloco de SIV concluída na Agenda, do próprio projeto ou,
+// no subestudo sem SIV própria, do principal. Sem treinamento, agendada = próxima SIV não concluída.
+// carregando: a SIV ainda não chegou (ou falhou) e não há data na ficha.
+function regSivDe(id) {
+  var p = regAchar(REG.dados.projetos, id) || {};
+  return [REG.siv[id], p.principalId && REG.siv[p.principalId]].filter(Boolean);
+}
+
+function regTreinamento(f) {
+  if (f.dataTreinamento) return { data: f.dataTreinamento, inicio: f.dataTreinamento, fonte: 'ficha' };
+  if (!REG.siv) return { data: '', carregando: true };
+  var fontes = regSivDe(f.id), siv = fontes.find(function(s) { return s.primeiraSivFim; }), agendada = fontes.find(function(s) { return s.proximaSiv; });
+  if (siv) return { data: siv.primeiraSivFim, inicio: siv.primeiraSivInicio || siv.primeiraSivFim, fonte: 'SIV' };
+  return { data: '', agendada: agendada ? agendada.proximaSiv : '' };
+}
+
+// id: a ficha, ou o principal no subestudo ainda não criado.
+function regDicaTreinamento(id) {
+  var base = 'Em branco, vale a 1ª SIV concluída na Agenda.';
+  if (!REG.siv) return base;
+  var fontes = regSivDe(id), siv = fontes.find(function(s) { return s.primeiraSivFim; });
+  if (siv) return base + ' Encontrada: ' + regBr(siv.primeiraSivFim) + '.';
+  var agendada = fontes.find(function(s) { return s.proximaSiv; });
+  return base + (agendada ? ' Agendada para ' + regBr(agendada.proximaSiv) + '.' : ' Nenhuma encontrada.');
 }
 
 // filtro: informado pelos indicadores. Trocar de aba limpa busca e filtros; recarregar os dados mantém.
@@ -186,10 +238,17 @@ function regIniciais() {
     else if (historico) etapa = ['sem_data', coordenador ? 'Aprovação não informada' : 'Submissão não informada', ''];
     else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Submetida, em análise' : 'Submetida, aguarda parecer', coordenador ? 'Registrar a aprovação do CEP' : 'Arquivar o parecer do CEP-UCS'];
     else etapa = ['recebida', 'A submeter', 'Submeter ao CEP-UCS'];
+    // Vigência = treinamento (SIV), só depois de concluída a submissão ética. Treinamento antes da aprovação é erro de cadastro:
+    // avisa e não presume vigência. A SIV não vira próximo passo: os contadores seguem iguais aos do Dashboard.
+    var treino = regTreinamento(f), concluida = etapa[0] === 'concluida';
+    var inconsistente = !!(treino.data && f.dataAprovacao && treino.inicio < f.dataAprovacao);
     return { inicial: true, id: f.id, projetoId: f.id, titulo: 'Submissão inicial', papel: f.papel, situacao: 'ativa', tcleVersao: '', cartaId: '',
       recebidaEm: f.dataAnuencia || f.dataAprovacao, submetidaEm: f.dataSubmissao, anuenciaEm: f.dataAnuencia, aprovadaEm: aprovada,
+      treinamentoEm: treino.data, treinamentoFonte: treino.fonte || '', treinamentoInconsistente: inconsistente,
+      aguardaSiv: concluida && !historico && !treino.data && !treino.carregando, sivAgendada: treino.agendada || '',
       // Prazo do CEP só no coordenador em análise, calculado no servidor com os feriados (regPrazoInicial_), que também cria a tarefa.
-      etapa: { etapa: etapa[0], rotulo: etapa[1], proximo: etapa[2], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '', vigenteDesde: '' } };
+      etapa: { etapa: etapa[0], rotulo: etapa[1], proximo: etapa[2], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '',
+        vigenteDesde: concluida && treino.data && !inconsistente ? treino.data : '' } };
   });
 }
 
@@ -664,23 +723,26 @@ function regResumoEmenda(e) {
   var p = regAchar(REG.dados.projetos, e.projetoId), carta = regCartaAtiva(e.cartaId), rastro;
   function em(rotulo, data) { return data ? rotulo + ' ' + regBr(data) : ''; }
   var cep = em('CEP resp.', e.aprovadaCepEm), submissao = em('Subm.', e.submetidaEm);
-  if (e.inicial) rastro = [em('Anuência', e.anuenciaEm), submissao, em('Aprov.', e.aprovadaEm)];
+  if (e.inicial) rastro = [em('Anuência', e.anuenciaEm), submissao, em('Aprov.', e.aprovadaEm), e.treinamentoEm ? em('Treinada em', e.treinamentoEm) + ' (' + e.treinamentoFonte + ')' : ''];
   else if (e.manifestacaoEm && e.manifestacaoTipo !== 'pendencia') rastro = [submissao, em(REG_MANIFESTACAO[e.manifestacaoTipo] + ' em', e.manifestacaoEm)];
   else if (e.manifestacaoTipo === 'pendencia') rastro = [e.respostaEm ? em('Respondida em', e.respostaEm) : em('Pendência em', e.manifestacaoEm)];
   else if (e.submetidaEm) rastro = [cep, submissao];
   else rastro = [em('Recebida em', e.recebidaEm), em('Treinada em', e.treinamentoEm), cep];
   // Por que ainda não há vigência. Na importada, a planilha não traz o treinamento: não quer dizer que ele não ocorreu.
   // Esse caso é a maior parte do histórico: a célula fica só com "—" e a lista explica uma vez, numa nota.
-  var vigencia = '', semTreino = false;
+  var vigencia = '', semTreino = false, aviso = false;
   if (e.etapa.vigenteDesde) vigencia = e.segurancaEm ? 'por segurança' : '';
-  else if (!e.inicial && e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
+  else if (e.inicial) {
+    if (e.treinamentoInconsistente) { aviso = true; vigencia = 'Treinamento antes da aprovação: confira'; }
+    else if (e.aguardaSiv) vigencia = e.sivAgendada ? 'SIV agendada para ' + regBr(e.sivAgendada) : 'aguarda SIV';
+  } else if (e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
     if (e.origem === 'importada' && e.submetidaEm && !e.treinamentoEm) semTreino = true;
     else if (e.etapa.proximo) vigencia = e.papel === 'coordenador' ? 'aguarda aprovação' : 'aguarda submissão';
   }
   return {
     noCadastro: !!p, estudo: p ? p.nome : 'Sem projeto', contexto: p ? [regCodigo(p), p.investigador].filter(Boolean).join(' · ') : '', coordenador: e.papel === 'coordenador',
     tcle: e.tcleVersao ? 'TCLE ' + e.tcleVersao : '', rastro: rastro.concat(carta ? regNumeroCarta(carta) : '').filter(Boolean).join(' · '),
-    vigente: regBr(e.etapa.vigenteDesde), vigencia: vigencia, semTreino: semTreino, dias: e.etapa.proximo ? regDiasAte(e.etapa.prazo) : null
+    vigente: regBr(e.etapa.vigenteDesde), vigencia: vigencia, aviso: aviso, semTreino: semTreino, dias: e.etapa.proximo ? regDiasAte(e.etapa.prazo) : null
   };
 }
 
@@ -695,7 +757,8 @@ function regHtmlEmendas(itens, filtrada) {
       regTd('Projeto', regProjetoCelula(e.projetoId, r.estudo, r.coordenador) + regSub(r.contexto)) +
       regTd('Submissão', '<span class="reg-assunto reg-a-' + tipo[0] + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[1] + '</span><span><strong>' + esc(e.titulo) + '</strong>' + regSub(r.tcle) + '</span></span>') +
       regTd('Etapa', regChip(e.etapa.rotulo, REG_ETAPA_CORES[e.etapa.etapa]) + regSub(r.rastro)) +
-      regTd('Vigente desde', (r.vigente ? '<span class="reg-numero">' + r.vigente + '</span>' : '<span class="reg-sem-data">—</span>') + regSub(r.vigencia)) +
+      regTd('Vigente desde', (r.vigente ? '<span class="reg-numero">' + r.vigente + '</span>' : '<span class="reg-sem-data">—</span>') +
+        (r.aviso ? '<span class="reg-sub reg-inconsistente"><span class="material-symbols-outlined" aria-hidden="true">warning</span>' + esc(r.vigencia) + '</span>' : regSub(r.vigencia))) +
       regTd('Próximo passo', !e.etapa.proximo ? nada : esc(e.etapa.proximo) + (r.dias === null ? '' : ' ' + regChip(regDias(r.dias), regCorPrazo(r.dias)) + regSub('até ' + regBr(e.etapa.prazo)))) +
       '<td class="reg-col-acao">' + (e.inicial ? regBotao('estudo', e.id, 'Abrir projeto') : regBotao('emenda', e.id, 'Abrir')) + '</td></tr>';
   });
@@ -796,6 +859,10 @@ function regEventosEstudo(id, ficha) {
   if (ficha) [['dataAnuencia', 'Anuência', 'event_available'], ['dataSubmissao', 'Submissão ao CEP-UCS', 'send'], ['dataAprovacao', 'Aprovação do CEP', 'verified']].forEach(function(c) {
     if (ficha[c[0]]) evento('marco', c[2], ficha[c[0]], c[1]);
   });
+  // Treinamento da submissão inicial: a SIV da Agenda ou a data da ficha.
+  var treino = ficha ? regTreinamento(ficha) : {};
+  if (treino.data) evento('marco', 'school', treino.data, treino.fonte === 'SIV' ? 'SIV: equipe treinada' : 'Equipe treinada (ficha)', null,
+    [ficha.dataAprovacao && treino.inicio < ficha.dataAprovacao && ['Antes da aprovação: confira', 'orange']]);
   d.relatorios.forEach(function(r) {
     if (r.projetoId === id && r.enviadoEm) evento('relatorio', 'assignment_turned_in', r.enviadoEm, 'Relatório ' + r.tipo + ' enviado', regAchar(d.cartas, r.cartaId),
       [r.eagOpcao === 'anexos' && ['Com EAG', 'orange'], r.erratas.length && ['Com errata', 'yellow']], regBotao('relatorio', r.id, 'Abrir', 'tc-acao tc-pilula'));
@@ -919,6 +986,8 @@ function regAbrirEstudo(id) {
   var acoes = !d.podeEditar ? '' : regMaisAcoes((f ? regBotao('anterior', id, 'Relatório já enviado', 'reg-mais-item', 'history') : '') + (p.principalId ? '' : regBotao('novo-subestudo', id, 'Novo subestudo', 'reg-mais-item', 'add'))) +
     regBotao('carta-estudo', id, 'Nova carta', '', 'add') +
     (f ? regBotao('emenda-estudo', id, 'Nova emenda', '', 'add') + (situacao === 'encerrado' ? '' : regBotao(tipo === 'final' ? 'final-estudo' : 'relatorio-estudo', id, verbo + tipo, 'btn-save', 'assignment')) : '');
+  // Guardada para refazer a janela quando a SIV chegar; outra janela aberta depois muda REG.janela e invalida.
+  REG.estudo = { id: id, janela: REG.janela + 1 };
   regAbrirJanela({
     titulo: p.nome, sub: [regCodigo(p), p.investigador].filter(Boolean).join(' · '), larga: true, acoes: acoes, topo: regBotao('imprimir-estudo', id, 'Imprimir', 'reg-topo-botao', 'print'),
     corpo: (p.principalId ? '<p class="reg-nota">Subestudo de ' + esc(regProjetoNome(p.principalId)) + '. ' + regBotao('estudo', p.principalId, 'Abrir projeto', 'tc-acao tc-pilula') + '</p>' : '') +
@@ -948,6 +1017,7 @@ function regAbrirFicha(id, principalId) {
       regCampo('regAnuencia', 'Anuência', f.dataAnuencia, { data: true }) +
       regCampo('regSubmissao', 'Submissão ao CEP-UCS', f.dataSubmissao, { data: true }) +
       regCampo('regAprovacao', 'Aprovação do CEP', f.dataAprovacao, { data: true }) +
+      regCampo('regTreinamentoFicha', 'Equipe treinada em', f.dataTreinamento, { data: true, dica: regDicaTreinamento(principalId || id) }) +
       '</div>' + regSecao('Relatórios') + '<div class="form-grid">' +
       regCampo('regBase', '1º relatório conta da', f.basePrimeiroRelatorio, { opcoes: [['', 'A definir'], ['submissao', 'Submissão ao CEP-UCS'], ['aprovacao', 'Aprovação do CEP']], dica: 'Projetos com histórico: aprovação. Projetos novos: submissão.' }) +
       regCampo('regPeriodo', 'Periodicidade', f.periodicidade, { opcoes: [['', 'A definir'], ['6', 'A cada 6 meses'], ['12', 'A cada 12 meses']], dica: 'Do 2º relatório em diante, conta do último envio.' }) +
@@ -980,7 +1050,7 @@ function regSalvarFicha() {
   if (f.principalId) sub.principalId = f.principalId;
   regGravar({ method: 'salvarRegulatorioEstudo', payload: Object.assign(sub, {
     id: REG.form.id, versao: REG.form.versao, caae: regValor('regCaae'), papel: regValor('regPapel'), cepResponsavel: cep,
-    dataAnuencia: regValor('regAnuencia'), dataSubmissao: regValor('regSubmissao'), dataAprovacao: regValor('regAprovacao'),
+    dataAnuencia: regValor('regAnuencia'), dataSubmissao: regValor('regSubmissao'), dataAprovacao: regValor('regAprovacao'), dataTreinamento: regValor('regTreinamentoFicha'),
     basePrimeiroRelatorio: regValor('regBase'), periodicidade: regValor('regPeriodo'), acompanhar: regValor('regAcompanhar'),
     finalDesde: espera ? regValor('regFinalDesde') : '', finalMotivo: espera ? regValor('regFinalMotivo') : '',
     apelidos: regValor('regApelidos').split('\n').map(function(t) { return t.trim(); }).filter(Boolean), observacoes: regValor('regObs')

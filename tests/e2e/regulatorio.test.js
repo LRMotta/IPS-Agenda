@@ -69,6 +69,8 @@ async function abrir(browser, width) {
       'appSyncAccessibleDialogs', 'appAccessibleDialogKeydown', 'appInitContentAccessibility', 'appHasUnsavedChanges', 'appMarkUnsavedChanges', 'appClearUnsavedChanges', 'appEditableDirtyScope',
       'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons'])}
     ${readProjectFile('IndexCoreScripts.html').match(/var SEARCH_CLEAR_HANDLERS = \{[^}]*\};/)[0]}
+    var CADASTROS_BOOTSTRAP_CACHE_TTL_MS = 300000, PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0, PROJ_SIV_ESPERA = null;
+    ${['cadastroBootstrapCacheValid', 'obterProjetosSiv_'].map((nome) => readProjectFile('IndexCoreScripts.html').match(new RegExp('function ' + nome + '\\([^]*?\\n\\}'))[0]).join('\n')}
     setupSearchClearButtons();
     document.addEventListener('input',function(e){var s=appEditableDirtyScope(e.target);if(s)appMarkUnsavedChanges(s);},true);
     appInitContentAccessibility();` });
@@ -864,5 +866,71 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match((await page.locator('#regIndicadores').textContent()), /^0Projetos.*—Relatórios.*0Submissões em andamento.*—CEP: pacote inicialSem datas para calcular/);
     assert.deepEqual(erros, []);
     await page.close();
+  }
+});
+
+test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em segunda etapa', async () => {
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      const linhas = page.locator('#regLista tbody tr');
+      const texto = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ');
+      const base = painel();
+      const dados = painel({
+        projetos: base.projetos.concat([{ id: 'P3', nome: 'GAMA', codigo: 'GAM-003', investigador: 'Dra. Fictícia', titulo: '', ativo: true, selecionado: true }]),
+        estudos: [Object.assign({}, base.estudos[0], { dataAprovacao: '2026-01-20', dataTreinamento: '' }),
+          Object.assign({}, base.estudos[0], { id: 'P2', caae: '', papel: 'coordenador', dataSubmissao: '2026-08-01', dataAprovacao: '2026-10-01', dataTreinamento: '', prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 140 } }),
+          Object.assign({}, base.estudos[0], { id: 'P3', caae: '', papel: 'coordenador', dataSubmissao: '2026-08-01', dataAprovacao: '2026-10-01', dataTreinamento: '', prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 140 } })],
+        emendas: [], tarefas: []
+      });
+      await page.evaluate(() => carregarRegulatorio());
+      await responder(page, 'getRegulatorioPainel', dados);
+      // O painel não espera a Agenda: a SIV é pedida depois, numa chamada própria.
+      assert.ok(await page.evaluate(() => window.pending.some((p) => p.method === 'getProjetosSivDatas')));
+      await page.locator('#regTabEmendas').click();
+      await page.locator('#regFiltros').getByRole('button', { name: /Todas/ }).click();
+      const linha = (nome) => linhas.filter({ hasText: nome });
+      // Antes de a SIV chegar, nada é presumido.
+      assert.doesNotMatch(await texto(linha('BETA')), /aguarda SIV|Treinada/);
+      await responder(page, 'getProjetosSivDatas', {
+        P1: { dataSiv: '02/06/2026', dataSivInicio: '01/06/2026', dataSivFim: '02/06/2026', primeiraSivInicio: '2026-02-03', primeiraSivFim: '2026-02-04', proximaSiv: '' },
+        P2: { dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: '', primeiraSivFim: '', proximaSiv: '2026-12-15' },
+        P3: { dataSiv: '20/09/2026', dataSivInicio: '20/09/2026', dataSivFim: '20/09/2026', primeiraSivInicio: '2026-09-20', primeiraSivFim: '2026-09-20', proximaSiv: '' }
+      });
+      assert.match(await texto(linha('ALFA')), /Treinada em 04\/02\/2026 \(SIV\) 04\/02\/2026/);
+      assert.match(await texto(linha('BETA')), /— SIV agendada para 15\/12\/2026/);
+      assert.match(await texto(linha('GAMA')), /— warning ?Treinamento antes da aprovação: confira/);
+      assert.equal(await page.locator('#regFiltros .active .proj-seg-count').innerText(), '3');
+      await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-siv-submissoes-' + width + '.png') });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral ' + width);
+
+      // Janela do projeto: a SIV na linha do tempo e na impressão; a ficha mostra a SIV como dica.
+      await linha('ALFA').getByRole('button', { name: 'Abrir projeto', exact: true }).click();
+      assert.match(await texto(page.locator('#regModalCorpo .reg-trilha')), /04\/02\/2026 SIV: equipe treinada/);
+      await page.locator('#regModalTopo').getByRole('button', { name: 'Imprimir' }).click();
+      assert.match(await page.evaluate(() => window.impressos.at(-1)), /04\/02\/2026<\/td><td>Marco<\/td><td><\/td><td>SIV: equipe treinada/);
+      await page.locator('#regModalCorpo').getByRole('button', { name: 'Editar ficha' }).click();
+      assert.equal(await page.locator('#regTreinamentoFichaDica').innerText(), 'Em branco, vale a 1ª SIV concluída na Agenda. Encontrada: 04/02/2026.');
+      await page.locator('#regTreinamentoFicha').fill('2026-02-10');
+      await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar ficha' }).click();
+      assert.equal((await ultima(page, 'salvarRegulatorioEstudo')).dataTreinamento, '2026-02-10');
+      await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
+      // Salvar recarrega o painel e usa o cache da SIV, sem reler a Agenda; Atualizar relê.
+      const chamadasSiv = () => page.evaluate(() => window.pending.filter((p) => p.method === 'getProjetosSivDatas').length);
+      assert.equal(await chamadasSiv(), 1);
+      await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { estudos: [Object.assign({}, dados.estudos[0], { dataTreinamento: '2026-02-10' })].concat(dados.estudos.slice(1)) })));
+      assert.equal(await chamadasSiv(), 1);
+      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(ficha\) 10\/02\/2026/);
+      await page.locator('#regRefresh').click();
+      await responder(page, 'getRegulatorioPainel', dados);
+      assert.equal(await chamadasSiv(), 2);
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
   }
 });

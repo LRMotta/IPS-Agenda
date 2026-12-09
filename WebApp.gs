@@ -4548,8 +4548,22 @@ function projetoSivEscolher_(sivNome, sivCodigo) {
   return !sivNome.dataObj ? sivCodigo : (!sivCodigo.dataObj ? sivNome : (sivNome.dataObj >= sivCodigo.dataObj ? sivNome : sivCodigo));
 }
 
+function projetoSivIso_(dataObj) {
+  if (!dataObj) return '';
+  return dataObj.getFullYear() + '-' + ('0' + (dataObj.getMonth() + 1)).slice(-2) + '-' + ('0' + dataObj.getDate()).slice(-2);
+}
+
+// O mais cedo entre o nome e o código do projeto, para o campo indicado (primeira SIV, próxima agendada).
+function projetoSivMaisCedo_(sivNome, sivCodigo, campo) {
+  var a = sivNome[campo], b = sivCodigo[campo];
+  return !a ? b || null : (!b ? a : (a.getTime() <= b.getTime() ? a : b));
+}
+
 // Datas de SIV por ID de projeto. Separada do bootstrap de Cadastro de Projetos
 // porque exige ler a Agenda inteira; o cliente a chama depois de exibir a tabela.
+// dataSiv/dataSivInicio/dataSivFim: último bloco concluído, como a Agenda grava (Cadastro de Projetos).
+// primeiraSivInicio/primeiraSivFim (ISO): primeiro bloco concluído; proximaSiv (ISO): próxima SIV não concluída
+// nem cancelada. Os três servem ao Regulatório (treinamento da submissão inicial).
 function getProjetosSivDatas() {
   codexAssertCanRead_();
   var dados = getCodexSheetDataByName_('Projetos');
@@ -4564,8 +4578,13 @@ function getProjetosSivDatas() {
     var sivNome = sivPorProjeto[nomeNorm] || {};
     var sivCodigo = codigoNorm && codigoNorm !== nomeNorm ? (sivPorProjeto[codigoNorm] || {}) : {};
     var siv = projetoSivEscolher_(sivNome, sivCodigo);
-    if (!siv.data) continue;
-    out[String(r[0])] = { dataSiv: siv.data || '', dataSivInicio: siv.inicio || siv.data || '', dataSivFim: siv.fim || siv.data || '' };
+    var primeiraFim = projetoSivMaisCedo_(sivNome, sivCodigo, 'primeiraFimObj');
+    // O início acompanha o bloco escolhido: o do nome ou o do código, o que terminou antes.
+    var primeiraDe = primeiraFim && sivNome.primeiraFimObj === primeiraFim ? sivNome : sivCodigo;
+    var proxima = projetoSivMaisCedo_(sivNome, sivCodigo, 'proximaObj');
+    if (!siv.data && !proxima) continue;
+    out[String(r[0])] = { dataSiv: siv.data || '', dataSivInicio: siv.inicio || siv.data || '', dataSivFim: siv.fim || siv.data || '',
+      primeiraSivInicio: projetoSivIso_(primeiraFim && primeiraDe.primeiraInicioObj), primeiraSivFim: projetoSivIso_(primeiraFim), proximaSiv: projetoSivIso_(proxima) };
   }
   return out;
 }
@@ -6131,8 +6150,12 @@ function getDashboardAgendaDisplayRows_(sh) {
   return rows;
 }
 
+// Por projeto (nome normalizado): data/inicio/fim/dataObj = último bloco de SIV concluída (Cadastro de Projetos);
+// primeiraInicioObj/primeiraFimObj = primeiro bloco concluído (treinamento da submissão inicial no Regulatório);
+// proximaObj = SIV ainda não concluída nem cancelada, de hoje em diante, a mais próxima ("SIV agendada para").
 function getProjetosSivPorProjeto_() {
   var grupos = {};
+  var agendadas = {};
   var out = {};
   var sh;
   try {
@@ -6143,6 +6166,8 @@ function getProjetosSivPorProjeto_() {
   if (!sh) return out;
   var rows = getDashboardAgendaDisplayRows_(sh);
   var i = AGENDA_CFG.idx;
+  var hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
   rows.forEach(function(r) {
     var projeto = String(r[i.projeto] || '').trim();
     if (!projeto) return;
@@ -6151,11 +6176,15 @@ function getProjetosSivPorProjeto_() {
     if (!AgendaServerRules_.isSiv(tipo) && visita.indexOf('siv') === -1 && visita.indexOf('iniciacao do centro') === -1) return;
     var status = normText_(r[i.status]);
     if (AgendaServerRules_.isCancelled(status)) return;
-    if (!AgendaServerRules_.isCompleted(status)) return;
     var dataObj = parseAgendaDateAny_(r[i.data]);
     if (!dataObj) return;
     dataObj.setHours(0, 0, 0, 0);
     var key = normText_(projeto);
+    if (!AgendaServerRules_.isCompleted(status)) {
+      // Não concluída e já passada não é "agendada": fica de fora até alguém concluí-la na Agenda.
+      if (dataObj.getTime() >= hoje.getTime() && (!agendadas[key] || dataObj.getTime() < agendadas[key].getTime())) agendadas[key] = dataObj;
+      return;
+    }
     if (!grupos[key]) grupos[key] = [];
     grupos[key].push({ data: String(r[i.data] || ''), dataObj: dataObj });
   });
@@ -6166,11 +6195,14 @@ function getProjetosSivPorProjeto_() {
     var inicio = null;
     var fim = null;
     var melhor = null;
+    var primeiraFim = null;
     rows.forEach(function(item) {
       if (!inicio || !agendaDatasConsecutivas_(fim.dataObj, item.dataObj)) {
         inicio = item;
       }
       fim = item;
+      // Enquanto o primeiro bloco continua em dias consecutivos, o fim dele avança.
+      if (inicio === rows[0]) primeiraFim = item;
       melhor = {
         data: fim.data,
         inicio: inicio.data,
@@ -6178,7 +6210,15 @@ function getProjetosSivPorProjeto_() {
         dataObj: fim.dataObj
       };
     });
-    if (melhor) out[key] = melhor;
+    if (melhor) {
+      melhor.primeiraInicioObj = rows[0].dataObj;
+      melhor.primeiraFimObj = primeiraFim.dataObj;
+      out[key] = melhor;
+    }
+  });
+  Object.keys(agendadas).forEach(function(key) {
+    if (!out[key]) out[key] = {};
+    out[key].proximaObj = agendadas[key];
   });
   return out;
 }

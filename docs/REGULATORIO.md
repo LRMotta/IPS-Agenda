@@ -110,6 +110,24 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - Coordenador: concluída na aprovação; aprovação igual à submissão é análise em curso.
   - Sem a data que conclui, fica em andamento só em projeto ativo, sem relatório enviado e sem espera pelo final; nos demais, aparece
     apenas em "Todas", como data não informada.
+  - Treinamento e vigência (09/12/2026): no IPS, a SIV só ocorre após a aprovação ética, e a equipe é treinada nela. O treinamento
+    da submissão inicial é o campo opcional "Equipe treinada em" da ficha (`dataTreinamento`, coluna `Data_Treinamento` no fim de
+    `Regulatorio_Estudos`) ou, em branco, o **fim do 1º bloco de SIV concluída** na Agenda (dias consecutivos formam um bloco; uma
+    2ª SIV, como a de troca de equipe, não muda a data). A ficha prevalece: serve a estudos antigos sem SIV na Agenda e a subestudos
+    treinados em data própria. Subestudo sem data na ficha nem SIV própria usa a SIV do projeto principal. O rastro mostra
+    "Treinada em dd/mm/aaaa (SIV)" ou "(ficha)", e "Vigente desde" recebe essa data quando a submissão ética está concluída.
+    Treinamento anterior à aprovação ética da ficha é erro de cadastro: aviso discreto em "Vigente desde" (e na linha do tempo), sem
+    vigência presumida. Concluída sem treinamento, em projeto ativo e não histórico: "—" com "SIV agendada para dd/mm/aaaa" (próxima
+    SIV não concluída nem cancelada, de hoje em diante) ou "aguarda SIV". A SIV concluída também entra como marco na linha do tempo
+    da janela do projeto e na impressão dela, e a ficha mostra como dica a SIV encontrada na Agenda.
+  - A SIV não é próximo passo: a aprovação ética continua concluindo a submissão (`proximo` vazio). Assim, "Submissões em andamento"
+    e Para fazer não mudam quando a SIV chega e continuam iguais a `getRegulatorioDashboardResumo_` no Dashboard.
+  - Desempenho: `getRegulatorioPainel` não lê a Agenda. Depois de mostrar o módulo, o navegador pede `getProjetosSivDatas`
+    (`regCarregarSiv`), a mesma RPC do Cadastro de Projetos, que além de `dataSiv`/`dataSivInicio`/`dataSivFim` (último bloco)
+    traz `primeiraSivInicio`, `primeiraSivFim` e `proximaSiv` em `aaaa-mm-dd`. As duas telas dividem o cache em memória
+    (`PROJ_SIV_CACHE`, mesma validade dos cadastros) e a leitura em andamento (`obterProjetosSiv_`); resposta antiga, de outro
+    usuário ou de um pedido substituído é descartada. "Atualizar" no Regulatório relê a Agenda; salvar usa o cache. Até a SIV
+    chegar, nada é presumido: sem treinamento da Agenda e sem "aguarda SIV".
 - **Lista de submissões:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
   coluna diz o motivo ("aguarda aprovação", "aguarda submissão"). Na importada, cuja planilha não traz o treinamento, a célula fica só

@@ -369,3 +369,52 @@ test('erro de saldo bloqueado não é traduzido como operação concorrente', ()
   assert.match(c.appErrorMessage(new Error('Lock timeout: another process was holding the lock for too long.')), /Outra operacao parece estar em andamento/);
   assert.match(c.appErrorMessage(new Error('There are too many LockService operations against the same script.')), /Outra operacao parece estar em andamento/);
 });
+
+test('SIV: Cadastro de Projetos e Regulatório dividem cache e leitura; resposta antiga e de outro usuário não aplicam', () => {
+  const requests = [], aplicadas = [], regulatorio = [];
+  const c = loadFunctions({
+    PROJ_SIV_CACHE: null, PROJ_SIV_REQUEST: 0, PROJ_SIV_ESPERA: null, PROJ_SIV_PEDIDO: 0,
+    CADASTROS_BOOTSTRAP_CACHE_TTL_MS: 300000, Date,
+    appServerRun: options => requests.push(options),
+    aplicarProjetosSiv_: mapa => aplicadas.push(mapa)
+  }, ['cadastroBootstrapCacheValid', 'obterProjetosSiv_', 'carregarProjetosSiv_']);
+  const reg = readProjectFile('IndexRegulatorioScripts.html');
+  const fn = name => reg.match(new RegExp('function ' + name + '\\([^]*?\\n\\}'))[0];
+  c.REG = { pedidoSiv: 0, siv: null };
+  c.CURRENT_ACCESS = { email: 'a@example.invalid' };
+  c.regAplicarSiv = () => regulatorio.push(c.REG.siv);
+  vm.runInContext(fn('regCarregarSiv'), c);
+
+  // Uma só leitura atende as duas telas.
+  c.carregarProjetosSiv_(false);
+  c.regCarregarSiv(false);
+  assert.equal(requests.length, 1);
+  // Atualizar no Regulatório força nova leitura; a antiga, se chegar depois, é ignorada.
+  c.regCarregarSiv(true);
+  assert.equal(requests.length, 2);
+  requests[0].onSuccess({ P1: { primeiraSivFim: 'antiga' } });
+  assert.deepEqual([aplicadas.length, regulatorio.length], [0, 0]);
+  requests[1].onSuccess({ P1: { primeiraSivFim: '2026-08-12' } });
+  assert.deepEqual(aplicadas.map(m => m.P1.primeiraSivFim), ['2026-08-12']);
+  assert.deepEqual(regulatorio.map(m => m.P1.primeiraSivFim), ['2026-08-12']);
+  // Com o cache válido, não há nova chamada.
+  c.regCarregarSiv(false);
+  c.carregarProjetosSiv_(false);
+  assert.equal(requests.length, 2);
+  assert.equal(regulatorio.length, 2);
+
+  // Troca de usuário durante a leitura: a resposta não entra no Regulatório. Falha mantém o mapa anterior.
+  c.regCarregarSiv(true);
+  c.CURRENT_ACCESS = { email: 'b@example.invalid' };
+  requests[2].onSuccess({ P1: { primeiraSivFim: 'outro usuário' } });
+  assert.equal(regulatorio.length, 2);
+  c.regCarregarSiv(true);
+  requests[3].onFailure(new Error('falhou'));
+  assert.equal(c.REG.siv.P1.primeiraSivFim, '2026-08-12');
+  // Dois pedidos do Regulatório na mesma leitura: só o último aplica.
+  c.regCarregarSiv(true);
+  c.regCarregarSiv(false);
+  assert.equal(requests.length, 5);
+  requests[4].onSuccess({ P1: { primeiraSivFim: 'nova' } });
+  assert.deepEqual(regulatorio.slice(2).map(m => m.P1.primeiraSivFim), ['nova']);
+});

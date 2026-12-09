@@ -185,16 +185,32 @@ test('aguardando relatório final: fica em Para fazer sem atraso até o envio do
 test('aba de estudos da versão 430: lida sem as colunas novas e completada na próxima gravação', () => {
   const { server, ss, painel } = comFicha();
   const aba = ss.getSheetByName('Regulatorio_Estudos');
-  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo'];
+  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento'];
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
   aba.rows.forEach((linha) => { linha.length = 17; });
   assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-31', '']);
   assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
-  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '']);
+  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '']);
   aba.rows[0][17] = 'Outra';
   assert.throws(() => painel(), /colunas diferentes/);
+});
+
+test('aba de estudos da versão 436: lida sem Data_Treinamento; a data manual é opcional, validada e gravada no fim', () => {
+  const { server, ss, painel } = comFicha();
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  aba.rows.forEach((linha) => { linha.length = 22; });
+  assert.equal(painel().estudos[0].dataTreinamento, '');
+  assert.equal(aba.rows[0].length, 22, 'leitura não altera a aba');
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-12-31' }), /Equipe treinada em: a data não pode ser futura/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '31/07/2026' }), /Equipe treinada em: informe uma data válida/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-08-03' });
+  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento']);
+  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03']);
+  // Campo omitido não apaga o valor.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança no treinamento' });
+  assert.equal(painel().estudos[0].dataTreinamento, '2026-08-03');
 });
 
 test('ficha: versão, CAAE, data-base e apelido de outro estudo', () => {
@@ -691,6 +707,114 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
     [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')]
   ]);
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
+});
+
+// Script do módulo sobre o painel, com o mapa de SIV de getProjetosSivDatas (null = ainda não chegou).
+function moduloComSiv(painel, siv) {
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel;
+  context.REG.siv = siv;
+  return context;
+}
+
+const sivDe = (primeiraSivInicio, primeiraSivFim, proximaSiv) => ({ dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: primeiraSivInicio || '', primeiraSivFim: primeiraSivFim || '', proximaSiv: proximaSiv || '' });
+
+function cenarioSiv() {
+  const f = setup();
+  f.ss.sheets.Projetos.rows.push(projeto('P4', 'DELTA', 'DEL-004'), projeto('P5', 'PLATAFORMA', 'PLA-005'));
+  comRegistros(f, {
+    estudos: [
+      // Participante concluído: a 1ª SIV (bloco de 10 a 12/08) é o treinamento; a 2ª (troca de equipe) não conta.
+      { id: 'P1', papel: 'participante', dataSubmissao: '2026-06-15', dataAprovacao: '2026-07-20', acompanhar: 'Sim' },
+      // Coordenador aprovado sem SIV concluída.
+      { id: 'P2', papel: 'coordenador', dataSubmissao: '2026-07-01', dataAprovacao: '2026-09-01', acompanhar: 'Sim' },
+      // SIV concluída antes da aprovação ética: erro de cadastro.
+      { id: 'P4', papel: 'coordenador', dataSubmissao: '2026-08-01', dataAprovacao: '2026-10-01', acompanhar: 'Sim' },
+      // Subestudos de P5: sem SIV própria, vale a do principal; com data na ficha, a da ficha.
+      { id: id(11), principalId: 'P5', subestudo: 'APX-A', papel: 'participante', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', acompanhar: 'Sim' },
+      { id: id(12), principalId: 'P5', subestudo: 'APX-B', papel: 'participante', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', dataTreinamento: '2025-03-01', acompanhar: 'Sim' },
+      // Coordenador ainda em análise: a SIV não aparece na vigência nem vira passo.
+      { id: id(13), principalId: 'P5', subestudo: 'APX-C', papel: 'coordenador', dataSubmissao: '2026-11-20', acompanhar: 'Sim' }
+    ]
+  });
+  return f;
+}
+
+const SIV = {
+  P1: Object.assign(sivDe('2026-08-10', '2026-08-12'), { dataSiv: '05/11/2026', dataSivInicio: '04/11/2026', dataSivFim: '05/11/2026' }),
+  P2: sivDe('', '', '2026-12-15'),
+  P4: sivDe('2026-09-20', '2026-09-20'),
+  P5: sivDe('2025-02-03', '2025-02-04')
+};
+
+test('submissão inicial: treinamento pela 1ª SIV, agendada, anterior à aprovação, subestudo e campo manual', () => {
+  const painel = cenarioSiv().painel();
+  const m = moduloComSiv(painel, SIV);
+  const iniciais = Object.fromEntries(plain(m.regIniciais()).map((e) => [e.projetoId, e]));
+  const resumo = (pid) => plain(m.regResumoEmenda(iniciais[pid]));
+  const campos = (pid) => [iniciais[pid].treinamentoEm, iniciais[pid].treinamentoFonte, iniciais[pid].etapa.vigenteDesde];
+
+  // Primeira vs. segunda SIV: vale o fim do 1º bloco concluído.
+  assert.deepEqual(campos('P1'), ['2026-08-12', 'SIV', '2026-08-12']);
+  assert.match(resumo('P1').rastro, /Aprov\. 20\/07\/2026 · Treinada em 12\/08\/2026 \(SIV\)$/);
+  assert.deepEqual([resumo('P1').vigente, resumo('P1').vigencia, resumo('P1').aviso], ['12/08/2026', '', false]);
+  // SIV agendada: sem treinamento, sem vigência, com a data da próxima.
+  assert.deepEqual(campos('P2'), ['', '', '']);
+  assert.deepEqual([resumo('P2').vigente, resumo('P2').vigencia], ['', 'SIV agendada para 15/12/2026']);
+  // Anterior à aprovação: aviso e nenhuma vigência presumida.
+  assert.deepEqual(campos('P4'), ['2026-09-20', 'SIV', '']);
+  assert.deepEqual([resumo('P4').vigente, resumo('P4').aviso], ['', true]);
+  assert.equal(resumo('P4').vigencia, 'Treinamento antes da aprovação: confira');
+  // Subestudo sem SIV própria: a do principal. Com data na ficha, ela prevalece.
+  assert.deepEqual(campos(id(11)), ['2025-02-04', 'SIV', '2025-02-04']);
+  assert.deepEqual(campos(id(12)), ['2025-03-01', 'ficha', '2025-03-01']);
+  assert.match(resumo(id(12)).rastro, /Treinada em 01\/03\/2025 \(ficha\)$/);
+  // Em análise: o treinamento do principal aparece no rastro, mas não há vigência nem "aguarda SIV".
+  assert.deepEqual([iniciais[id(13)].etapa.vigenteDesde, resumo(id(13)).vigencia, iniciais[id(13)].etapa.proximo], ['', '', 'Registrar a aprovação do CEP']);
+
+  // Sem nenhuma SIV na Agenda: "aguarda SIV". Ficha preenchida prevalece sobre a SIV.
+  const semSiv = moduloComSiv(painel, {});
+  assert.equal(plain(semSiv.regResumoEmenda(semSiv.regIniciais().find((e) => e.projetoId === 'P2'))).vigencia, 'aguarda SIV');
+  const manual = plain(painel);
+  manual.estudos.find((e) => e.id === 'P1').dataTreinamento = '2026-08-01';
+  const comManual = moduloComSiv(manual, SIV).regIniciais().find((e) => e.projetoId === 'P1');
+  assert.deepEqual([comManual.treinamentoEm, comManual.treinamentoFonte, comManual.etapa.vigenteDesde], ['2026-08-01', 'ficha', '2026-08-01']);
+
+  // Antes de a SIV chegar, nada é presumido: nem treinamento, nem "aguarda SIV".
+  const carregando = moduloComSiv(painel, null);
+  const p2 = carregando.regIniciais().find((e) => e.projetoId === 'P2');
+  assert.deepEqual([p2.treinamentoEm, p2.aguardaSiv, plain(carregando.regResumoEmenda(p2)).vigencia], ['', false, '']);
+  assert.equal(carregando.regIniciais().find((e) => e.projetoId === id(12)).treinamentoEm, '2025-03-01', 'a data da ficha não depende da Agenda');
+
+  // Linha do tempo (tela e impressão): a SIV entra como marco, com aviso quando vem antes da aprovação.
+  const marcos = (pid) => plain(m.regEventosEstudo(pid, painel.estudos.find((e) => e.id === pid))).filter((e) => e.tipo === 'marco').map((e) => [e.data, e.texto, e.chips.map((c) => c[0])]);
+  assert.deepEqual(marcos('P1')[0], ['2026-08-12', 'SIV: equipe treinada', []]);
+  assert.deepEqual(marcos('P4')[0], ['2026-10-01', 'Aprovação do CEP', []]);
+  assert.deepEqual(marcos('P4').find((e) => e[1].startsWith('SIV')), ['2026-09-20', 'SIV: equipe treinada', ['Antes da aprovação: confira']]);
+  assert.deepEqual(marcos(id(12))[0], ['2025-03-01', 'Equipe treinada (ficha)', []]);
+  // Dica da ficha: a SIV encontrada, a agendada, ou nenhuma.
+  assert.equal(m.regDicaTreinamento(id(11)), 'Em branco, vale a 1ª SIV concluída na Agenda. Encontrada: 04/02/2025.');
+  assert.equal(m.regDicaTreinamento('P2'), 'Em branco, vale a 1ª SIV concluída na Agenda. Agendada para 15/12/2026.');
+  assert.equal(semSiv.regDicaTreinamento('P2'), 'Em branco, vale a 1ª SIV concluída na Agenda. Nenhuma encontrada.');
+});
+
+test('SIV não muda etapas, tarefas nem contadores: o módulo continua igual ao Dashboard antes e depois de ela chegar', () => {
+  const f = cenarioSiv();
+  const painel = f.painel();
+  const resumo = plain(f.server.getRegulatorioDashboardResumo_());
+  const servidor = plain(f.server.regIniciais_(Object.assign({}, painel, { projetos: painel.projetos }))).map((e) => [e.projetoId, e.etapa.etapa, e.etapa.proximo]);
+  [null, {}, SIV].forEach((siv) => {
+    const m = moduloComSiv(painel, siv);
+    assert.deepEqual(plain(m.regIniciais()).map((e) => [e.projetoId, e.etapa.etapa, e.etapa.proximo]), servidor);
+    const andamento = m.regIniciais().filter((e) => e.etapa.proximo).length;
+    assert.equal(andamento, resumo.submissoes.andamento, 'Submissões em andamento');
+    assert.equal(painel.tarefas.filter((t) => t.tipo === 'inicial').length, andamento, 'Para fazer');
+    const html = m.regIndicadoresHtml(painel);
+    assert.match(html, new RegExp('<span class="stat-value">' + resumo.submissoes.andamento + '</span><span class="stat-label">Submissões em andamento'));
+  });
 });
 
 test('resumo do Dashboard: abas inexistentes dão zeros, e as emendas da equipe valem a partir de 5', () => {
