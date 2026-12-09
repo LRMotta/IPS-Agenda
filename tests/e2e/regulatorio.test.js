@@ -582,10 +582,28 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await page.locator('#regLista').innerText(), /Nenhuma tarefa encontrada/);
 
     await cartao(2).click();
-    const tempos = (await page.locator('#regModalCorpo tbody').innerText()).replace(/\s+/g, ' ');
-    assert.match(tempos, /aprovação 20 dias média 77 dias · n = 3 15 dias média 15 dias · n = 2/);
-    assert.match(tempos, /pelo IPS 24 dias média 24 dias · n = 1/);
+    const tempos = (await page.locator('#regModalCorpo .reg-tempos-cartoes').innerText()).replace(/\s+/g, ' ');
+    assert.match(tempos, /PACOTE INICIAL 20 dias Da submissão à aprovação média 77 dias · n = 3 12 meses: 15 dias · n = 2/);
+    assert.match(tempos, /EMENDAS: IPS 24 dias Do recebimento à submissão pelo IPS média 24 dias · n = 1/);
+    assert.equal(await page.locator('#modalRegulatorio .modal-header-icon').innerText(), 'schedule');
+    // Ranking: o cartão clicado escolhe a etapa; do mais demorado ao mais rápido, com o(s) do meio marcados como mediana.
+    const etapas = page.locator('#regModalCorpo [data-reg-acao="ranking-tempo"]');
+    assert.deepEqual(await etapas.evaluateAll((els) => els.map((el) => [el.textContent.replace(/\s+/g, ' ').trim(), el.getAttribute('aria-pressed')])),
+      [['Pacote inicial 3', 'true'], ['Emendas: CEP 2', 'false'], ['Emendas: IPS 1', 'false']]);
+    const visivel = page.locator('#regModalCorpo .reg-ranking:not([hidden])');
+    assert.equal(await visivel.getAttribute('data-reg-tempo'), 'inicial');
+    const dias = (await visivel.locator('tbody .reg-dias strong').allInnerTexts()).map((t) => parseInt(t, 10));
+    assert.equal(dias.length, 3);
+    assert.deepEqual(dias, dias.slice().sort((a, b) => b - a));
+    assert.deepEqual(await visivel.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => tr.classList.contains('reg-mediana'))), [false, true, false]);
+    assert.equal(dias[1], 20, 'o do meio é a mediana');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral nos tempos ' + width);
     await foto('principal-tempos');
+    await etapas.nth(1).click();
+    assert.equal(await visivel.getAttribute('data-reg-tempo'), 'emenda');
+    assert.equal(await visivel.locator('tbody tr').count(), 2);
+    assert.equal(await page.locator('#regModalCorpo .reg-como').getAttribute('open'), null, 'a metodologia começa recolhida');
+    await foto('principal-tempos-emendas');
     await page.locator('#modalRegulatorio .modal-close').click();
 
     // O cartão mostra o ano; a lista abre nele.

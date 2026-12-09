@@ -244,7 +244,7 @@ function regMediana(dias) {
   return d.length ? (d[(d.length - 1) >> 1] + d[d.length >> 1]) / 2 : null;
 }
 
-// pares: [início, fim]. Sem uma das datas, com o fim antes do início ou no mesmo dia, o registro não entra:
+// pares: [início, fim, projetoId, detalhe]. Sem uma das datas, com o fim antes do início ou no mesmo dia, o registro não entra:
 // no coordenador, aprovação igual à submissão marca projeto em análise; no participante, é convenção do IPS, e não tempo do CEP.
 function regTempos(pares, hoje) {
   var corte = (Number(hoje.slice(0, 4)) - 1) + hoje.slice(4);
@@ -253,15 +253,19 @@ function regTempos(pares, hoje) {
     var dias = lista.map(function(p) { return Math.round((Date.parse(p[1]) - Date.parse(p[0])) / 86400000); });
     return { n: dias.length, mediana: regMediana(dias), media: dias.length ? dias.reduce(function(a, b) { return a + b; }, 0) / dias.length : null };
   }
-  return { geral: resumo(validos), recente: resumo(validos.filter(function(p) { return p[1] > corte; })) };
+  // Os dados da etapa, do mais demorado ao mais rápido; no empate, o que terminou antes.
+  var lista = validos.map(function(p) {
+    return { inicio: p[0], fim: p[1], dias: Math.round((Date.parse(p[1]) - Date.parse(p[0])) / 86400000), projetoId: p[2] || '', detalhe: p[3] || '' };
+  }).sort(function(a, b) { return b.dias - a.dias || (a.fim < b.fim ? -1 : (a.fim > b.fim ? 1 : 0)); });
+  return { geral: resumo(validos), recente: resumo(validos.filter(function(p) { return p[1] > corte; })), lista: lista };
 }
 
 function regTodosTempos(d) {
   var emendas = d.emendas.filter(function(e) { return e.situacao !== 'cancelada'; });
   return {
-    inicial: regTempos(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao]; }), d.hoje),
-    equipe: regTempos(emendas.map(function(e) { return [e.recebidaEm, e.submetidaEm]; }), d.hoje),
-    emenda: regTempos(emendas.filter(function(e) { return e.manifestacaoTipo !== 'pendencia'; }).map(function(e) { return [e.submetidaEm, e.manifestacaoEm]; }), d.hoje)
+    inicial: regTempos(d.estudos.map(function(f) { return [f.dataSubmissao, f.dataAprovacao, f.id]; }), d.hoje),
+    equipe: regTempos(emendas.map(function(e) { return [e.recebidaEm, e.submetidaEm, e.projetoId, e.titulo]; }), d.hoje),
+    emenda: regTempos(emendas.filter(function(e) { return e.manifestacaoTipo !== 'pendencia'; }).map(function(e) { return [e.submetidaEm, e.manifestacaoEm, e.projetoId, e.titulo]; }), d.hoje)
   };
 }
 
@@ -289,8 +293,8 @@ function regIndicadoresHtml(d) {
   return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com ficha pendente' : '']) +
     cartao('indicador', 'relatorios', vencidos ? 'red' : 'green', vencidos ? 'event_busy' : 'event_available', 'Relatórios no prazo', comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) + '%' : '—',
       [vencidos ? regQtd(vencidos, 'atrasado', 'atrasados') : '', proximos ? regQtd(proximos, 'próximo', 'próximos') : '', final ? regQtd(final, 'aguarda final', 'aguardam final') : '']) +
-    cartao('tempos', '', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo(tempos.inicial)) +
-    cartao('tempos', '', 'purple', 'difference', daEquipe ? 'Emendas: receber e submeter' : 'CEP: emendas', regEmDias(emenda.geral.mediana), apoioTempo(emenda).concat(andamento ? andamento + ' em andamento' : '')) +
+    cartao('tempos', 'inicial', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo(tempos.inicial)) +
+    cartao('tempos', daEquipe ? 'equipe' : 'emenda', 'purple', 'difference', daEquipe ? 'Emendas: receber e submeter' : 'CEP: emendas', regEmDias(emenda.geral.mediana), apoioTempo(emenda).concat(andamento ? andamento + ' em andamento' : '')) +
     cartao('indicador', 'cartas', 'amber', 'mail', 'Cartas em ' + ano, String(doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length), [ultima ? 'Última: ' + regNumeroCarta(ultima) : '', semEnvio ? semEnvio + ' sem envio' : '']);
 }
 
@@ -301,21 +305,65 @@ function regAbrirIndicador(id) {
   if (id === 'cartas' && regEl('regFiltroAno')) { regEl('regFiltroAno').value = REG.dados.hoje.slice(0, 4); regMudarSelects(); }
 }
 
-function regAbrirTempos() {
+// [id, rótulo, o que mede, ícone, cor do cartão na tela principal, cor do chip]. aberta: etapa do cartão clicado; o ranking abre nela.
+var REG_ETAPAS_TEMPO = [
+  ['inicial', 'Pacote inicial', 'Da submissão à aprovação', 'schedule', 'blue', 'blue'],
+  ['emenda', 'Emendas: CEP', 'Da submissão à manifestação do CEP', 'difference', 'purple', 'purple'],
+  ['equipe', 'Emendas: IPS', 'Do recebimento à submissão pelo IPS', 'outgoing_mail', 'teal', 'green']
+];
+
+function regAbrirTempos(aberta) {
   var t = regTodosTempos(REG.dados);
-  function linhas(rotulo, tempo) {
-    return '<tr><td>' + rotulo + '</td>' + [tempo.geral, tempo.recente].map(function(r) {
-      return '<td class="reg-tempo">' + (r.n ? '<strong>' + regEmDias(r.mediana) + '</strong><span class="reg-sub">média ' + regEmDias(r.media) + ' · n = ' + r.n + '</span>' : '—') + '</td>';
-    }).join('') + '</tr>';
+  if (!REG_ETAPAS_TEMPO.some(function(e) { return e[0] === aberta && t[e[0]].lista.length; })) {
+    aberta = (REG_ETAPAS_TEMPO.find(function(e) { return t[e[0]].lista.length; }) || REG_ETAPAS_TEMPO[0])[0];
   }
+  function cartao(e) {
+    var tempo = t[e[0]], g = tempo.geral, r = tempo.recente;
+    return '<section class="reg-cartao reg-tempo-cartao reg-tempo-' + e[4] + '"><div class="reg-tempo-topo"><span class="material-symbols-outlined" aria-hidden="true">' + e[3] + '</span><h3>' + esc(e[1]) + '</h3></div>' +
+      '<strong class="reg-tempo-valor">' + regEmDias(g.mediana) + '</strong>' +
+      '<p>' + esc(e[2]) + '</p>' +
+      '<p class="reg-tempo-apoio">' + (g.n ? 'média ' + regEmDias(g.media) + ' · n = ' + g.n : 'Sem datas para calcular') + '</p>' +
+      (g.n ? regChip('12 meses: ' + (r.n ? regEmDias(r.mediana) + ' · n = ' + r.n : 'sem dados'), r.n ? e[5] : 'gray') : '') + '</section>';
+  }
+  function tabela(e) {
+    var lista = t[e[0]].lista, maior = lista.length ? lista[0].dias : 1, n = lista.length;
+    var linhas = lista.map(function(r, i) {
+      var mediana = i === (n - 1) >> 1 || i === n >> 1;
+      return '<tr' + (mediana ? ' class="reg-mediana"' : '') + '><td class="reg-ordem">' + (i + 1) + 'º</td>' +
+        '<td>' + regEstudoLink(r.projetoId, regProjetoNome(r.projetoId) || 'Sem projeto') + regSub(r.detalhe) +
+        '<span class="reg-sub reg-periodo">' + regBr(r.inicio) + ' a ' + regBr(r.fim) + '</span></td>' +
+        '<td class="reg-data">' + regBr(r.inicio) + '</td><td class="reg-data">' + regBr(r.fim) + '</td>' +
+        '<td class="reg-dias"><span class="reg-dias-valor"><strong>' + regEmDias(r.dias) + '</strong>' + (mediana ? ' ' + regChip('mediana', 'blue') : '') + '</span>' +
+        '<span class="reg-dias-barra reg-tempo-' + e[4] + '" aria-hidden="true"><span style="width:' + Math.max(3, Math.round(r.dias * 100 / maior)) + '%"></span></span></td></tr>';
+    }).join('');
+    return '<div class="reg-ranking" data-reg-tempo="' + e[0] + '"' + (e[0] === aberta ? '' : ' hidden') + '>' +
+      (!n ? '<div class="tc-empty">Sem registros com as duas datas.</div>' :
+        '<table class="data-table"><thead><tr><th scope="col"><span aria-hidden="true">#</span><span class="sr-only">Posição</span></th><th scope="col">Projeto</th><th scope="col" class="reg-data">Início</th><th scope="col" class="reg-data">Fim</th><th scope="col">Tempo</th></tr></thead><tbody>' +
+        linhas + '</tbody></table>') + '</div>';
+  }
+  var pilulas = '<div class="proj-seg reg-filtros" role="group" aria-label="Etapa do ranking">' + REG_ETAPAS_TEMPO.map(function(e) {
+    var ativo = e[0] === aberta;
+    return '<button type="button" class="proj-seg-btn' + (ativo ? ' active' : '') + '" aria-pressed="' + ativo + '" data-reg-acao="ranking-tempo" data-reg-id="' + e[0] + '">' + esc(e[1]) + ' <span class="proj-seg-count">' + t[e[0]].lista.length + '</span></button>';
+  }).join('') + '</div>';
   regAbrirJanela({
-    titulo: 'Tempos do Regulatório', sub: 'Mediana em dias corridos',
-    corpo: '<table class="reg-totais"><thead><tr><th scope="col">Etapa</th><th scope="col">Geral</th><th scope="col">Últimos 12 meses</th></tr></thead><tbody>' +
-      linhas('Pacote inicial: da submissão à aprovação', t.inicial) + linhas('Emendas: da submissão à manifestação do CEP', t.emenda) + linhas('Emendas: do recebimento à submissão pelo IPS', t.equipe) + '</tbody></table>' +
-      '<p class="reg-nota">A mediana é o valor do meio: um projeto muito demorado não a distorce. Os últimos 12 meses contam pela data final de cada etapa.</p>' +
-      '<p class="reg-nota">Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora: no coordenador, marcam projeto ainda em análise; no participante, o projeto já chega aprovado, e a data não mede o CEP-UCS. O tempo do CEP inclui as pendências.</p>' +
-      '<p class="reg-nota">Do recebimento à submissão, só contam as emendas com data de recebimento, que não existe nas importadas. No centro participante, esse tempo inclui a espera pela aprovação do CEP responsável.</p>'
+    titulo: 'Tempos do Regulatório', sub: 'Mediana em dias corridos', icone: 'schedule', larga: true,
+    corpo: '<div class="reg-tempos-cartoes">' + REG_ETAPAS_TEMPO.map(cartao).join('') + '</div>' +
+      regSecao('Ranking por duração') + '<p class="reg-nota reg-ranking-nota">Do mais demorado ao mais rápido.</p>' + pilulas + REG_ETAPAS_TEMPO.map(tabela).join('') +
+      '<details class="reg-como"><summary><span class="material-symbols-outlined" aria-hidden="true">info</span><span>Como os tempos são calculados</span><span class="material-symbols-outlined reg-como-seta" aria-hidden="true">expand_more</span></summary><ul>' +
+      '<li>A mediana é o valor do meio: um projeto muito demorado não a distorce.</li>' +
+      '<li>Os últimos 12 meses contam pela data final de cada etapa.</li>' +
+      '<li>Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora: no coordenador, marcam projeto ainda em análise; no participante, o projeto já chega aprovado, e a data não mede o CEP-UCS.</li>' +
+      '<li>O tempo do CEP inclui as pendências.</li>' +
+      '<li>Do recebimento à submissão, só contam as emendas com data de recebimento, que não existe nas importadas. No centro participante, esse tempo inclui a espera pela aprovação do CEP responsável.</li></ul></details>'
   });
+}
+
+function regMostrarRanking(id, botao) {
+  botao.parentNode.querySelectorAll('button').forEach(function(b) {
+    b.classList.toggle('active', b === botao);
+    b.setAttribute('aria-pressed', String(b === botao));
+  });
+  regEl('regModalCorpo').querySelectorAll('[data-reg-tempo]').forEach(function(el) { el.hidden = el.getAttribute('data-reg-tempo') !== id; });
 }
 
 function regTabela(colunas, linhas, vazio, icone) {
@@ -633,6 +681,8 @@ function regAbrirJanela(opts) {
   regEl('regModalCorpo').innerHTML = opts.corpo;
   regEl('regModalAcoes').innerHTML = opts.acoes || '';
   caixa.classList.toggle('reg-larga', !!opts.larga);
+  // Ícone do assunto da janela; o padrão é o da seção.
+  caixa.querySelector('.modal-header-icon .material-symbols-outlined').textContent = opts.icone || 'gavel';
   appSetStatus('regModalStatus', '');
   if (!REG.dados.podeEditar || opts.leitura) {
     regEl('regModalCorpo').querySelectorAll('input,select,textarea').forEach(function(el) { el.disabled = true; });
@@ -1402,7 +1452,7 @@ var REG_ABRIR = {
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
-  'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'imprimir-estudo': regImprimirEstudo,
+  'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); }, simular: regSimular, 'importar-novas': regImportarNovas,
   'confirmar-cancelamento': function() {
