@@ -8,7 +8,7 @@ var REG_WORD_NS_ = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/
 // Largura do texto: anexos em página deitada e carta em pé.
 var REG_WORD_LARGURA_ = 15138;
 var REG_WORD_TEXTO_ = 9299;
-var REG_WORD_RETRATO_ = '<w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="2211" w:right="1304" w:bottom="1588" w:left="1304" w:header="567" w:footer="397" w:gutter="0"/>';
+var REG_WORD_RETRATO_ = '<w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="2778" w:right="1304" w:bottom="1588" w:left="1304" w:header="567" w:footer="397" w:gutter="0"/>';
 var REG_WORD_PAISAGEM_ = '<w:pgSz w:w="16840" w:h="11907" w:orient="landscape"/><w:pgMar w:top="1871" w:right="851" w:bottom="1361" w:left="851" w:header="454" w:footer="340" w:gutter="0"/>';
 // Título e largura da coluna; a discriminação ocupa o que sobra.
 var REG_WORD_TABULAR_ = [
@@ -106,14 +106,14 @@ function regWordConsolidado_(consolidado, totais) {
     nota('³ Os valores da tabela podem apresentar diferenças entre a quantidade absoluta de EAG e o valor absoluto total, pois um mesmo participante pode ter apresentado um evento adverso grave que se enquadre em mais de um critério de gravidade, o que resultará em um valor absoluto total maior que o número total de EAG.');
 }
 
-// Data e protocolo na mesma linha. Cada linha da referência é um parágrafo: com quebra simples, o Word esticaria a linha justificada.
+// Protocolo à direita, no tamanho do texto, e a data abaixo (Regulatório, 09/12/2026). Cada linha da referência é um parágrafo: com quebra simples, o Word esticaria a linha justificada.
 function regWordAbertura_(carta, referencia, relatorio) {
-  return regWordParagrafo_(regWordTrecho_('Caxias do Sul, ' + regDataExtenso_(carta.data) + '.', { tamanho: 22 }) + '<w:r><w:tab/></w:r>' +
-      regWordTrecho_('Protocolo IPS/Reg. nº ' + regNumeroDocumento_(carta), { tamanho: 17, cor: '595959' }), { trechos: true, tab: REG_WORD_TEXTO_, tabTipo: 'right', depois: 480 }) +
+  return regWordParagrafo_('Protocolo IPS/Reg. nº ' + regNumeroDocumento_(carta), { tamanho: 22, alinhar: 'right', depois: 240 }) +
+    regWordParagrafo_('Caxias do Sul, ' + regDataExtenso_(carta.data) + '.', { tamanho: 22, depois: 480 }) +
     regDestinatario_(relatorio).map(function(linha, i, todas) { return regWordParagrafo_(linha[0], { tamanho: 22, negrito: linha[1], depois: i === todas.length - 1 ? 400 : 20 }); }).join('') +
     regLinhasReferencia_(referencia).map(function(item, i, linhas) {
       return regWordParagrafo_(regWordTrecho_(item[0], { tamanho: 21, negrito: true }) + '<w:r><w:tab/></w:r>' + regWordTrecho_(item[1], { tamanho: 21 }),
-        { trechos: true, tab: 900, recuo: [900, 0, 900], alinhar: 'both', entrelinha: 259, depois: i === linhas.length - 1 ? 400 : 80 });
+        { trechos: true, tab: 900, recuo: [900, 0, 900], alinhar: 'both', entrelinha: 259, depois: i === linhas.length - 1 ? 720 : 80 });
     }).join('');
 }
 
@@ -204,9 +204,12 @@ function regWordBlob_(documento, logoSrc, nome) {
   function relacoes(itens) {
     return xml + '<Relationships xmlns="' + pacote + 'relationships">' + itens.map(function(item, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + oficina + item[0] + '" Target="' + item[1] + '"/>'; }).join('') + '</Relationships>';
   }
-  var cinza = { tamanho: 14, cor: '595959' };
+  // 6,5 pt: as linhas ficam com a largura do rodapé do papel timbrado do setor (memorando, ~12 cm), 09/12/2026.
+  var cinza = { tamanho: 13, cor: '595959' };
+  // "Página X de Y" fora do bloco do endereço: à direita, acima da linha, em 8 pt e cinza mais escuro (09/12/2026).
+  var pagina = { tamanho: 16, cor: '404040' };
   function campo(nomeCampo) {
-    function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + cinza.cor + '"/><w:sz w:val="' + cinza.tamanho + '"/><w:szCs w:val="' + cinza.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
+    function parte(conteudo) { return '<w:r><w:rPr><w:color w:val="' + pagina.cor + '"/><w:sz w:val="' + pagina.tamanho + '"/><w:szCs w:val="' + pagina.tamanho + '"/></w:rPr>' + conteudo + '</w:r>'; }
     return parte('<w:fldChar w:fldCharType="begin"/>') + parte('<w:instrText xml:space="preserve"> ' + nomeCampo + ' </w:instrText>') + parte('<w:fldChar w:fldCharType="separate"/>') + parte('<w:t>1</w:t>') + parte('<w:fldChar w:fldCharType="end"/>');
   }
   function rodape(texto, opts) { return regWordParagrafo_(texto, Object.assign({ alinhar: 'center', depois: 10 }, cinza, opts)); }
@@ -220,8 +223,9 @@ function regWordBlob_(documento, logoSrc, nome) {
     ['word/styles.xml', xml + '<w:styles ' + REG_WORD_NS_ + '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>' +
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'],
     ['word/header1.xml', xml + regWordCabecalho_(logo)],
-    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '>' + REG_RODAPE_.map(function(linha, i, todas) { return rodape(linha, i ? { depois: i === todas.length - 1 ? 60 : 10 } : { linha: 'BFBFBF', linhaEspaco: 6 }); }).join('') +
-      rodape(regWordTrecho_('Página ', cinza) + campo('PAGE') + regWordTrecho_(' de ', cinza) + campo('NUMPAGES'), { trechos: true }) + '</w:ftr>']
+    ['word/footer1.xml', xml + '<w:ftr ' + REG_WORD_NS_ + '>' +
+      regWordParagrafo_(regWordTrecho_('Página ', pagina) + campo('PAGE') + regWordTrecho_(' de ', pagina) + campo('NUMPAGES'), { trechos: true, alinhar: 'right', depois: 60 }) +
+      REG_RODAPE_.map(function(linha, i) { return rodape(linha, i ? {} : { linha: 'BFBFBF', linhaEspaco: 6 }); }).join('') + '</w:ftr>']
   ];
   var blobs = partes.map(function(parte) { return Utilities.newBlob(parte[1], 'application/xml', parte[0]); });
   if (logo) {

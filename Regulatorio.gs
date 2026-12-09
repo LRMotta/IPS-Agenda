@@ -1,4 +1,4 @@
-// Regulatório (ético): ficha do estudo, prazos dos relatórios, cartas numeradas e emendas.
+// Regulatório (ético): cadastro do estudo, prazos dos relatórios, cartas numeradas e emendas.
 // Dados em abas próprias, criadas somente na primeira gravação. Todos os usuários ativos consultam;
 // só quem tem "Acesso ao Regulatório" em Users altera. Não envia nada à Plataforma Brasil nem ao CEP.
 // Regras e decisões: docs/REGULATORIO.md.
@@ -8,6 +8,9 @@ var REG_FUSO_ = 'America/Sao_Paulo';
 var REG_PAPEIS_ = ['participante', 'coordenador'];
 var REG_BASES_ = ['aprovacao', 'submissao'];
 var REG_AVISO_RELATORIO_DIAS_ = 45;
+// Relatório parcial: sempre 6 meses da base; sem atualização no semestre, o ciclo pode ser prorrogado uma vez, até 12 meses da mesma base (Regulatório, 09/12/2026).
+var REG_RELATORIO_MESES_ = 6;
+var REG_RELATORIO_MESES_MAX_ = 12;
 // Período dos eventos adversos graves no relatório: sempre 6 meses, mesmo quando o relatório é anual (Regulatório, 08/12/2026).
 var REG_EAG_MESES_ = '6';
 // Lei 14.874/2024, art. 14, em dias úteis: aceite documental (até 10) e parecer (até 30 do aceite), somados porque o app não registra o aceite; resposta a pendência.
@@ -16,15 +19,22 @@ var REG_DIAS_UTEIS_PENDENCIA_ = 10;
 
 var REG_RASTRO_ = [['versao', 'Versao'], ['criadoEm', 'Criado_Em'], ['criadoPor', 'Criado_Por'], ['atualizadoEm', 'Atualizado_Em'], ['atualizadoPor', 'Atualizado_Por']];
 var REG_TABELAS_ = {
-  // Uma ficha por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
+  // Um cadastro por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
   // acrescentadas: colunas finais criadas depois da 1ª publicação; a aba antiga é lida sem elas e completada na próxima gravação.
-  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 5, campos: [
+  // Periodicidade_Meses é legado: o prazo é sempre de 6 meses, e a coluna fica só para não mudar a aba publicada.
+  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 8, campos: [
     ['id', 'Projeto_ID'], ['caae', 'CAAE'], ['papel', 'Papel_IPS'], ['cepResponsavel', 'CEP_Responsavel'],
     ['dataAprovacao', 'Data_Aprovacao'], ['dataAnuencia', 'Data_Anuencia'], ['dataSubmissao', 'Data_Submissao_CEP_UCS'],
     ['basePrimeiroRelatorio', 'Base_Primeiro_Relatorio'], ['periodicidade', 'Periodicidade_Meses'],
     ['apelidos', 'Apelidos_JSON'], ['acompanhar', 'Acompanhar'], ['observacoes', 'Observacoes']
   ].concat(REG_RASTRO_, [['finalDesde', 'Aguarda_Final_Desde'], ['finalMotivo', 'Aguarda_Final_Motivo'],
-    ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo']]) },
+    ['principalId', 'Projeto_Principal_ID'], ['subestudo', 'Subestudo'], ['titulo', 'Titulo_Subestudo'],
+    // Treinamento da equipe na submissão inicial, informado à mão. Em branco, vale a 1ª SIV concluída na Agenda (lida no navegador).
+    ['dataTreinamento', 'Data_Treinamento'],
+    // Pendência do CEP na submissão inicial, opcional: só marca o ranking de tempos; não muda prazo nem etapa.
+    ['pendenciaInicialEm', 'Pendencia_Inicial_Em'],
+    // Base do ciclo prorrogado para 12 meses. Vale só enquanto for a base do prazo: o próximo envio muda a base e o ciclo volta a 6 meses.
+    ['prorrogadoBase', 'Prorrogado_Base']]) },
   cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -359,8 +369,8 @@ function regUltimoRelatorio_(relatorios, projetoId) {
   })[0] || null;
 }
 
-// 1º relatório: data-base da ficha (aprovação ou submissão, escolhida por estudo) + periodicidade.
-// Do 2º em diante: último envio + periodicidade. Relatório final enviado encerra a cobrança.
+// 1º relatório: data-base do cadastro (aprovação ou submissão, escolhida por estudo) + 6 meses.
+// Do 2º em diante: último envio + 6 meses. Ciclo prorrogado (prorrogadoBase igual à base): 12 meses. Relatório final enviado encerra a cobrança.
 // O prazo vai até o fim do mês da data calculada (Regulatório, 08/12/2026); o aviso continua contando da data calculada.
 function regPrazoRelatorio_(ficha, relatorios, hoje) {
   if (!ficha || (ficha.acompanhar !== 'Sim' && ficha.acompanhar !== 'Final')) return { situacao: 'nao_acompanha' };
@@ -368,15 +378,15 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
   if (relatorios.some(function(r) { return r.projetoId === ficha.id && r.situacao === 'enviado' && r.tipo === 'final'; })) return { situacao: 'encerrado', ultimo: ultimo.enviadoEm };
   // Estudo finalizado à espera do relatório final: sem prazo de parcial e sem atraso.
   if (ficha.acompanhar === 'Final') return { situacao: 'aguarda_final', desde: ficha.finalDesde, motivo: ficha.finalMotivo };
-  var meses = Number(ficha.periodicidade);
-  if (meses !== 6 && meses !== 12) return { situacao: 'incompleta', falta: 'periodicidade' };
   var base = ultimo ? ultimo.enviadoEm : (ficha.basePrimeiroRelatorio === 'aprovacao' ? ficha.dataAprovacao
     : ficha.basePrimeiroRelatorio === 'submissao' ? ficha.dataSubmissao : '');
   if (!base) return { situacao: 'incompleta', falta: 'data-base do 1º relatório' };
+  var prorrogado = ficha.prorrogadoBase === base;
+  var meses = prorrogado ? REG_RELATORIO_MESES_MAX_ : REG_RELATORIO_MESES_;
   var calculada = regSomarMeses_(base, meses), prazo = regFimDoMes_(calculada);
   var dias = regDiasEntre_(hoje, prazo);
   return { situacao: dias < 0 ? 'vencido' : (regDiasEntre_(hoje, calculada) <= REG_AVISO_RELATORIO_DIAS_ ? 'proximo' : 'em_dia'), prazo: prazo, dias: dias, calculada: calculada,
-    origem: ultimo ? 'ultimo_envio' : ficha.basePrimeiroRelatorio, base: base, ultimo: ultimo ? ultimo.enviadoEm : '' };
+    origem: ultimo ? 'ultimo_envio' : ficha.basePrimeiroRelatorio, base: base, ultimo: ultimo ? ultimo.enviadoEm : '', meses: meses, prorrogado: prorrogado };
 }
 
 // Centro participante: aprovada pelo CEP responsável, a emenda vale desde a submissão ao CEP-UCS. Coordenador/unicêntrico: só com a aprovação.
@@ -429,14 +439,19 @@ function regPrazoInicial_(ficha, projetos, relatorios, feriados) {
 function regTarefas_(dados, hoje) {
   var tarefas = [];
   dados.estudos.forEach(function(ficha) {
-    if (ficha.prazoInicial) tarefas.push({ tipo: 'inicial', id: ficha.id, projetoId: ficha.id, titulo: 'Registrar a aprovação do CEP', detalhe: 'Submissão inicial',
-      prazo: ficha.prazoInicial, dias: regDiasEntre_(hoje, ficha.prazoInicial), desde: ficha.dataSubmissao });
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
     if (prazo.situacao === 'aguarda_final' && !(aberto && aberto.tipo === 'final')) tarefas.push({ tipo: 'final', id: '', projetoId: ficha.id, titulo: 'Enviar o relatório final', detalhe: prazo.motivo, prazo: '', dias: null, desde: prazo.desde });
     if (!aberto && prazo.situacao !== 'vencido' && prazo.situacao !== 'proximo') return;
     tarefas.push({ tipo: 'relatorio', id: aberto ? aberto.id : '', projetoId: ficha.id, prazo: prazo.prazo || '', dias: prazo.prazo ? prazo.dias : null, desde: prazo.calculada || prazo.desde || '',
       titulo: !aberto ? 'Preparar o relatório parcial' : (aberto.situacao === 'numerado' ? 'Registrar o envio do relatório ' : 'Concluir o relatório ') + aberto.tipo });
+  });
+  // Toda submissão inicial em andamento vira tarefa, como na aba Submissões. Só a do coordenador em análise tem prazo.
+  regIniciais_(dados).forEach(function(inicial) {
+    if (!inicial.etapa.proximo) return;
+    var prazo = inicial.etapa.prazo, ficha = regAchar_(dados.estudos, inicial.projetoId);
+    tarefas.push({ tipo: 'inicial', id: inicial.projetoId, projetoId: inicial.projetoId, titulo: inicial.etapa.proximo, detalhe: 'Submissão inicial',
+      prazo: prazo, dias: prazo ? regDiasEntre_(hoje, prazo) : null, desde: ficha.dataSubmissao || ficha.dataAnuencia || ficha.dataAprovacao });
   });
   dados.emendas.forEach(function(emenda) {
     if (!emenda.etapa.proximo) return;
@@ -477,7 +492,7 @@ function regSemLinha_(registro) {
   return regMesclar_(registro);
 }
 
-// Fichas com os prazos e emendas com a etapa: a mesma regra serve ao painel do módulo e ao resumo do Dashboard.
+// Cadastros com os prazos e emendas com a etapa: a mesma regra serve ao painel do módulo e ao resumo do Dashboard.
 // Os feriados só são lidos quando algum prazo em dias úteis precisa deles.
 function regCalcular_(dados, hoje) {
   var precisaFeriados = dados.emendas.some(function(e) { return e.situacao !== 'cancelada' && e.submetidaEm && (e.papel === 'coordenador' || e.manifestacaoTipo === 'pendencia'); }) ||
@@ -542,7 +557,7 @@ function regSubestudosDe_(projetos, id) {
   return projetos.filter(function(p) { return p.principalId === id; });
 }
 
-// Mesmo conjunto da aba Projetos sem busca: projetos com ficha ou ativos.
+// Mesmo conjunto da aba Projetos sem busca: projetos com cadastro ou ativos.
 function regItensProjetos_(d) {
   return d.projetos.map(function(p) { return { p: p, f: regAchar_(d.estudos, p.id) }; }).filter(function(item) { return item.f || item.p.ativo; });
 }
@@ -552,7 +567,7 @@ function regFiltroProjeto_(d, filtro, item) {
   var situacao = item.f ? item.f.prazoRelatorio.situacao : '';
   if (filtro === 'prazo') return situacao === 'vencido' || situacao === 'proximo';
   if (filtro === 'final') return situacao === 'aguarda_final';
-  // Ficha incompleta de estudo não ativo é histórico.
+  // Cadastro incompleto de estudo não ativo é histórico.
   var encerrado = situacao === 'encerrado' || situacao === 'nao_acompanha' || (situacao === 'incompleta' && !item.p.ativo);
   if (filtro === 'encerrado') return encerrado;
   if (filtro === 'andamento') return !encerrado;
@@ -565,7 +580,7 @@ function regContaProjeto_(d, filtro, item) {
   return !grupo && regFiltroProjeto_(d, filtro, item);
 }
 
-// Submissão inicial no formato da emenda, com as datas da ficha (regIniciais no navegador).
+// Submissão inicial no formato da emenda, com as datas do cadastro (regIniciais no navegador).
 function regIniciais_(d) {
   return d.estudos.filter(function(f) { return f.dataAnuencia || f.dataSubmissao || f.dataAprovacao; }).map(function(f) {
     var p = regAchar_(d.projetos, f.id), coordenador = f.papel === 'coordenador', aprovada = f.dataAprovacao !== f.dataSubmissao ? f.dataAprovacao : '', etapa;
@@ -573,7 +588,8 @@ function regIniciais_(d) {
       d.relatorios.some(function(r) { return r.projetoId === f.id && r.situacao === 'enviado'; });
     if (coordenador ? aprovada : f.dataSubmissao && (f.dataAprovacao || historico)) etapa = ['concluida', ''];
     else if (historico) etapa = ['sem_data', ''];
-    else if (f.dataSubmissao) etapa = ['submetida', 'Registrar a aprovação do CEP'];
+    // No participante, o CEP-UCS não reanalisa (análise única): falta só arquivar o parecer administrativo.
+    else if (f.dataSubmissao) etapa = ['submetida', coordenador ? 'Registrar a aprovação do CEP' : 'Arquivar o parecer do CEP-UCS'];
     else etapa = ['recebida', 'Submeter ao CEP-UCS'];
     return { inicial: true, projetoId: f.id, etapa: { etapa: etapa[0], proximo: etapa[1], prazo: etapa[0] === 'submetida' ? f.prazoInicial || '' : '' } };
   });
@@ -650,7 +666,7 @@ function getRegulatorioContagem(projetoId) {
   return { projetoId: projeto.id, contagem: { selecionados: atual.total, ativos: atual.ativos, excluidosSelecao: atual.falhasTriagem } };
 }
 
-// ── Ficha do estudo ──────────────────────────────────────────
+// ── Cadastro do estudo ──────────────────────────────────────────
 
 function regCaae_(valor) {
   var texto = regTexto_(valor);
@@ -690,7 +706,7 @@ function regApelidos_(valor, projetoId, projetos, fichas) {
 function regFichaNova_(projetoId) {
   return { id: projetoId, caae: '', papel: 'participante', cepResponsavel: '', dataAprovacao: '', dataAnuencia: '', dataSubmissao: '',
     basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '', finalDesde: '', finalMotivo: '',
-    principalId: '', subestudo: '', titulo: '' };
+    principalId: '', subestudo: '', titulo: '', dataTreinamento: '', pendenciaInicialEm: '', prorrogadoBase: '' };
 }
 
 // Cartas importadas antes do subestudo ficaram só com o nome escrito: ao criá-lo, passam a ser dele.
@@ -738,14 +754,18 @@ function salvarRegulatorioEstudo(payload) {
       if (!anterior || ficha.subestudo !== anterior.subestudo) regApelidos_([ficha.subestudo], projeto.id, projetos, fichas);
     }
     if (regTem_(payload, 'caae')) ficha.caae = regCaae_(payload.caae);
-    if (ficha.caae && fichas.some(function(f) { return f.id !== projeto.id && f.caae === ficha.caae; })) throw new Error('Este CAAE já está na ficha de outro projeto.');
+    if (ficha.caae && fichas.some(function(f) { return f.id !== projeto.id && f.caae === ficha.caae; })) throw new Error('Este CAAE já está no cadastro de outro projeto.');
     if (regTem_(payload, 'papel')) ficha.papel = regOpcao_(payload.papel, REG_PAPEIS_, 'Informe o papel do IPS no projeto.');
     if (regTem_(payload, 'cepResponsavel')) ficha.cepResponsavel = regTexto_(payload.cepResponsavel, 160, 'O CEP responsável');
     if (regTem_(payload, 'dataAprovacao')) ficha.dataAprovacao = regData_(payload.dataAprovacao, 'Aprovação', ctx.hoje);
     if (regTem_(payload, 'dataAnuencia')) ficha.dataAnuencia = regData_(payload.dataAnuencia, 'Anuência', ctx.hoje);
     if (regTem_(payload, 'dataSubmissao')) ficha.dataSubmissao = regData_(payload.dataSubmissao, 'Submissão ao CEP-UCS', ctx.hoje);
+    if (regTem_(payload, 'dataTreinamento')) ficha.dataTreinamento = regData_(payload.dataTreinamento, 'Equipe treinada em', ctx.hoje);
+    if (regTem_(payload, 'pendenciaInicialEm')) ficha.pendenciaInicialEm = regData_(payload.pendenciaInicialEm, 'Pendência do CEP em', ctx.hoje);
+    if (ficha.pendenciaInicialEm && ficha.dataSubmissao && ficha.pendenciaInicialEm < ficha.dataSubmissao) throw new Error('A pendência do CEP não pode ser anterior à submissão.');
+    if (ficha.pendenciaInicialEm && ficha.dataAprovacao && ficha.pendenciaInicialEm > ficha.dataAprovacao) throw new Error('A pendência do CEP não pode ser posterior à aprovação.');
     if (regTem_(payload, 'basePrimeiroRelatorio')) ficha.basePrimeiroRelatorio = regOpcao_(payload.basePrimeiroRelatorio, [''].concat(REG_BASES_), 'Escolha de qual data conta o 1º relatório.');
-    if (regTem_(payload, 'periodicidade')) ficha.periodicidade = regOpcao_(payload.periodicidade, ['', '6', '12'], 'A periodicidade do relatório é de 6 ou 12 meses.');
+    // Periodicidade não é mais editada: o valor legado da aba fica como estava.
     if (regTem_(payload, 'acompanhar')) ficha.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Final', 'Não'], 'Informe se o projeto deve ser acompanhado.');
     if (regTem_(payload, 'finalDesde')) ficha.finalDesde = regData_(payload.finalDesde, 'Aguarda desde', ctx.hoje);
     if (regTem_(payload, 'finalMotivo')) ficha.finalMotivo = regTexto_(payload.finalMotivo, 200, 'O motivo da espera');
@@ -757,7 +777,7 @@ function salvarRegulatorioEstudo(payload) {
     if (ficha.basePrimeiroRelatorio === 'submissao' && !ficha.dataSubmissao) throw new Error('Informe a data da submissão ao CEP-UCS: o 1º relatório conta dela.');
     regSalvar_(ctx, 'estudos', ficha, anterior);
     var vinculadas = novoSub ? regVincularCartas_(ctx, ficha) : 0;
-    return { ok: true, id: ficha.id, message: 'Ficha de ' + projeto.nome + ' salva.' + (!vinculadas ? '' : vinculadas === 1 ? ' 1 carta vinculada.' : ' ' + vinculadas + ' cartas vinculadas.') };
+    return { ok: true, id: ficha.id, message: 'Cadastro de ' + projeto.nome + ' salvo.' + (!vinculadas ? '' : vinculadas === 1 ? ' 1 carta vinculada.' : ' ' + vinculadas + ' cartas vinculadas.') };
   });
 }
 
@@ -896,9 +916,9 @@ function salvarRegulatorioEmenda(payload) {
     var emenda = regMesclar_(anterior, regEmendaNova_(id));
     if (!anterior) {
       emenda.projetoId = regProjeto_(payload.projetoId).id;
-      // O papel fica na emenda: mudar a ficha depois não altera a vigência das emendas já registradas.
+      // O papel fica na emenda: mudar o cadastro depois não altera a vigência das emendas já registradas.
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), emenda.projetoId);
-      if (!ficha) throw new Error('Preencha a ficha do projeto antes: a vigência da emenda depende do papel do IPS.');
+      if (!ficha) throw new Error('Preencha o cadastro do projeto antes: a vigência da emenda depende do papel do IPS.');
       emenda.papel = ficha.papel;
     }
     if (regTem_(payload, 'titulo')) emenda.titulo = regTexto_(payload.titulo, 200, 'O nome da emenda');
@@ -997,7 +1017,7 @@ function salvarRegulatorioRelatorio(payload) {
     if (anterior && anterior.situacao === 'numerado' && relatorio.tipo !== anterior.tipo) throw new Error('O relatório já tem número. Para trocar o tipo, cancele a carta.');
     if (!anterior) {
       var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId);
-      if (!ficha || (!ficha.periodicidade && relatorio.tipo !== 'final')) throw new Error('Preencha a ficha do projeto, com a periodicidade, antes do relatório.');
+      if (!ficha) throw new Error('Preencha o cadastro do projeto antes do relatório.');
       if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao === 'enviado' && r.tipo === 'final'; })) throw new Error('O relatório final deste projeto já foi enviado.');
       if (relatorios.some(function(r) { return r.projetoId === relatorio.projetoId && r.situacao !== 'enviado'; })) throw new Error('Este projeto já tem um relatório em preparo. Continue por ele.');
     }
@@ -1023,7 +1043,7 @@ function registrarRegulatorioRelatorioAnterior(payload) {
     var relatorios = regLer_(ctx.ss, 'relatorios');
     if (regAchar_(relatorios, id)) return { ok: true, id: id, message: 'Relatório já registrado.' };
     var relatorio = regRelatorioNovo_(id, regProjeto_(payload.projetoId).id);
-    if (!regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId)) throw new Error('Preencha a ficha do projeto antes do relatório.');
+    if (!regAchar_(regLer_(ctx.ss, 'estudos'), relatorio.projetoId)) throw new Error('Preencha o cadastro do projeto antes do relatório.');
     relatorio.tipo = regOpcao_(payload.tipo, ['parcial', 'final'], 'Informe se o relatório é parcial ou final.');
     relatorio.enviadoEm = regData_(payload.enviadoEm, 'Envio', ctx.hoje);
     if (!relatorio.enviadoEm) throw new Error('Informe quando o relatório foi enviado.');
@@ -1086,11 +1106,9 @@ function registrarRegulatorioEnvio(payload) {
     if (!enviadoEm) throw new Error('Informe a data do envio.');
     if (enviadoEm < cartaAnterior.data) throw new Error('O envio não pode ser anterior à data da carta.');
     regConferirCompleto_(anterior);
-    // Com eventos adversos graves, o próximo relatório é em 6 meses; sem eles, em 12. A tela sugere e o Regulatório confirma.
-    // Depois do relatório final não há próximo.
+    // O próximo relatório é sempre em 6 meses do envio: o novo envio muda a base, e a prorrogação do ciclo anterior deixa de valer.
+    // Depois do relatório final não há próximo. proximoEm de uma tela antiga é ignorado.
     var final = anterior.tipo === 'final';
-    var proximoEm = !final && regTem_(payload, 'proximoEm') ? regOpcao_(payload.proximoEm, ['6', '12'], 'Informe se o próximo relatório é em 6 ou 12 meses.') : '';
-    var fichaAnterior = proximoEm ? regAchar_(regLer_(ctx.ss, 'estudos'), anterior.projetoId) : null;
     var carta = regMesclar_(cartaAnterior);
     carta.enviadaEm = enviadoEm;
     carta.comprovante = regTexto_(payload.comprovante, 160, 'O comprovante');
@@ -1099,15 +1117,35 @@ function registrarRegulatorioEnvio(payload) {
     relatorio.enviadoEm = enviadoEm;
     relatorio.periodicidade = REG_EAG_MESES_;
     relatorio.termos = REG_TERMOS_;
-    // A carta e a ficha primeiro: se o relatório falhar, ele segue em Para fazer e o registro pode ser repetido.
+    // A carta primeiro: se o relatório falhar, ele segue em Para fazer e o registro pode ser repetido.
     regSalvar_(ctx, 'cartas', carta, cartaAnterior);
-    if (fichaAnterior && fichaAnterior.periodicidade !== proximoEm) {
-      var ficha = regMesclar_(fichaAnterior);
-      ficha.periodicidade = proximoEm;
-      regSalvar_(ctx, 'estudos', ficha, fichaAnterior);
-    }
     regSalvar_(ctx, 'relatorios', relatorio, anterior);
-    return { ok: true, id: relatorio.id, message: final ? 'Envio do relatório final registrado. O projeto não tem mais prazo de relatório.' : 'Envio registrado. Os números deste relatório são a base do próximo.' };
+    return { ok: true, id: relatorio.id, message: final ? 'Envio do relatório final registrado. O projeto não tem mais prazo de relatório.' : 'Envio registrado. O próximo relatório é em 6 meses, e os números deste relatório são a base dele.' };
+  });
+}
+
+// Sem atualização nem EAG no semestre: o ciclo atual passa a 12 meses da mesma base, uma vez só. desfazer volta a 6 meses
+// (entrou participante ou houve EAG depois da prorrogação). A tela avisa antes se há carta de EAG no período.
+function prorrogarRegulatorioRelatorio(payload) {
+  payload = payload || {};
+  var desfazer = payload.desfazer === true;
+  return regEscrever_('prorrogarRegulatorioRelatorio', function(ctx) {
+    var anterior = regAchar_(regLer_(ctx.ss, 'estudos'), regTexto_(payload.id));
+    if (!anterior) throw new Error('Preencha o cadastro do projeto antes.');
+    var relatorios = regLer_(ctx.ss, 'relatorios');
+    var prazo = regPrazoRelatorio_(anterior, relatorios, ctx.hoje);
+    if (['vencido', 'proximo', 'em_dia'].indexOf(prazo.situacao) < 0) throw new Error('Este projeto não tem prazo de relatório parcial em aberto.');
+    if (regTexto_(payload.base) !== prazo.base) throw new Error('O ciclo do relatório mudou. Atualize a lista.');
+    // Repetição depois de uma resposta perdida: o desfazer já feito não muda nada.
+    if (desfazer && !prazo.prorrogado) return { ok: true, id: anterior.id, message: 'O ciclo já está em 6 meses.' };
+    if (!desfazer && prazo.prorrogado) throw new Error('O ciclo atual já foi prorrogado: o prazo máximo é de ' + REG_RELATORIO_MESES_MAX_ + ' meses.');
+    if (!desfazer && relatorios.some(function(r) { return r.projetoId === anterior.id && r.situacao === 'numerado'; })) throw new Error('O relatório deste ciclo já tem número. Registre o envio dele.');
+    regConferirVersao_(anterior, payload.versao);
+    var ficha = regMesclar_(anterior);
+    ficha.prorrogadoBase = desfazer ? '' : prazo.base;
+    regSalvar_(ctx, 'estudos', ficha, anterior);
+    var novo = regFimDoMes_(regSomarMeses_(prazo.base, desfazer ? REG_RELATORIO_MESES_ : REG_RELATORIO_MESES_MAX_));
+    return { ok: true, id: ficha.id, message: (desfazer ? 'Prorrogação desfeita' : 'Ciclo prorrogado por mais 6 meses') + ': o relatório vence em ' + regDataBr_(novo) + '.' };
   });
 }
 
@@ -1174,9 +1212,9 @@ var REG_RODAPE_ = [
   'Entidade Mantenedora: Fundação Universidade de Caxias do Sul – CNPJ 88 648 761/0001-03 – CGCTE 029/0089530'
 ];
 
-// [texto, negrito] de cada linha. Sem relatório, é carta. O enviado com os termos antigos mantém o endereçamento que foi ao CEP.
+// [texto, negrito] de cada linha. Sem relatório, é carta. A sigla segue o nome na mesma linha (Regulatório, 09/12/2026). O enviado com os termos antigos mantém o endereçamento que foi ao CEP.
 function regDestinatario_(relatorio) {
-  return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_, true], ['CEP/UCS', false]];
+  return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_ + ' – CEP-UCS', true]];
 }
 
 // [rótulo, texto] de cada linha da referência: título, CAAE e o que mais foi escrito.
@@ -1197,14 +1235,14 @@ function regRelatorioHtml_(relatorio, carta, logoSrc) {
   }).join('');
   var referencia = regLinhasReferencia_(relatorio.referencia).map(function(item) { return '<tr><td class="r">' + item[0] + '</td><td class="j">' + e(item[1]) + '</td></tr>'; }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm 23mm 9mm}' +
-    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.35;color:#000;margin:0;padding:0 0 20mm}p{margin:0 0 10pt;text-align:justify}.logo{text-align:center;margin-bottom:14pt}.logo img{height:56pt}' +
-    'table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:top}.abre{margin-bottom:16pt}.prot{text-align:right;font-size:8.5pt;color:#595959;vertical-align:bottom}' +
-    '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:12pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
+    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.35;color:#000;margin:0;padding:0 0 20mm}p{margin:0 0 10pt;text-align:justify}.logo{text-align:center;margin-bottom:30pt}.logo img{height:56pt}' +
+    'table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:top}p.prot{text-align:right;margin-bottom:8pt}p.data{text-align:left;margin-bottom:16pt}' +
+    '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:30pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
     '.tot{font-size:10pt;line-height:1.2;table-layout:fixed;margin:0 0 12pt;border-top:1px solid #bfbfbf}.tot td{border-bottom:1px solid #bfbfbf;padding:2.5pt 4pt}.tot .n{text-align:right;font-weight:bold}' +
     '.ass{margin-top:42pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #7f7f7f;width:230pt;margin:0 auto;padding-top:4pt}.papel{font-size:10pt}' +
-    '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:7pt;line-height:1.25;color:#595959}</style></head><body>' +
+    '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:6.5pt;line-height:1.25;color:#595959}</style></head><body>' +
     (logoSrc ? '<div class="logo"><img src="' + e(logoSrc) + '"></div>' : '') +
-    '<table class="abre"><tr><td>Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</td><td class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</td></tr></table>' +
+    '<p class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</p><p class="data">Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</p>' +
     '<p class="dest">' + regDestinatario_(relatorio).map(function(linha) { return linha[1] ? '<b>' + linha[0] + '</b>' : linha[0]; }).join('<br>') + '</p>' +
     '<table class="ref">' + referencia + '</table><p>Prezado Comitê,</p>' +
     '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o <b>relatório ' + e(relatorio.tipo) + '</b>:</p><table class="tot"><colgroup><col style="width:30%"><col style="width:48%"><col style="width:22%"></colgroup>' + linhas + '</table>' +

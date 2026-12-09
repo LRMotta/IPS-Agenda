@@ -5994,7 +5994,42 @@ function carregarProjetos(force) {
 
 // O bootstrap não traz datas de SIV (exigem ler a Agenda inteira no servidor).
 // Elas chegam depois da tabela e são aplicadas aos projetos exibidos.
-var PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0;
+// Cadastro de Projetos e Regulatório dividem o cache e a leitura em andamento: uma só chamada atende os dois.
+var PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0, PROJ_SIV_ESPERA = null;
+
+// callback(mapa) com o mapa por ID de projeto, ou callback(null) se a leitura falhar. force descarta o cache e a
+// leitura em andamento; quem já esperava passa a esperar a nova, e a resposta antiga é ignorada.
+function obterProjetosSiv_(force, callback) {
+  // Com leitura em andamento (talvez forçada), espera por ela em vez de devolver o cache mais antigo.
+  if (!force && PROJ_SIV_ESPERA) {
+    PROJ_SIV_ESPERA.push(callback);
+    return;
+  }
+  if (!force && PROJ_SIV_CACHE && cadastroBootstrapCacheValid({ data: PROJ_SIV_CACHE.data, loadedAt: PROJ_SIV_CACHE.loadedAt })) {
+    callback(PROJ_SIV_CACHE.data);
+    return;
+  }
+  var requestId = ++PROJ_SIV_REQUEST;
+  var espera = PROJ_SIV_ESPERA = (PROJ_SIV_ESPERA || []).concat([callback]);
+  function entregar(mapa) {
+    if (requestId !== PROJ_SIV_REQUEST) return;
+    PROJ_SIV_ESPERA = null;
+    espera.forEach(function(cb) { cb(mapa); });
+  }
+  appServerRun({
+    method: 'getProjetosSivDatas',
+    onSuccess: function(mapa) {
+      // Resposta de uma carga anterior não pode sobrepor a carga atual.
+      if (requestId !== PROJ_SIV_REQUEST) return;
+      PROJ_SIV_CACHE = { data: mapa || {}, loadedAt: Date.now() };
+      entregar(PROJ_SIV_CACHE.data);
+    },
+    onFailure: function() {
+      // Datas de SIV são complementares; quem chamou já mostrou o restante.
+      entregar(null);
+    }
+  });
+}
 
 function aplicarProjetosSiv_(mapa) {
   var alterou = false;
@@ -6009,23 +6044,13 @@ function aplicarProjetosSiv_(mapa) {
   if (alterou) filtrarProjetos(true);
 }
 
+var PROJ_SIV_PEDIDO = 0;
+
 function carregarProjetosSiv_(force) {
-  var requestId = ++PROJ_SIV_REQUEST;
-  if (!force && PROJ_SIV_CACHE && cadastroBootstrapCacheValid({ data: PROJ_SIV_CACHE.data, loadedAt: PROJ_SIV_CACHE.loadedAt })) {
-    aplicarProjetosSiv_(PROJ_SIV_CACHE.data);
-    return;
-  }
-  appServerRun({
-    method: 'getProjetosSivDatas',
-    onSuccess: function(mapa) {
-      // Resposta de uma carga anterior não pode sobrepor a carga atual.
-      if (requestId !== PROJ_SIV_REQUEST) return;
-      PROJ_SIV_CACHE = { data: mapa || {}, loadedAt: Date.now() };
-      aplicarProjetosSiv_(PROJ_SIV_CACHE.data);
-    },
-    onFailure: function() {
-      // Datas de SIV são complementares; a tabela já está utilizável.
-    }
+  var pedido = ++PROJ_SIV_PEDIDO;
+  obterProjetosSiv_(force, function(mapa) {
+    // Só o pedido mais recente da tela aplica; falha não muda a tabela, já utilizável.
+    if (mapa && pedido === PROJ_SIV_PEDIDO) aplicarProjetosSiv_(mapa);
   });
 }
 

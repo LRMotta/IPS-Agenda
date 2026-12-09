@@ -1,6 +1,6 @@
 # Regulatório (ético)
 
-Ficha ética do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
+Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
 Código: `Regulatorio.gs`, `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
@@ -20,42 +20,50 @@ depois de uma resposta perdida não duplique. Colunas fora do esperado interromp
 Colunas criadas depois da 1ª publicação ficam no fim da aba (`acrescentadas`): a leitura aceita a falta delas, e a
 gravação seguinte na aba completa o cabeçalho.
 
-A ficha usa o ID do Cadastro de Projetos. O CAAE identifica o estudo fora do app; os apelidos ligam as grafias
+O cadastro usa o ID do Cadastro de Projetos. O CAAE identifica o estudo fora do app; os apelidos ligam as grafias
 das planilhas ao projeto. Uma grafia que serve a dois estudos não vincula nenhum. O CEP responsável pela análise é
 "CEP-UCS" ou "Outro", com o nome; o app não o deduz do papel do IPS.
 
 **Subestudos:** um projeto da Agenda pode ter vários CAAEs, cada um com relatório próprio (ex.: estudo de plataforma com
-um apêndice por intervenção). Cada subestudo é uma ficha com ID próprio e `Projeto_Principal_ID`, criada em "Novo
-subestudo", em "Mais ações" na janela do projeto ou na ficha ainda não preenchida. Cartas, emendas e relatórios usam o ID do subestudo como se fosse o do
-projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter ficha. Ao criar o
+um apêndice por intervenção). Cada subestudo é um cadastro com ID próprio e `Projeto_Principal_ID`, criado em "Novo
+subestudo", em "Mais ações" na janela do projeto ou no cadastro ainda não preenchido. Cartas, emendas e relatórios usam o ID do subestudo como se fosse o do
+projeto. Nome, investigador e situação (ativo ou não) vêm do projeto principal, que não precisa ter cadastro. Ao criar o
 subestudo, as cartas sem vínculo com o mesmo nome escrito passam a ser dele. O cadastro de participantes não separa
 subestudos, por isso o relatório deles não mostra a contagem para conferência. Subestudo não é excluído: criado por
 engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 
 ## Regras
 
-- **1º relatório:** data-base + 6 ou 12 meses. A base é escolhida em cada ficha: aprovação (estudos com
-  histórico) ou submissão ao CEP-UCS (estudos novos). Não há data de corte no código.
-- **Demais relatórios:** último envio + periodicidade. Relatório final enviado encerra a cobrança.
-- **6 ou 12 meses:** com eventos adversos graves, o próximo relatório é em 6 meses; sem eles, em 12. Ao registrar o
-  envio, a tela sugere pela resposta do relatório, o Regulatório confirma ou troca, e a ficha é atualizada junto. Evento
-  que surge entre dois relatórios: trocar a ficha para 6 meses, e o prazo conta do último relatório. Relatório enviado
-  fora do app não muda a periodicidade.
+- **Periodicidade única (09/12/2026):** todo ciclo de relatório parcial é de 6 meses da data-base. No 1º relatório, a
+  base é escolhida em cada cadastro: aprovação (estudos com histórico) ou submissão ao CEP-UCS (estudos novos). Não há
+  data de corte no código. Do 2º em diante, a base é o último envio. Relatório final enviado encerra a cobrança. O cadastro
+  não tem mais o campo "Periodicidade", e o registro do envio não pergunta quando é o próximo: projetos que só estavam sem
+  prazo por falta da periodicidade passam a ter prazo calculado. A coluna `Periodicidade_Meses` continua nas abas: em
+  `Regulatorio_Estudos` é legado, não é lida nem editada; em `Regulatorio_Relatorios` grava o período dos EAG (abaixo).
+- **Sem atualização (+6 meses):** sem atualização nem EAG no semestre, o ciclo atual pode ser prorrogado uma vez, passando
+  a 12 meses da mesma base (teto de 12 meses). A ação fica em Para fazer, na tarefa de relatório parcial ainda sem
+  relatório em preparo, e no cartão "Próximo relatório" da janela do projeto, enquanto o relatório do ciclo não tem número.
+  Antes de confirmar, a tela avisa se há carta de EAG ativa do projeto (modelo EAG ou assunto de evento adverso grave)
+  com data depois da base. A prorrogação grava a base do ciclo em `Prorrogado_Base` (coluna no fim de
+  `Regulatorio_Estudos`, com o rastro do Audit_Log): enquanto ela for a base do prazo, o ciclo vale 12 meses e não pode ser
+  prorrogado de novo. O próximo envio muda a base, e o novo ciclo volta sozinho a 6 meses. Se entrar participante ou houver
+  EAG depois, "Desfazer prorrogação", no mesmo cartão, volta o ciclo a 6 meses. A lista, Para fazer e o cartão mostram
+  "Ciclo de 6 meses" ou "12 meses (prorrogado +6 meses sem atualização)". RPC: `prorrogarRegulatorioRelatorio`.
 - **Prazo até o fim do mês:** o relatório pode ser enviado até o último dia do mês da data calculada acima, e só depois
   aparece como atrasado. A janela do projeto mostra as duas datas. O relatório seguinte conta do envio real.
-- **Aguardando relatório final:** opção da ficha, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
+- **Aguardando relatório final:** opção do cadastro, em "Acompanhar prazo do relatório", para estudo finalizado que ainda
   depende de terceiros (ex.: COV do patrocinador). Exige desde quando e o motivo. Fica em Para fazer sem prazo nem
   atraso, mesmo com envios parciais registrados depois, e sai ao registrar o envio do relatório final.
 - **Relatório final:** mesmo formulário, números (com óbitos) e documento do parcial. O tipo pode ser trocado enquanto é
-  rascunho; com número, só cancelando a carta. Não exige periodicidade nem pede o próximo relatório, e o envio encerra os
+  rascunho; com número, só cancelando a carta. O envio encerra os
   prazos. Final enviado fora do app continua em "Relatório já enviado", em "Mais ações" na janela do projeto.
 - **Para fazer:** relatórios vencidos ou a até 45 dias da data calculada, relatórios em preparo, emendas com próximo passo,
-  submissão inicial do IPS coordenador em análise e cartas sem envio. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem ficha completa não tem prazo calculado, e a tela avisa quantos são.
+  submissões iniciais em andamento e cartas sem envio. As tarefas de submissão são as mesmas linhas de "Em andamento" na aba Submissões. O filtro "Submissões" reúne emendas e submissões iniciais. Projeto sem cadastro completo (sem cadastro ou sem a data-base) não tem prazo calculado, e a tela avisa quantos são.
 - **Números do relatório:** sempre editáveis. Partem do último relatório enviado, já com erratas. Óbitos e eventos
   adversos graves começam em branco. A contagem do cadastro aparece ao lado só para conferência: o app não cobre
   o histórico anterior a 2026, e somar os dois contaria em dobro. Divergências geram aviso, não bloqueio.
 - **Período dos eventos adversos graves:** sempre os últimos 6 meses, na tela e no documento, mesmo em estudo com
-  relatório anual. Relatório já enviado mantém o texto que foi ao CEP.
+  ciclo prorrogado para 12 meses. Relatório já enviado mantém o texto que foi ao CEP.
 - **Relatório consolidado de EAG:** com "Houve", a tela pede todos os eventos do centro desde o início do estudo, por critério
   de gravidade, relacionados ou não. Não é só o período, e os percentuais são sobre os randomizados do próprio relatório. Para numerar, todo
   evento precisa estar classificado; um evento pode ter mais de um critério, então a soma pode passar do total, mas nenhum
@@ -74,7 +82,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o
   início do estudo"), em "Subestudo" e nos nomes internos (`Regulatorio_Estudos`, `estudos`).
 - **Indicadores no topo** (`regIndicadoresHtml`, calculados no navegador sobre a mesma leitura):
-  - Projetos em andamento: os mesmos números dos filtros "Em andamento" e "Ficha pendente" da aba Projetos. O projeto dividido em
+  - Projetos em andamento: os mesmos números dos filtros "Em andamento" e "Cadastro pendente" da aba Projetos. O projeto dividido em
     subestudos aparece como título do grupo, mas não conta; contam os subestudos.
   - Relatórios no prazo: dos que têm prazo, quantos não estão atrasados, arredondado para baixo.
   - Submissões em andamento: o mesmo número do filtro "Em andamento" da aba Submissões (pacotes iniciais e emendas), sem o
@@ -85,29 +93,52 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
     abaixo e não medem o CEP-UCS. Embaixo, só os últimos 12 meses e a mediana das emendas: da submissão à manifestação do CEP
     ou, a partir de 5 emendas com data de recebimento (as importadas não têm), do recebimento à submissão pelo IPS, que no
     centro participante inclui a espera pelo CEP responsável. Mediana, média, n e o ranking de cada etapa ficam na janela
-    "Tempos do Regulatório", aberta pelo cartão.
+    "Tempos do Regulatório", aberta pelo cartão. Na janela, a etapa do IPS se chama "Emendas: tempo do IPS". No ranking do
+    pacote inicial, a pílula laranja "Pendência do CEP em dd/mm/aaaa" vem do campo opcional "Pendência do CEP em" do cadastro
+    (`pendenciaInicialEm`, coluna `Pendencia_Inicial_Em` no fim de `Regulatorio_Estudos`; entre a submissão e a aprovação). Só
+    explica a demora: não muda prazo, etapa nem o cálculo dos tempos (09/12/2026).
   - Cartas do ano: sem as canceladas.
 - **Lista de Para fazer:** filete vermelho no atrasado e âmbar no que vence em até 7 dias. O nome do projeto abre o painel dele; o botão
-  da direita abre a tarefa. O aviso de fichas sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o
+  da direita abre a tarefa. O aviso de cadastros sem prazo só aparece em Tudo e Relatórios, sem busca. "Imprimir" gera a pauta com o
   filtro e a busca da tela.
-- **Lista de projetos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e ficha incompleta de
+- **Lista de projetos:** abre em "Em andamento"; "Encerrados" reúne relatório final enviado, não acompanhados e cadastro incompleto de
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
-  próprio: `regIniciais` a monta no navegador com as datas da ficha, e "Abrir projeto" leva à janela do projeto. Ficha sem nenhuma das
+  próprio: `regIniciais` a monta no navegador com as datas do cadastro, e "Abrir projeto" leva à janela do projeto. Cadastro sem nenhuma das
   três datas não aparece. Na coluna Submissão, o ícone separa os tipos, como na aba Cartas: `send` verde na inicial, `difference` roxo
   na emenda.
   - Prazo e tarefa (09/12/2026): só com o IPS coordenador ou unicêntrico em análise, o mesmo prazo do parecer das emendas (40 dias
-    úteis da submissão, abaixo), calculado no servidor (`regPrazoInicial_`, campo `prazoInicial` da ficha) com os feriados. A tarefa
-    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra na ficha. No participante, sem prazo nem tarefa: o
-    projeto chega aprovado pelo CEP do coordenador e o CEP-UCS só registra. Histórico (regra abaixo) também não gera.
+    úteis da submissão, abaixo), calculado no servidor (`regPrazoInicial_`, campo `prazoInicial` do cadastro) com os feriados. A tarefa
+    "Registrar a aprovação do CEP" sai de Para fazer quando a aprovação entra no cadastro. No participante, sem prazo: o projeto chega
+    aprovado pelo CEP do coordenador e o CEP-UCS não reanalisa (diretrizes de 12/08/2026). Desde 09/12/2026 a tarefa é
+    "Arquivar o parecer do CEP-UCS" (o administrativo da Plataforma Brasil), para Para fazer e "Em andamento" mostrarem as
+    mesmas submissões; "A submeter" também vira tarefa ("Submeter ao CEP-UCS"). Histórico (regra abaixo) não gera.
   - Centro participante: depois da submissão ao CEP-UCS, fica em andamento como "Submetida, aguarda parecer" até a data de aprovação
-    entrar na ficha (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
+    entrar no cadastro (08/12/2026). Aprovação igual à submissão também conclui, porque o projeto já chega aprovado pelo CEP do coordenador.
     Histórico submetido sem aprovação conta como concluído.
   - Coordenador: concluída na aprovação; aprovação igual à submissão é análise em curso.
   - Sem a data que conclui, fica em andamento só em projeto ativo, sem relatório enviado e sem espera pelo final; nos demais, aparece
     apenas em "Todas", como data não informada.
+  - Treinamento e vigência (09/12/2026): no IPS, a SIV só ocorre após a aprovação ética, e a equipe é treinada nela. O treinamento
+    da submissão inicial é o campo opcional "Equipe treinada em" do cadastro (`dataTreinamento`, coluna `Data_Treinamento` no fim de
+    `Regulatorio_Estudos`) ou, em branco, o **fim do 1º bloco de SIV concluída** na Agenda (dias consecutivos formam um bloco; uma
+    2ª SIV, como a de troca de equipe, não muda a data). O cadastro prevalece: serve a estudos antigos sem SIV na Agenda e a subestudos
+    treinados em data própria. Subestudo sem data no cadastro nem SIV própria usa a SIV do projeto principal. O rastro mostra
+    "Treinada em dd/mm/aaaa (SIV)" ou "(cadastro)", e "Vigente desde" recebe essa data quando a submissão ética está concluída.
+    Treinamento anterior à aprovação ética do cadastro é erro de preenchimento: aviso discreto em "Vigente desde" (e na linha do tempo), sem
+    vigência presumida. Concluída sem treinamento, em projeto ativo e não histórico: "—" com "SIV agendada para dd/mm/aaaa" (próxima
+    SIV não concluída nem cancelada, de hoje em diante) ou "aguarda SIV". A SIV concluída também entra como marco na linha do tempo
+    da janela do projeto e na impressão dela, e o cadastro mostra como dica a SIV encontrada na Agenda.
+  - A SIV não é próximo passo: a aprovação ética continua concluindo a submissão (`proximo` vazio). Assim, "Submissões em andamento"
+    e Para fazer não mudam quando a SIV chega e continuam iguais a `getRegulatorioDashboardResumo_` no Dashboard.
+  - Desempenho: `getRegulatorioPainel` não lê a Agenda. Depois de mostrar o módulo, o navegador pede `getProjetosSivDatas`
+    (`regCarregarSiv`), a mesma RPC do Cadastro de Projetos, que além de `dataSiv`/`dataSivInicio`/`dataSivFim` (último bloco)
+    traz `primeiraSivInicio`, `primeiraSivFim` e `proximaSiv` em `aaaa-mm-dd`. As duas telas dividem o cache em memória
+    (`PROJ_SIV_CACHE`, mesma validade dos cadastros) e a leitura em andamento (`obterProjetosSiv_`); resposta antiga, de outro
+    usuário ou de um pedido substituído é descartada. "Atualizar" no Regulatório relê a Agenda; salvar usa o cache. Até a SIV
+    chegar, nada é presumido: sem treinamento da Agenda e sem "aguarda SIV".
 - **Lista de submissões:** abre em "Em andamento"; "Com pendência" são as que aguardam resposta ao CEP. O prazo mais urgente vem primeiro, com
   os mesmos filetes de Para fazer. Sob a etapa fica o rastro: datas principais e a carta vinculada, se não cancelada. Sem vigência, a
   coluna diz o motivo ("aguarda aprovação", "aguarda submissão"). Na importada, cuja planilha não traz o treinamento, a célula fica só
@@ -136,7 +167,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   aprovou (Lei 14.874/2024, art. 16; Informe Técnico da Inaep, itens 2.9 e 6.3), e a emenda é vigente desde a submissão ao
   CEP-UCS (PA 107), que só registra. Emenda importada ou submetida antes desse campo fica sem a data. Coordenador ou
   unicêntrico: vigente com a aprovação. Implementação imediata por segurança (art. 16, § 1º): vigente desde ela, com os
-  demais passos ainda em "Para fazer"; não aprovada, deixa de valer. O papel é copiado da ficha ao criar a emenda.
+  demais passos ainda em "Para fazer"; não aprovada, deixa de valer. O papel é copiado do cadastro ao criar a emenda.
 - **Prazos do CEP nas emendas** (Lei 14.874/2024, art. 14, e Despacho Inaep 2/2026), em dias úteis, com os feriados do app:
   - Parecer, com o IPS coordenador: 40 da submissão. É o teto de 10 para o aceite documental e 30 para o parecer; o app não
     registra a data do aceite.
@@ -147,9 +178,12 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 
 ## Documento
 
-Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; data e protocolo na mesma
-linha, o protocolo menor e em cinza; "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul / CEP/UCS"; Ref. e CAAE em
-colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`.
+Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; protocolo à direita, no tamanho do texto, e a data
+abaixo, com mais espaço sob o logo (09/12/2026); "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS", com a sigla
+na mesma linha; Ref. e CAAE em colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`. O rodapé sai em 6,5 pt no Word e no PDF
+(09/12/2026): em 7 pt, as linhas passavam ~1 cm da largura do rodapé do memorando do setor (imagem de 12,5 cm). Fonte Arial
+mantida: o memorando não embute a Metropolis (o rodapé dele é imagem). No Word, "Página X de Y" fica à direita, acima da linha
+cinza, em 8 pt e cinza mais escuro, separado do endereço; o PDF (carta sem eventos) não tem número de página.
 Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna `Termos` vazia, mantém os termos e o endereçamento antigos.
 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é

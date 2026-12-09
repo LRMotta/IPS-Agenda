@@ -200,7 +200,7 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   };
   assert.equal(context.renderDashboardRegulatorio_({ secoes: { regulatorio: true }, regulatorioResumo: resumo }), true);
   assert.equal(node('dashRegProjetos').textContent, '5');
-  assert.equal(node('dashRegProjetosApoio').textContent, '1 como coordenador · 2 com ficha pendente');
+  assert.equal(node('dashRegProjetosApoio').textContent, '1 como coordenador · 2 com cadastro pendente');
   assert.equal(node('dashRegRelatorios').textContent, '50%');
   assert.equal(node('dashRegRelatoriosApoio').textContent, '1 atrasado · 1 próximo em 45 dias · 1 aguarda o final');
   assert.equal(node('dashRegRelatorios:card').classes['dash-kpi-alerta'], true);

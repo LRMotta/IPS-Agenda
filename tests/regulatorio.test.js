@@ -43,7 +43,7 @@ function setup(opts = {}) {
 function comFicha(extra) {
   const f = setup();
   f.server.salvarRegulatorioEstudo(Object.assign({ id: 'P1', versao: '', caae: '12345678900001234', papel: 'participante', dataSubmissao: '2026-06-15', dataAprovacao: '2026-07-20',
-    basePrimeiroRelatorio: 'submissao', periodicidade: '6' }, extra));
+    basePrimeiroRelatorio: 'submissao' }, extra));
   return f;
 }
 
@@ -59,8 +59,8 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
   for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
-    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar)Regulatorio/.test(n));
-    assert.equal(escritas.length, 9);
+    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar)Regulatorio/.test(n));
+    assert.equal(escritas.length, 10);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
@@ -126,7 +126,7 @@ test('prazo: base por estudo no 1º relatório, último envio depois, e final en
 
 test('prazo do relatório: até o fim do mês da data calculada, sem atrasar o aviso', () => {
   const { server } = setup();
-  const prazo = (base, hoje) => plain(server.regPrazoRelatorio_({ id: 'P1', acompanhar: 'Sim', periodicidade: '6', basePrimeiroRelatorio: 'submissao', dataSubmissao: base }, [], hoje));
+  const prazo = (base, hoje) => plain(server.regPrazoRelatorio_({ id: 'P1', acompanhar: 'Sim', basePrimeiroRelatorio: 'submissao', dataSubmissao: base }, [], hoje));
   const dezembro = prazo('2026-06-01', '2026-12-08');
   assert.deepEqual([dezembro.calculada, dezembro.prazo, dezembro.dias, dezembro.situacao], ['2026-12-01', '2026-12-31', 23, 'proximo']);
   assert.deepEqual([prazo('2026-06-01', '2026-12-31').dias, prazo('2026-06-01', '2026-12-31').situacao], [0, 'proximo']);
@@ -145,11 +145,18 @@ test('submissão inicial do coordenador em análise: prazo do CEP e tarefa até 
   assert.equal(painel().estudos[0].prazoInicial, '2027-01-19');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
   assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
-  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo nem tarefa.
+  // No participante, o projeto chega aprovado pelo CEP do coordenador: sem prazo, e a tarefa é só arquivar o parecer
+  // administrativo, como na aba Submissões em "Em andamento".
   server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'participante', dataAprovacao: '' });
-  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', []]);
+  assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas], ['', [{ tipo: 'inicial', id: 'P1', projetoId: 'P1', titulo: 'Arquivar o parecer do CEP-UCS', detalhe: 'Submissão inicial', prazo: '', dias: null, desde: '2026-11-20' }]]);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, dataAprovacao: '2026-12-04' });
+  assert.deepEqual(painel().tarefas, []);
+  // Antes da submissão ("A submeter"), também é tarefa.
+  const aSubmeter = painel();
+  aSubmeter.estudos[0] = { ...aSubmeter.estudos[0], dataSubmissao: '', dataAprovacao: '', dataAnuencia: '2026-11-10' };
+  assert.deepEqual(plain(server.regTarefas_(aSubmeter, '2026-12-07')).map((t) => [t.titulo, t.desde, t.prazo]), [['Submeter ao CEP-UCS', '2026-11-10', '']]);
   // Histórico: com relatório enviado, a data que falta não vira cobrança.
-  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador' });
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: painel().estudos[0].versao, papel: 'coordenador', dataAprovacao: '' });
   assert.equal(painel().tarefas.length, 1);
   server.registrarRegulatorioRelatorioAnterior({ id: id(1), projetoId: 'P1', tipo: 'parcial', enviadoEm: '2026-12-01', totais: {} });
   assert.deepEqual([painel().estudos[0].prazoInicial, painel().tarefas.filter((t) => t.tipo === 'inicial')], ['', []]);
@@ -178,16 +185,52 @@ test('aguardando relatório final: fica em Para fazer sem atraso até o envio do
 test('aba de estudos da versão 430: lida sem as colunas novas e completada na próxima gravação', () => {
   const { server, ss, painel } = comFicha();
   const aba = ss.getSheetByName('Regulatorio_Estudos');
-  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo'];
+  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base'];
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
   aba.rows.forEach((linha) => { linha.length = 17; });
   assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-31', '']);
   assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
-  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '']);
+  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '', '', '']);
   aba.rows[0][17] = 'Outra';
   assert.throws(() => painel(), /colunas diferentes/);
+});
+
+test('aba de estudos da versão 436: lida sem Data_Treinamento; a data manual é opcional, validada e gravada no fim', () => {
+  const { server, ss, painel } = comFicha();
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  aba.rows.forEach((linha) => { linha.length = 22; });
+  assert.equal(painel().estudos[0].dataTreinamento, '');
+  assert.equal(aba.rows[0].length, 22, 'leitura não altera a aba');
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-12-31' }), /Equipe treinada em: a data não pode ser futura/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '31/07/2026' }), /Equipe treinada em: informe uma data válida/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-08-03' });
+  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base']);
+  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03', '', '']);
+  // Campo omitido não apaga o valor.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança no treinamento' });
+  assert.equal(painel().estudos[0].dataTreinamento, '2026-08-03');
+});
+
+test('pendência do CEP na submissão inicial: opcional, entre a submissão e a aprovação, gravada no fim e mantida quando omitida', () => {
+  const { server, ss, painel } = comFicha();
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  aba.rows.forEach((linha) => { linha.length = 23; });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '');
+  assert.equal(aba.rows[0].length, 23, 'leitura não altera a aba');
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-06-10' }), /não pode ser anterior à submissão/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-25' }), /não pode ser posterior à aprovação/);
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '31/07/2026' }), /Pendência do CEP em: informe uma data válida/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-01' });
+  assert.deepEqual(plain(aba.rows[0].slice(23)), ['Pendencia_Inicial_Em', 'Prorrogado_Base']);
+  assert.deepEqual(plain(aba.rows[1].slice(23)), ['2026-07-01', '']);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança na pendência' });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '2026-07-01');
+  // A aprovação não pode ir para antes da pendência registrada.
+  assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '3', dataAprovacao: '2026-06-20' }), /não pode ser posterior à aprovação/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '3', pendenciaInicialEm: '' });
+  assert.equal(painel().estudos[0].pendenciaInicialEm, '');
 });
 
 test('ficha: versão, CAAE, data-base e apelido de outro estudo', () => {
@@ -251,7 +294,7 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
   assert.equal(painel().emendas[1].respostaEm, '2026-12-07', 'corrigir a data da pendência mantém a resposta');
   server.salvarRegulatorioEmenda({ id: id(2), versao: '4', manifestacaoEm: '2026-12-05', manifestacaoTipo: 'aprovada', respostaEm: '2026-12-07' });
   assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-05');
-  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /ficha do projeto antes/);
+  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /cadastro do projeto antes/);
 });
 
 test('emenda: segunda pendência depois da resposta reabre o prazo', () => {
@@ -400,13 +443,20 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   assert.match(estado.html, />Ref\.:<[^]*>&lt;w:r&gt;A B &amp; C<\/w:t><\/w:r><\/w:p>[^]*>CAAE<\/w:t>[^]*>&lt;w:r&gt;<\/w:t>/);
   // Carta em pé, anexos deitados, e o rodapé do papel timbrado com a página.
   assert.deepEqual([...estado.html.matchAll(/<w:pgSz w:w="(\d+)"/g)].map((m) => m[1]), ['11907', '16840']);
-  assert.match(estado.word['word/footer1.xml'], /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03[^]*Página [^]* PAGE [^]* NUMPAGES /);
+  // Página X de Y à direita, em 8 pt, acima da linha; o endereço em 6,5 pt, na largura do rodapé do papel timbrado do setor.
+  const rodape = estado.word['word/footer1.xml'].split('</w:p>');
+  assert.match(rodape[0], /<w:jc w:val="right"\/>[^]*Página [^]* PAGE [^]* NUMPAGES /);
+  assert.deepEqual([...new Set(rodape[0].match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="16"/>']);
+  assert.match(rodape[1], /<w:pBdr><w:top [^>]*w:color="BFBFBF"\/><\/w:pBdr>[^]*Rua Francisco Getúlio Vargas/);
+  assert.match(rodape.slice(1).join(''), /Rua Francisco Getúlio Vargas[^]*CNPJ 88 648 761\/0001-03/);
+  assert.deepEqual([...new Set(rodape.slice(1).join('').match(/<w:sz w:val="\d+"\/>/g))], ['<w:sz w:val="13"/>']);
   // Sem eventos, a tabela é descartada e o documento volta a ser PDF.
   versao = 5;
   salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
   server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /^<!doctype html>/);
-  assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<[^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<\/b><br>CEP\/UCS<[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
+  assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<\/p><p class="data">Caxias do Sul, [^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS<\/b><\/p>[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
+  assert.match(estado.html, /\.rodape\{[^}]*font-size:6\.5pt/);
   assert.deepEqual(plain(server.regLinhasReferencia_('Título\r\n\ncaae: 123\nProtocolo X')), [['Ref.:', 'Título'], ['CAAE:', '123'], ['', 'Protocolo X']]);
   // Aba criada antes da coluna: lida sem ela.
   const aba = ss.getSheetByName('Regulatorio_Relatorios');
@@ -417,36 +467,136 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   assert.equal(server.regPercentual_(1, 0), '0,00%');
 });
 
-test('envio: próximo relatório em 6 ou 12 meses atualiza a ficha do estudo', () => {
-  const numerado = () => {
-    const f = comFicha();
-    const totais = Object.fromEntries(f.painel().camposTotais.map((c) => [c.campo, '0']));
-    f.server.salvarRegulatorioRelatorio({ id: id(1), projetoId: 'P1', totais, eagOpcao: 'nao_houve', situacaoEstudo: 'Aberto', investigador: 'Dra. Fictícia', referencia: 'Ref' });
-    f.server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
-    return f;
+test('periodicidade única: 6 meses sem Periodicidade_Meses, legado de 12 ignorado e coluna preservada', () => {
+  const { server, ss, painel } = comFicha();
+  let ficha = painel().estudos[0];
+  assert.deepEqual([ficha.periodicidade, ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.meses, ficha.prazoRelatorio.prorrogado], ['', '2026-12-31', 6, false]);
+  // Tela antiga ainda mandando a periodicidade: ignorada, sem mudar o prazo.
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', periodicidade: '12' });
+  ficha = painel().estudos[0];
+  assert.deepEqual([ficha.periodicidade, ficha.prazoRelatorio.prazo], ['', '2026-12-31']);
+  // Cadastro legado com 12 meses gravados: o prazo é de 6, e a coluna continua como estava depois de outra gravação.
+  const aba = ss.getSheetByName('Regulatorio_Estudos'), coluna = aba.rows[0].indexOf('Periodicidade_Meses');
+  aba.rows[1][coluna] = '12';
+  assert.equal(painel().estudos[0].prazoRelatorio.prazo, '2026-12-31');
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Nota' });
+  assert.equal(aba.rows[1][coluna], '12');
+  // Relatório parcial sem periodicidade no cadastro: liberado; sem cadastro, não.
+  assert.equal(server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) })).ok, true);
+  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(2), projetoId: 'P2' })), /Preencha o cadastro do projeto antes do relatório/);
+});
+
+test('envio: o próximo relatório é sempre em 6 meses, e o pedido de 12 de uma tela antiga é ignorado', () => {
+  const f = comFicha();
+  const totais = Object.fromEntries(f.painel().camposTotais.map((c) => [c.campo, '0']));
+  f.server.salvarRegulatorioRelatorio({ id: id(1), projetoId: 'P1', totais, eagOpcao: 'nao_houve', situacaoEstudo: 'Aberto', investigador: 'Dra. Fictícia', referencia: 'Ref' });
+  f.server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
+  assert.match(f.server.registrarRegulatorioEnvio({ id: id(1), versao: '2', enviadoEm: HOJE, proximoEm: '12' }).message, /próximo relatório é em 6 meses/);
+  const ficha = f.painel().estudos[0];
+  assert.deepEqual([ficha.periodicidade, ficha.versao, ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.meses], ['', '1', '2027-06-30', 6], 'cadastro não é regravado');
+});
+
+test('sem atualização (+6 meses): 12 meses da mesma base, uma vez por ciclo, desfeita e encerrada pelo próximo envio', () => {
+  const { server, ss, painel } = comFicha();
+  const prorrogar = (versao, extra) => server.prorrogarRegulatorioRelatorio(Object.assign({ id: 'P1', versao, base: '2026-06-15' }, extra));
+  assert.deepEqual(painel().tarefas.map((t) => [t.tipo, t.prazo]), [['relatorio', '2026-12-31']]);
+  assert.throws(() => prorrogar('1', { base: '2026-07-20' }), /ciclo do relatório mudou/);
+  assert.match(prorrogar('1').message, /prorrogado por mais 6 meses: o relatório vence em 30\/06\/2027/);
+  let ficha = painel().estudos[0];
+  assert.deepEqual([ficha.prorrogadoBase, ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.calculada, ficha.prazoRelatorio.meses, ficha.prazoRelatorio.prorrogado, ficha.prazoRelatorio.situacao],
+    ['2026-06-15', '2027-06-30', '2027-06-15', 12, true, 'em_dia']);
+  assert.deepEqual(painel().tarefas, [], 'sai de Para fazer até 45 dias antes da nova data');
+  const aba = ss.getSheetByName('Regulatorio_Estudos');
+  assert.deepEqual([aba.rows[0].at(-1), aba.rows[1].at(-1)], ['Prorrogado_Base', '2026-06-15']);
+  // Teto de 12 meses: a segunda prorrogação do mesmo ciclo é recusada.
+  assert.throws(() => prorrogar('2'), /já foi prorrogado: o prazo máximo é de 12 meses/);
+  // Entrou participante ou houve EAG: volta a 6 meses; repetir o desfazer não muda nada.
+  assert.match(prorrogar('2', { desfazer: true }).message, /desfeita: o relatório vence em 31\/12\/2026/);
+  assert.deepEqual([painel().estudos[0].prorrogadoBase, painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].versao], ['', '2026-12-31', '3']);
+  assert.match(prorrogar('2', { desfazer: true }).message, /já está em 6 meses/);
+  prorrogar('3');
+  // O envio muda a base: o novo ciclo volta sozinho a 6 meses, sem limpar a coluna.
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) }));
+  server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
+  server.registrarRegulatorioEnvio({ id: id(1), versao: '2', enviadoEm: HOJE });
+  ficha = painel().estudos[0];
+  assert.deepEqual([ficha.prorrogadoBase, ficha.prazoRelatorio.base, ficha.prazoRelatorio.prazo, ficha.prazoRelatorio.meses, ficha.prazoRelatorio.prorrogado], ['2026-06-15', HOJE, '2027-06-30', 6, false]);
+  // O novo ciclo pode ser prorrogado uma vez, com a nova base.
+  assert.throws(() => prorrogar('4'), /ciclo do relatório mudou/);
+  assert.match(prorrogar('4', { base: HOJE }).message, /vence em 31\/12\/2027/);
+});
+
+test('sem atualização (+6 meses): recusada com relatório numerado, sem prazo parcial ou sem acesso', () => {
+  const { server, estado } = comFicha();
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) }));
+  server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
+  assert.throws(() => server.prorrogarRegulatorioRelatorio({ id: 'P1', versao: '1', base: '2026-06-15' }), /já tem número/);
+  server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
+  assert.throws(() => server.prorrogarRegulatorioRelatorio({ id: 'P1', versao: '2', base: '2026-06-15' }), /não tem prazo de relatório parcial/);
+  assert.throws(() => server.prorrogarRegulatorioRelatorio({ id: 'P2', versao: '', base: '' }), /Preencha o cadastro/);
+  estado.email = 'consulta@example.invalid';
+  assert.throws(() => server.prorrogarRegulatorioRelatorio({ id: 'P1', versao: '2', base: '2026-06-15' }), /não tem permissão/);
+});
+
+test('tela: +6 meses em Para fazer e no cartão, aviso de carta de EAG no ciclo e rótulos de cadastro', () => {
+  const { server, painel } = comFicha();
+  const carta = (n, data, extra) => server.salvarRegulatorioCarta(Object.assign({ id: id(n), versao: '', numero: String(n), data, de: 'Dra. Fictícia', para: 'CEP-UCS', projetoId: 'P1' }, extra));
+  carta(1, '2026-05-01', { assunto: 'Notificação de evento adverso grave', modelo: 'eag' });
+  carta(2, HOJE, { assunto: 'Desvio', modelo: 'desvio' });
+  const tela = (d) => {
+    const ctx = moduloComSiv(d, {});
+    ctx.confirmacoes = [];
+    ctx.chamadas = [];
+    ctx.abrirConfirmacaoDestrutiva = (opts) => ctx.confirmacoes.push(opts);
+    ctx.appServerRun = (opts) => ctx.chamadas.push(opts);
+    return ctx;
   };
-  const doze = numerado();
-  const enviar = (f, extra) => f.server.registrarRegulatorioEnvio(Object.assign({ id: id(1), versao: '2', enviadoEm: HOJE }, extra));
-  assert.throws(() => enviar(doze, { proximoEm: '9' }), /6 ou 12 meses/);
-  assert.equal(doze.painel().cartas[0].enviadaEm, '', 'nada gravado com opção inválida');
-  enviar(doze, { proximoEm: '12' });
-  let ficha = doze.painel().estudos[0];
-  assert.deepEqual([ficha.periodicidade, ficha.versao, ficha.prazoRelatorio.prazo], ['12', '2', '2027-12-31']);
-  // Evento entre dois relatórios: a troca manual conta do último relatório.
-  doze.server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', periodicidade: '6' });
-  assert.equal(doze.painel().estudos[0].prazoRelatorio.prazo, '2027-06-30');
-  for (const extra of [{ proximoEm: '6' }, {}]) {
-    const f = numerado();
-    enviar(f, extra);
-    ficha = f.painel().estudos[0];
-    assert.deepEqual([ficha.periodicidade, ficha.versao], ['6', '1'], 'ficha igual não é regravada');
-  }
+  const botao = { closest: () => null, disabled: false };
+  let ctx = tela(painel());
+  assert.match(ctx.regHtmlFazer(ctx.REG.dados.tarefas, false), /data-reg-acao="prorrogar" data-reg-id="P1">Sem atualização \(\+6 meses\)/);
+  assert.match(ctx.regResumoTarefa(ctx.REG.dados.tarefas[0]).detalhe, /^Ciclo de 6 meses$/);
+  assert.match(ctx.regCartaoPrazo('P1', ctx.REG.dados.estudos[0]), /data-reg-acao="prorrogar"[^]*6 meses da submissão \(15\/06\/2026\)/);
+  // Carta de EAG anterior à base não pesa; depois dela, a confirmação avisa.
+  ctx.regProrrogar('P1', botao, false);
+  assert.doesNotMatch(ctx.confirmacoes[0].mensagem, /EAG registrada/);
+  carta(3, HOJE, { assunto: 'Notificação de evento adverso grave', modelo: 'eag' });
+  carta(4, '2026-10-01', { assunto: 'Notificação de EAG (importada)' });
+  ctx = tela(painel());
+  ctx.regProrrogar('P1', botao, false);
+  assert.match(ctx.confirmacoes[0].mensagem, /^Atenção: há 2 cartas de EAG registradas no período \(IPS\/Reg\. 003\/2026, 07\/12\/2026; IPS\/Reg\. 004\/2026, 01\/10\/2026\)\. [^]*12 meses de 15\/06\/2026/);
+  ctx.confirmacoes[0].onConfirm();
+  assert.deepEqual(plain(ctx.chamadas[0].args), [{ id: 'P1', versao: '1', base: '2026-06-15', desfazer: false }]);
+  assert.equal(ctx.chamadas[0].method, 'prorrogarRegulatorioRelatorio');
+
+  server.prorrogarRegulatorioRelatorio({ id: 'P1', versao: '1', base: '2026-06-15' });
+  ctx = tela(painel());
+  const f = ctx.REG.dados.estudos[0];
+  assert.equal(ctx.regPodeProrrogar(f), false);
+  assert.match(ctx.regCartaoPrazo('P1', f), /data-reg-acao="desfazer-prorrogacao"[^]*12 meses \(prorrogado \+6 meses sem atualização\) da submissão/);
+  assert.doesNotMatch(ctx.regCartaoPrazo('P1', f), /data-reg-acao="prorrogar"/);
+  assert.equal(ctx.regCiclo(f).meses, 'Ciclo de 12 meses (prorrogado +6 meses sem atualização)');
+  ctx.regProrrogar('P1', botao, true);
+  assert.doesNotMatch(ctx.confirmacoes[0].mensagem, /EAG/);
+  assert.equal(ctx.confirmacoes[0].acao, 'Voltar a 6 meses');
+  // Sem acesso de edição, nenhuma das duas ações aparece.
+  ctx.REG.dados.podeEditar = false;
+  assert.doesNotMatch(ctx.regCartaoPrazo('P1', f), /data-reg-acao="(prorrogar|desfazer-prorrogacao)"/);
+
+  // Rótulos: "cadastro" no lugar de "ficha".
+  assert.deepEqual(plain(ctx.regPrazoPartes(null, 'P2')), ['', 'Sem cadastro', 'gray']);
+  assert.match(ctx.regCartaoFicha('P2', null), /Cadastro ainda não preenchido/);
+  ctx.REG.dados.podeEditar = true;
+  assert.match(ctx.regCartaoFicha('P1', f), />Editar cadastro</);
+  const fonte = readProjectFile('IndexRegulatorioScripts.html') + readProjectFile('IndexDashboard.html') + readProjectFile('Regulatorio.gs');
+  // Texto com "ficha" como palavra; chaves internas ('ficha', fichaPendente) e variáveis (ficha.caae) ficam.
+  assert.deepEqual(fonte.match(/['"][^'"\n]*\s[Ff]ichas?(?![.[\w(])[^'"\n]*['"]/g), null, 'nenhum texto visível com "ficha"');
+  assert.match(readProjectFile('IndexDashboard.html'), /com cadastro pendente[^]*'Cadastro pendente'/);
+  assert.doesNotMatch(readProjectFile('IndexRegulatorioScripts.html'), /regPeriodo|regProximo'|proximoEm/);
 });
 
 test('relatório final: mesmos números do parcial, com óbitos, e o envio encerra os prazos', () => {
-  const { server, estado, painel } = comFicha({ periodicidade: '' });
+  const { server, estado, painel } = comFicha();
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
-  assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1) })), /periodicidade/);
   assert.throws(() => server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), tipo: 'outro' })), /parcial ou final/);
   server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), tipo: 'final' }));
   assert.deepEqual(painel().tarefas.map((t) => [t.id, t.titulo, t.desde]), [[id(1), 'Concluir o relatório final', '2026-11-03']], 'uma tarefa só');
@@ -483,9 +633,9 @@ test('cartas com modelo: Word de EAG, desvio, violação e submissão com númer
     assert.match(server.salvarRegulatorioCarta(carta(i + 1, { modelo })).message, /baixar o Word/);
     assert.equal(server.gerarRegulatorioCarta(id(i + 1)).fileName, arquivo + '_ALFA_' + (301 + i) + '-2026.docx');
     assert.match(estado.html, texto);
-    assert.match(estado.html, />Ao<[^]*<w:b\/>[^>]*[^]*>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<[^]*>CEP\/UCS</);
+    assert.match(estado.html, />Ao<[^]*<w:b\/>[^>]*[^]*>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS</);
     // O protocolo é menor que o texto, e o campo a completar já é justificado: o que for digitado nele também fica.
-    assert.match(estado.html, /<w:sz w:val="17"\/><w:szCs w:val="17"\/><\/w:rPr><w:t xml:space="preserve">Protocolo IPS/);
+    assert.match(estado.html, /<w:jc w:val="right"\/><\/w:pPr><w:r><w:rPr><w:sz w:val="22"\/><w:szCs w:val="22"\/><\/w:rPr><w:t xml:space="preserve">Protocolo IPS\/Reg\. nº [^<]+<\/w:t><\/w:r><\/w:p><w:p>[^]*?Caxias do Sul, /);
     estado.html.split('<w:p>').filter((p) => /w:highlight|Título de ALFA|Enviamos|Gostaríamos/.test(p)).forEach((p) => assert.match(p, /<w:jc w:val="both"\/>/));
     assert.match(estado.html, new RegExp('nº ' + (301 + i) + '/2026[^]*w:highlight[^]*Dra\\. &lt;Fictícia&gt;<[^]*Pesquisador Responsável<[^]*<w:pgSz w:w="11907" w:h="16840"/>'));
   });
@@ -574,7 +724,7 @@ test('subestudos: CAAE, prazo, emendas e cartas próprios no mesmo projeto', () 
   assert.throws(() => server.salvarRegulatorioEstudo(novo(1, 'SUB001', { principalId: 'P9' })), /Cadastro de Projetos/);
   assert.equal(ss.getSheetByName('Regulatorio_Estudos'), null);
 
-  assert.match(server.salvarRegulatorioEstudo(novo(1, 'SUB001', { caae: '12345678900001234' })).message, /ALFA · SUB001 salva\. 1 carta vinculada/);
+  assert.match(server.salvarRegulatorioEstudo(novo(1, 'SUB001', { caae: '12345678900001234' })).message, /Cadastro de ALFA · SUB001 salvo\. 1 carta vinculada/);
   assert.match(server.salvarRegulatorioEstudo(novo(1, 'SUB001')).message, /já registrado/);
   assert.throws(() => server.salvarRegulatorioEstudo(novo(2, 'sub-001')), /já identifica outro/);
   assert.throws(() => server.salvarRegulatorioEstudo(novo(2, 'SUB002', { caae: '12345678900001234' })), /CAAE já está/);
@@ -677,13 +827,121 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
   const apoio = (...partes) => partes.filter(Boolean).join(' · ');
   const t = r.tempos;
   assert.deepEqual(modulo.cartoes, [
-    [String(r.projetos.andamento), apoio(r.projetos.coordenador && r.projetos.coordenador + ' como coordenador', r.projetos.fichaPendente && r.projetos.fichaPendente + ' com ficha pendente')],
+    [String(r.projetos.andamento), apoio(r.projetos.coordenador && r.projetos.coordenador + ' como coordenador', r.projetos.fichaPendente && r.projetos.fichaPendente + ' com cadastro pendente')],
     [r.relatorios.noPrazoPct + '%', apoio(qtd(r.relatorios.vencidos, 'atrasado', 'atrasados'), qtd(r.relatorios.proximos, 'próximo', 'próximos'), qtd(r.relatorios.aguardaFinal, 'aguarda final', 'aguardam final'))],
     [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
     [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
     [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')]
   ]);
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
+});
+
+// Script do módulo sobre o painel, com o mapa de SIV de getProjetosSivDatas (null = ainda não chegou).
+function moduloComSiv(painel, siv) {
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel;
+  context.REG.siv = siv;
+  return context;
+}
+
+const sivDe = (primeiraSivInicio, primeiraSivFim, proximaSiv) => ({ dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: primeiraSivInicio || '', primeiraSivFim: primeiraSivFim || '', proximaSiv: proximaSiv || '' });
+
+function cenarioSiv() {
+  const f = setup();
+  f.ss.sheets.Projetos.rows.push(projeto('P4', 'DELTA', 'DEL-004'), projeto('P5', 'PLATAFORMA', 'PLA-005'));
+  comRegistros(f, {
+    estudos: [
+      // Participante concluído: a 1ª SIV (bloco de 10 a 12/08) é o treinamento; a 2ª (troca de equipe) não conta.
+      { id: 'P1', papel: 'participante', dataSubmissao: '2026-06-15', dataAprovacao: '2026-07-20', acompanhar: 'Sim' },
+      // Coordenador aprovado sem SIV concluída.
+      { id: 'P2', papel: 'coordenador', dataSubmissao: '2026-07-01', dataAprovacao: '2026-09-01', acompanhar: 'Sim' },
+      // SIV concluída antes da aprovação ética: erro de cadastro.
+      { id: 'P4', papel: 'coordenador', dataSubmissao: '2026-08-01', dataAprovacao: '2026-10-01', acompanhar: 'Sim' },
+      // Subestudos de P5: sem SIV própria, vale a do principal; com data na ficha, a da ficha.
+      { id: id(11), principalId: 'P5', subestudo: 'APX-A', papel: 'participante', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', acompanhar: 'Sim' },
+      { id: id(12), principalId: 'P5', subestudo: 'APX-B', papel: 'participante', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', dataTreinamento: '2025-03-01', acompanhar: 'Sim' },
+      // Coordenador ainda em análise: a SIV não aparece na vigência nem vira passo.
+      { id: id(13), principalId: 'P5', subestudo: 'APX-C', papel: 'coordenador', dataSubmissao: '2026-11-20', acompanhar: 'Sim' }
+    ]
+  });
+  return f;
+}
+
+const SIV = {
+  P1: Object.assign(sivDe('2026-08-10', '2026-08-12'), { dataSiv: '05/11/2026', dataSivInicio: '04/11/2026', dataSivFim: '05/11/2026' }),
+  P2: sivDe('', '', '2026-12-15'),
+  P4: sivDe('2026-09-20', '2026-09-20'),
+  P5: sivDe('2025-02-03', '2025-02-04')
+};
+
+test('submissão inicial: treinamento pela 1ª SIV, agendada, anterior à aprovação, subestudo e campo manual', () => {
+  const painel = cenarioSiv().painel();
+  const m = moduloComSiv(painel, SIV);
+  const iniciais = Object.fromEntries(plain(m.regIniciais()).map((e) => [e.projetoId, e]));
+  const resumo = (pid) => plain(m.regResumoEmenda(iniciais[pid]));
+  const campos = (pid) => [iniciais[pid].treinamentoEm, iniciais[pid].treinamentoFonte, iniciais[pid].etapa.vigenteDesde];
+
+  // Primeira vs. segunda SIV: vale o fim do 1º bloco concluído.
+  assert.deepEqual(campos('P1'), ['2026-08-12', 'SIV', '2026-08-12']);
+  assert.match(resumo('P1').rastro, /Aprov\. 20\/07\/2026 · Treinada em 12\/08\/2026 \(SIV\)$/);
+  assert.deepEqual([resumo('P1').vigente, resumo('P1').vigencia, resumo('P1').aviso], ['12/08/2026', '', false]);
+  // SIV agendada: sem treinamento, sem vigência, com a data da próxima.
+  assert.deepEqual(campos('P2'), ['', '', '']);
+  assert.deepEqual([resumo('P2').vigente, resumo('P2').vigencia], ['', 'SIV agendada para 15/12/2026']);
+  // Anterior à aprovação: aviso e nenhuma vigência presumida.
+  assert.deepEqual(campos('P4'), ['2026-09-20', 'SIV', '']);
+  assert.deepEqual([resumo('P4').vigente, resumo('P4').aviso], ['', true]);
+  assert.equal(resumo('P4').vigencia, 'Treinamento antes da aprovação: confira');
+  // Subestudo sem SIV própria: a do principal. Com data na ficha, ela prevalece.
+  assert.deepEqual(campos(id(11)), ['2025-02-04', 'SIV', '2025-02-04']);
+  assert.deepEqual(campos(id(12)), ['2025-03-01', 'cadastro', '2025-03-01']);
+  assert.match(resumo(id(12)).rastro, /Treinada em 01\/03\/2025 \(cadastro\)$/);
+  // Em análise: o treinamento do principal aparece no rastro, mas não há vigência nem "aguarda SIV".
+  assert.deepEqual([iniciais[id(13)].etapa.vigenteDesde, resumo(id(13)).vigencia, iniciais[id(13)].etapa.proximo], ['', '', 'Registrar a aprovação do CEP']);
+
+  // Sem nenhuma SIV na Agenda: "aguarda SIV". Ficha preenchida prevalece sobre a SIV.
+  const semSiv = moduloComSiv(painel, {});
+  assert.equal(plain(semSiv.regResumoEmenda(semSiv.regIniciais().find((e) => e.projetoId === 'P2'))).vigencia, 'aguarda SIV');
+  const manual = plain(painel);
+  manual.estudos.find((e) => e.id === 'P1').dataTreinamento = '2026-08-01';
+  const comManual = moduloComSiv(manual, SIV).regIniciais().find((e) => e.projetoId === 'P1');
+  assert.deepEqual([comManual.treinamentoEm, comManual.treinamentoFonte, comManual.etapa.vigenteDesde], ['2026-08-01', 'cadastro', '2026-08-01']);
+
+  // Antes de a SIV chegar, nada é presumido: nem treinamento, nem "aguarda SIV".
+  const carregando = moduloComSiv(painel, null);
+  const p2 = carregando.regIniciais().find((e) => e.projetoId === 'P2');
+  assert.deepEqual([p2.treinamentoEm, p2.aguardaSiv, plain(carregando.regResumoEmenda(p2)).vigencia], ['', false, '']);
+  assert.equal(carregando.regIniciais().find((e) => e.projetoId === id(12)).treinamentoEm, '2025-03-01', 'a data da ficha não depende da Agenda');
+
+  // Linha do tempo (tela e impressão): a SIV entra como marco, com aviso quando vem antes da aprovação.
+  const marcos = (pid) => plain(m.regEventosEstudo(pid, painel.estudos.find((e) => e.id === pid))).filter((e) => e.tipo === 'marco').map((e) => [e.data, e.texto, e.chips.map((c) => c[0])]);
+  assert.deepEqual(marcos('P1')[0], ['2026-08-12', 'SIV: equipe treinada', []]);
+  assert.deepEqual(marcos('P4')[0], ['2026-10-01', 'Aprovação do CEP', []]);
+  assert.deepEqual(marcos('P4').find((e) => e[1].startsWith('SIV')), ['2026-09-20', 'SIV: equipe treinada', ['Antes da aprovação: confira']]);
+  assert.deepEqual(marcos(id(12))[0], ['2025-03-01', 'Equipe treinada (cadastro)', []]);
+  // Dica da ficha: a SIV encontrada, a agendada, ou nenhuma.
+  assert.equal(m.regDicaTreinamento(id(11)), 'Em branco, vale a 1ª SIV concluída na Agenda. Encontrada: 04/02/2025.');
+  assert.equal(m.regDicaTreinamento('P2'), 'Em branco, vale a 1ª SIV concluída na Agenda. Agendada para 15/12/2026.');
+  assert.equal(semSiv.regDicaTreinamento('P2'), 'Em branco, vale a 1ª SIV concluída na Agenda. Nenhuma encontrada.');
+});
+
+test('SIV não muda etapas, tarefas nem contadores: o módulo continua igual ao Dashboard antes e depois de ela chegar', () => {
+  const f = cenarioSiv();
+  const painel = f.painel();
+  const resumo = plain(f.server.getRegulatorioDashboardResumo_());
+  const servidor = plain(f.server.regIniciais_(Object.assign({}, painel, { projetos: painel.projetos }))).map((e) => [e.projetoId, e.etapa.etapa, e.etapa.proximo]);
+  [null, {}, SIV].forEach((siv) => {
+    const m = moduloComSiv(painel, siv);
+    assert.deepEqual(plain(m.regIniciais()).map((e) => [e.projetoId, e.etapa.etapa, e.etapa.proximo]), servidor);
+    const andamento = m.regIniciais().filter((e) => e.etapa.proximo).length;
+    assert.equal(andamento, resumo.submissoes.andamento, 'Submissões em andamento');
+    assert.equal(painel.tarefas.filter((t) => t.tipo === 'inicial').length, andamento, 'Para fazer');
+    const html = m.regIndicadoresHtml(painel);
+    assert.match(html, new RegExp('<span class="stat-value">' + resumo.submissoes.andamento + '</span><span class="stat-label">Submissões em andamento'));
+  });
 });
 
 test('resumo do Dashboard: abas inexistentes dão zeros, e as emendas da equipe valem a partir de 5', () => {

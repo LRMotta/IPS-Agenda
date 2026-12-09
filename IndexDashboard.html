@@ -1217,7 +1217,7 @@
     var rel = r.relatorios, sub = r.submissoes, tempos = r.tempos, cartas = r.cartas, perfil = r.perfil;
     dashRegKpi_('dashRegProjetos', String(r.projetos.andamento), [
       r.projetos.coordenador ? r.projetos.coordenador + ' como coordenador' : '',
-      r.projetos.fichaPendente ? r.projetos.fichaPendente + ' com ficha pendente' : '']);
+      r.projetos.fichaPendente ? r.projetos.fichaPendente + ' com cadastro pendente' : '']);
     dashRegKpi_('dashRegRelatorios', rel.noPrazoPct === null ? '—' : rel.noPrazoPct + '%', [
       rel.vencidos ? dashRegQtd_(rel.vencidos, 'atrasado', 'atrasados') : '',
       rel.proximos ? dashRegQtd_(rel.proximos, 'próximo em 45 dias', 'próximos em 45 dias') : '',
@@ -1233,7 +1233,7 @@
     dashRegKpi_('dashRegCartas', String(cartas.emitidas), [cartas.ultima ? 'Última: ' + cartas.ultima : '', cartas.semEnvio ? cartas.semEnvio + ' sem envio' : '']);
     bindDashboardRegulatorioKpis_();
     dashRegGrafico_('chartRegRelatorios', [['Em dia', rel.emDia, '#2e7d32'], ['Próximos 45 dias', rel.proximos, '#f9a825'],
-      ['Atrasados', rel.vencidos, '#c62828'], ['Aguardando relatório final', rel.aguardaFinal, '#6a1b9a'], ['Ficha pendente', rel.fichaPendente, '#90a4ae']], 'Projetos');
+      ['Atrasados', rel.vencidos, '#c62828'], ['Aguardando relatório final', rel.aguardaFinal, '#6a1b9a'], ['Cadastro pendente', rel.fichaPendente, '#90a4ae']], 'Projetos');
     dashRegGrafico_('chartRegSubmissoes', [['A submeter / Equipe', sub.aSubmeter, '#e65100'], ['Submetidas em análise', sub.emAnalise, '#1266f1'],
       ['Com pendência do CEP', sub.pendencia, '#c62828']], 'Submissões');
     // "Não informado" só aparece quando existe: o app não deduz papel nem CEP.
