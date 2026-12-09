@@ -758,7 +758,7 @@ function salvarRegulatorioEstudo(payload) {
     if (regTem_(payload, 'papel')) ficha.papel = regOpcao_(payload.papel, REG_PAPEIS_, 'Informe o papel do IPS no projeto.');
     if (regTem_(payload, 'cepResponsavel')) ficha.cepResponsavel = regTexto_(payload.cepResponsavel, 160, 'O CEP responsável');
     if (regTem_(payload, 'dataAprovacao')) ficha.dataAprovacao = regData_(payload.dataAprovacao, 'Aprovação', ctx.hoje);
-    if (regTem_(payload, 'dataAnuencia')) ficha.dataAnuencia = regData_(payload.dataAnuencia, 'Anuência', ctx.hoje);
+    if (regTem_(payload, 'dataAnuencia')) ficha.dataAnuencia = regData_(payload.dataAnuencia, 'Anuência institucional', ctx.hoje);
     if (regTem_(payload, 'dataSubmissao')) ficha.dataSubmissao = regData_(payload.dataSubmissao, 'Submissão ao CEP-UCS', ctx.hoje);
     if (regTem_(payload, 'dataTreinamento')) ficha.dataTreinamento = regData_(payload.dataTreinamento, 'Equipe treinada em', ctx.hoje);
     if (regTem_(payload, 'pendenciaInicialEm')) ficha.pendenciaInicialEm = regData_(payload.pendenciaInicialEm, 'Pendência do CEP em', ctx.hoje);
