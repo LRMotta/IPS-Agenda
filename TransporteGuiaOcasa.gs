@@ -513,20 +513,21 @@ function usarGuiaOcasaTransporteEnvio(agendaId, slot, versao, origem) {
     }, { lido: lido });
     lap('gravar');
     return { ok: true, versao: salvo.versao, passo: 'gerar', passos: salvo.passos, registro: salvo.registro, perdeuPreparo: !!salvo.perdeuPreparo,
-      aviso: aberta && !arquivo ? 'A guia foi conferida, mas o PDF não pôde ser guardado no Drive. Ela não irá no e-mail de peticionamento.' : '' };
+      aviso: aberta && !arquivo ? 'A guia foi conferida, mas o PDF não pôde ser guardado no Drive. Ela não irá no rascunho da OCASA nem no e-mail de peticionamento.' : '' };
   });
 }
 
-/* ---------- E-mail de peticionamento ---------- */
+/* ---------- Guia nos e-mails (pedido de coleta e peticionamento) ---------- */
 
-// Guia guardada, para seguir com o formulario e a invoice a quem peticiona. Sem ela o e-mail sai do mesmo jeito, dizendo.
-function transporteGuiaBlobPeticionamento_(registro) {
+// Guia guardada, para seguir no rascunho do pedido de coleta e no e-mail de peticionamento. Sem ela os e-mails saem do
+// mesmo jeito: o passo Enviar pede para anexa-la e o peticionamento diz que ela nao foi.
+function transporteGuiaBlob_(registro) {
   var id = String(registro.guiaArquivoId || '').trim();
   if (!id || registro.guiaArquivoNome !== 'Guia_OCASA_' + codexCourierNormalizeAwb_(registro.awb, 'OCASA') + '.pdf') return null;
   try {
     return DriveApp.getFileById(id).getBlob().setName(registro.guiaArquivoNome);
   } catch (erro) {
-    Logger.log('Guia da OCASA nao encontrada no Drive para o peticionamento.');
+    Logger.log('Guia da OCASA nao encontrada no Drive.');
     return null;
   }
 }

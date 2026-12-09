@@ -522,6 +522,21 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     assert.match(semPeticao, /Anexe ao e-mail a GRU, o extrato e a petição de fiscalização[\s\S]*a petição está no Drive, junto do PDF dos documentos[\s\S]*Peticao_Fiscalizacao_X.pdf/);
     assert.equal(await pPet2.page.locator('a[href*="PET-1"]').count(), 1);
     await pPet2.page.close();
+    // Guia da OCASA guardada no passo AWB: já está no rascunho e não é digitalizada.
+    const pGuia = await abrir(browser, 1280);
+    await iniciar(pGuia.page, envio({ passo: 'enviar', passos: ['enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', gruPronta: true, rascunhoCe: 'sim', rascunhoPeticao: 'sim', rascunhoGuia: 'sim' }) }));
+    const comGuia = await pGuia.page.locator('.tc-wiz-main').innerText();
+    assert.match(comGuia, /A CE e a guia da OCASA não precisam ser digitalizadas[\s\S]*já traz a CE do estudo, a guia da OCASA e a petição de fiscalização em anexo/);
+    assert.doesNotMatch(comGuia, /guia \(AWB\) da OCASA não está no rascunho/);
+    await pGuia.page.close();
+    // Guia não guardada (seguiu sem conferir): item próprio, em destaque, para anexá-la.
+    const pSemGuia = await abrir(browser, 1280);
+    await iniciar(pSemGuia.page, envio({ passo: 'enviar', passos: ['enviar'], registro: Object.assign(envio().registro, { courier: 'OCASA', rascunhoCe: 'sim', rascunhoGuia: 'nao' }) }));
+    const semGuia = await pSemGuia.page.locator('.tc-wiz-main').innerText();
+    assert.match(semGuia, /já traz a CE do estudo em anexo[\s\S]*A guia \(AWB\) da OCASA não está no rascunho\. Anexe ao e-mail o PDF da guia/);
+    assert.match(semGuia, /A CE não precisa ser digitalizada/);
+    assert.equal(await pSemGuia.page.locator('.tc-check strong', { hasText: 'guia (AWB) da OCASA' }).count(), 1);
+    await pSemGuia.page.close();
     // PINEX com os números: não há rascunho; responde na conversa do agendamento.
     const p2 = await abrir(browser, 1280);
     await iniciar(p2.page, envio({ passo: 'enviar', passos: ['enviar'], registro: Object.assign(envio().registro, { courier: 'PINEX', gruPronta: true }) }));
