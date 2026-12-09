@@ -1174,9 +1174,9 @@ var REG_RODAPE_ = [
   'Entidade Mantenedora: Fundação Universidade de Caxias do Sul – CNPJ 88 648 761/0001-03 – CGCTE 029/0089530'
 ];
 
-// [texto, negrito] de cada linha. Sem relatório, é carta. O enviado com os termos antigos mantém o endereçamento que foi ao CEP.
+// [texto, negrito] de cada linha. Sem relatório, é carta. A sigla segue o nome na mesma linha (Regulatório, 09/12/2026). O enviado com os termos antigos mantém o endereçamento que foi ao CEP.
 function regDestinatario_(relatorio) {
-  return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_, true], ['CEP/UCS', false]];
+  return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_ + ' – CEP-UCS', true]];
 }
 
 // [rótulo, texto] de cada linha da referência: título, CAAE e o que mais foi escrito.
@@ -1197,14 +1197,14 @@ function regRelatorioHtml_(relatorio, carta, logoSrc) {
   }).join('');
   var referencia = regLinhasReferencia_(relatorio.referencia).map(function(item) { return '<tr><td class="r">' + item[0] + '</td><td class="j">' + e(item[1]) + '</td></tr>'; }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm 23mm 9mm}' +
-    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.35;color:#000;margin:0;padding:0 0 20mm}p{margin:0 0 10pt;text-align:justify}.logo{text-align:center;margin-bottom:14pt}.logo img{height:56pt}' +
-    'table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:top}.abre{margin-bottom:16pt}.prot{text-align:right;font-size:8.5pt;color:#595959;vertical-align:bottom}' +
-    '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:12pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
+    'body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.35;color:#000;margin:0;padding:0 0 20mm}p{margin:0 0 10pt;text-align:justify}.logo{text-align:center;margin-bottom:30pt}.logo img{height:56pt}' +
+    'table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:top}p.prot{text-align:right;margin-bottom:8pt}p.data{text-align:left;margin-bottom:16pt}' +
+    '.dest{text-align:left;line-height:1.25;margin-bottom:14pt}.ref{font-size:10.5pt;line-height:1.25;margin-bottom:30pt}.ref td{padding-bottom:3pt}.r{width:45pt;font-weight:bold}.j{text-align:justify}' +
     '.tot{font-size:10pt;line-height:1.2;table-layout:fixed;margin:0 0 12pt;border-top:1px solid #bfbfbf}.tot td{border-bottom:1px solid #bfbfbf;padding:2.5pt 4pt}.tot .n{text-align:right;font-weight:bold}' +
     '.ass{margin-top:42pt;text-align:center;page-break-inside:avoid}.ass div{border-top:1px solid #7f7f7f;width:230pt;margin:0 auto;padding-top:4pt}.papel{font-size:10pt}' +
     '.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #bfbfbf;padding-top:5pt;text-align:center;font-size:7pt;line-height:1.25;color:#595959}</style></head><body>' +
     (logoSrc ? '<div class="logo"><img src="' + e(logoSrc) + '"></div>' : '') +
-    '<table class="abre"><tr><td>Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</td><td class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</td></tr></table>' +
+    '<p class="prot">Protocolo IPS/Reg. nº ' + e(regNumeroDocumento_(carta)) + '</p><p class="data">Caxias do Sul, ' + e(regDataExtenso_(carta.data)) + '.</p>' +
     '<p class="dest">' + regDestinatario_(relatorio).map(function(linha) { return linha[1] ? '<b>' + linha[0] + '</b>' : linha[0]; }).join('<br>') + '</p>' +
     '<table class="ref">' + referencia + '</table><p>Prezado Comitê,</p>' +
     '<p>Enviamos para notificação deste Comitê de Ética em Pesquisa, o <b>relatório ' + e(relatorio.tipo) + '</b>:</p><table class="tot"><colgroup><col style="width:30%"><col style="width:48%"><col style="width:22%"></colgroup>' + linhas + '</table>' +

@@ -406,7 +406,7 @@ test('consolidado de EAG: conferido antes do número, e Word com o tabular em br
   salvar({ eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }) });
   server.gerarRegulatorioRelatorio(id(1));
   assert.match(estado.html, /^<!doctype html>/);
-  assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<[^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<\/b><br>CEP\/UCS<[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
+  assert.match(estado.html, /class="prot">Protocolo IPS\/Reg\. nº 310\/2026<\/p><p class="data">Caxias do Sul, [^]*>Ao<br><b>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS<\/b><\/p>[^]*>Ref\.:<\/td><td class="j">&lt;w:r&gt;A[^]*class="rodape">Rua Francisco/);
   assert.deepEqual(plain(server.regLinhasReferencia_('Título\r\n\ncaae: 123\nProtocolo X')), [['Ref.:', 'Título'], ['CAAE:', '123'], ['', 'Protocolo X']]);
   // Aba criada antes da coluna: lida sem ela.
   const aba = ss.getSheetByName('Regulatorio_Relatorios');
@@ -483,9 +483,9 @@ test('cartas com modelo: Word de EAG, desvio, violação e submissão com númer
     assert.match(server.salvarRegulatorioCarta(carta(i + 1, { modelo })).message, /baixar o Word/);
     assert.equal(server.gerarRegulatorioCarta(id(i + 1)).fileName, arquivo + '_ALFA_' + (301 + i) + '-2026.docx');
     assert.match(estado.html, texto);
-    assert.match(estado.html, />Ao<[^]*<w:b\/>[^>]*[^]*>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul<[^]*>CEP\/UCS</);
+    assert.match(estado.html, />Ao<[^]*<w:b\/>[^>]*[^]*>Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS</);
     // O protocolo é menor que o texto, e o campo a completar já é justificado: o que for digitado nele também fica.
-    assert.match(estado.html, /<w:sz w:val="17"\/><w:szCs w:val="17"\/><\/w:rPr><w:t xml:space="preserve">Protocolo IPS/);
+    assert.match(estado.html, /<w:jc w:val="right"\/><\/w:pPr><w:r><w:rPr><w:sz w:val="22"\/><w:szCs w:val="22"\/><\/w:rPr><w:t xml:space="preserve">Protocolo IPS\/Reg\. nº [^<]+<\/w:t><\/w:r><\/w:p><w:p>[^]*?Caxias do Sul, /);
     estado.html.split('<w:p>').filter((p) => /w:highlight|Título de ALFA|Enviamos|Gostaríamos/.test(p)).forEach((p) => assert.match(p, /<w:jc w:val="both"\/>/));
     assert.match(estado.html, new RegExp('nº ' + (301 + i) + '/2026[^]*w:highlight[^]*Dra\\. &lt;Fictícia&gt;<[^]*Pesquisador Responsável<[^]*<w:pgSz w:w="11907" w:h="16840"/>'));
   });

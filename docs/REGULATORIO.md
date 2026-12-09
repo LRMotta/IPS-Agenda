@@ -147,9 +147,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 
 ## Documento
 
-Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; data e protocolo na mesma
-linha, o protocolo menor e em cinza; "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul / CEP/UCS"; Ref. e CAAE em
-colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`.
+Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; protocolo à direita, no tamanho do texto, e a data
+abaixo, com mais espaço sob o logo (09/12/2026); "Ao / Comitê de Ética em Pesquisa da Universidade de Caxias do Sul – CEP-UCS", com a sigla
+na mesma linha; Ref. e CAAE em colunas; assinatura centralizada com linha; rodapé do papel timbrado. Endereçamento e rodapé: `regDestinatario_` e `REG_RODAPE_`.
 Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna `Termos` vazia, mantém os termos e o endereçamento antigos.
 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é
