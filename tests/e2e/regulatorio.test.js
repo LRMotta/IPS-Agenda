@@ -84,7 +84,7 @@ const ultima = (page, metodo) => page.evaluate((m) => { const c = window.pending
 const responder = (page, metodo, resposta) => page.evaluate(([m, r]) => window.pending.filter((p) => p.method === m).at(-1).success(r), [metodo, resposta]);
 const falhar = (page, metodo, mensagem) => page.evaluate(([m, t]) => window.pending.filter((p) => p.method === m).at(-1).failure({ message: t }), [metodo, mensagem]);
 
-test('Regulatório: abas, relatório, carta, emenda e importação em desktop e celular', async () => {
+test('Regulatório: abas, relatório, carta e emenda em desktop e celular', async () => {
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
   fs.mkdirSync(pasta, { recursive: true });
   const browser = await loadPlaywright().chromium.launch({ headless: true });
@@ -368,7 +368,9 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await responder(page, 'getRegulatorioPainel', comSub);
       assert.match(await page.locator('#regLista tbody tr').nth(1).innerText(), /BETA <b>[^]*Por subestudo[^]*Abrir/);
       assert.match(await page.locator('#regLista tbody tr').nth(2).innerText(), /Subestudo de BETA <b>:\s*SUB001[^]*Em 16 dias/);
-      assert.match(await page.locator('#regLista tbody tr').first().innerText(), /ALFA[^]*ALF-001[^]*Dra. Fictícia[^]*Participante/);
+      // Participante não aparece; o CEP responsável só quando não é o CEP-UCS.
+      assert.match(await page.locator('#regLista tbody tr').first().innerText(), /ALFA[^]*ALF-001[^]*Dra. Fictícia\s+CEP fictício/);
+      assert.doesNotMatch(await page.locator('#regLista tbody tr').first().innerText(), /Participante/);
       assert.match(await page.locator('#regLista tbody tr').nth(2).innerText(), /^(?![^]*(BET-002|Dr\. Exemplo))[^]*SUB001/);
       assert.match(await page.locator('#regLista tbody tr').nth(1).innerText(), /2 subestudos/);
       await foto('estudos-subestudos');
@@ -456,42 +458,16 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       assert.deepEqual([emenda.aprovadaCepEm, emenda.segurancaEm, emenda.submetidaEm], ['2026-12-02', '2026-12-01', '2026-12-04']);
       await responder(page, 'salvarRegulatorioEmenda', { ok: true, message: 'Emenda salva.' });
 
-      // Importação: só importa exatamente o que foi simulado.
+      // Sem importação: inserções são manuais; nenhuma aba oferece Importar.
       await page.locator('#regTabCartas').click();
-      await botao('Importar').click();
-      assert.equal(await page.locator('.reg-importar [aria-pressed="true"]').innerText(), 'Cartas');
-      await page.locator('#regColar').fill('1\t2026');
-      await botao('Simular').click();
-      await responder(page, 'simularRegulatorioImportacao', { ok: true, tipo: 'cartas', resumo: { nova: 2, existe: 1, diverge: 1, repetida: 0, invalida: 0, sem_vinculo: 0 }, semVinculo: [{ texto: 'Alfa "X"', linhas: 2 }],
-        itens: [{ linha: 4, numero: '12', ano: '2026', estudoTexto: 'ALFA', assunto: 'EAG', situacao: 'diverge', motivo: 'Diferente no app: assunto', avisos: [] }] });
-      await foto('importacao');
-      await page.locator('#regVinc0').selectOption('P1');
-      await botao('Importar 2 linhas novas').click();
-      assert.match(await page.locator('#regModalStatus').innerText(), /Simule de novo/);
-      await botao('Simular de novo').click();
-      assert.deepEqual((await ultima(page, 'simularRegulatorioImportacao')).vinculos, [{ texto: 'Alfa "X"', projetoId: 'P1' }]);
-      await responder(page, 'simularRegulatorioImportacao', { ok: true, tipo: 'cartas', resumo: { nova: 2 }, semVinculo: [], itens: [] });
-      await botao('Importar 2 linhas novas').click();
-      assert.deepEqual(await ultima(page, 'confirmarRegulatorioImportacao'), { novasEsperadas: 2, tipo: 'cartas', texto: '1\t2026', vinculos: [{ texto: 'Alfa "X"', projetoId: 'P1' }] });
-      await responder(page, 'confirmarRegulatorioImportacao', { ok: true, message: '2 cartas importadas.' });
-
-      // Prazos: todas as linhas aparecem para conferência antes de importar.
       await responder(page, 'getRegulatorioPainel', painel({ cartas: [Object.assign(painel().cartas[0], { origem: 'importada' })] }));
       assert.match(await page.locator('#regLista').innerText(), /Não informado/);
+      for (const aba of ['#regTabCartas', '#regTabEstudos', '#regTabEmendas']) {
+        await page.locator(aba).click();
+        assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Importar' }).count(), 0, aba);
+      }
       await page.locator('#regTabEstudos').click();
-      await semRolagemLateral('Estudos com importações');
-      await botao('Importar').click();
-      assert.equal(await page.locator('.reg-importar [aria-pressed="true"]').innerText(), 'CAAE');
-      await botao('Prazos').click();
-      assert.match(await page.locator('#modalRegulatorio').innerText(), /última data é o próximo relatório/);
-      await page.locator('#regColar').fill('ALFA\t26/01/2027');
-      await botao('Simular').click();
-      await responder(page, 'simularRegulatorioImportacao', { ok: true, tipo: 'prazos', resumo: { nova: 1 }, semVinculo: [],
-        itens: [{ linha: 1, estudoTexto: 'ALFA', assunto: 'próximo em 26/01/2027', situacao: 'nova', motivo: '', avisos: ['12 meses da aprovação, 26/01/2026'] }] });
-      assert.match(await page.locator('#regSimulacao').innerText(), /12 meses da aprovação/);
-      await foto('importacao-prazos');
-      await botao('Importar 1 linha nova').click();
-      await responder(page, 'confirmarRegulatorioImportacao', { ok: true, message: '1 linha importada.' });
+      await semRolagemLateral('Estudos');
       await page.locator('#regTabCartas').click();
 
       // Somente consulta: sem botões de alteração e com campos travados.
@@ -639,7 +615,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.equal(await filtro(/Em andamento 5/).getAttribute('aria-pressed'), 'true', 'a ficha incompleta de estudo não ativo fica em Encerrados');
     assert.equal(await linhas.count(), 5);
     assert.match(await linhas.first().innerText(), /A cada 6 meses[^]*1 em andamento\s+Emenda 2, protocolo v3\.0/);
-    assert.match(await linhas.nth(1).innerText(), /Coordenador\s+CEP fictício/);
+    assert.match(await linhas.nth(1).innerText(), /Coordenador[^]*CEP fictício/);
+    assert.deepEqual(await page.locator('#regLista thead th').allTextContents(), ['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', 'Ações'], 'sem a coluna Papel e CEP');
     // Busca que só acha fora do filtro oferece o caminho.
     await page.locator('#regBusca').fill('estudo-5');
     assert.match(await page.locator('#regLista').innerText(), /Há 1 registro fora deste filtro/);
@@ -715,6 +692,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhas.last().innerText(), /A cada 6 meses · em preparo[^]*Com pendência do CEP\s+Emenda 6 e mais 1/);
     assert.match(await linhas.nth(3).innerText(), /numerado, falta enviar/);
     assert.doesNotMatch(await linhas.nth(1).innerText(), /Participante/);
+    assert.match(await linhas.last().innerText(), /^ZETA Coordenador/);
+    assert.doesNotMatch(await linhas.last().innerText(), /CEP-UCS/, 'o CEP-UCS é o padrão e não aparece');
     await linhas.nth(2).getByRole('button', { name: 'S001', exact: true }).click();
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'MEGA · S001');
     await page.locator('#modalRegulatorio .modal-close').click();
@@ -733,6 +712,9 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
     const folhaHtml = await page.evaluate(() => window.impressos.at(-1));
     assert.match(folhaHtml, /Em andamento · Por prazo · 4 projetos · Emitido em[^]*ZETA[^]*MEGA[^]*↳ S002[^]*ALFA/);
+    // Sem a coluna Papel e CEP: o Coordenador vai com o projeto; o CEP-UCS, padrão, não sai.
+    assert.doesNotMatch(folhaHtml, /Papel e CEP|Participante|CEP-UCS/);
+    assert.match(folhaHtml, /<td>ZETA<br>[^<]*(<br>[^<]*)*<br>Coordenador<\/td>/);
     if (width === 1280) {
       const folha = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1123, height: 794 } });
       await folha.setContent(folhaHtml);
