@@ -417,11 +417,16 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await page.locator('#regDe').fill('Dr. Digitado');
       await page.locator('#regModelo').selectOption('desvio');
       assert.deepEqual([await page.locator('#regAssunto').inputValue(), await page.locator('#regDe').inputValue()], ['Notificação de desvio de protocolo', 'Dr. Digitado']);
+      // Para: CEP-UCS na lista; "Outro" pede o destinatário.
+      assert.equal(await page.locator('#regPara').inputValue(), 'CEP-UCS');
+      assert.equal(await page.locator('#regParaOutro').isVisible(), false);
+      await page.locator('#regPara').selectOption('outro');
+      await page.locator('#regParaOutro').fill('Centro Coordenador');
       await foto('carta-modelo');
       await semRolagemLateral('Carta com modelo');
       await botao('Registrar carta').click();
       const comModelo = await ultima(page, 'salvarRegulatorioCarta');
-      assert.deepEqual([comModelo.modelo, comModelo.projetoId, comModelo.de], ['desvio', 'P1', 'Dr. Digitado']);
+      assert.deepEqual([comModelo.modelo, comModelo.projetoId, comModelo.de, comModelo.para], ['desvio', 'P1', 'Dr. Digitado', 'Centro Coordenador']);
       await responder(page, 'salvarRegulatorioCarta', { ok: true, message: 'Carta registrada.' });
       const cartaPronta = painel();
       cartaPronta.cartas[0].modelo = 'desvio';
@@ -432,6 +437,13 @@ test('Regulatório: abas, relatório, carta, emenda e importação em desktop e 
       await falhar(page, 'gerarRegulatorioCarta', 'Falha fictícia.');
       assert.match(await page.locator('#regModalStatus').innerText(), /Falha fictícia/);
       await page.locator('#modalRegulatorio .modal-close').click();
+      // Grafia antiga do CEP-UCS abre na lista e é gravada como CEP-UCS.
+      await page.evaluate(() => { window.REG.dados.cartas[0].para = 'CEP UCS'; window.regAbrirCarta('carta-ficticia-0001'); });
+      assert.deepEqual([await page.locator('#regPara').inputValue(), await page.locator('#regParaOutro').isVisible()], ['CEP-UCS', false]);
+      await botao('Salvar').click();
+      assert.equal((await ultima(page, 'salvarRegulatorioCarta')).para, 'CEP-UCS');
+      await responder(page, 'salvarRegulatorioCarta', { ok: true, message: 'Carta salva.' });
+      await responder(page, 'getRegulatorioPainel', cartaPronta);
       await page.locator('#regTabEmendas').click();
       await foto('emendas');
       await semRolagemLateral('Emendas');

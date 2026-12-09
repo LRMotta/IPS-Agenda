@@ -557,7 +557,7 @@ function regHtmlCartas(itens, filtrada) {
       envio = '<span class="reg-sem-data"><span aria-hidden="true">—</span><span class="sr-only">Não informado</span></span>';
     }
     // Quase todas vão ao CEP: o destinatário só aparece quando é outro.
-    var outro = c.para && !/^cep([\s\/-]*ucs)?$/i.test(c.para.trim());
+    var outro = c.para && !regParaUcs(c.para);
     return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><strong class="reg-numero">' + esc(regNumeroCarta(c)) + '</strong></td>' + regTd('Data', regBr(c.data)) +
       regTd('Projeto', esc(regProjetoNome(c.projetoId) || c.estudoTexto)) +
       regTd('Assunto', '<span class="reg-assunto reg-a-' + codigo + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[2] + '</span><span>' + esc(c.assunto) + (c.modelo && !cancelada ? ' ' + regChip('Word', 'blue') : '') +
@@ -937,7 +937,9 @@ function regAbrirCarta(id, projetoId) {
   if (id && !c) return;
   var deRelatorio = !!c && d.relatorios.some(function(r) { return r.cartaId === c.id; });
   var cancelada = !!c && c.situacao === 'cancelada';
-  var v = c || { data: d.hoje, para: 'CEP-UCS', projetoId: projetoId };
+  var v = c || { data: d.hoje, para: REG_CEP_UCS, projetoId: projetoId };
+  // Quase todas vão ao CEP-UCS: lista com "Outro". Grafias antigas ("CEP", "CEP UCS") abrem como CEP-UCS e são gravadas assim.
+  var para = v.para || '', paraUcs = !para || regParaUcs(para);
   regAbrirJanela({
     titulo: c ? 'Carta ' + regNumeroCarta(c) : 'Nova carta', leitura: cancelada,
     sub: cancelada ? 'Cancelada: ' + c.motivoCancelamento : (deRelatorio ? 'Carta de relatório' : 'Protocolo IPS/Reg.'),
@@ -947,7 +949,9 @@ function regAbrirCarta(id, projetoId) {
       regCampo('regData', 'Data da carta', v.data, { data: true, obrigatorio: true, fixo: deRelatorio, aoMudar: 'regMudarDataCarta()' }) +
       regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo('Sem projeto do cadastro'), fixo: deRelatorio, aoMudar: 'regMudarModelo()' }) +
       regCampo('regEstudoTexto', 'Projeto como está na carta', v.estudoTexto, { max: 160 }) +
-      regCampo('regDe', 'De', v.de, { max: 160 }) + regCampo('regPara', 'Para', v.para, { max: 160, obrigatorio: true }) +
+      regCampo('regDe', 'De', v.de, { max: 160 }) +
+      regCampo('regPara', 'Para', paraUcs ? REG_CEP_UCS : 'outro', { obrigatorio: true, aoMudar: 'regMostrarPara()', opcoes: [[REG_CEP_UCS, 'CEP-UCS'], ['outro', 'Outro']] }) +
+      regCampo('regParaOutro', 'Destinatário', paraUcs ? '' : para, { max: 160, obrigatorio: true, inteiro: true }) +
       regCampo('regAssunto', 'Assunto', v.assunto, { max: 300, obrigatorio: true, inteiro: true }) +
       regCampo('regEnviada', 'Enviada em', v.enviadaEm, { data: true, fixo: deRelatorio, dica: deRelatorio ? 'O envio é registrado no relatório.' : '' }) +
       regCampo('regComprovante', 'Comprovante (ProDoc)', v.comprovante, { max: 160 }) +
@@ -955,6 +959,17 @@ function regAbrirCarta(id, projetoId) {
     acoes: (c && c.modelo && !cancelada ? regBotao('baixar-carta', c.id, 'Baixar Word') : '') + (cancelada || !d.podeEditar ? '' : (c && !c.enviadaEm ? regBotao('cancelar-carta', c.id, 'Cancelar carta', 'tc-acao vermelho') : '') +
       regBotao('salvar-carta', '', c ? 'Salvar' : 'Registrar carta', 'btn-save'))
   });
+  regMostrarPara();
+}
+
+function regParaUcs(para) { return /^cep([\s\/-]*ucs)?$/i.test(String(para || '').trim()); }
+
+function regMostrarPara() {
+  regEl('regParaOutro').closest('.field').style.display = regValor('regPara') === 'outro' ? '' : 'none';
+}
+
+function regParaCarta() {
+  return regValor('regPara') === 'outro' ? regValor('regParaOutro') : REG_CEP_UCS;
 }
 
 // Sugere assunto e quem assina; não troca o que foi digitado.
@@ -968,8 +983,9 @@ function regMudarModelo() {
 }
 
 function regSalvarCarta() {
-  var f = REG.form;
-  var payload = { id: f.id, versao: f.versao, estudoTexto: regValor('regEstudoTexto'), de: regValor('regDe'), para: regValor('regPara'),
+  var f = REG.form, para = regParaCarta();
+  if (!para) return regErro('Informe o destinatário da carta.');
+  var payload = { id: f.id, versao: f.versao, estudoTexto: regValor('regEstudoTexto'), de: regValor('regDe'), para: para,
     assunto: regValor('regAssunto'), comprovante: regValor('regComprovante'), observacoes: regValor('regObs') };
   if (!f.deRelatorio) Object.assign(payload, { data: regValor('regData'), projetoId: regValor('regProjeto'), enviadaEm: regValor('regEnviada'), modelo: regValor('regModelo') });
   if (f.nova) payload.numero = regValor('regNumero');
