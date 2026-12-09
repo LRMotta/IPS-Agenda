@@ -100,6 +100,8 @@
     .reg-tabela td { overflow-wrap: anywhere; }
     .reg-tabela td strong { font-weight: 600; }
     .reg-tabela .reg-col-acao { text-align: right; white-space: nowrap; width: 1%; }
+    /* Prorrogação do ciclo: abaixo da ação principal, sem alargar a coluna. */
+    .reg-tabela .reg-col-acao .reg-prorrogar { display: block; margin: 4px 0 0 auto; font-size: 12px; }
     .reg-sub { display: block; font-size: 12px; color: var(--text-muted); }
     /* Aviso discreto de cadastro: treinamento (SIV) antes da aprovação ética. */
     .reg-sub.reg-inconsistente { color: #8a5300; }
@@ -218,6 +220,7 @@
       .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
       .reg-tabela .reg-col-acao { width: auto; text-align: left; padding-top: 8px; }
+      .reg-tabela .reg-col-acao .reg-prorrogar { margin-left: 0; }
       .reg-totais .reg-num { width: 70px; padding-left: 4px; padding-right: 4px; }
       .reg-tempos-cartoes { grid-template-columns: 1fr; gap: 8px; }
       .reg-tempo-cartao { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 14px; }

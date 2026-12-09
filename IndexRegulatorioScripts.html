@@ -7,7 +7,7 @@ var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
   fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Submissões'], ['carta', 'Cartas']],
-  estudos: [['andamento', 'Em andamento'], ['prazo', 'Próximos/atrasados'], ['final', 'Aguardando final'], ['incompleta', 'Ficha pendente'], ['encerrado', 'Encerrados'], ['', 'Todos']],
+  estudos: [['andamento', 'Em andamento'], ['prazo', 'Próximos/atrasados'], ['final', 'Aguardando final'], ['incompleta', 'Cadastro pendente'], ['encerrado', 'Encerrados'], ['', 'Todos']],
   cartas: [['', 'Todas'], ['sem_envio', 'Sem envio'], ['modelo', 'Com modelo Word']],
   emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']]
 };
@@ -121,7 +121,7 @@ function regSivDe(id) {
 }
 
 function regTreinamento(f) {
-  if (f.dataTreinamento) return { data: f.dataTreinamento, inicio: f.dataTreinamento, fonte: 'ficha' };
+  if (f.dataTreinamento) return { data: f.dataTreinamento, inicio: f.dataTreinamento, fonte: 'cadastro' };
   if (!REG.siv) return { data: '', carregando: true };
   var fontes = regSivDe(f.id), siv = fontes.find(function(s) { return s.primeiraSivFim; }), agendada = fontes.find(function(s) { return s.proximaSiv; });
   if (siv) return { data: siv.primeiraSivFim, inicio: siv.primeiraSivInicio || siv.primeiraSivFim, fonte: 'SIV' };
@@ -354,7 +354,7 @@ function regIndicadoresHtml(d) {
   if (emenda.geral.n) apoioTempo.push((daEquipe ? 'emendas no IPS: ' : 'emendas: ') + regEmDias(emenda.geral.mediana));
   var ano = d.hoje.slice(0, 4), doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; }), semEnvio = d.cartas.filter(regSemEnvio).length;
   var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
-  return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com ficha pendente' : '']) +
+  return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com cadastro pendente' : '']) +
     cartao('indicador', 'relatorios', vencidos ? 'red' : 'green', vencidos ? 'event_busy' : 'event_available', 'Relatórios no prazo', comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) + '%' : '—',
       [vencidos ? regQtd(vencidos, 'atrasado', 'atrasados') : '', proximos ? regQtd(proximos, 'próximo', 'próximos') : '', final ? regQtd(final, 'aguarda final', 'aguardam final') : '']) +
     cartao('indicador', 'emendas', atrasadas ? 'red' : 'purple', 'difference', 'Submissões em andamento', String(submissoes.length),
@@ -429,7 +429,7 @@ function regAbrirTempos(aberta) {
       '<li>A mediana é o valor do meio: um projeto muito demorado não a distorce.</li>' +
       '<li>Os últimos 12 meses contam pela data final de cada etapa.</li>' +
       '<li>Entram os projetos e as emendas do app com as duas datas. Datas iguais ficam de fora: no coordenador, marcam projeto ainda em análise; no participante, o projeto já chega aprovado, e a data não mede o CEP-UCS.</li>' +
-      '<li>O tempo do CEP inclui as pendências. No pacote inicial, a pílula laranja mostra a pendência registrada na ficha do projeto.</li>' +
+      '<li>O tempo do CEP inclui as pendências. No pacote inicial, a pílula laranja mostra a pendência registrada no cadastro do projeto.</li>' +
       '<li>Do recebimento à submissão, só contam as emendas com data de recebimento, que não existe nas importadas. No centro participante, esse tempo inclui a espera pela aprovação do CEP responsável.</li></ul></details>'
   });
 }
@@ -514,6 +514,7 @@ function regHtmlFazer(tarefas, filtrada) {
     if (t.tipo === 'final') acao = regBotao('final-estudo', t.projetoId, 'Preparar');
     if (t.tipo === 'inicial') acao = regBotao('estudo', t.projetoId, 'Abrir projeto');
     if (!t.id && !d.podeEditar) acao = regBotao('estudo', t.projetoId, 'Abrir');
+    else if (t.tipo === 'relatorio' && !t.id && regPodeProrrogar(regAchar(d.estudos, t.projetoId))) acao += regBotao('prorrogar', t.projetoId, 'Sem atualização (+6 meses)', 'tc-acao reg-prorrogar');
     return '<tr' + (urgencia ? ' class="' + urgencia + '"' : '') + '>' + regTd('Prazo', regChip(r.prazo[0], r.prazo[1]) + regSub(regBr(t.prazo))) +
       regTd('Projeto', regProjetoCelula(t.projetoId, r.estudo) + regSub(r.contexto)) +
       regTd('O que fazer', '<span class="reg-assunto reg-a-' + r.tipo + '"><span class="material-symbols-outlined" aria-hidden="true">' + r.icone + '</span><span>' + esc(t.titulo) + (r.etapa ? ' ' + regChip(r.etapa, 'gray') : '') + regSub(r.detalhe) + '</span></span>') +
@@ -523,16 +524,16 @@ function regHtmlFazer(tarefas, filtrada) {
   var notas = [], avisar = (!REG.filtro || REG.filtro === 'relatorio') && !regValor('regBusca');
   var semFicha = avisar ? regSemFicha().length : 0;
   var incompletas = avisar ? d.estudos.filter(function(e) { return e.prazoRelatorio.situacao === 'incompleta' && !regSubestudos(e.id).length && (regAchar(d.projetos, e.id) || {}).ativo; }).length : 0;
-  if (semFicha) notas.push(semFicha + (semFicha === 1 ? ' projeto ativo sem ficha' : ' projetos ativos sem ficha'));
-  if (incompletas) notas.push(incompletas + (incompletas === 1 ? ' ficha sem prazo de relatório' : ' fichas sem prazo de relatório'));
-  return regTabela(['Prazo', 'Projeto', 'O que fazer', ''], linhas, filtrada ? 'Nenhuma tarefa encontrada.' : 'Nada pendente nos projetos com ficha completa.', filtrada ? '' : 'check_circle') +
+  if (semFicha) notas.push(semFicha + (semFicha === 1 ? ' projeto ativo sem cadastro' : ' projetos ativos sem cadastro'));
+  if (incompletas) notas.push(incompletas + (incompletas === 1 ? ' cadastro sem prazo de relatório' : ' cadastros sem prazo de relatório'));
+  return regTabela(['Prazo', 'Projeto', 'O que fazer', ''], linhas, filtrada ? 'Nenhuma tarefa encontrada.' : 'Nada pendente nos projetos com cadastro completo.', filtrada ? '' : 'check_circle') +
     (notas.length ? '<p class="reg-nota">' + esc(notas.join(' e ')) + '. Esses prazos de relatório ainda não aparecem aqui. ' + regBotao('ir-estudos', '', 'Ver projetos', 'tc-link') + '</p>' : '');
 }
 
 // [data, situação, cor], para a tela e a impressão.
 function regPrazoPartes(ficha, id) {
   if ((!ficha || ficha.prazoRelatorio.situacao === 'incompleta') && regSubestudos(id).length) return ['', 'Por subestudo', 'gray'];
-  if (!ficha) return ['', 'Sem ficha', 'gray'];
+  if (!ficha) return ['', 'Sem cadastro', 'gray'];
   var p = ficha.prazoRelatorio;
   if (p.situacao === 'nao_acompanha') return ['', 'Não acompanhado', 'gray'];
   if (p.situacao === 'encerrado') return ['', 'Relatório final enviado', 'gray'];
@@ -549,7 +550,7 @@ function regPrazoHtml(ficha, id) {
 function regPrazoRegra(f) {
   var p = f ? f.prazoRelatorio : {};
   if (p.situacao === 'aguarda_final') return 'Desde ' + regBr(p.desde) + ': ' + p.motivo;
-  return !p.base ? '' : f.periodicidade + ' meses ' + { ultimo_envio: 'do último envio', aprovacao: 'da aprovação', submissao: 'da submissão' }[p.origem] + ' (' + regBr(p.base) + ')' +
+  return !p.base ? '' : regMesesCiclo(p) + ' ' + { ultimo_envio: 'do último envio', aprovacao: 'da aprovação', submissao: 'da submissão' }[p.origem] + ' (' + regBr(p.base) + ')' +
     (p.calculada ? ': ' + regBr(p.calculada) + '. Prazo até o fim do mês.' : '.');
 }
 
@@ -582,7 +583,48 @@ function regRelatorioAberto(projetoId) { return REG.dados.relatorios.find(functi
 
 function regCiclo(f) {
   var p = f ? f.prazoRelatorio : {};
-  return { meses: p.prazo ? 'A cada ' + f.periodicidade + ' meses' : '', ultimo: p.prazo && p.ultimo ? 'último em ' + regBr(p.ultimo) : '' };
+  return { meses: p.prazo ? 'Ciclo de ' + regMesesCiclo(p) : '', ultimo: p.prazo && p.ultimo ? 'último em ' + regBr(p.ultimo) : '' };
+}
+
+// Relatório parcial: 6 meses da base; prorrogado uma vez por ciclo, 12 (prorrogarRegulatorioRelatorio no servidor).
+function regMesesCiclo(p) { return p.prorrogado ? '12 meses (prorrogado +6 meses sem atualização)' : '6 meses'; }
+
+// Ciclo de 6 meses com prazo calculado, sem relatório numerado: pode passar a 12 meses da mesma base.
+function regPodeProrrogar(f) {
+  var p = f ? f.prazoRelatorio : {}, aberto = f && regRelatorioAberto(f.id);
+  return REG.dados.podeEditar && !!p.base && !p.prorrogado && ['vencido', 'proximo', 'em_dia'].indexOf(p.situacao) >= 0 && !(aberto && aberto.situacao === 'numerado');
+}
+
+// Carta de EAG ativa depois da base do ciclo: pelo modelo ou, nas importadas sem modelo, pelo assunto.
+function regCartasEagNoCiclo(projetoId, base) {
+  return REG.dados.cartas.filter(function(c) {
+    return c.projetoId === projetoId && c.situacao !== 'cancelada' && String(c.data) > base && (c.modelo === 'eag' || /\bEAGs?\b|eventos? adversos? graves?/i.test(c.assunto || ''));
+  });
+}
+
+// desfazer: entrou participante ou houve EAG depois da prorrogação; o ciclo volta a 6 meses.
+function regProrrogar(projetoId, botao, desfazer) {
+  var f = regAchar(REG.dados.estudos, projetoId), p = f ? f.prazoRelatorio : {};
+  if (!p.base) return;
+  var eag = desfazer ? [] : regCartasEagNoCiclo(projetoId, p.base);
+  var aviso = !eag.length ? '' : 'Atenção: ' + (eag.length === 1 ? 'há carta de EAG registrada' : 'há ' + eag.length + ' cartas de EAG registradas') + ' no período (' +
+    eag.map(function(c) { return regNumeroCarta(c) + ', ' + regBr(c.data); }).join('; ') + '). ';
+  abrirConfirmacaoDestrutiva({
+    titulo: desfazer ? 'Desfazer prorrogação' : 'Sem atualização (+6 meses)', acao: desfazer ? 'Voltar a 6 meses' : 'Prorrogar',
+    mensagem: desfazer ? 'O relatório de ' + regProjetoNome(projetoId) + ' volta a 6 meses de ' + regBr(p.base) + ', até o fim do mês.'
+      : aviso + 'Sem atualização nem EAG no semestre, o relatório de ' + regProjetoNome(projetoId) + ' passa a 12 meses de ' + regBr(p.base) + ', até o fim do mês. O ciclo só pode ser prorrogado uma vez.',
+    onConfirm: function() {
+      var payload = { id: projetoId, versao: f.versao, base: p.base, desfazer: !!desfazer };
+      // Na janela do projeto, a gravação trava a janela como as demais; na lista, só o botão.
+      if (botao.closest('#modalRegulatorio')) return regGravar({ method: 'prorrogarRegulatorioRelatorio', payload: payload });
+      botao.disabled = true;
+      appServerRun({
+        method: 'prorrogarRegulatorioRelatorio', args: [payload],
+        onSuccess: function(res) { snack(res.message); carregarRegulatorio(); },
+        onFailure: function(erro) { botao.disabled = false; snackErro(erro); }
+      });
+    }
+  });
 }
 
 // Conteúdo de cada linha, para a tela e a impressão.
@@ -618,7 +660,7 @@ function regHtmlEstudos(itens, filtrada) {
       regTd('CAAE', f && f.caae ? '<span class="reg-numero">' + esc(f.caae) + '</span>' + regBotaoCopiar(f.caae, 'Copiar CAAE de ' + p.nome) : '') +
       regTd('Próximo relatório', regPrazoHtml(f, p.id) + regSub(r.ciclo)) +
       regTd('Emendas e TCLE', (r.emendas ? regChip(r.emendas[0], r.emendas[1]) : esc(r.historico)) + regSub(r.emenda || r.ultima) + regSub(r.tcle)) +
-      '<td class="reg-col-acao">' + (f || !REG.dados.podeEditar || r.subestudos ? regBotao('estudo', p.id, 'Abrir') : regBotao('ficha', p.id, 'Preencher ficha')) + '</td></tr>';
+      '<td class="reg-col-acao">' + (f || !REG.dados.podeEditar || r.subestudos ? regBotao('estudo', p.id, 'Abrir') : regBotao('ficha', p.id, 'Preencher cadastro')) + '</td></tr>';
   });
   return regTabela(['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
 }
@@ -862,7 +904,7 @@ function regEventosEstudo(id, ficha) {
   });
   // Treinamento da submissão inicial: a SIV da Agenda ou a data da ficha.
   var treino = ficha ? regTreinamento(ficha) : {};
-  if (treino.data) evento('marco', 'school', treino.data, treino.fonte === 'SIV' ? 'SIV: equipe treinada' : 'Equipe treinada (ficha)', null,
+  if (treino.data) evento('marco', 'school', treino.data, treino.fonte === 'SIV' ? 'SIV: equipe treinada' : 'Equipe treinada (cadastro)', null,
     [ficha.dataAprovacao && treino.inicio < ficha.dataAprovacao && ['Antes da aprovação: confira', 'orange']]);
   d.relatorios.forEach(function(r) {
     if (r.projetoId === id && r.enviadoEm) evento('relatorio', 'assignment_turned_in', r.enviadoEm, 'Relatório ' + r.tipo + ' enviado', regAchar(d.cartas, r.cartaId),
@@ -921,7 +963,7 @@ function regImprimirEstudo(id) {
   var eventos = regEventosEstudo(id, f).filter(function(e) { return !grupo || tipos.split(' ').indexOf(e.tipo) >= 0; });
   var nomes = { marco: 'Marco', relatorio: 'Relatório', emenda: 'Emenda', carta: 'Carta' };
   function secao(titulo) { return '<h2 style="font-size:13px;color:#0b3f8a;margin:16px 0 6px;break-after:avoid">' + esc(titulo) + '</h2>'; }
-  var dados = [['Título', p.titulo], ['Subestudo de', p.principalId ? regProjetoNome(p.principalId) : ''], ['CAAE', f ? f.caae || 'Não informado' : 'Ficha ainda não preenchida'], ['Papel do IPS', f ? REG_PAPEL[f.papel] : ''],
+  var dados = [['Título', p.titulo], ['Subestudo de', p.principalId ? regProjetoNome(p.principalId) : ''], ['CAAE', f ? f.caae || 'Não informado' : 'Cadastro ainda não preenchido'], ['Papel do IPS', f ? REG_PAPEL[f.papel] : ''],
     ['CEP responsável', f ? f.cepResponsavel : ''], ['Também chamado de', f ? f.apelidos.join(', ') : ''], ['Próximo relatório', prazo.slice(0, 2).filter(Boolean).join(' · ')], ['Como foi calculado', f && f.prazoRelatorio.base ? regPrazoRegra(f) : ''],
     ['Motivo', f && f.prazoRelatorio.situacao === 'aguarda_final' ? regPrazoRegra(f) : ''], ['Observações', f ? f.observacoes : '']].filter(function(l) { return l[1]; });
   var subestudos = regSubestudos(id).map(function(s) { var sf = regAchar(d.estudos, s.id); return [s.codigo, sf ? sf.caae : '', regPrazoPartes(sf, s.id).slice(0, 2).filter(Boolean).join(' · ')]; });
@@ -952,12 +994,14 @@ function regCartaoPrazo(id, f) {
   var meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   var data = !p.prazo ? regPrazoHtml(f, id) : '<div class="reg-prazo-data"><span class="sr-only">' + regBr(p.prazo) + '</span><span class="tc-data-bloco" aria-hidden="true"><span class="tc-data-dia">' + p.prazo.slice(8, 10) +
     '</span><span class="tc-data-resto"><span>' + meses[Number(p.prazo.slice(5, 7)) - 1] + '</span><span>' + p.prazo.slice(0, 4) + '</span></span></span>' + regChip(regDias(p.dias), { vencido: 'red', proximo: 'orange', em_dia: 'green' }[p.situacao]) + '</div>';
-  return '<section class="reg-cartao' + ({ vencido: ' reg-vencido', proximo: ' reg-proximo' }[p.situacao] || '') + '"><h3>Próximo relatório</h3>' + data + (texto ? '<p>' + esc(texto) + '</p>' : '') + '</section>';
+  var acoes = regPodeProrrogar(f) ? regBotao('prorrogar', id, 'Sem atualização (+6 meses)', 'tc-acao tc-pilula', 'more_time')
+    : (REG.dados.podeEditar && p.prorrogado && p.prazo ? regBotao('desfazer-prorrogacao', id, 'Desfazer prorrogação', 'tc-acao tc-pilula', 'undo') : '');
+  return '<section class="reg-cartao' + ({ vencido: ' reg-vencido', proximo: ' reg-proximo' }[p.situacao] || '') + '"><div class="reg-cartao-topo"><h3>Próximo relatório</h3>' + acoes + '</div>' + data + (texto ? '<p>' + esc(texto) + '</p>' : '') + '</section>';
 }
 
 function regCartaoFicha(id, f) {
-  var acoes = !REG.dados.podeEditar ? '' : regBotao('ficha', id, f ? 'Editar ficha' : 'Preencher ficha', 'tc-acao tc-pilula', 'edit');
-  return '<section class="reg-cartao"><div class="reg-cartao-topo"><h3>Identificação ética</h3>' + acoes + '</div>' + (!f ? '<p>Ficha ainda não preenchida.</p>' :
+  var acoes = !REG.dados.podeEditar ? '' : regBotao('ficha', id, f ? 'Editar cadastro' : 'Preencher cadastro', 'tc-acao tc-pilula', 'edit');
+  return '<section class="reg-cartao"><div class="reg-cartao-topo"><h3>Identificação ética</h3>' + acoes + '</div>' + (!f ? '<p>Cadastro ainda não preenchido.</p>' :
     '<div class="reg-caae"><span>CAAE</span>' + (f.caae ? '<strong>' + esc(f.caae) + '</strong>' + regBotaoCopiar(f.caae, 'Copiar CAAE') : '<em>não informado</em>') + '</div>' +
     '<div class="reg-chips">' + regChip(REG_PAPEL[f.papel], 'blue') + (f.cepResponsavel ? regChip('Análise: ' + f.cepResponsavel, 'gray') : '') + '</div>' +
     (f.apelidos.length ? '<div class="reg-chips"><span class="reg-sub">Também chamado de</span>' + f.apelidos.map(function(a) { return regChip(a, 'gray'); }).join('') + '</div>' : '') +
@@ -1005,7 +1049,7 @@ function regAbrirFicha(id, principalId) {
   var f = regAchar(REG.dados.estudos, id) || { papel: 'participante', acompanhar: 'Sim', apelidos: [], versao: '' };
   var cep = f.cepResponsavel || '', daUcs = regCepUcs(cep);
   regAbrirJanela({
-    titulo: principalId ? 'Novo subestudo' : (subestudo ? 'Ficha do subestudo' : 'Ficha do projeto'), sub: p.nome,
+    titulo: principalId ? 'Novo subestudo' : (subestudo ? 'Cadastro do subestudo' : 'Cadastro do projeto'), sub: p.nome,
     form: { id: id || regNovoId(), versao: f.versao, principalId: principalId || '', subestudo: subestudo },
     corpo: '<div class="form-grid">' + (!subestudo ? '' :
       regCampo('regSubestudo', 'Nome do subestudo', f.subestudo, { max: 80, obrigatorio: true, inteiro: true, dica: principalId ? 'Como aparece nas planilhas. As cartas sem vínculo que usam este nome passam a ser dele.' : 'Como aparece nas planilhas.' }) +
@@ -1021,8 +1065,7 @@ function regAbrirFicha(id, principalId) {
       regCampo('regPendenciaInicial', 'Pendência do CEP em', f.pendenciaInicialEm, { data: true, dica: 'Se o CEP emitiu pendência na submissão inicial. Aparece no ranking de tempos.' }) +
       regCampo('regTreinamentoFicha', 'Equipe treinada em', f.dataTreinamento, { data: true, dica: regDicaTreinamento(principalId || id) }) +
       '</div>' + regSecao('Relatórios') + '<div class="form-grid">' +
-      regCampo('regBase', '1º relatório conta da', f.basePrimeiroRelatorio, { opcoes: [['', 'A definir'], ['submissao', 'Submissão ao CEP-UCS'], ['aprovacao', 'Aprovação do CEP']], dica: 'Projetos com histórico: aprovação. Projetos novos: submissão.' }) +
-      regCampo('regPeriodo', 'Periodicidade', f.periodicidade, { opcoes: [['', 'A definir'], ['6', 'A cada 6 meses'], ['12', 'A cada 12 meses']], dica: 'Do 2º relatório em diante, conta do último envio.' }) +
+      regCampo('regBase', '1º relatório conta da', f.basePrimeiroRelatorio, { opcoes: [['', 'A definir'], ['submissao', 'Submissão ao CEP-UCS'], ['aprovacao', 'Aprovação do CEP']], dica: 'Projetos com histórico: aprovação. Projetos novos: submissão. A cada 6 meses; do 2º em diante, conta do último envio.' }) +
       regCampo('regAcompanhar', 'Acompanhar prazo do relatório', f.acompanhar, { opcoes: [['Sim', 'Sim'], ['Final', 'Aguardando relatório final'], ['Não', 'Não']], aoMudar: 'regMostrarEspera()' }) +
       '</div><div class="form-grid" id="regEspera">' +
       regCampo('regFinalDesde', 'Aguarda desde', f.finalDesde, { data: true, obrigatorio: true }) +
@@ -1030,7 +1073,7 @@ function regAbrirFicha(id, principalId) {
       '</div>' + regSecao('Outros dados') + '<div class="form-grid single">' +
       regCampo('regApelidos', 'Também chamado de', f.apelidos.join('\n'), { area: true, dica: 'Um nome por linha, como aparece nas planilhas e cartas.' }) +
       regCampo('regObs', 'Observações', f.observacoes, { area: true, max: 2000 }) + '</div>',
-    acoes: (f.versao || subestudo ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) + regBotao('salvar-ficha', '', 'Salvar ficha', 'btn-save')
+    acoes: (f.versao || subestudo ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) + regBotao('salvar-ficha', '', 'Salvar cadastro', 'btn-save')
   });
   regMostrarEspera();
   regMostrarCep();
@@ -1053,7 +1096,7 @@ function regSalvarFicha() {
   regGravar({ method: 'salvarRegulatorioEstudo', payload: Object.assign(sub, {
     id: REG.form.id, versao: REG.form.versao, caae: regValor('regCaae'), papel: regValor('regPapel'), cepResponsavel: cep,
     dataAnuencia: regValor('regAnuencia'), dataSubmissao: regValor('regSubmissao'), dataAprovacao: regValor('regAprovacao'), dataTreinamento: regValor('regTreinamentoFicha'), pendenciaInicialEm: regValor('regPendenciaInicial'),
-    basePrimeiroRelatorio: regValor('regBase'), periodicidade: regValor('regPeriodo'), acompanhar: regValor('regAcompanhar'),
+    basePrimeiroRelatorio: regValor('regBase'), acompanhar: regValor('regAcompanhar'),
     finalDesde: espera ? regValor('regFinalDesde') : '', finalMotivo: espera ? regValor('regFinalMotivo') : '',
     apelidos: regValor('regApelidos').split('\n').map(function(t) { return t.trim(); }).filter(Boolean), observacoes: regValor('regObs')
   }) });
@@ -1176,7 +1219,7 @@ function regAbrirEmenda(id, projetoId) {
     regCampo('regResposta', 'Pendência respondida em', v.respostaEm, { data: true, dica: 'Prazo de 10 dias úteis. O CEP pode prorrogar por até mais 10, com justificativa.' }) +
     regCampo('regSituacao', 'Situação', v.situacao, { opcoes: [['ativa', 'Ativa'], ['cancelada', 'Cancelada']] });
   regAbrirJanela({
-    titulo: e ? e.titulo : 'Nova emenda', sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : 'O projeto precisa ter ficha preenchida',
+    titulo: e ? e.titulo : 'Nova emenda', sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : 'O projeto precisa ter cadastro preenchido',
     form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e },
     corpo: '<div class="form-grid">' + (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: [['', 'Selecione']].concat(estudos), obrigatorio: true, inteiro: true })) +
       regCampo('regTitulo', 'Emenda', v.titulo, { max: 200, obrigatorio: true, exemplo: 'Emenda 2, protocolo v3.0' }) +
@@ -1219,8 +1262,8 @@ function regAbrirRelatorioEstudo(projetoId, tipo) {
   var aberto = REG.dados.relatorios.find(function(r) { return r.projetoId === projetoId && r.situacao !== 'enviado'; });
   var ficha = regAchar(REG.dados.estudos, projetoId);
   if (aberto) return regAbrirRelatorio(aberto.id);
-  if (!ficha || (!ficha.periodicidade && tipo !== 'final')) {
-    snack('Preencha a periodicidade na ficha antes do relatório.');
+  if (!ficha) {
+    snack('Preencha o cadastro do projeto antes do relatório.');
     return regAbrirFicha(projetoId);
   }
   regAbrirPreparo(null, projetoId, tipo);
@@ -1268,12 +1311,11 @@ function regAbrirPreparo(r, projetoId, tipo) {
   }).join('');
   var rodape = !d.podeEditar ? '' : numerado
     ? regSecao('Envio') + '<div class="form-grid">' + regCampo('regEnviada', 'Enviado em', '', { data: true }) + regCampo('regComprovante', 'Comprovante (ProDoc)', '', { max: 160 }) +
-      (tipo === 'final' ? '' : regCampo('regProximo', 'Próximo relatório em', regProximoSugerido(v.eagOpcao), { opcoes: [['', 'Selecione'], ['6', '6 meses'], ['12', '12 meses']], obrigatorio: true,
-        dica: 'Sugestão: 6 meses se houve eventos adversos graves, 12 se não houve. Atualiza a ficha do projeto.' })) + '</div>'
+'</div>'
     : regSecao('Número da carta') + '<div class="form-grid">' + regCampoNumero() + regCampo('regData', 'Data da carta', d.hoje, { data: true, aoMudar: 'regMudarDataCarta()' }) + '</div>';
   var janela = regAbrirJanela({
     titulo: 'Relatório ' + tipo, larga: true, sub: p.nome + (carta ? ' · carta ' + regNumeroCarta(carta) : ''),
-    form: { id: r ? r.id : regNovoId(), versao: r ? r.versao : '', projetoId: projetoId, cartaId: regNovoId(), base: base, contagem: null },
+    form: { id: r ? r.id : regNovoId(), versao: r ? r.versao : '', projetoId: projetoId, tipo: tipo, cartaId: regNovoId(), base: base, contagem: null },
     corpo: (numerado ? '' : '<div class="form-grid">' + regCampo('regTipo', 'Tipo', tipo, { opcoes: [['parcial', 'Parcial'], ['final', 'Final']], dica: 'O envio do relatório final encerra os prazos do projeto.', aoMudar: 'regMudarTipo()' }) + '</div>') +
       '<table class="reg-totais"><thead><tr><th scope="col">Números do centro</th><th scope="col" class="reg-num">Neste relatório</th><th scope="col" class="reg-num">Último enviado</th><th scope="col" class="reg-num">No cadastro</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
       '<p class="reg-dica">' + (p.principalId ? 'O cadastro não separa os participantes por subestudo.' : 'O cadastro do app começou em 2026 e serve só para conferência.') + ' Vale o número que você informar.</p><ul class="reg-avisos" id="regAvisos" aria-live="polite"></ul>' +
@@ -1291,13 +1333,9 @@ function regAbrirPreparo(r, projetoId, tipo) {
   regCarregarContagem(projetoId, janela);
 }
 
-function regProximoSugerido(eagOpcao) { return { anexos: '6', nao_houve: '12' }[eagOpcao] || ''; }
-
 function regMudarTipo() { regEl('regModalTitulo').textContent = 'Relatório ' + regValor('regTipo'); }
 
 function regMudarEag() {
-  var el = regEl('regProximo');
-  if (el) el.value = regProximoSugerido(regValor('regEag'));
   regCalcularConsolidado();
 }
 
@@ -1416,12 +1454,11 @@ function regNumerar() {
 }
 
 function regRegistrarEnvio() {
-  var f = REG.form, enviadoEm = regValor('regEnviada'), comprovante = regValor('regComprovante'), final = !regEl('regProximo'), proximoEm = final ? '' : regValor('regProximo');
+  var f = REG.form, enviadoEm = regValor('regEnviada'), comprovante = regValor('regComprovante'), final = f.tipo === 'final';
   if (!enviadoEm) return regErro('Informe a data do envio.');
-  if (!final && !proximoEm) return regErro('Informe se o próximo relatório é em 6 ou 12 meses.');
-  abrirConfirmacaoDestrutiva({ titulo: 'Registrar envio', acao: 'Registrar envio', mensagem: 'Depois do envio, os números ficam travados e só mudam por errata. ' + (final ? 'O relatório final encerra os prazos do projeto.' : 'O próximo relatório será em ' + proximoEm + ' meses.'), onConfirm: function() {
+  abrirConfirmacaoDestrutiva({ titulo: 'Registrar envio', acao: 'Registrar envio', mensagem: 'Depois do envio, os números ficam travados e só mudam por errata. ' + (final ? 'O relatório final encerra os prazos do projeto.' : 'O próximo relatório será em 6 meses.'), onConfirm: function() {
     regSalvarRelatorio(function() {
-      regGravar({ method: 'registrarRegulatorioEnvio', mensagem: 'Registrando envio…', payload: Object.assign({ id: f.id, versao: f.versao, enviadoEm: enviadoEm, comprovante: comprovante }, final ? {} : { proximoEm: proximoEm }) });
+      regGravar({ method: 'registrarRegulatorioEnvio', mensagem: 'Registrando envio…', payload: { id: f.id, versao: f.versao, enviadoEm: enviadoEm, comprovante: comprovante } });
     });
   } });
 }
@@ -1496,7 +1533,7 @@ var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
-  numerar: regNumerar, enviar: regRegistrarEnvio, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
+  numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });
   },

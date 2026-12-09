@@ -105,9 +105,19 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.evaluate((velha) => window.pending[0].success(velha), painel({ tarefas: [] }));
       assert.equal(await page.locator('#regTabFazer').innerText(), 'Para fazer (3)');
       assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Atrasado 7 dias[^]*ALFA[^]*Preparar o relatório parcial/);
-      assert.match(await page.locator('#regLista .reg-nota').innerText(), /1 projeto ativo sem ficha/);
+      assert.match(await page.locator('#regLista .reg-nota').innerText(), /1 projeto ativo sem cadastro/);
       await foto('fazer');
       await semRolagemLateral('Para fazer');
+
+      // Sem atualização no semestre: o ciclo passa a 12 meses da mesma base, depois de confirmar; com carta de EAG no período, a confirmação avisa.
+      await page.evaluate(() => { REG.dados.cartas.push(Object.assign({}, REG.dados.cartas[0], { id: 'carta-ficticia-0002', numero: '311', data: '2026-06-02', assunto: 'Notificação de evento adverso grave', modelo: 'eag', enviadaEm: '2026-06-02' })); });
+      await botao('Sem atualização (+6 meses)').click();
+      assert.match(await page.locator('#confirmDelMsg').innerText(), /^Atenção: há carta de EAG registrada no período \(IPS\/Reg\. 311\/2026, 02\/06\/2026\)\.[^]*12 meses de 10\/05\/2026/);
+      await page.locator('#btnConfirmDel').click();
+      assert.deepEqual(await ultima(page, 'prorrogarRegulatorioRelatorio'), { id: 'P1', versao: '2', base: '2026-05-10', desfazer: false });
+      await responder(page, 'prorrogarRegulatorioRelatorio', { ok: true, message: 'Ciclo prorrogado por mais 6 meses: o relatório vence em 31/05/2027.' });
+      assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Ciclo prorrogado por mais 6 meses: o relatório vence em 31/05/2027.');
+      await responder(page, 'getRegulatorioPainel', painel());
 
       // Relatório: parte do último enviado, exceto óbitos e eventos adversos graves.
       await botao('Preparar').click();
@@ -171,16 +181,16 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await botao('Baixar Word').click();
       assert.match(await page.locator('#regModalStatus').innerText(), /Salve as mudanças/);
       await page.locator('#regEnviada').fill('2026-12-07');
-      assert.equal(await page.locator('#regProximo').inputValue(), '6', 'houve eventos adversos graves');
+      // Periodicidade única: o envio não pergunta quando é o próximo relatório.
+      assert.equal(await page.locator('#regProximo').count(), 0);
       await page.locator('#regEag').selectOption('nao_houve');
-      assert.equal(await page.locator('#regProximo').inputValue(), '12');
       await foto('envio');
       await semRolagemLateral('Envio');
       await botao('Registrar envio').click();
-      assert.match(await page.locator('#confirmDelMsg').innerText(), /travados[^]*próximo relatório será em 12 meses/);
+      assert.match(await page.locator('#confirmDelMsg').innerText(), /travados[^]*próximo relatório será em 6 meses/);
       await page.locator('#btnConfirmDel').click();
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '4' });
-      assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '', proximoEm: '12' });
+      assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '' });
       await responder(page, 'registrarRegulatorioEnvio', { ok: true, message: 'Envio registrado.' });
       await responder(page, 'getRegulatorioPainel', painel());
 
@@ -235,7 +245,7 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.match(soCartas, /Linha do tempo: só cartas · Emitido em/);
       assert.doesNotMatch(soCartas, /Submissão ao CEP-UCS/);
       for (const trecho of [/<h1>Regulatório · ALFA<\/h1><p>ALF-001 · Dra\. Fictícia · Emitido em/, /12345678\.9\.0000\.1234/, /30\/11\/2026 · Atrasado 7 dias/, /IPS\/Reg\. 310\/2026/, /Submetida e vigente · TCLE v4\.0/, /Relatório parcial enviado/, /Submissão ao CEP-UCS/]) assert.match(completo, trecho);
-      assert.match(semFicha, /BETA &lt;b&gt;[^]*Ficha ainda não preenchida[^]*Nada registrado ainda/);
+      assert.match(semFicha, /BETA &lt;b&gt;[^]*Cadastro ainda não preenchido[^]*Nada registrado ainda/);
       assert.doesNotMatch(semFicha, /<img src=x>/);
       if (width === 1280) {
         const folha = await browser.newPage({ javaScriptEnabled: false });
@@ -255,12 +265,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.equal(await page.locator('#regProjeto').inputValue(), 'P1');
       await page.locator('#modalRegulatorio .modal-close').click();
       await botao('Abrir').first().click();
-      await botao('Editar ficha').click();
+      await botao('Editar cadastro').click();
       await foto('ficha');
       // CEP já gravado fora da lista abre em Outro, com o nome.
       assert.deepEqual([await page.locator('#regCep').inputValue(), await page.locator('#regCepOutro').inputValue()], ['outro', 'CEP fictício']);
       await page.locator('#regCepOutro').fill('');
-      await botao('Salvar ficha').click();
+      await botao('Salvar cadastro').click();
       assert.match(await page.locator('#regModalStatus').innerText(), /Informe o nome do CEP/);
       // Rodapé fixo: com o formulário no topo, o erro e o botão continuam visíveis.
       await page.locator('#modalRegulatorio .modal-box').evaluate((el) => { el.scrollTop = 0; });
@@ -275,14 +285,14 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#modalRegulatorio .modal-close').click();
       assert.equal(await page.locator('#confirmUnsaved').evaluate((el) => el.classList.contains('open')), true);
       await page.evaluate(() => window.fecharConfirmUnsaved());
-      await botao('Salvar ficha').click();
+      await botao('Salvar cadastro').click();
       const ficha = await ultima(page, 'salvarRegulatorioEstudo');
       assert.deepEqual([ficha.id, ficha.versao, ficha.apelidos, ficha.cepResponsavel], ['P1', '2', ['Alfa Um', 'Alfa 1'], 'CEP-UCS']);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
 
       // Aguardando relatório final: campos só nessa opção, sem atraso em Para fazer, e o registro já abre como Final.
       await botao('Abrir').first().click();
-      await botao('Editar ficha').click();
+      await botao('Editar cadastro').click();
       assert.equal(await page.locator('#regFinalDesde').isVisible(), false);
       for (const nome of ['CEP UCS', 'CEP/UCS', 'cep-ucs']) {
         await page.evaluate((cep) => { window.REG.dados.estudos[0].cepResponsavel = cep; window.regAbrirFicha('P1'); }, nome);
@@ -293,7 +303,7 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regFinalMotivo').fill('Aguardando patrocinador, COV');
       await page.locator('#regFinalMotivo').scrollIntoViewIfNeeded();
       await foto('ficha-final');
-      await botao('Salvar ficha').click();
+      await botao('Salvar cadastro').click();
       const espera = await ultima(page, 'salvarRegulatorioEstudo');
       assert.deepEqual([espera.acompanhar, espera.finalDesde, espera.finalMotivo], ['Final', '2026-11-03', 'Aguardando patrocinador, COV']);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
@@ -346,7 +356,7 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
 
       // Subestudos: ficha própria dentro do projeto, que deixa de ser cobrado pela própria ficha.
       await page.locator('#regTabEstudos').click();
-      await botao('Preencher ficha').click();
+      await botao('Preencher cadastro').click();
       await botao('Novo subestudo').click();
       assert.equal(await page.locator('#regModalSub').innerText(), 'BETA <b>');
       assert.equal(await botao('Novo subestudo').count(), 0);
@@ -358,7 +368,7 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regSubestudo').fill('SUB001');
       await page.locator('#regCaae').fill('22345678900001234');
       await foto('subestudo-novo');
-      await botao('Salvar ficha').click();
+      await botao('Salvar cadastro').click();
       const sub = await ultima(page, 'salvarRegulatorioEstudo');
       assert.deepEqual([sub.principalId, sub.subestudo, sub.versao, sub.id.length >= 16], ['P1', 'SUB001', '', true]);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
@@ -390,7 +400,7 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.equal(await page.evaluate(() => window.pending.filter((p) => p.method === 'getRegulatorioContagem').length), contagens);
       await page.locator('#modalRegulatorio .modal-close').click();
       await page.locator('#regTabFazer').click();
-      assert.doesNotMatch(await page.locator('#regLista').innerText(), /sem ficha/);
+      assert.doesNotMatch(await page.locator('#regLista').innerText(), /sem cadastro/);
 
       // Cartas e emendas.
       await page.locator('#regTabCartas').click();
@@ -509,7 +519,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       // Datas iguais não entram no tempo do CEP.
       ficha('P5', { dataSubmissao: '2026-11-01', dataAprovacao: '2026-11-01', prazoRelatorio: { situacao: 'aguarda_final', desde: '2026-11-03', motivo: 'COV' } }),
       // Incompleta de estudo não ativo não é acompanhada.
-      ficha('P6', { dataSubmissao: '', dataAprovacao: '', prazoRelatorio: { situacao: 'incompleta', falta: 'periodicidade' } })
+      ficha('P6', { dataSubmissao: '', dataAprovacao: '', prazoRelatorio: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } })
     ],
     cartas: [base.cartas[0], carta(309, 'Rel. Parcial'), carta(308, 'Rel Desvios EAG', { comprovante: 'ProDoc 123' }), carta(307, 'Carta Submissão Emenda'), carta(306, 'Carta de Notifiação', { para: 'Centro Coordenador' }),
       carta(305, 'Carta Submissão Pacote Inicial', { enviadaEm: '2026-11-20' }), carta(304, 'Notificação de desvio', { modelo: 'desvio', origem: 'app', enviadaEm: '2026-11-19' }), carta(303, 'Declaração', { situacao: 'cancelada' }), carta(12, 'Rel. Final', { ano: '2025', data: '2025-02-01' })],
@@ -526,7 +536,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await responder(page, 'getRegulatorioPainel', dados);
     const textos = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)));
     assert.deepEqual(textos, [
-      ['5', 'Projetos em andamento', '1 como coordenador · 1 com ficha pendente'],
+      ['5', 'Projetos em andamento', '1 como coordenador · 1 com cadastro pendente'],
       ['66%', 'Relatórios no prazo', '1 atrasado · 1 aguarda final'],
       ['1', 'Submissões em andamento', ''],
       ['20 dias', 'CEP: pacote inicial', 'Últimos 12 meses: 15 dias · emendas: 25 dias'],
@@ -536,7 +546,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await foto('principal-fazer');
 
     // Para fazer: estudo com contexto e atalho, ícone por tipo, urgência e ações da barra.
-    assert.match(await linhas.first().innerText(), /ESTUDO-1\s+COD-1 · Dra\. Fictícia[^]*Preparar o relatório parcial\s+A cada 6 meses/);
+    assert.match(await linhas.first().innerText(), /ESTUDO-1\s+COD-1 · Dra\. Fictícia[^]*Preparar o relatório parcial\s+Ciclo de 6 meses/);
     assert.match(await linhas.first().getAttribute('class'), /reg-linha-vencida/);
     assert.match(await linhas.nth(1).innerText(), /difference[^]*Emenda 2, protocolo v3\.0 · TCLE v4\.0/);
     assert.equal(await linhas.nth(1).getAttribute('class'), null);
@@ -546,7 +556,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Nova emenda', 'Nova carta']);
     assert.equal(await page.locator('#regLista .reg-nota').count(), 1);
     await page.locator('#regLista').getByRole('button', { name: 'Ver projetos' }).click();
-    assert.equal(await filtro(/Ficha pendente/).getAttribute('aria-pressed'), 'true');
+    assert.equal(await filtro(/Cadastro pendente/).getAttribute('aria-pressed'), 'true');
     await page.locator('#regTabFazer').click();
     await filtro(/Submissões 1/).click();
     assert.equal(await page.locator('#regLista .reg-nota').count(), 0, 'o aviso de prazos só cabe em Tudo e Relatórios');
@@ -624,7 +634,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regTabEstudos').click();
     assert.equal(await filtro(/Em andamento 5/).getAttribute('aria-pressed'), 'true', 'a ficha incompleta de estudo não ativo fica em Encerrados');
     assert.equal(await linhas.count(), 5);
-    assert.match(await linhas.first().innerText(), /A cada 6 meses[^]*1 em andamento\s+Emenda 2, protocolo v3\.0/);
+    assert.match(await linhas.first().innerText(), /Ciclo de 6 meses[^]*1 em andamento\s+Emenda 2, protocolo v3\.0/);
     assert.match(await linhas.nth(1).innerText(), /Coordenador[^]*CEP fictício/);
     assert.deepEqual(await page.locator('#regLista thead th').allTextContents(), ['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', 'Ações'], 'sem a coluna Papel e CEP');
     // Busca que só acha fora do filtro oferece o caminho.
@@ -633,7 +643,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regLista').getByRole('button', { name: 'Mostrar' }).click();
     assert.match(await linhas.innerText(), /ESTUDO-5/);
     await page.locator('#regBusca').fill('');
-    for (const [nome, esperado] of [[/Próximos\/atrasados 1/, /ESTUDO-1/], [/Ficha pendente 1/, /ESTUDO-6/], [/Aguardando final 1/, /ESTUDO-4/], [/Encerrados 1/, /ESTUDO-5/]]) {
+    for (const [nome, esperado] of [[/Próximos\/atrasados 1/, /ESTUDO-1/], [/Cadastro pendente 1/, /ESTUDO-6/], [/Aguardando final 1/, /ESTUDO-4/], [/Encerrados 1/, /ESTUDO-5/]]) {
       await filtro(nome).click();
       assert.match(await linhas.innerText(), esperado);
     }
@@ -655,7 +665,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const vigente = (n, tcleVersao, desde, extra) => emenda(n, Object.assign({ projetoId: 'A', tcleVersao, submetidaEm: desde, etapa: { etapa: 'concluida', rotulo: 'Manifestação arquivada', proximo: '', vigenteDesde: desde, prazo: '' } }, extra));
     const portfolio = {
       projetos: [projeto('A', 'ALFA'), projeto('M', 'MEGA'), projeto('Z', 'ZETA'), projeto('S1', 'MEGA · S001', { codigo: 'S001', principalId: 'M' }), projeto('S2', 'MEGA · S002', { codigo: 'S002', principalId: 'M' })],
-      estudos: [ficha('A', { prazoRelatorio: prazoEm(90), periodicidade: '12' }), ficha('Z', { papel: 'coordenador', cepResponsavel: 'CEP-UCS', prazoRelatorio: prazoEm(-3) }), ficha('M', { caae: '', prazoRelatorio: { situacao: 'incompleta', falta: 'periodicidade' } }),
+      estudos: [ficha('A', { prazoRelatorio: Object.assign(prazoEm(90), { meses: 12, prorrogado: true }) }), ficha('Z', { papel: 'coordenador', cepResponsavel: 'CEP-UCS', prazoRelatorio: prazoEm(-3) }), ficha('M', { caae: '', prazoRelatorio: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } }),
         ficha('S1', { prazoRelatorio: prazoEm(60) }), ficha('S2', { prazoRelatorio: prazoEm(20) })],
       relatorios: [Object.assign({}, base.relatorios[0], { id: 'r1', projetoId: 'Z', situacao: 'rascunho', enviadoEm: '' }), Object.assign({}, base.relatorios[0], { id: 'r2', projetoId: 'S2', situacao: 'numerado', enviadoEm: '' })],
       emendas: [vigente(1, 'v2.0', '2026-02-01'), vigente(2, 'v3.0', '2026-05-01'), vigente(3, '', '2026-06-01'), vigente(4, 'v9.0', '2026-07-01', { manifestacaoTipo: 'nao_aprovada' }),
@@ -673,7 +683,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await page.locator('#regTabFazer').click();
     await foto('principal-fazer-urgencia');
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
-    assert.match(await linhas.first().innerText(), /Concluir o relatório parcial Rascunho\s+A cada 6 meses · último em 10\/06\/2026[^]*Continuar/);
+    assert.match(await linhas.first().innerText(), /Concluir o relatório parcial Rascunho\s+Ciclo de 6 meses · último em 10\/06\/2026[^]*Continuar/);
     assert.match(await linhas.nth(1).innerText(), /error[^]*Responder a pendência/);
     assert.match(await linhas.nth(2).innerText(), /IPS\/Reg\. 311\/2026/);
     assert.equal(await linhas.nth(3).locator('.reg-estudo-link').count(), 0, 'estudo fora do cadastro não tem painel');
@@ -698,8 +708,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.deepEqual(await nomes(), ['ALFA', 'MEGA', 'S001', 'S002', 'ZETA']);
     await foto('principal-estudos');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Estudos ' + width);
-    assert.match(await linhas.first().innerText(), /A cada 12 meses · último em 10\/06\/2026[^]*TCLE v3\.0 vigente desde 01\/05\/2026/);
-    assert.match(await linhas.last().innerText(), /A cada 6 meses · em preparo[^]*Com pendência do CEP\s+Emenda 6 e mais 1/);
+    assert.match(await linhas.first().innerText(), /Ciclo de 12 meses \(prorrogado \+6 meses sem atualização\) · último em 10\/06\/2026[^]*TCLE v3\.0 vigente desde 01\/05\/2026/);
+    assert.match(await linhas.last().innerText(), /Ciclo de 6 meses · em preparo[^]*Com pendência do CEP\s+Emenda 6 e mais 1/);
     assert.match(await linhas.nth(3).innerText(), /numerado, falta enviar/);
     assert.doesNotMatch(await linhas.nth(1).innerText(), /Participante/);
     assert.match(await linhas.last().innerText(), /^ZETA Coordenador/);
@@ -914,11 +924,11 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
       assert.match(await texto(page.locator('#regModalCorpo .reg-trilha')), /04\/02\/2026 SIV: equipe treinada/);
       await page.locator('#regModalTopo').getByRole('button', { name: 'Imprimir' }).click();
       assert.match(await page.evaluate(() => window.impressos.at(-1)), /04\/02\/2026<\/td><td>Marco<\/td><td><\/td><td>SIV: equipe treinada/);
-      await page.locator('#regModalCorpo').getByRole('button', { name: 'Editar ficha' }).click();
+      await page.locator('#regModalCorpo').getByRole('button', { name: 'Editar cadastro' }).click();
       assert.equal(await page.locator('#regTreinamentoFichaDica').innerText(), 'Em branco, vale a 1ª SIV concluída na Agenda. Encontrada: 04/02/2026.');
       await page.locator('#regTreinamentoFicha').fill('2026-02-10');
       await page.locator('#regPendenciaInicial').fill('2026-01-15');
-      await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar ficha' }).click();
+      await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar cadastro' }).click();
       assert.deepEqual(await ultima(page, 'salvarRegulatorioEstudo').then((p) => [p.dataTreinamento, p.pendenciaInicialEm]), ['2026-02-10', '2026-01-15']);
       await responder(page, 'salvarRegulatorioEstudo', { ok: true, message: 'Ficha salva.' });
       // Salvar recarrega o painel e usa o cache da SIV, sem reler a Agenda; Atualizar relê.
@@ -926,7 +936,7 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
       assert.equal(await chamadasSiv(), 1);
       await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { estudos: [Object.assign({}, dados.estudos[0], { dataTreinamento: '2026-02-10' })].concat(dados.estudos.slice(1)) })));
       assert.equal(await chamadasSiv(), 1);
-      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(ficha\) 10\/02\/2026/);
+      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(cadastro\) 10\/02\/2026/);
       await page.locator('#regRefresh').click();
       await responder(page, 'getRegulatorioPainel', dados);
       assert.equal(await chamadasSiv(), 2);
