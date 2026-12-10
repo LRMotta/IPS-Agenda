@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readProjectFile } = require('./helpers/load-app-script');
 
-const RPCS = ['getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData'];
+const RPCS = ['getDashboardData', 'getDashboardAgendaData', 'getDashboardTransportesData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData'];
 
 function fixture(opts = {}) {
   let now = 1000000;
@@ -35,7 +35,7 @@ function fixture(opts = {}) {
   context.google = { script: { run: runner() } };
   vm.runInContext(readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
   context.renderDashboard = data => { renders.push({ aba: 'projetos', data }); return true; };
-  ['Agenda:renderDashboardAgendaSecao_', 'Regulatorio:renderDashboardRegulatorio_', 'Estoque:renderDashboardEstoqueSecao_'].forEach(item => {
+  ['Agenda:renderDashboardAgendaSecao_', 'Transportes:renderDashboardTransportesSecao_', 'Regulatorio:renderDashboardRegulatorio_', 'Estoque:renderDashboardEstoqueSecao_'].forEach(item => {
     const [aba, name] = item.split(':');
     context[name] = data => { renders.push({ aba: aba.toLowerCase(), data }); return true; };
   });
@@ -56,7 +56,7 @@ test('abertura consulta só Projetos e Participantes; Agenda e Regulatório só 
   assert.equal(f.node('dashPanel-projetos').hidden, true);
   assert.equal(f.node('dashTab-agenda').attrs['aria-selected'], 'true');
   assert.equal(f.node('dashTab-projetos').attrs['aria-selected'], 'false');
-  assert.match(f.node('page-dashboard').attrs['data-print-title'], /Agenda e Transportes/);
+  assert.equal(f.node('page-dashboard').attrs['data-print-title'], 'Dashboard Gerencial · Agenda');
   f.requests[1].success({ secao: 'agenda', secoes: { agenda: true }, agendaResumo: { totalAno: 3 } });
   assert.equal(f.renders.at(-1).aba, 'agenda');
   // Voltar à aba dentro do TTL não consulta de novo.
@@ -71,6 +71,28 @@ test('abertura consulta só Projetos e Participantes; Agenda e Regulatório só 
   assert.ok(f.storage['codexDashboardData:agenda:v4']);
   assert.ok(f.storage['codexDashboardData:regulatorio:v4']);
   assert.equal(JSON.parse(f.storage['codexDashboardData:regulatorio:v4']).version, f.context.DASHBOARD_SESSION_CACHE_VERSION);
+});
+
+test('Transportes tem aba própria, entre Agenda e Regulatório, consultada só na primeira visita', () => {
+  const f = fixture();
+  assert.deepEqual(Array.from(f.context.DASH_ABAS), ['projetos', 'agenda', 'transportes', 'regulatorio', 'estoque']);
+  assert.equal(f.context.DASH_ABA_ROTULOS.agenda, 'Agenda');
+  assert.equal(f.context.DASH_ABA_ROTULOS.transportes, 'Transportes');
+  f.context.dashAtivarAba('agenda');
+  f.context.dashTabsTecla({ key: 'ArrowRight', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'transportes');
+  assert.deepEqual(f.methods(), ['getDashboardAgendaData', 'getDashboardTransportesData']);
+  assert.equal(f.node('dashPanel-transportes').hidden, false);
+  assert.equal(f.node('dashTab-transportes').attrs['aria-selected'], 'true');
+  assert.equal(f.node('page-dashboard').attrs['data-print-title'], 'Dashboard Gerencial · Transportes');
+  f.requests[1].success({ secao: 'transportes', secoes: { transportes: true }, transportesResumo: { periodos: { version: 1 } } });
+  assert.equal(f.renders.at(-1).aba, 'transportes');
+  assert.ok(f.storage['codexDashboardData:transportes:v4']);
+  f.context.dashTabsTecla({ key: 'ArrowRight', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'regulatorio');
+  f.context.dashTabsTecla({ key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'transportes');
+  assert.equal(f.methods().filter(m => m === 'getDashboardTransportesData').length, 1, 'volta à aba dentro do TTL não consulta de novo');
 });
 
 test('Estoque congelado: sem aba visível e sem consulta, mesmo se a aba for pedida', () => {

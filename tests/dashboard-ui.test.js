@@ -174,18 +174,18 @@ test('impressão usa a aba ativa sem renderizar a Agenda de novo', () => {
   }
 });
 
-test('Agenda desenha atendimentos e transportes juntos, com o agregado atual', () => {
+test('Agenda desenha só atendimentos e monitoria; transportes ficam na aba própria', () => {
   const context = dashboardContext({ document: { readyState: 'loading', addEventListener() {}, getElementById: () => null } });
   const transport = [], pairs = [];
   context.renderDashTransportChart_ = (id, rows) => transport.push([id, rows]);
   context.renderDashAgendaPairChart = id => pairs.push(id);
-  const aggregate = { protocols: [], monitoring: [], doctors: [], cancellations: [],
-    couriers: [{ label: 'Marken', value: 2 }], transportLabs: [{ label: 'Lab A', value: 2 }] };
+  const aggregate = { protocols: [], monitoring: [], doctors: [], cancellations: [] };
   context.renderDashboardAgendaPeriodCharts(aggregate);
   assert.deepEqual(pairs, ['chartAgendaProt', 'chartAgendaMedico', 'chartAgendaCancelProt']);
-  assert.deepEqual(transport.map(c => c[0]), ['chartAgendaMonProt', 'chartAgendaCourierAno', 'chartAgendaTransportLabs']);
-  assert.equal(transport[1][1], aggregate.couriers);
-  assert.equal(transport[2][1], aggregate.transportLabs);
+  assert.deepEqual(transport.map(c => c[0]), ['chartAgendaMonProt']);
+  const content = readProjectFile('IndexDashboardContent.html');
+  const agenda = content.slice(content.indexOf('id="dashPanel-agenda"'), content.indexOf('id="dashPanel-transportes"'));
+  assert.doesNotMatch(agenda, /dashAgendaTransportes|chartAgendaCourierAno|chartAgendaTransportLabs|dashTransportHelp/);
 });
 
 test('agregação única mantém KPIs e séries da Agenda em ano, mês e global', () => {
@@ -219,7 +219,7 @@ test('agregação única mantém KPIs e séries da Agenda em ano, mês e global'
     calls.clear();
     const result = context.dashboardAggregateAgendaPeriod_();
     assert.equal(calls.size, filtered.length);
-    calls.forEach(indicators => assert.equal(indicators.size, 5));
+    calls.forEach(indicators => assert.equal(indicators.size, 4));
     assert.equal(result.total, filtered.length);
     assert.equal(result.visits, filtered.filter(completed).length);
     assert.equal(result.labs, filtered.filter(lab).length);
@@ -235,7 +235,8 @@ test('agregação única mantém KPIs e séries da Agenda em ano, mês e global'
     assert.equal(result.doctors.reduce((sum, pair) => sum + pair.value, 0), result.visits);
     assert.equal(result.monitoring[0].label, 'B');
     assert.equal(result.cancellations[0].value, 1);
-    assert.equal(result.couriers[0].value, tipo === 'mes' ? 1 : 2);
+    // Transportes saíram da Agenda: o agregado legado não monta couriers nem destinos.
+    assert.equal(result.couriers, undefined);
   }
   context._dashAgendaPeriod = { tipo: 'mes', ano: 2025, mes: 3 };
   calls.clear();
@@ -368,7 +369,7 @@ test('Dashboard renova dados após o TTL e enfileira atualização forçada sem 
   assert.ok(context._dashLoadedAt > Date.now() - 1000);
 });
 
-test('Dashboard informa falhas parciais de Agenda, Estoque e Regulatório e não as guarda no cache da aba', () => {
+test('Dashboard informa falhas parciais de Agenda, Transportes, Estoque e Regulatório e não as guarda no cache da aba', () => {
   const server = runFile('WebApp.gs', { Logger: { log() {} } });
   server.codexAssertCanRead_ = () => {};
   server.getProjetosDadosInterno_ = () => [];
@@ -376,8 +377,9 @@ test('Dashboard informa falhas parciais de Agenda, Estoque e Regulatório e não
   server.getEstoqueLinhas_ = () => { throw new Error('falha estoque'); };
   server.getAgendaDashboardResumo_ = () => { throw new Error('falha agenda'); };
   server.getRegulatorioDashboardResumo_ = () => { throw new Error('falha regulatorio'); };
+  server.getTransportesDashboardResumo_ = () => { throw new Error('falha transportes'); };
   server.getDashboardPendencias_ = () => ({});
-  const rpcs = { agenda: 'getDashboardAgendaData', estoque: 'getDashboardEstoqueData', regulatorio: 'getDashboardRegulatorioData' };
+  const rpcs = { agenda: 'getDashboardAgendaData', estoque: 'getDashboardEstoqueData', regulatorio: 'getDashboardRegulatorioData', transportes: 'getDashboardTransportesData' };
   const stored = [], removed = [];
   const storage = { setItem(key) { stored.push(key); }, removeItem(key) { removed.push(key); } };
   const context = dashboardContext({ window: { sessionStorage: storage }, sessionStorage: storage });
@@ -391,17 +393,18 @@ test('Dashboard informa falhas parciais de Agenda, Estoque e Regulatório e não
     context.dashboardStoreSessionCache(data, aba);
   }
   assert.equal(stored.length, 0);
-  assert.deepEqual(removed, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4']);
+  assert.deepEqual(removed, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4', 'codexDashboardData:transportes:v4']);
   server.getEstoqueLinhas_ = () => [];
   server.getAgendaDashboardResumo_ = () => ({});
   server.getRegulatorioDashboardResumo_ = () => ({ ok: true });
+  server.getTransportesDashboardResumo_ = () => ({ periodos: { version: 1 } });
   for (const [aba, rpc] of Object.entries(rpcs)) {
     const recovered = server[rpc]();
     assert.equal(recovered.secoes[aba], true, aba);
     context.dashboardStoreSessionCache(recovered, aba);
   }
   context.dashboardStoreSessionCache({ projetos: [] });
-  assert.deepEqual(stored, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4', 'codexDashboardData:projetos:v4']);
+  assert.deepEqual(stored, ['codexDashboardData:agenda:v4', 'codexDashboardData:estoque:v4', 'codexDashboardData:regulatorio:v4', 'codexDashboardData:transportes:v4', 'codexDashboardData:projetos:v4']);
 });
 
 test('servidor classifica status de projeto uma unica vez com normalizacao', () => {
@@ -612,7 +615,12 @@ test('todos os gráficos do dashboard recebem cópia isolada em PNG', () => {
   const content = readProjectFile('IndexDashboardContent.html');
   const canvasIds = Array.from(content.matchAll(/<canvas id="([^"]+)"/g), (match) => match[1]);
   // Regulatório: entregas, cartas por tipo, calendário dos relatórios e o perfil ético dividido em papel e CEP.
-  assert.equal(canvasIds.length, 26);
+  assert.equal(canvasIds.length, 29);
+  // Transportes: temperatura, evolução, couriers, laboratórios e protocolos, com recorte próprio.
+  ['chartTranspTemperatura', 'chartTranspEvolucao', 'chartTranspCouriers', 'chartTranspLabs', 'chartTranspProtocolos'].forEach((id) => assert.ok(canvasIds.includes(id), id));
+  ['chartAgendaCourierAno', 'chartAgendaTransportLabs'].forEach((id) => assert.equal(canvasIds.includes(id), false, id));
+  assert.match(content, /id="dashTranspPeriodTipo" onchange="onDashTranspPeriodChange\(\)"/);
+  assert.match(dashboard, /'Indicadores de Transportes · ' \+ \(_dashTranspResumoAtual \? 'Recorte: ' \+ dashTranspPeriodoLabel\(\)/);
   ['chartRegProducao', 'chartRegCartasTipo', 'chartRegCalendarioRelatorios', 'chartRegPapel', 'chartRegCep'].forEach((id) => assert.ok(canvasIds.includes(id), id));
   assert.equal(canvasIds.includes('chartRegPerfil'), false);
   // Recorte do Regulatório: troca pelos selects sem RPC e entra no título da impressão.
