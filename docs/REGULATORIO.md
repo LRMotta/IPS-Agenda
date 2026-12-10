@@ -194,6 +194,14 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   preenchido na carta não é trocado, e carta de relatório segue pelo relatório. Submissão anterior à data da carta é recusada
   quando a data ou o vínculo mudam nessa gravação; em registro antigo já assim, a emenda é salva, a carta fica sem envio e a
   mensagem avisa.
+- **Carta de emenda sem emenda (10/12/2026):** a aba Submissões lê só as emendas; o envio preenchido só na carta não cria a
+  emenda. Carta ativa de tipo emenda (`regTipoCarta`), de projeto com cadastro, sem emenda ativa vinculada nem emenda do
+  projeto submetida no dia do envio dela, e sem relatório, mostra na janela (para quem edita) o aviso e o botão "Registrar
+  como emenda" (`regCartaSemEmenda`). O botão abre a nova emenda com projeto e carta fixos e "Submetida ao CEP-UCS em" = envio
+  da carta (editável), além da aprovação do CEP responsável no centro participante; a manifestação fica para depois, na
+  emenda. Salvar essa carta com "Enviada em" preenchido abre em seguida a mesma janela; fechar sem registrar mantém só a carta.
+  Envio já preenchido na carta não é trocado. No servidor, vínculo novo recusa carta de relatório e carta de outra emenda ativa;
+  vínculo antigo já assim continua editável.
 - **Prazos do CEP nas emendas** (Lei 14.874/2024, art. 14, e Despacho Inaep 2/2026), em dias úteis, com os feriados do app:
   - Parecer, com o IPS coordenador: 40 da submissão. É o teto de 10 para o aceite documental e 30 para o parecer; o app não
     registra a data do aceite.
