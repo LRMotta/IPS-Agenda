@@ -1,6 +1,7 @@
 # Regulatório (ético)
 
-Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.) e emendas.
+Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.), emendas e o controle das atas
+periódicas de ciência de SUSARs.
 Código: `Regulatorio.gs`, `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
@@ -13,7 +14,7 @@ Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Dados
 
-Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios` e `Regulatorio_Emendas`, criadas
+Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas` e `Regulatorio_Susars`, criadas
 somente na primeira gravação. Células em formato texto; datas em `aaaa-mm-dd`. Cada registro tem versão: salvar
 sobre uma versão antiga é recusado. O ID dos registros novos nasce no navegador, para que repetir a chamada
 depois de uma resposta perdida não duplique. Colunas fora do esperado interrompem leitura e gravação.
@@ -81,6 +82,14 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   muda, e o valor corrigido é a base do próximo.
 - **Cartas:** sequência por ano, sem repetir. Com nenhuma carta no app, o primeiro número é obrigatório e continua a
   planilha. Carta cancelada mantém o número ocupado. Cancelar a carta de um relatório não enviado devolve o rascunho.
+- **Relatório já enviado com carta existente (10/12/2026):** a janela "Relatório já enviado" lista as cartas ativas do projeto
+  sem relatório nem emenda ativa vinculados, as de relatório primeiro (`regTipoCarta`). A escolha é opcional; a carta já enviada
+  preenche "Enviado em" com a data dela, e o servidor recusa outra data. Ao registrar, o relatório grava `Carta_ID` e, se a
+  carta estava sem envio, ela recebe a data do relatório (não antes da data da carta), com carimbo e auditoria; a carta sai
+  de "Sem envio" e de Para fazer. Carta de relatório avulsa (importada ou do app) de projeto com cadastro, sem relatório enviado
+  na data dela, mostra na janela o aviso de que o envio só na carta não muda o prazo de relatórios e o botão "Registrar como
+  relatório enviado". Salvar essa carta com "Enviada em" preenchido abre em seguida a mesma janela, já com a carta e a data;
+  fechar sem registrar mantém só a carta.
 - **Número da carta:** nas telas, mensagens e tarefas aparece como `IPS/Reg. 008/2026`; nos documentos, "Protocolo IPS/Reg. nº 008/2026",
   como no modelo. Na planilha, número e ano ficam em colunas próprias, sem o prefixo. A busca aceita `8/2026`, `008/2026` e o prefixo.
 - **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o
@@ -109,6 +118,14 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
+  - **Status do Cadastro de Projetos (10/12/2026):** coluna própria "Status", entre Projeto e CAAE, com o chip colorido padrão do app
+    (`projetoStatusChip`; vazio mostra "—"). O texto vem da mesma leitura da aba `Projetos` em `regProjetos_` (`status`, coluna N, e
+    `classificacaoStatus`, de `classificarProjetoStatus_`), sem chamada extra ao Sheets; o subestudo herda os dois do principal
+    (`regComSubestudos_`) e, logo abaixo dele, mostra o status em texto discreto, sem repetir o chip. A busca também encontra o status.
+  - O select "Todos os status", ao lado da ordem, lista os status presentes na aba (pt-BR) e recorta a lista como o tipo e o ano nas
+    outras abas: as pílulas contam só o status escolhido. Os indicadores do topo e o resumo do Dashboard ignoram o select. Trocar de
+    aba limpa o status; recarregar mantém. Quando só o status esconde os resultados, "Mostrar" limpa o status e o filtro.
+  - A folha A4 paisagem leva a coluna Status, e o subtítulo registra "Status: …" quando o select está filtrado.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
   próprio: `regIniciais` a monta no navegador com as datas do cadastro, e "Abrir projeto" leva à janela do projeto. Cadastro sem nenhuma das
   três datas não aparece. Na coluna Submissão, o ícone separa os tipos, como na aba Cartas: `send` verde na inicial, `difference` roxo
@@ -172,6 +189,11 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   CEP-UCS (PA 107), que só registra. Emenda importada ou submetida antes desse campo fica sem a data. Coordenador ou
   unicêntrico: vigente com a aprovação. Implementação imediata por segurança (art. 16, § 1º): vigente desde ela, com os
   demais passos ainda em "Para fazer"; não aprovada, deixa de valer. O papel é copiado do cadastro ao criar a emenda.
+- **Envio da carta da emenda (10/12/2026):** emenda ativa com carta vinculada e submissão preenchida grava, na carta ainda sem
+  envio, "Enviada em" = data da submissão (com carimbo e auditoria), e a carta sai de "Sem envio" e de Para fazer. Envio já
+  preenchido na carta não é trocado, e carta de relatório segue pelo relatório. Submissão anterior à data da carta é recusada
+  quando a data ou o vínculo mudam nessa gravação; em registro antigo já assim, a emenda é salva, a carta fica sem envio e a
+  mensagem avisa.
 - **Prazos do CEP nas emendas** (Lei 14.874/2024, art. 14, e Despacho Inaep 2/2026), em dias úteis, com os feriados do app:
   - Parecer, com o IPS coordenador: 40 da submissão. É o teto de 10 para o aceite documental e 30 para o parecer; o app não
     registra a data do aceite.
@@ -179,6 +201,48 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   - Depois da resposta: o saldo do prazo do parecer, que fica suspenso durante a pendência. Só a última pendência é
     gravada: outra manifestação depois da resposta apaga a data da resposta (o histórico fica no Audit_Log), e, com mais de
     uma pendência, o prazo mostrado pode ser anterior ao legal.
+
+## Atas de ciência de SUSARs
+
+Controle operacional das atas periódicas em que o investigador registra ciência dos SUSARs recebidos do patrocinador.
+O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé está cada ciclo e cruza com o relatório parcial ao CEP.
+
+- **Regras do projeto** (fim de `Regulatorio_Estudos`, `acrescentadas`): `SUSAR_Regime` (em branco = não configurado;
+  `ata` = ata periódica; `aguardando` = aguardando modelo ou 1º SUSAR; `dispensado` = Note to File do patrocinador;
+  `encerrado` = não aplicável ou finalizado), `SUSAR_Periodicidade_Meses` (3 = trimestral, padrão; 6 = semestral; 2 = bimestral;
+  gravada como 3 quando a ata periódica ou a espera não informam), `SUSAR_Canal` (até 120 caracteres: Investigator Space, PSI Site Room etc.)
+  e `SUSAR_Observacoes` (até 600). Editadas na seção "Ciência de SUSARs" do cadastro ou em "Configurar" na aba SUSARs; projeto sem
+  cadastro abre o cadastro completo. Como nos demais campos, o omitido não apaga o valor; o cadastro novo começa sem regime.
+- **Ciclos** (`Regulatorio_Susars`): `Susar_ID`, `Projeto_ID` (projeto ou subestudo), `Competencia` (`aaaa-mm`, o último mês do
+  período), `Situacao` (`previsto`, `fazer`, `assinatura`, `zero` = sem novos SUSARs, `conferir`, `concluido`), `Concluido_Em`
+  (não futura; só em concluído ou sem novos SUSARs, senão é limpa; a tela sugere hoje) e `Observacoes` (até 300), mais o rastro.
+  Um ciclo ativo por projeto e mês. RPCs `salvarRegulatorioSusar` e `excluirRegulatorioSusar`: a exclusão grava `excluido` na linha,
+  que sai da grade e das contas e fica com o rastro do Audit_Log; o mês volta a ficar livre.
+- **Próximo ciclo:** ao concluir (ou marcar sem novos SUSARs) um ciclo de projeto com ata periódica, a tela oferece prever o seguinte,
+  `competencia + periodicidade` (`regSomarMeses_`), como `previsto`, com ID do navegador; se já existir, nada é criado.
+- **Em aberto:** a fazer, em assinatura, a conferir, ou previsto cujo mês já chegou. Previsto futuro não cobra. Ciclos de projeto
+  dispensado ou encerrado ficam na grade, mas não contam nem viram tarefa.
+- **Cruzamento com o relatório parcial ao CEP** (`susarPendenteCep`, datas só de `prazoRelatorio`): ata periódica, relatório
+  atrasado ou a até 45 dias e (a) ciclo em aberto com mês até o mês do prazo ou (b) nenhum ciclo concluído ou sem novos SUSARs
+  desde o mês da base do relatório, passado um período completo dela.
+- **Para fazer** (tipo `susar`, filtro SUSARs): uma tarefa por ciclo em aberto ("Preparar", "Concluir … em assinatura", "Conferir"),
+  com o prazo do relatório quando a ata pesa nele; pendência sem ciclo em aberto vira "Registrar a ata de SUSAR do período".
+- **Aba SUSARs:** grade anual por projeto (subestudos abaixo do principal): trimestres; semestral em dois blocos de duas colunas;
+  bimestral com os seis ciclos; aguardando, dispensado e encerrado em faixa com a observação. Filtros: Em andamento (padrão),
+  Pendentes p/ relatório CEP, Em assinatura, Aguardando 1º SUSAR, Dispensados / Encerrados e Todos; seletor de ano (anos com
+  ciclos, o atual e o próximo); busca por projeto, código, apelido, investigador, canal e observações; impressão A4 paisagem com
+  o ano, o filtro e a busca. A janela do ciclo tem atalhos de observação; a do projeto mostra um resumo e as atas concluídas na linha do tempo.
+- **Carga inicial (uso único):** botão "Carga inicial" na aba SUSARs, só para quem edita. Abre a prévia dos 54 estudos da planilha
+  do setor (`REG_SUSAR_CARGA_INICIAL`), com o projeto sugerido por nome, código ou apelido, depois por código ou acrônimo do rótulo
+  e, por fim, por nome ou código do cadastro contido no rótulo, só quando aponta um único projeto; dois estudos no mesmo projeto
+  ficam sem vínculo. Os sem vínculo ficam no topo e não são importados. `importarCargaInicialRegulatorioSusars` valida o lote inteiro
+  antes de gravar; preenche só os campos de SUSAR (regras já preenchidas ficam, salvo "Atualizar regras SUSAR já preenchidas"),
+  acrescenta o nome da planilha aos apelidos quando não identifica outro projeto e cria o cadastro que falta. Os ciclos entram num
+  só bloco, sem data de conclusão (a planilha não trazia o dia); os de 2027 como previstos. Ciclo com o mesmo ID, ou com projeto e mês
+  já ativos, é ignorado: repetir a carga não duplica nem desfaz edições. Depois da carga em produção, o botão, a lista e a RPC
+  podem sair, como a importação da v435.
+- **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura e os projetos pendentes para o relatório no apoio;
+  vermelho com relatório atrasado, âmbar com pendência. Abre a aba SUSARs em Pendentes (se houver) ou Em andamento.
 
 ## Documento
 
@@ -195,7 +259,7 @@ refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, 
 
 ## Dashboard Gerencial
 
-A aba Regulatório do Dashboard lê o resumo de `getRegulatorioDashboardResumo_` uma vez (a mesma leitura das quatro abas)
+A aba Regulatório do Dashboard lê o resumo de `getRegulatorioDashboardResumo_` uma vez (a mesma leitura das cinco abas)
 e o servidor devolve só números já agregados, sem listas de registros.
 
 - **Fotografia de hoje (não muda com o recorte):** Projetos em andamento, Relatórios no prazo (com os ciclos prorrogados no
@@ -211,7 +275,12 @@ e o servidor devolve só números já agregados, sem listas de registros.
     na mesma série do cartão (equipe com 5 ou mais, senão CEP), pelo mês da data final. Sem aprovações no período: "—".
   - Entregas, pela data de conclusão: relatórios enviados (parciais e finais) por `Enviado_Em`; submissões iniciais por
     `Data_Aprovacao`, quando diferente da submissão; emendas concluídas pela manifestação ou, no centro participante,
-    vigentes desde a submissão. Canceladas e não aprovadas não contam.
+    vigentes desde a submissão; atas de SUSAR concluídas ou sem novos SUSARs por `Concluido_Em` ou, sem ela, pelo mês de
+    referência. Canceladas, não aprovadas e ciclos excluídos não contam.
+- **Atas de SUSAR (fotografia de hoje):** cartão "Atas SUSAR em aberto" com os mesmos números do cartão do módulo
+  (`regSusarResumo_` × `regSusarNumeros`), destaque quando há pendência para o relatório CEP e atalho para a aba SUSARs; gráfico
+  "Situação das atas de SUSAR" por projeto configurado (encerrado fora), na situação mais urgente: Em dia, Em assinatura,
+  A fazer / Conferir, Aguardando 1º SUSAR e Dispensados — Note to File. Resumo antigo, sem esses números, mostra zero.
 - A impressão da aba leva o recorte no título dos indicadores e dos gráficos que dependem dele.
 
 ## Dados importados da planilha antiga
@@ -231,5 +300,5 @@ Os números do último relatório não estavam nas planilhas e são digitados no
 
 ## Fora desta etapa
 
-Atas FG-170, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
+Geração do documento das atas de SUSAR (FG-170) em Word ou PDF e assinatura eletrônica delas, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
 Plataforma Brasil, senhas e assinatura eletrônica.

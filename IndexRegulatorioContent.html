@@ -7,12 +7,13 @@
           </button>
           <span class="reg-consulta" id="regConsulta" hidden>Somente consulta</span>
         </div>
-        <div class="stats-row content-stats-row content-stats-cols-5 reg-indicadores" id="regIndicadores"></div>
+        <div class="stats-row content-stats-row content-stats-cols-6 reg-indicadores" id="regIndicadores"></div>
         <div class="tc-tabs reg-abas" id="regTabs" role="tablist" aria-label="Seções do Regulatório" onkeydown="regTabsTecla(event)">
           <button type="button" class="tc-tab active" role="tab" id="regTabFazer" data-reg-tab="fazer" aria-selected="true" aria-controls="regPanel" onclick="regAba('fazer')">Para fazer</button>
           <button type="button" class="tc-tab" role="tab" id="regTabEstudos" data-reg-tab="estudos" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('estudos')">Projetos</button>
           <button type="button" class="tc-tab" role="tab" id="regTabCartas" data-reg-tab="cartas" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('cartas')">Cartas</button>
           <button type="button" class="tc-tab" role="tab" id="regTabEmendas" data-reg-tab="emendas" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('emendas')">Submissões</button>
+          <button type="button" class="tc-tab" role="tab" id="regTabSusars" data-reg-tab="susars" aria-selected="false" aria-controls="regPanel" tabindex="-1" onclick="regAba('susars')">SUSARs</button>
         </div>
         <p id="regStatus" class="sr-only" role="status" aria-live="polite"></p>
         <section id="regPanel" role="tabpanel" aria-labelledby="regTabFazer">

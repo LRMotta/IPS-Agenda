@@ -1301,7 +1301,7 @@
   var DASH_REG_TIPOS_CARTA = [['relatorio', 'Relatórios', '#1266f1'], ['emenda', 'Emendas', '#00796b'], ['evento', 'Desvio, violação ou EAG', '#c62828'],
     ['submissao', 'Submissões', '#0d47a1'], ['notificacao', 'Notificações', '#f9a825'], ['outro', 'Outras', '#90a4ae']];
   var DASH_REG_ENTREGAS = [['parcial', 'Relatórios parciais', '#1266f1'], ['final', 'Relatórios finais', '#6a1b9a'],
-    ['inicial', 'Submissões iniciais', '#0d47a1'], ['emenda', 'Emendas', '#00796b']];
+    ['inicial', 'Submissões iniciais', '#0d47a1'], ['emenda', 'Emendas', '#00796b'], ['susar', 'Atas SUSAR concluídas', '#f9a825']];
 
   function dashRegQtd_(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
 
@@ -1345,6 +1345,7 @@
     _dashBindKpi('dashRegSubmissoes', 'reg-emendas', 'Submissões em andamento no Regulatório');
     _dashBindKpi('dashRegTempo', 'reg-tempos', 'Tempos do Regulatório');
     _dashBindKpi('dashRegCartas', 'reg-cartas', 'Cartas do Regulatório');
+    _dashBindKpi('dashRegSusars', 'reg-susars', 'Atas de SUSAR do Regulatório');
   }
 
   function dashRegMesRotulo_(chave) {
@@ -1466,7 +1467,7 @@
     var r = d.regulatorioResumo;
     var block = document.getElementById('dashRegBlock');
     if (block) block.style.display = '';
-    var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas'];
+    var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas', 'dashRegSusars'];
     var tipoEl = document.getElementById('dashRegPeriodTipo');
     var controles = tipoEl && tipoEl.closest ? tipoEl.closest('.dash-period-controls') : null;
     if ((d.secoes && d.secoes.regulatorio === false) || !r) {
@@ -1493,6 +1494,12 @@
     dashRegKpi_('dashRegSubmissoes', String(sub.andamento), [
       sub.pendencia ? sub.pendencia + ' com pendência do CEP' : '',
       sub.atrasadas ? sub.atrasadas + ' com prazo vencido' : ''], sub.atrasadas > 0);
+    // Atas de SUSAR: os mesmos números do cartão do módulo (regSusarNumeros). Resumo antigo, sem susars: zeros.
+    var susar = r.susars || { abertos: 0, assinatura: 0, pendentesCep: 0, projetos: 0, situacao: {} }, sit = susar.situacao || {};
+    dashRegKpi_('dashRegSusars', String(susar.abertos), [
+      susar.assinatura ? susar.assinatura + ' em assinatura' : '',
+      susar.pendentesCep ? dashRegQtd_(susar.pendentesCep, 'pendente p/ relatório CEP', 'pendentes p/ relatório CEP') : '',
+      susar.projetos ? dashRegQtd_(susar.projetos, 'projeto acompanhado', 'projetos acompanhados') : ''], susar.pendentesCep > 0);
     setupDashRegPeriodControls();
     renderDashboardRegPeriodo_(r);
     bindDashboardRegulatorioKpis_();
@@ -1504,6 +1511,8 @@
     dashRegGrafico_('chartRegCalendarioRelatorios', (cal.atrasados ? [['Atrasados', cal.atrasados, '#c62828']] : []).concat(cal.meses.map(function(m, idx) {
       return [dashRegMesRotulo_(m.mes), m.n, idx === 0 ? '#f9a825' : '#1266f1'];
     })), 'Relatórios', 'Nenhum relatório em aberto');
+    dashRegGrafico_('chartRegSusars', [['Em dia', sit.emDia || 0, '#2e7d32'], ['Em assinatura', sit.assinatura || 0, '#1266f1'], ['A fazer / Conferir', sit.fazer || 0, '#e65100'],
+      ['Aguardando 1º SUSAR', sit.aguardando || 0, '#f9a825'], ['Dispensados — Note to File', sit.dispensado || 0, '#90a4ae']], 'Projetos', 'Nenhum projeto com SUSARs configurado');
     var calNota = document.getElementById('chartRegCalendarioRelatoriosNote');
     if (calNota) calNota.textContent = 'Relatórios periódicos em aberto pelo mês do prazo, nos próximos 6 meses.' +
       (cal.depois ? ' ' + dashRegQtd_(cal.depois, 'vence depois.', 'vencem depois.') : '') +

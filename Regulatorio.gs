@@ -22,7 +22,7 @@ var REG_TABELAS_ = {
   // Um cadastro por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
   // acrescentadas: colunas finais criadas depois da 1ª publicação; a aba antiga é lida sem elas e completada na próxima gravação.
   // Periodicidade_Meses é legado: o prazo é sempre de 6 meses, e a coluna fica só para não mudar a aba publicada.
-  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 8, campos: [
+  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 12, campos: [
     ['id', 'Projeto_ID'], ['caae', 'CAAE'], ['papel', 'Papel_IPS'], ['cepResponsavel', 'CEP_Responsavel'],
     ['dataAprovacao', 'Data_Aprovacao'], ['dataAnuencia', 'Data_Anuencia'], ['dataSubmissao', 'Data_Submissao_CEP_UCS'],
     ['basePrimeiroRelatorio', 'Base_Primeiro_Relatorio'], ['periodicidade', 'Periodicidade_Meses'],
@@ -34,7 +34,13 @@ var REG_TABELAS_ = {
     // Pendência do CEP na submissão inicial, opcional: só marca o ranking de tempos; não muda prazo nem etapa.
     ['pendenciaInicialEm', 'Pendencia_Inicial_Em'],
     // Base do ciclo prorrogado para 12 meses. Vale só enquanto for a base do prazo: o próximo envio muda a base e o ciclo volta a 6 meses.
-    ['prorrogadoBase', 'Prorrogado_Base']]) },
+    ['prorrogadoBase', 'Prorrogado_Base'],
+    // Ciência de SUSARs: regime, periodicidade da ata, canal de recebimento e regras fixas do estudo (docs/REGULATORIO.md).
+    ['susarRegime', 'SUSAR_Regime'], ['susarPeriodicidade', 'SUSAR_Periodicidade_Meses'], ['susarCanal', 'SUSAR_Canal'], ['susarObservacoes', 'SUSAR_Observacoes']]) },
+  // Ciclos periódicos da ata de ciência de SUSARs, um por projeto (ou subestudo) e mês de referência. Excluído fica na aba, fora da grade.
+  susars: { aba: 'Regulatorio_Susars', acrescentadas: 0, campos: [
+    ['id', 'Susar_ID'], ['projetoId', 'Projeto_ID'], ['competencia', 'Competencia'], ['situacao', 'Situacao'], ['concluidoEm', 'Concluido_Em'], ['observacoes', 'Observacoes']
+  ].concat(REG_RASTRO_) },
   cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -53,6 +59,12 @@ var REG_TABELAS_ = {
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
   ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em']]) }
 };
+
+// Atas de ciência de SUSARs. Regime vazio = não configurado. Periodicidade em meses: trimestral é o padrão do centro.
+var REG_SUSAR_REGIMES_ = ['', 'ata', 'aguardando', 'dispensado', 'encerrado'];
+var REG_SUSAR_PERIODICIDADES_ = ['3', '6', '2'];
+var REG_SUSAR_SITUACOES_ = ['previsto', 'fazer', 'assinatura', 'zero', 'conferir', 'concluido'];
+var REG_SUSAR_PADRAO_MESES_ = '3';
 
 // Termos da Lei 14.874/2024 (art. 2º): participante, evento adverso grave, pesquisador. O relatório enviado sem esta marca mantém os termos que foram ao CEP.
 var REG_TERMOS_ = 'Lei 14.874/2024';
@@ -339,8 +351,11 @@ function regProjetos_() {
   return getCodexSheetDataByName_('Projetos').slice(1).map(function(r) {
     var id = regTexto_(r[0]);
     contagem[id] = (contagem[id] || 0) + 1;
+    var classificacao = classificarProjetoStatus_(r[13]);
+    // status: texto do Cadastro de Projetos, exibido e filtrado na aba Projetos; ativo e selecionado seguem a classificação.
     return { id: id, nome: regTexto_(r[1]) || regTexto_(r[2]), codigo: regTexto_(r[2]), investigador: regTexto_(r[5]),
-      titulo: regTexto_(r[16]), ativo: classificarProjetoStatus_(r[13]) === 'ativo', selecionado: classificarProjetoStatus_(r[13]) !== 'nao_selecionado' };
+      titulo: regTexto_(r[16]), status: regTexto_(r[13]), classificacaoStatus: classificacao,
+      ativo: classificacao === 'ativo', selecionado: classificacao !== 'nao_selecionado' };
   }).filter(function(p) { return p.id && contagem[p.id] === 1; });
 }
 
@@ -349,7 +364,8 @@ function regComSubestudos_(projetos, fichas) {
   return projetos.concat(fichas.filter(function(f) { return f.principalId; }).map(function(f) {
     var principal = regAchar_(projetos, f.principalId);
     return principal && { id: f.id, principalId: principal.id, nome: principal.nome + ' · ' + f.subestudo, codigo: f.subestudo, investigador: principal.investigador,
-      titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, ativo: principal.ativo, selecionado: principal.selecionado };
+      titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, status: principal.status, classificacaoStatus: principal.classificacaoStatus,
+      ativo: principal.ativo, selecionado: principal.selecionado };
   }).filter(Boolean));
 }
 
@@ -436,8 +452,61 @@ function regPrazoInicial_(ficha, projetos, relatorios, feriados) {
   return historico ? '' : regSomarDiasUteis_(ficha.dataSubmissao, REG_DIAS_UTEIS_PARECER_, feriados || {});
 }
 
-function regTarefas_(dados, hoje) {
+// ── SUSARs: ciclos da ata de ciência ─────────────────────────
+// As mesmas regras estão em regSusarAberto/regSusarConta (IndexRegulatorioScripts.html); tests/regulatorio.test.js confere os dois lados.
+
+// Em aberto hoje: a fazer, em assinatura, a conferir ou previsto cujo mês de referência já chegou. Previsto futuro não cobra nada.
+function regSusarAberto_(ciclo, hoje) {
+  return ['fazer', 'assinatura', 'conferir'].indexOf(ciclo.situacao) >= 0 || (ciclo.situacao === 'previsto' && ciclo.competencia <= hoje.slice(0, 7));
+}
+
+function regSusarConcluido_(ciclo) { return ciclo.situacao === 'concluido' || ciclo.situacao === 'zero'; }
+
+// Dispensado (Note to File) ou encerrado: os ciclos antigos ficam na grade, mas não cobram.
+function regSusarConta_(ficha) { return !ficha || ['dispensado', 'encerrado'].indexOf(ficha.susarRegime) < 0; }
+
+function regSusarMeses_(ficha) { return Number(ficha && ficha.susarPeriodicidade || REG_SUSAR_PADRAO_MESES_); }
+
+// Ata periódica com relatório parcial vencido ou a até 45 dias: falta ata de SUSAR para o relatório quando há ciclo aberto até o mês
+// do prazo ou, passado um período completo desde a base do relatório, nenhum ciclo concluído (ou sem novos SUSARs) desde ela.
+// As datas do relatório vêm só de prazoRelatorio (regPrazoRelatorio_).
+function regSusarPendenteCep_(ficha, susars, hoje) {
+  var p = ficha.prazoRelatorio || {};
+  if (ficha.susarRegime !== 'ata' || (p.situacao !== 'vencido' && p.situacao !== 'proximo')) return false;
+  var limite = p.prazo.slice(0, 7), desde = p.base.slice(0, 7);
+  var ciclos = susars.filter(function(c) { return c.projetoId === ficha.id; });
+  if (ciclos.some(function(c) { return c.competencia <= limite && regSusarAberto_(c, hoje); })) return true;
+  return !ciclos.some(function(c) { return regSusarConcluido_(c) && c.competencia >= desde; }) && regSomarMeses_(p.base, regSusarMeses_(ficha)) <= hoje;
+}
+
+var REG_SUSAR_TAREFAS_ = { previsto: 'Preparar a ata de SUSAR', fazer: 'Preparar a ata de SUSAR', assinatura: 'Concluir a ata de SUSAR em assinatura', conferir: 'Conferir a ata de SUSAR' };
+
+function regMesAbrev_(competencia) {
+  return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(competencia.slice(5, 7)) - 1] + '/' + competencia.slice(0, 4);
+}
+
+// Ciclo aberto vira tarefa; com o relatório CEP vencido ou próximo, herda o prazo dele. Pendência sem ciclo aberto pede o registro da ata.
+function regTarefasSusar_(dados, hoje) {
   var tarefas = [];
+  var susars = dados.susars || [];
+  susars.forEach(function(c) {
+    var ficha = regAchar_(dados.estudos, c.projetoId);
+    if (!regSusarAberto_(c, hoje) || !regSusarConta_(ficha) || !regAchar_(dados.projetos, c.projetoId)) return;
+    var p = ficha ? ficha.prazoRelatorio : {};
+    var urgente = !!ficha && ficha.susarRegime === 'ata' && (p.situacao === 'vencido' || p.situacao === 'proximo') && c.competencia <= p.prazo.slice(0, 7);
+    tarefas.push({ tipo: 'susar', id: c.id, projetoId: c.projetoId, titulo: REG_SUSAR_TAREFAS_[c.situacao], detalhe: 'Referência ' + regMesAbrev_(c.competencia) + (c.observacoes ? ' · ' + c.observacoes : ''),
+      prazo: urgente ? p.prazo : '', dias: urgente ? p.dias : null, desde: c.competencia + '-01' });
+  });
+  dados.estudos.forEach(function(ficha) {
+    if (!ficha.susarPendenteCep || !regAchar_(dados.projetos, ficha.id) || susars.some(function(c) { return c.projetoId === ficha.id && regSusarAberto_(c, hoje); })) return;
+    var p = ficha.prazoRelatorio;
+    tarefas.push({ tipo: 'susar', id: '', projetoId: ficha.id, titulo: 'Registrar a ata de SUSAR do período', detalhe: 'Para o relatório parcial ao CEP', prazo: p.prazo, dias: p.dias, desde: p.base });
+  });
+  return tarefas;
+}
+
+function regTarefas_(dados, hoje) {
+  var tarefas = regTarefasSusar_(dados, hoje);
   dados.estudos.forEach(function(ficha) {
     var aberto = dados.relatorios.filter(function(r) { return r.projetoId === ficha.id && r.situacao !== 'enviado'; })[0];
     var prazo = ficha.prazoRelatorio;
@@ -478,7 +547,9 @@ function regTarefas_(dados, hoje) {
 // ── Consulta ─────────────────────────────────────────────────
 
 function regLerTudo_(ss) {
-  return { estudos: regLer_(ss, 'estudos'), cartas: regLer_(ss, 'cartas'), relatorios: regLer_(ss, 'relatorios'), emendas: regLer_(ss, 'emendas') };
+  // Ciclo de SUSAR excluído fica só na aba (rastro), fora das telas e das contas.
+  return { estudos: regLer_(ss, 'estudos'), cartas: regLer_(ss, 'cartas'), relatorios: regLer_(ss, 'relatorios'), emendas: regLer_(ss, 'emendas'),
+    susars: regLer_(ss, 'susars').filter(function(c) { return c.situacao !== 'excluido'; }) };
 }
 
 // Totais com as erratas aplicadas: é o número que vale para o próximo relatório.
@@ -506,6 +577,7 @@ function regCalcular_(dados, hoje) {
       out.apelidos = regJson_(e.apelidos, []);
       out.prazoRelatorio = regPrazoRelatorio_(e, dados.relatorios, hoje);
       out.prazoInicial = regPrazoInicial_(out, projetos, dados.relatorios, feriados);
+      out.susarPendenteCep = regSusarPendenteCep_(out, dados.susars || [], hoje);
       return out;
     }),
     emendas: dados.emendas.map(function(e) {
@@ -533,7 +605,8 @@ function getRegulatorioPainel() {
       out.consolidado = regJson_(r.consolidado, {});
       return out;
     }),
-    emendas: calculo.emendas
+    emendas: calculo.emendas,
+    susars: dados.susars.map(regSemLinha_)
   };
   painel.tarefas = regTarefas_(painel, hoje);
   return painel;
@@ -550,7 +623,7 @@ function getRegulatorioDashboardResumo_() {
   var dados = regLerTudo_(getCodexSpreadsheet_());
   var calculo = regCalcular_(dados, hoje);
   return regResumoDashboard_({ hoje: hoje, projetos: calculo.projetos, estudos: calculo.estudos, emendas: calculo.emendas,
-    cartas: dados.cartas, relatorios: dados.relatorios });
+    cartas: dados.cartas, relatorios: dados.relatorios, susars: dados.susars });
 }
 
 function regSubestudosDe_(projetos, id) {
@@ -653,8 +726,28 @@ function regResumoDashboard_(d) {
     perfil: { total: comFicha.length, participante: papel('participante'), coordenador: papel('coordenador'), papelNaoInformado: comFicha.length - papel('participante') - papel('coordenador'),
       cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro },
     calendario: regCalendarioRelatorios_(d.estudos, d.hoje),
+    susars: regSusarResumo_(d),
     periodos: regPeriodosDashboard_(d, daEquipe)
   };
+}
+
+// Atas de SUSAR, fotografia de hoje: ciclos em aberto (os mesmos de Para fazer), projetos com pendência para o relatório CEP
+// e a situação de cada projeto com regime configurado (encerrado fica de fora). Mesma conta de regIndicadoresHtml e regSusarSituacao no módulo.
+function regSusarResumo_(d) {
+  var susars = d.susars || [];
+  function doCadastro(id) { return !!regAchar_(d.projetos, id); }
+  var abertos = susars.filter(function(c) { return doCadastro(c.projetoId) && regSusarConta_(regAchar_(d.estudos, c.projetoId)) && regSusarAberto_(c, d.hoje); });
+  var situacao = { emDia: 0, assinatura: 0, fazer: 0, aguardando: 0, dispensado: 0 };
+  d.estudos.forEach(function(f) {
+    if (!f.susarRegime || f.susarRegime === 'encerrado' || !doCadastro(f.id)) return;
+    var meus = abertos.filter(function(c) { return c.projetoId === f.id; });
+    situacao[f.susarRegime === 'dispensado' ? 'dispensado' : meus.some(function(c) { return c.situacao === 'assinatura'; }) ? 'assinatura'
+      : meus.length ? 'fazer' : f.susarRegime === 'aguardando' ? 'aguardando' : 'emDia']++;
+  });
+  var pendentes = d.estudos.filter(function(f) { return f.susarPendenteCep && doCadastro(f.id); });
+  return { abertos: abertos.length, assinatura: abertos.filter(function(c) { return c.situacao === 'assinatura'; }).length, pendentesCep: pendentes.length,
+    pendentesVencidos: pendentes.filter(function(f) { return f.prazoRelatorio.situacao === 'vencido'; }).length,
+    projetos: d.estudos.filter(function(f) { return (f.susarRegime === 'ata' || f.susarRegime === 'aguardando') && doCadastro(f.id); }).length, situacao: situacao };
 }
 
 // Mesma normalização de norm() no navegador: sem acento e em minúsculas, com a pontuação preservada para os \b das regras.
@@ -777,6 +870,13 @@ function regPeriodosDashboard_(d, daEquipe) {
     if (mes) somar(mes.slice(0, 4), mes, 'entregas', 'emenda');
   });
 
+  // Atas de SUSAR concluídas ou sem novos SUSARs: pela data de conclusão; sem ela, pelo mês de referência.
+  (d.susars || []).forEach(function(c) {
+    if (!regSusarConcluido_(c)) return;
+    var mes = mesDe(c.concluidoEm) || (/^\d{4}-\d{2}$/.test(c.competencia) ? c.competencia : '');
+    if (mes) somar(mes.slice(0, 4), mes, 'entregas', 'susar');
+  });
+
   function tempos(b, t) {
     if (!t) return;
     ['inicial', 'emendas'].forEach(function(serie) {
@@ -844,7 +944,17 @@ function regApelidos_(valor, projetoId, projetos, fichas) {
 function regFichaNova_(projetoId) {
   return { id: projetoId, caae: '', papel: 'participante', cepResponsavel: '', dataAprovacao: '', dataAnuencia: '', dataSubmissao: '',
     basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '', finalDesde: '', finalMotivo: '',
-    principalId: '', subestudo: '', titulo: '', dataTreinamento: '', pendenciaInicialEm: '', prorrogadoBase: '' };
+    principalId: '', subestudo: '', titulo: '', dataTreinamento: '', pendenciaInicialEm: '', prorrogadoBase: '',
+    susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '' };
+}
+
+// Ciência de SUSARs no cadastro. Ata periódica ou aguardando o 1º SUSAR sem periodicidade: vale a trimestral, padrão do centro.
+function regAplicarSusarFicha_(ficha, payload) {
+  if (regTem_(payload, 'susarRegime')) ficha.susarRegime = regOpcao_(payload.susarRegime, REG_SUSAR_REGIMES_, 'Selecione como o projeto registra a ciência de SUSARs.');
+  if (regTem_(payload, 'susarPeriodicidade')) ficha.susarPeriodicidade = regOpcao_(payload.susarPeriodicidade, [''].concat(REG_SUSAR_PERIODICIDADES_), 'Selecione a periodicidade da ata de SUSAR.');
+  if (regTem_(payload, 'susarCanal')) ficha.susarCanal = regTexto_(payload.susarCanal, 120, 'O canal dos SUSARs');
+  if (regTem_(payload, 'susarObservacoes')) ficha.susarObservacoes = regTexto_(payload.susarObservacoes, 600, 'As regras dos SUSARs');
+  if ((ficha.susarRegime === 'ata' || ficha.susarRegime === 'aguardando') && !ficha.susarPeriodicidade) ficha.susarPeriodicidade = REG_SUSAR_PADRAO_MESES_;
 }
 
 // Cartas importadas antes do subestudo ficaram só com o nome escrito: ao criá-lo, passam a ser dele.
@@ -911,6 +1021,7 @@ function salvarRegulatorioEstudo(payload) {
     else if (!ficha.finalDesde || !ficha.finalMotivo) throw new Error('Informe desde quando e por que o projeto aguarda o relatório final.');
     if (regTem_(payload, 'observacoes')) ficha.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'apelidos')) ficha.apelidos = JSON.stringify(regApelidos_(payload.apelidos, projeto.id, projetos, fichas));
+    regAplicarSusarFicha_(ficha, payload);
     if (ficha.basePrimeiroRelatorio === 'aprovacao' && !ficha.dataAprovacao) throw new Error('Informe a data da aprovação: o 1º relatório conta dela.');
     if (ficha.basePrimeiroRelatorio === 'submissao' && !ficha.dataSubmissao) throw new Error('Informe a data da submissão ao CEP-UCS: o 1º relatório conta dela.');
     regSalvar_(ctx, 'estudos', ficha, anterior);
@@ -1078,8 +1189,243 @@ function salvarRegulatorioEmenda(payload) {
       if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste projeto.');
     }
     regValidarEmenda_(emenda, anterior);
+    // Submissão com carta vinculada: a carta foi enviada nesse dia. Só preenche envio em branco; carta de relatório segue pelo relatório.
+    var cartaEnvio = null, aviso = '';
+    if (emenda.situacao !== 'cancelada' && emenda.cartaId && emenda.submetidaEm) {
+      cartaEnvio = regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId);
+      if (!cartaEnvio || cartaEnvio.situacao === 'cancelada' || cartaEnvio.enviadaEm || regLer_(ctx.ss, 'relatorios').some(function(r) { return r.cartaId === cartaEnvio.id; })) {
+        cartaEnvio = null;
+      } else if (emenda.submetidaEm < cartaEnvio.data) {
+        // Data ou vínculo novos bloqueiam; legado inconsistente não impede editar o resto, mas a carta não recebe data inválida.
+        if (!anterior || anterior.submetidaEm !== emenda.submetidaEm || anterior.cartaId !== emenda.cartaId) {
+          throw new Error('A submissão não pode ser anterior à data da carta ' + regRotuloCarta_(cartaEnvio) + ' (' + regDataBr_(cartaEnvio.data) + ').');
+        }
+        aviso = ' A carta ' + regRotuloCarta_(cartaEnvio) + ' segue sem envio: a submissão é anterior à data dela.';
+        cartaEnvio = null;
+      }
+    }
+    // A carta primeiro, como no envio do relatório: se a emenda falhar, a repetição encontra o envio já preenchido e segue.
+    if (cartaEnvio) {
+      var cartaEnviada = regMesclar_(cartaEnvio);
+      cartaEnviada.enviadaEm = emenda.submetidaEm;
+      regSalvar_(ctx, 'cartas', cartaEnviada, cartaEnvio);
+      aviso = ' Carta ' + regRotuloCarta_(cartaEnviada) + ' marcada como enviada em ' + regDataBr_(cartaEnviada.enviadaEm) + '.';
+    }
     regSalvar_(ctx, 'emendas', emenda, anterior);
-    return { ok: true, id: id, message: 'Emenda salva.' };
+    return { ok: true, id: id, message: 'Emenda salva.' + aviso };
+  });
+}
+
+// ── SUSARs ───────────────────────────────────────────────────
+
+function regCompetencia_(valor) {
+  var texto = regTexto_(valor);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(texto) || Number(texto.slice(0, 4)) < 1990 || Number(texto.slice(0, 4)) > 2100) throw new Error('Informe o mês de referência do ciclo (mês e ano).');
+  return texto;
+}
+
+function regSusarNovo_(id) {
+  return { id: id, projetoId: '', competencia: '', situacao: 'fazer', concluidoEm: '', observacoes: '' };
+}
+
+// Um ciclo ativo por projeto (ou subestudo) e mês de referência.
+function regConferirCompetenciaLivre_(susars, ciclo) {
+  if (susars.some(function(c) { return c.id !== ciclo.id && c.situacao !== 'excluido' && c.projetoId === ciclo.projetoId && c.competencia === ciclo.competencia; })) {
+    throw new Error('Este projeto já tem o ciclo de SUSAR de ' + regMesAbrev_(ciclo.competencia) + '.');
+  }
+}
+
+// Cria ou atualiza o ciclo. A data de conclusão só vale para concluído ou sem novos SUSARs.
+// proximoId: ao concluir o ciclo de um projeto com ata periódica, cria o seguinte como previsto (ID do navegador), se ainda não existir.
+function salvarRegulatorioSusar(payload) {
+  payload = payload || {};
+  var id = regId_(payload.id);
+  var proximoId = regTexto_(payload.proximoId) ? regId_(payload.proximoId) : '';
+  return regEscrever_('salvarRegulatorioSusar', function(ctx) {
+    var susars = regLer_(ctx.ss, 'susars');
+    var anterior = regAchar_(susars, id);
+    if (anterior && !regTexto_(payload.versao) && anterior.criadoPor === ctx.usuario) return { ok: true, id: id, versao: anterior.versao, message: 'Ciclo de SUSAR já registrado.' };
+    regConferirVersao_(anterior, payload.versao);
+    if (anterior && anterior.situacao === 'excluido') throw new Error('Este ciclo foi excluído. Atualize a lista.');
+    var ciclo = regMesclar_(anterior, regSusarNovo_(id));
+    if (!anterior) ciclo.projetoId = regProjeto_(payload.projetoId).id;
+    if (regTem_(payload, 'competencia') || !anterior) ciclo.competencia = regCompetencia_(payload.competencia);
+    if (regTem_(payload, 'situacao')) ciclo.situacao = regOpcao_(payload.situacao, REG_SUSAR_SITUACOES_, 'Selecione a situação do ciclo.');
+    if (regTem_(payload, 'concluidoEm')) ciclo.concluidoEm = regData_(payload.concluidoEm, 'Concluído em', ctx.hoje);
+    if (regTem_(payload, 'observacoes')) ciclo.observacoes = regTexto_(payload.observacoes, 300, 'A observação');
+    if (!regSusarConcluido_(ciclo)) ciclo.concluidoEm = '';
+    regConferirCompetenciaLivre_(susars, ciclo);
+    regSalvar_(ctx, 'susars', ciclo, anterior);
+    var mensagem = 'Ciclo de ' + regMesAbrev_(ciclo.competencia) + (anterior ? ' atualizado.' : ' registrado.');
+    var ficha = proximoId && regSusarConcluido_(ciclo) ? regAchar_(regLer_(ctx.ss, 'estudos'), ciclo.projetoId) : null;
+    if (ficha && ficha.susarRegime === 'ata') {
+      var proximo = regSusarNovo_(proximoId);
+      proximo.projetoId = ciclo.projetoId;
+      proximo.competencia = regSomarMeses_(ciclo.competencia + '-01', regSusarMeses_(ficha)).slice(0, 7);
+      proximo.situacao = 'previsto';
+      // Já existe (outra tela, ou repetição depois de resposta perdida): nada a criar.
+      if (!regAchar_(susars, proximoId) && !susars.some(function(c) { return c.situacao !== 'excluido' && c.projetoId === proximo.projetoId && c.competencia === proximo.competencia; })) {
+        regSalvar_(ctx, 'susars', proximo, null);
+        mensagem += ' Próximo ciclo previsto em ' + regMesAbrev_(proximo.competencia) + '.';
+      }
+    }
+    return { ok: true, id: id, versao: ciclo.versao, message: mensagem };
+  });
+}
+
+// Ciclo lançado no mês ou no projeto errado: sai da grade e das contas, e a linha fica na aba com o rastro do Audit_Log.
+function excluirRegulatorioSusar(payload) {
+  payload = payload || {};
+  return regEscrever_('excluirRegulatorioSusar', function(ctx) {
+    var anterior = regAchar_(regLer_(ctx.ss, 'susars'), regTexto_(payload.id));
+    if (!anterior) throw new Error('Este ciclo não existe mais. Atualize a lista.');
+    if (anterior.situacao === 'excluido') return { ok: true, id: anterior.id, message: 'Ciclo já excluído.' };
+    regConferirVersao_(anterior, payload.versao);
+    var ciclo = regMesclar_(anterior);
+    ciclo.situacao = 'excluido';
+    regSalvar_(ctx, 'susars', ciclo, anterior);
+    return { ok: true, id: ciclo.id, message: 'Ciclo de ' + regMesAbrev_(ciclo.competencia) + ' excluído.' };
+  });
+}
+
+// ── Carga inicial das atas de SUSAR ──────────────────────────
+// Uso único (planilha do setor, 12/2026), como a importação da v435: pode sair depois da carga em produção.
+// itens: [{ nome, projetoId, susarRegime, susarPeriodicidade, susarCanal, susarObservacoes, ciclos: [{ id, competencia, situacao, observacoes }] }].
+// Tudo é validado antes da primeira escrita. Regras já configuradas ficam como estão (salvo sobrescreverRegras);
+// ciclo com o mesmo ID, ou com projeto e mês já ativos, é ignorado: repetir a carga não duplica nem desfaz edições.
+var REG_SUSAR_CARGA_MAX_ = 200;
+
+function importarCargaInicialRegulatorioSusars(payload) {
+  payload = payload || {};
+  var itens = Array.isArray(payload.itens) ? payload.itens : [];
+  var sobrescrever = payload.sobrescreverRegras === true;
+  return regEscrever_('importarCargaInicialRegulatorioSusars', function(ctx) {
+    if (!itens.length) throw new Error('Nenhum estudo vinculado para carregar.');
+    if (itens.length > REG_SUSAR_CARGA_MAX_) throw new Error('A carga aceita até ' + REG_SUSAR_CARGA_MAX_ + ' estudos.');
+    var fichas = regLer_(ctx.ss, 'estudos');
+    var cadastro = regProjetos_();
+    var projetos = regComSubestudos_(cadastro, fichas);
+    var susars = regLer_(ctx.ss, 'susars');
+    var plano = regPlanoCargaSusars_(itens, projetos);
+    // Linhas que a leitura pula (sem ID) são regravadas como estão, no bloco único das fichas.
+    var abaEstudos = ctx.ss.getSheetByName(REG_TABELAS_.estudos.aba);
+    var largura = REG_TABELAS_.estudos.campos.length, ultima = abaEstudos ? abaEstudos.getLastRow() : 0;
+    var brutas = ultima > 1 ? abaEstudos.getRange(2, 1, ultima - 1, largura).getValues() : [];
+
+    // Fichas: só os campos de SUSAR (e o nome da planilha como apelido, se não identificar outro projeto).
+    var indice = regIndiceEstudos_(projetos, fichas);
+    var alteradas = [], criadas = [];
+    plano.forEach(function(item) {
+      var anterior = regAchar_(fichas, item.projetoId);
+      var ficha = regMesclar_(anterior, regFichaNova_(item.projetoId));
+      if (sobrescrever || !ficha.susarRegime) {
+        ['susarRegime', 'susarPeriodicidade', 'susarCanal', 'susarObservacoes'].forEach(function(campo) {
+          if (sobrescrever || !ficha[campo]) ficha[campo] = item.regras[campo];
+        });
+        regAplicarSusarFicha_(ficha, {});
+      }
+      var apelidos = regJson_(ficha.apelidos, []), chave = regNorm_(item.nome);
+      if (chave && indice[chave] === undefined && apelidos.length < 30 && item.nome.length <= 80) {
+        ficha.apelidos = JSON.stringify(apelidos.concat(item.nome));
+        indice[chave] = item.projetoId;
+      }
+      var mudou = !anterior || regMudancas_('estudos', anterior, ficha).some(function(m) { return m.oldValue !== m.newValue; });
+      if (!mudou) return;
+      regCarimbar_(ctx, ficha, anterior);
+      (anterior ? alteradas : criadas).push({ ficha: ficha, anterior: anterior });
+    });
+
+    // Ciclos novos: mesmo ID já gravado (mesmo excluído) ou projeto e mês ativos ficam de fora.
+    var ids = Object.create(null), ativos = Object.create(null);
+    susars.forEach(function(c) {
+      ids[c.id] = true;
+      if (c.situacao !== 'excluido') ativos[c.projetoId + '|' + c.competencia] = true;
+    });
+    var novos = [], ignorados = 0;
+    plano.forEach(function(item) {
+      item.ciclos.forEach(function(c) {
+        var chave = item.projetoId + '|' + c.competencia;
+        if (ids[c.id] || ativos[chave]) { ignorados++; return; }
+        ids[c.id] = ativos[chave] = true;
+        var ciclo = regSusarNovo_(c.id);
+        ciclo.projetoId = item.projetoId;
+        ciclo.competencia = c.competencia;
+        ciclo.situacao = c.situacao;
+        ciclo.observacoes = c.observacoes;
+        novos.push(regCarimbar_(ctx, ciclo, null));
+      });
+    });
+
+    // Escritas depois de todas as leituras: um bloco para as fichas (alteradas e novas) e um para os ciclos.
+    if (alteradas.length || criadas.length) {
+      var shEstudos = regAbaEscrita_(ctx.ss, 'estudos');
+      var porLinha = Object.create(null);
+      fichas.forEach(function(f) { porLinha[f._linha] = f; });
+      alteradas.forEach(function(a) { porLinha[a.anterior._linha] = a.ficha; });
+      var inicio = alteradas.length ? Math.min.apply(null, alteradas.map(function(a) { return a.anterior._linha; })) : ultima + 1;
+      var matriz = [];
+      // Do primeiro trecho alterado em diante: registros relidos agora, sob o mesmo lock; as demais linhas, como estavam.
+      for (var linha = inicio; linha <= ultima; linha++) {
+        matriz.push(porLinha[linha] ? regLinha_('estudos', porLinha[linha]) : brutas[linha - 2].map(function(v) {
+          return Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, REG_FUSO_, 'yyyy-MM-dd') : String(v == null ? '' : v);
+        }));
+      }
+      criadas.forEach(function(c) { matriz.push(regLinha_('estudos', c.ficha)); });
+      regEscreverLinhas_(shEstudos, inicio, matriz);
+    }
+    if (novos.length) {
+      var shSusars = regAbaEscrita_(ctx.ss, 'susars');
+      regEscreverLinhas_(shSusars, shSusars.getLastRow() + 1, novos.map(function(c) { return regLinha_('susars', c); }));
+    }
+
+    codexWriteAuditLog_(ctx.acao, REG_MODULO_, 'carga-susars');
+    var trilha = alteradas.concat(criadas).map(function(a) {
+      return { moduleName: REG_MODULO_, action: ctx.acao, recordId: a.ficha.id, changes: regMudancas_('estudos', a.anterior, a.ficha).filter(function(m) { return m.oldValue !== m.newValue; }),
+        note: 'Carga inicial das atas de SUSAR' };
+    }).concat(novos.map(function(c) {
+      return { moduleName: REG_MODULO_, action: ctx.acao, recordId: c.id, changes: regMudancas_('susars', null, c), note: 'Carga inicial das atas de SUSAR' };
+    }));
+    if (trilha.length) codexWriteAuditChangesBatch_(trilha);
+
+    var partes = [regQtdTexto_(alteradas.length, 'cadastro atualizado', 'cadastros atualizados'), regQtdTexto_(criadas.length, 'cadastro criado', 'cadastros criados'),
+      regQtdTexto_(novos.length, 'ciclo registrado', 'ciclos registrados')];
+    return { ok: true, fichasAtualizadas: alteradas.length, fichasCriadas: criadas.length, ciclosCriados: novos.length, ciclosIgnorados: ignorados,
+      message: 'Carga inicial concluída: ' + partes.join(', ') + (ignorados ? '; ' + regQtdTexto_(ignorados, 'ciclo já existente ignorado', 'ciclos já existentes ignorados') : '') + '.' };
+  });
+}
+
+function regQtdTexto_(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+
+// Valida o lote inteiro e devolve os itens normalizados. O erro cita o nome do estudo na planilha.
+function regPlanoCargaSusars_(itens, projetos) {
+  var vinculados = Object.create(null), idsLote = Object.create(null);
+  return itens.map(function(bruto, i) {
+    bruto = bruto || {};
+    var nome = regTexto_(bruto.nome).slice(0, 120) || 'Item ' + (i + 1);
+    try {
+      var projeto = regAchar_(projetos, regTexto_(bruto.projetoId));
+      if (!projeto) throw new Error('selecione um projeto do Cadastro de Projetos.');
+      if (vinculados[projeto.id]) throw new Error('o projeto também está vinculado a "' + vinculados[projeto.id] + '".');
+      vinculados[projeto.id] = nome;
+      var regras = { susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '' };
+      regAplicarSusarFicha_(regras, { susarRegime: bruto.susarRegime, susarPeriodicidade: regTexto_(bruto.susarPeriodicidade),
+        susarCanal: bruto.susarCanal, susarObservacoes: bruto.susarObservacoes });
+      var ciclosBrutos = Array.isArray(bruto.ciclos) ? bruto.ciclos : [];
+      if (ciclosBrutos.length > 60) throw new Error('no máximo 60 ciclos por estudo.');
+      var meses = Object.create(null);
+      var ciclos = ciclosBrutos.map(function(c) {
+        c = c || {};
+        var ciclo = { id: regId_(c.id), competencia: regCompetencia_(c.competencia),
+          situacao: regOpcao_(c.situacao, REG_SUSAR_SITUACOES_, 'situação do ciclo inválida.'), observacoes: regTexto_(c.observacoes, 300, 'A observação do ciclo') };
+        if (meses[ciclo.competencia]) throw new Error('o ciclo de ' + regMesAbrev_(ciclo.competencia) + ' aparece duas vezes.');
+        if (idsLote[ciclo.id]) throw new Error('identificação de ciclo repetida no lote.');
+        meses[ciclo.competencia] = idsLote[ciclo.id] = true;
+        return ciclo;
+      });
+      return { nome: regTexto_(bruto.nome), projetoId: projeto.id, regras: regras, ciclos: ciclos };
+    } catch (erro) {
+      throw new Error(nome + ': ' + String(erro && erro.message || erro).replace(/^Error: /, ''), { cause: erro });
+    }
   });
 }
 
@@ -1189,8 +1535,25 @@ function registrarRegulatorioRelatorioAnterior(payload) {
     relatorio.situacao = 'enviado';
     relatorio.origem = 'historico';
     relatorio.totais = JSON.stringify(regTotais_(payload.totais));
+    // Carta já registrada (importada ou avulsa): o vínculo evita duas linhas do mesmo envio e tira a carta de "Sem envio".
+    var cartaAnterior = null, carta = null;
+    if (regTexto_(payload.cartaId)) {
+      cartaAnterior = regAchar_(regLer_(ctx.ss, 'cartas'), regTexto_(payload.cartaId));
+      if (!cartaAnterior || cartaAnterior.situacao === 'cancelada' || cartaAnterior.projetoId !== relatorio.projetoId) throw new Error('Selecione uma carta ativa deste projeto.');
+      if (relatorios.some(function(r) { return r.cartaId === cartaAnterior.id; })) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' já é de outro relatório.');
+      if (regLer_(ctx.ss, 'emendas').some(function(e) { return e.cartaId === cartaAnterior.id && e.situacao !== 'cancelada'; })) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' está vinculada a uma emenda.');
+      if (cartaAnterior.enviadaEm && cartaAnterior.enviadaEm !== relatorio.enviadoEm) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' foi enviada em ' + regDataBr_(cartaAnterior.enviadaEm) + ': use a mesma data.');
+      if (relatorio.enviadoEm < cartaAnterior.data) throw new Error('O envio não pode ser anterior à data da carta.');
+      relatorio.cartaId = cartaAnterior.id;
+      if (!cartaAnterior.enviadaEm) {
+        carta = regMesclar_(cartaAnterior);
+        carta.enviadaEm = relatorio.enviadoEm;
+      }
+    }
+    // A carta primeiro: se o relatório falhar, a repetição encontra a carta com a mesma data e segue.
+    if (carta) regSalvar_(ctx, 'cartas', carta, cartaAnterior);
     regSalvar_(ctx, 'relatorios', relatorio, null);
-    return { ok: true, id: id, message: 'Relatório de ' + regDataBr_(relatorio.enviadoEm) + ' registrado.' };
+    return { ok: true, id: id, message: 'Relatório de ' + regDataBr_(relatorio.enviadoEm) + ' registrado' + (cartaAnterior ? ' com a carta ' + regRotuloCarta_(cartaAnterior) : '') + '.' };
   });
 }
 

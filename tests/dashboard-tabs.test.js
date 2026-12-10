@@ -219,19 +219,20 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
     tempos: { inicial: { n: 2, mediana: 37.5, recenteN: 1, recenteMediana: 35 }, emendas: { n: 1, mediana: 27, origem: 'cep' } },
     cartas: { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 },
     perfil: { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 0, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 },
+    susars: { abertos: 3, assinatura: 1, pendentesCep: 1, pendentesVencidos: 0, projetos: 4, situacao: { emDia: 1, assinatura: 1, fazer: 1, aguardando: 1, dispensado: 1 } },
     calendario: { atrasados: 1, meses: [['2026-12', 1], ['2027-01', 0], ['2027-02', 2], ['2027-03', 0], ['2027-04', 0], ['2027-05', 0]].map(([mes, n]) => ({ mes, n })), depois: 1, prorrogados: 1 },
     periodos: { version: 1, hoje: '2026-12-07', origemEmendas: 'cep', anosDisponiveis: ['2026', '2025'],
-      global: { cartas: { emitidas: 3, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2, emenda: 1 }, entregas: { inicial: 2, emenda: 1 },
+      global: { cartas: { emitidas: 3, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2, emenda: 1 }, entregas: { inicial: 2, emenda: 1, susar: 2 },
         tempos: { inicial: { n: 2, mediana: 37.5 }, emendas: { n: 1, mediana: 27 } } },
       anos: {
-        2026: { cartas: { emitidas: 2, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2 }, entregas: { inicial: 1, emenda: 1, parcial: 2 },
+        2026: { cartas: { emitidas: 2, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2 }, entregas: { inicial: 1, emenda: 1, parcial: 2, susar: 2 },
           tempos: { inicial: { n: 1, mediana: 35 }, emendas: { n: 1, mediana: 27 } } },
         2025: { cartas: { emitidas: 1, ultima: 'IPS/Reg. 030/2025' }, cartasTipo: { emenda: 1 }, entregas: { inicial: 1 }, tempos: { inicial: { n: 1, mediana: 40 } } }
       },
       meses: {
         '2026-03': { cartas: { emitidas: 1, ultima: 'IPS/Reg. 007/2026' }, cartasTipo: { outro: 1 }, entregas: { parcial: 2 } },
         '2026-07': { entregas: { inicial: 1 }, tempos: { inicial: { n: 1, mediana: 35 } } },
-        '2026-11': { entregas: { emenda: 1 }, tempos: { emendas: { n: 1, mediana: 27 } } }
+        '2026-11': { entregas: { emenda: 1, susar: 2 }, tempos: { emendas: { n: 1, mediana: 27 } } }
       } }
   };
   assert.equal(context.renderDashboardRegulatorio_({ secoes: { regulatorio: true }, regulatorioResumo: resumo }), true);
@@ -255,8 +256,14 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   // Ano: Jan..Dez empilhado por tipo de entrega.
   assert.equal(charts.chartRegProducao.labels.length, 12);
   assert.equal(charts.chartRegProducao.stacked, true);
-  assert.deepEqual(charts.chartRegProducao.series, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas']);
-  assert.deepEqual(charts.chartRegProducao.totais, [0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  assert.deepEqual(charts.chartRegProducao.series, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas', 'Atas SUSAR concluídas']);
+  assert.deepEqual(charts.chartRegProducao.totais, [0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 3, 0]);
+  // Atas de SUSAR: ciclos em aberto, apoio e destaque quando há pendência para o relatório CEP.
+  assert.equal(node('dashRegSusars').textContent, '3');
+  assert.equal(node('dashRegSusarsApoio').textContent, '1 em assinatura · 1 pendente p/ relatório CEP · 4 projetos acompanhados');
+  assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], true);
+  assert.deepEqual(charts.chartRegSusars.labels, ['Em dia', 'Em assinatura', 'A fazer / Conferir', 'Aguardando 1º SUSAR', 'Dispensados — Note to File']);
+  assert.deepEqual(charts.chartRegSusars.data, [1, 1, 1, 1, 1]);
   // Fotografia de hoje.
   assert.deepEqual(charts.chartRegRelatorios.data, [0, 1, 1, 1, 2]);
   assert.deepEqual(charts.chartRegSubmissoes.labels, ['A submeter / Equipe', 'Submetidas em análise', 'Com pendência do CEP']);
@@ -280,8 +287,8 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   assert.equal(node('dashRegCartasApoio').textContent, 'Última: IPS/Reg. 007/2026');
   assert.equal(node('dashRegTempo').textContent, '—');
   assert.equal(node('dashRegTempoApoio').textContent, 'Sem aprovações no período');
-  assert.deepEqual(charts.chartRegProducao.labels, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas']);
-  assert.deepEqual(charts.chartRegProducao.data, [2, 0, 0, 0]);
+  assert.deepEqual(charts.chartRegProducao.labels, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas', 'Atas SUSAR concluídas']);
+  assert.deepEqual(charts.chartRegProducao.data, [2, 0, 0, 0, 0]);
   node('dashRegPeriodTipo').value = 'global';
   context.onDashRegPeriodChange();
   assert.equal(node('dashRegPeriodAno').style.display, 'none');
@@ -289,7 +296,7 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   assert.equal(node('dashRegCartas').textContent, '3');
   assert.equal(node('dashRegTempoApoio').textContent, 'n = 2 · Últimos 12 meses: 35 dias · emendas: 27 dias');
   assert.deepEqual(charts.chartRegProducao.labels, ['2025', '2026']);
-  assert.deepEqual(charts.chartRegProducao.totais, [1, 4]);
+  assert.deepEqual(charts.chartRegProducao.totais, [1, 6]);
   assert.equal(JSON.stringify([charts.chartRegRelatorios, charts.chartRegCalendarioRelatorios, charts.chartRegPapel, node('dashRegProjetos').textContent]), fotografia);
   // Mês sem nada: zeros e vazios, sem erro.
   node('dashRegPeriodTipo').value = 'mes'; node('dashRegPeriodMes').value = '1';
@@ -301,6 +308,11 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   // Sem atraso, sem destaque.
   context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { relatorios: Object.assign({}, resumo.relatorios, { vencidos: 0, comPrazo: 1, noPrazoPct: 100 }) }) });
   assert.equal(node('dashRegRelatorios:card').classes['dash-kpi-alerta'], false);
+  // Resumo em cache de antes das atas de SUSAR: zero, sem destaque e sem erro.
+  context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { susars: undefined }) });
+  assert.equal(node('dashRegSusars').textContent, '0');
+  assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], false);
+  assert.ok(vazios.some(([canvasId, msg]) => canvasId === 'chartRegSusars' && msg === 'Nenhum projeto com SUSARs configurado'));
   // Indisponível: não mostra zero.
   context.renderDashboardRegulatorio_({ secoes: { regulatorio: false }, regulatorioResumo: null });
   assert.equal(node('dashRegSubmissoes').textContent, 'Dados indisponíveis');
@@ -317,6 +329,9 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   context.dashOpenKpi('reg-tempos');
   assert.deepEqual(abertos.at(-1), ['regulatorio']);
   assert.deepEqual(indicadores, ['tempos']);
+  indicadores.length = 0;
+  context.dashOpenKpi('reg-susars');
+  assert.deepEqual(indicadores, ['susars']);
 });
 
 test('app principal aplica o filtro do cartão do Regulatório vindo do Dashboard uma única vez', () => {
@@ -333,5 +348,5 @@ test('app principal aplica o filtro do cartão do Regulatório vindo do Dashboar
   assert.deepEqual(abertos, ['emendas']);
   const regulatorio = readProjectFile('IndexRegulatorioScripts.html');
   assert.match(regulatorio, /applyDashboardPendingFilter_\('regulatorio'\)/);
-  assert.match(regulatorio, /REG_INDICADORES_DASHBOARD = \['estudos', 'relatorios', 'emendas', 'tempos', 'cartas'\]/);
+  assert.match(regulatorio, /REG_INDICADORES_DASHBOARD = \['estudos', 'relatorios', 'emendas', 'tempos', 'cartas', 'susars'\]/);
 });

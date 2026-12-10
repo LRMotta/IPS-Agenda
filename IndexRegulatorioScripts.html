@@ -1,17 +1,28 @@
 <script>
-// Regulatório: quatro abas sobre uma única leitura (getRegulatorioPainel) e uma janela reaproveitada para os formulários.
+// Regulatório: cinco abas sobre uma única leitura (getRegulatorioPainel) e uma janela reaproveitada para os formulários.
 // Regras e permissões são do servidor; aqui ficam só a apresentação e os avisos que não bloqueiam.
 // siv: datas de SIV por ID de projeto (getProjetosSivDatas), em segunda etapa; null até chegar. estudo: janela do projeto aberta.
-var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
-var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas'];
+// status: status do Cadastro de Projetos escolhido no select da aba Projetos.
+var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', status: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
+var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
-  fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Submissões'], ['carta', 'Cartas']],
+  fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Submissões'], ['carta', 'Cartas'], ['susar', 'SUSARs']],
   estudos: [['andamento', 'Em andamento'], ['prazo', 'Próximos/atrasados'], ['final', 'Aguardando final'], ['incompleta', 'Cadastro pendente'], ['encerrado', 'Encerrados'], ['', 'Todos']],
   cartas: [['', 'Todas'], ['sem_envio', 'Sem envio'], ['modelo', 'Com modelo Word']],
-  emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']]
+  emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']],
+  susars: [['andamento', 'Em andamento'], ['cep', 'Pendentes p/ relatório CEP'], ['assinatura', 'Em assinatura'], ['aguardando', 'Aguardando 1º SUSAR'], ['dispensados', 'Dispensados / Encerrados'], ['', 'Todos']]
 };
-var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento' };
+var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento', susars: 'andamento' };
+// Atas de ciência de SUSARs. Situação do ciclo: [valor, rótulo, cor do chip]. Regime e periodicidade ficam no cadastro do projeto.
+var REG_SUSAR_SITUACOES = [['fazer', 'A fazer', 'orange'], ['assinatura', 'Em assinatura', 'blue'], ['zero', 'Sem novos SUSARs', 'green'], ['conferir', 'Conferir', 'yellow'],
+  ['concluido', 'Concluído', 'green'], ['previsto', 'Previsto', 'gray']];
+var REG_SUSAR_REGIMES = [['', 'Não configurado'], ['ata', 'Ata periódica (padrão)'], ['aguardando', 'Aguardando modelo / 1º SUSAR'], ['dispensado', 'Dispensado de ata (Note to File)'], ['encerrado', 'Não aplicável / finalizado']];
+var REG_SUSAR_FAIXAS = { aguardando: 'Aguardando modelo / 1º SUSAR', dispensado: 'Dispensado de ata (Note to File)', encerrado: 'Não aplicável / finalizado' };
+var REG_SUSAR_PERIODOS = [['3', 'Trimestral (padrão do centro)'], ['6', 'Semestral'], ['2', 'Bimestral']];
+var REG_SUSAR_CANAIS = ['Investigator Space', 'PSI Site Room', 'Veeva Vault', 'Advarra', 'Firecrest', 'Safran', 'E-mail / Servidor', 'E-mail direto'];
+var REG_SUSAR_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', 'Imprimir', 'Falta anterior'];
+var REG_MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 // Tipo da carta: [valor, rótulo, ícone].
 var REG_TIPOS_CARTA = [['relatorio', 'Relatórios', 'assignment'], ['emenda', 'Emendas', 'difference'], ['evento', 'Desvio, violação ou EAG', 'report'],
   ['submissao', 'Submissões', 'send'], ['notificacao', 'Notificações', 'notifications'], ['outro', 'Outras', 'mail']];
@@ -143,7 +154,7 @@ function regAba(aba, filtro) {
   if (aba !== REG.aba || filtro !== undefined) {
     regEl('regBusca').value = '';
     REG.filtro = filtro === undefined ? REG_FILTRO_PADRAO[aba] || '' : filtro;
-    REG.ano = REG.tipo = '';
+    REG.ano = REG.tipo = REG.status = '';
   }
   REG.aba = aba;
   document.querySelectorAll('#regTabs [data-reg-tab]').forEach(function(tab) {
@@ -162,15 +173,18 @@ function regAba(aba, filtro) {
   }).map(function(f) {
     return '<button type="button" class="proj-seg-btn" data-reg-acao="filtrar" data-reg-id="' + f[0] + '">' + f[1] + ' <span class="proj-seg-count"></span></button>';
   }).join('');
-  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
-    (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : ''));
-  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta' }[aba];
+  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelectStatus() + regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
+    (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : (aba === 'susars' ? regSelectsSusars() : '')));
+  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta',
+    susars: 'Buscar projeto, investigador, plataforma ou observação' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
     fazer: regBotao('emenda', '', 'Nova emenda', '', 'add') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     cartas: regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
-    emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add')
+    emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add'),
+    // Carga única da planilha do setor: sai depois da carga em produção.
+    susars: regBotao('carga-susars', '', 'Carga inicial', '', 'upload_file')
   };
   regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
@@ -196,23 +210,41 @@ function regSelectsCartas() {
     (anos.length > 1 ? regSelect('regFiltroAno', 'Filtrar por ano', REG.ano, [['', 'Todos os anos']].concat(anos.map(function(ano) { return [ano, ano]; }))) : '');
 }
 
+// Status do Cadastro de Projetos presentes na aba Projetos (sem busca nem filtros). O escolhido fica, mesmo que suma após recarregar.
+function regSelectStatus() {
+  var status = regItens('estudos', '', true).map(function(item) { return item.p.status || ''; }).concat(REG.status)
+    .filter(function(s, i, lista) { return s && lista.indexOf(s) === i; }).sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); });
+  return regSelect('regFiltroStatus', 'Filtrar por status', REG.status, [['', 'Todos os status']].concat(status.map(function(s) { return [s, s]; })));
+}
+
 // O filtro de prazo abre por urgência, sem mudar a ordem escolhida para os demais.
 function regOrdemAtual() { return REG.filtro === 'prazo' ? REG.ordemPrazo : REG.ordem; }
 
 function regMudarSelects() {
   REG.tipo = regValor('regFiltroTipo');
   REG.ano = regValor('regFiltroAno');
+  REG.status = regValor('regFiltroStatus');
   if (regEl('regOrdem')) REG[REG.filtro === 'prazo' ? 'ordemPrazo' : 'ordem'] = regValor('regOrdem');
   regRenderLista();
 }
 
 // Registros da aba que atendem à busca e às listas. Os filtros contam sobre eles.
-function regItens(aba, q) {
+// todosStatus: na aba Projetos, ignora o select de status (opções do select e aviso de registros ocultos).
+function regItens(aba, q, todosStatus) {
   var d = REG.dados;
   function achou(partes) { return !q || norm(partes.join(' ')).indexOf(q) >= 0; }
   if (aba === 'fazer') return d.tarefas.filter(function(t) { return achou([regTarefaEstudo(t), regCodigo(regAchar(d.projetos, t.projetoId) || {}), t.titulo, t.detalhe]); });
   if (aba === 'estudos') return d.projetos.map(function(p) { return { p: p, f: regAchar(d.estudos, p.id) }; }).filter(function(item) {
-    return (item.f || item.p.ativo) && achou([item.p.nome, item.p.codigo, regCodigo(item.p), item.p.investigador, item.f ? item.f.caae + ' ' + item.f.apelidos.join(' ') : '']);
+    return (item.f || item.p.ativo) && (todosStatus || !REG.status || (item.p.status || '') === REG.status) &&
+      achou([item.p.nome, item.p.codigo, regCodigo(item.p), item.p.investigador, item.p.status, item.f ? item.f.caae + ' ' + item.f.apelidos.join(' ') : '']);
+  });
+  // SUSARs: projetos ativos e os que têm regime configurado ou ciclos registrados.
+  if (aba === 'susars') return d.projetos.map(function(p) {
+    return { p: p, f: regAchar(d.estudos, p.id), ciclos: regSusars(d).filter(function(c) { return c.projetoId === p.id; }) };
+  }).filter(function(item) {
+    var f = item.f || {};
+    return (item.p.ativo || f.susarRegime || item.ciclos.length) && achou([item.p.nome, item.p.codigo, regCodigo(item.p), item.p.investigador, (f.apelidos || []).join(' '),
+      f.susarCanal || '', f.susarObservacoes || '', item.ciclos.map(function(c) { return c.observacoes; }).join(' ')]);
   });
   if (aba === 'cartas') return d.cartas.filter(function(c) {
     return (!REG.ano || String(c.ano) === REG.ano) && (!REG.tipo || regTipoCarta(c) === REG.tipo) &&
@@ -261,6 +293,13 @@ function regPassaFiltro(aba, filtro, item) {
   if (aba === 'fazer') return ({ final: 'relatorio', inicial: 'emenda' }[item.tipo] || item.tipo) === filtro;
   if (aba === 'cartas') return filtro === 'sem_envio' ? regSemEnvio(item) : !!item.modelo && item.situacao !== 'cancelada';
   if (aba === 'emendas') return filtro === 'andamento' ? !!item.etapa.proximo : item.etapa.etapa === filtro;
+  if (aba === 'susars') {
+    var regime = item.f ? item.f.susarRegime || '' : '', fora = regime === 'dispensado' || regime === 'encerrado';
+    if (filtro === 'cep') return !!(item.f && item.f.susarPendenteCep);
+    if (filtro === 'assinatura') return item.ciclos.some(function(c) { return c.situacao === 'assinatura'; });
+    if (filtro === 'aguardando') return regime === 'aguardando';
+    return filtro === 'dispensados' ? fora : !fora;
+  }
   var situacao = item.f ? item.f.prazoRelatorio.situacao : '';
   if (filtro === 'prazo') return situacao === 'vencido' || situacao === 'proximo';
   if (filtro === 'final') return situacao === 'aguarda_final';
@@ -275,14 +314,16 @@ function regPassaFiltro(aba, filtro, item) {
 function regContar(aba, filtro, itens) {
   return itens.filter(function(item) {
     var grupo = aba === 'estudos' && (!item.f || item.f.prazoRelatorio.situacao === 'incompleta') && regSubestudos(item.p.id).length;
+    // Na grade de SUSARs, o principal sem cadastro nem ciclos é só o título dos subestudos.
+    if (aba === 'susars') grupo = !item.f && !item.ciclos.length && regSubestudos(item.p.id).length;
     return !grupo && regPassaFiltro(aba, filtro, item);
   }).length;
 }
 
 function regRenderLista() {
   if (!REG.dados) return;
-  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas }[REG.aba];
-  var itens = regItens(REG.aba, norm(regValor('regBusca')));
+  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars }[REG.aba];
+  var q = norm(regValor('regBusca')), itens = regItens(REG.aba, q);
   regEl('regFiltros').querySelectorAll('button').forEach(function(b) {
     var filtro = b.getAttribute('data-reg-id'), ativo = filtro === REG.filtro;
     b.classList.toggle('active', ativo);
@@ -292,8 +333,11 @@ function regRenderLista() {
   if (regEl('regOrdem')) regEl('regOrdem').value = regOrdemAtual();
   regEl('regLista').setAttribute('aria-busy', 'false');
   var exibidos = itens.filter(function(item) { return regPassaFiltro(REG.aba, REG.filtro, item); });
-  regEl('regLista').innerHTML = montar(exibidos, !!(regValor('regBusca') || REG.filtro || REG.ano || REG.tipo)) +
-    (!exibidos.length && itens.length ? '<p class="reg-nota">Há ' + regQtd(itens.length, 'registro', 'registros') + ' fora deste filtro. ' + regBotao('filtrar', '', 'Mostrar', 'tc-link') + '</p>' : '');
+  // Sem nada na lista, avisa o que os filtros escondem. Quando é o status do select que esconde, "Mostrar" limpa o status e o filtro.
+  var ocultos = exibidos.length ? 0 : itens.length, acao = 'filtrar';
+  if (!exibidos.length && !itens.length && REG.aba === 'estudos' && REG.status) { ocultos = regItens('estudos', q, true).length; acao = 'limpar-status'; }
+  regEl('regLista').innerHTML = montar(exibidos, !!(regValor('regBusca') || REG.filtro || REG.ano || REG.tipo || REG.status)) +
+    (ocultos ? '<p class="reg-nota">Há ' + regQtd(ocultos, 'registro', 'registros') + ' fora deste filtro. ' + regBotao(acao, '', 'Mostrar', 'tc-link') + '</p>' : '');
 }
 
 // ── Indicadores ──
@@ -336,12 +380,12 @@ function regIndicadoresHtml(d) {
     return '<button type="button" class="stat-card stat-accent-' + cor + ' proj-stat-link"' + (d ? '' : ' disabled') + ' data-reg-acao="' + acao + '" data-reg-id="' + id + '"><span class="stat-value">' + esc(valor) +
       '</span><span class="stat-label">' + esc(rotulo) + '</span><span class="proj-stat-sub">' + esc(apoio.filter(Boolean).join(' · ')) + '</span><span class="stat-icon" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span></button>';
   }
-  if (!d) return [['teal', 'folder_open', 'Projetos em andamento'], ['green', 'event_available', 'Relatórios no prazo'], ['purple', 'difference', 'Submissões em andamento'], ['blue', 'schedule', 'CEP: pacote inicial'], ['amber', 'mail', 'Cartas no ano']]
-    .map(function(c) { return cartao('', '', c[0], c[1], c[2], '—', []); }).join('');
+  if (!d) return [['teal', 'folder_open', 'Projetos em andamento'], ['green', 'event_available', 'Relatórios no prazo'], ['purple', 'difference', 'Submissões em andamento'], ['blue', 'schedule', 'CEP: pacote inicial'], ['amber', 'mail', 'Cartas no ano'],
+    ['teal', 'fact_check', 'Atas SUSAR em aberto']].map(function(c) { return cartao('', '', c[0], c[1], c[2], '—', []); }).join('');
   function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
   var vencidos = situacao('vencido'), proximos = situacao('proximo'), final = situacao('aguarda_final'), comPrazo = vencidos + proximos + situacao('em_dia');
-  // Os mesmos números dos filtros da aba Projetos.
-  var projetos = regItens('estudos', ''), pendentes = regContar('estudos', 'incompleta', projetos);
+  // Os mesmos números dos filtros da aba Projetos, sem o status escolhido lá (iguais aos do Dashboard).
+  var projetos = regItens('estudos', '', true), pendentes = regContar('estudos', 'incompleta', projetos);
   var coordenador = regContar('estudos', 'andamento', projetos.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }));
   // Os mesmos números do filtro "Em andamento" da aba Submissões, sem o filtro de tipo escolhido lá.
   var submissoes = regIniciais().concat(d.emendas).filter(function(e) { return regPassaFiltro('emendas', 'andamento', e); });
@@ -354,17 +398,169 @@ function regIndicadoresHtml(d) {
   if (emenda.geral.n) apoioTempo.push((daEquipe ? 'emendas no IPS: ' : 'emendas: ') + regEmDias(emenda.geral.mediana));
   var ano = d.hoje.slice(0, 4), doAno = d.cartas.filter(function(c) { return String(c.ano) === ano; }), semEnvio = d.cartas.filter(regSemEnvio).length;
   var ultima = doAno.slice().sort(function(a, b) { return Number(b.numero) - Number(a.numero); })[0];
+  // Atas de SUSAR: ciclos em aberto hoje (os de Para fazer); com pendência para o relatório CEP, o cartão fica âmbar ou, com relatório atrasado, vermelho.
+  var susar = regSusarNumeros(d);
   return cartao('indicador', 'estudos', 'teal', 'folder_open', 'Projetos em andamento', String(regContar('estudos', 'andamento', projetos)), [coordenador ? coordenador + ' como coordenador' : '', pendentes ? pendentes + ' com cadastro pendente' : '']) +
     cartao('indicador', 'relatorios', vencidos ? 'red' : 'green', vencidos ? 'event_busy' : 'event_available', 'Relatórios no prazo', comPrazo ? Math.floor((comPrazo - vencidos) * 100 / comPrazo) + '%' : '—',
       [vencidos ? regQtd(vencidos, 'atrasado', 'atrasados') : '', proximos ? regQtd(proximos, 'próximo', 'próximos') : '', final ? regQtd(final, 'aguarda final', 'aguardam final') : '']) +
     cartao('indicador', 'emendas', atrasadas ? 'red' : 'purple', 'difference', 'Submissões em andamento', String(submissoes.length),
       [comPendencia ? comPendencia + ' com pendência do CEP' : '', atrasadas ? regQtd(atrasadas, 'atrasada', 'atrasadas') : '']) +
     cartao('tempos', 'inicial', 'blue', 'schedule', 'CEP: pacote inicial', regEmDias(tempos.inicial.geral.mediana), apoioTempo) +
-    cartao('indicador', 'cartas', 'amber', 'mail', 'Cartas em ' + ano, String(doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length), [ultima ? 'Última: ' + regNumeroCarta(ultima) : '', semEnvio ? semEnvio + ' sem envio' : '']);
+    cartao('indicador', 'cartas', 'amber', 'mail', 'Cartas em ' + ano, String(doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length), [ultima ? 'Última: ' + regNumeroCarta(ultima) : '', semEnvio ? semEnvio + ' sem envio' : '']) +
+    cartao('indicador', 'susars', susar.pendentesVencidos ? 'red' : (susar.pendentesCep ? 'amber' : 'teal'), 'fact_check', 'Atas SUSAR em aberto', String(susar.abertos),
+      [susar.assinatura ? susar.assinatura + ' em assinatura' : '', susar.pendentesCep ? susar.pendentesCep + ' p/ relatório CEP' : '']);
+}
+
+// ── SUSARs: as mesmas regras de regSusarAberto_, regSusarConta_ e regSusarResumo_ no servidor ──
+
+function regSusars(d) { return d.susars || []; }
+
+// Em aberto hoje: a fazer, em assinatura, a conferir ou previsto cujo mês de referência já chegou.
+function regSusarAberto(c, hoje) {
+  return ['fazer', 'assinatura', 'conferir'].indexOf(c.situacao) >= 0 || (c.situacao === 'previsto' && c.competencia <= hoje.slice(0, 7));
+}
+
+// Dispensado (Note to File) ou encerrado: os ciclos ficam na grade, mas não cobram.
+function regSusarConta(f) { return !f || ['dispensado', 'encerrado'].indexOf(f.susarRegime) < 0; }
+
+function regSusarNumeros(d) {
+  var abertos = regSusars(d).filter(function(c) { return regAchar(d.projetos, c.projetoId) && regSusarConta(regAchar(d.estudos, c.projetoId)) && regSusarAberto(c, d.hoje); });
+  var pendentes = d.estudos.filter(function(f) { return f.susarPendenteCep && regAchar(d.projetos, f.id); });
+  return { abertos: abertos.length, assinatura: abertos.filter(function(c) { return c.situacao === 'assinatura'; }).length, pendentesCep: pendentes.length,
+    pendentesVencidos: pendentes.filter(function(f) { return f.prazoRelatorio.situacao === 'vencido'; }).length };
+}
+
+function regSusarMes(competencia) { return REG_MESES[Number(competencia.slice(5, 7)) - 1] + '/' + competencia.slice(0, 4); }
+
+function regSomarMesesCompetencia(competencia, meses) {
+  var i = Number(competencia.slice(0, 4)) * 12 + Number(competencia.slice(5, 7)) - 1 + meses;
+  return Math.floor(i / 12) + '-' + ('0' + (i % 12 + 1)).slice(-2);
+}
+
+// [rótulo, cor]. Previsto cujo mês já chegou é cobrado como aberto.
+function regSusarSituacao(c) {
+  if (c.situacao === 'previsto' && regSusarAberto(c, REG.dados.hoje)) return ['Previsto, já vencido', 'orange'];
+  var s = REG_SUSAR_SITUACOES.find(function(x) { return x[0] === c.situacao; }) || [c.situacao, c.situacao, 'gray'];
+  return [s[1], s[2]];
+}
+
+function regSusarAno() { return REG.ano || REG.dados.hoje.slice(0, 4); }
+
+// Anos com ciclos, mais o atual e o próximo.
+function regSelectsSusars() {
+  var hoje = Number(REG.dados.hoje.slice(0, 4)), anos = {};
+  anos[hoje] = anos[hoje + 1] = true;
+  regSusars(REG.dados).forEach(function(c) { anos[c.competencia.slice(0, 4)] = true; });
+  return regSelect('regFiltroAno', 'Ano da grade', regSusarAno(), Object.keys(anos).sort().reverse().map(function(a) { return [a, a]; }));
+}
+
+// Subestudos logo abaixo do principal, em ordem alfabética.
+function regOrdenarSusars(itens) {
+  var presentes = {};
+  function nome(a, b) { return a.p.nome.localeCompare(b.p.nome, 'pt-BR'); }
+  itens.forEach(function(item) { presentes[item.p.id] = true; });
+  return itens.filter(function(item) { return !(item.p.principalId && presentes[item.p.principalId]); }).sort(nome).reduce(function(lista, item) {
+    return lista.concat([{ item: item }], itens.filter(function(s) { return s.p.principalId === item.p.id; }).sort(nome).map(function(s) { return { item: s, filho: true }; }));
+  }, []);
+}
+
+// Blocos do ano conforme a periodicidade: trimestral (padrão) em 4; semestral em 2, de duas colunas; bimestral, os 6 ciclos na largura dos 4.
+// Aguardando, dispensado ou encerrado: faixa nas 4 colunas, com os ciclos que houver. sugestao: mês proposto em "+ Registrar" (fim do bloco).
+function regSusarBlocos(item, ano) {
+  var f = item.f || {}, regime = f.susarRegime || '', meses = Number(f.susarPeriodicidade || 3);
+  var doAno = item.ciclos.filter(function(c) { return c.competencia.slice(0, 4) === ano; }).sort(function(a, b) { return a.competencia < b.competencia ? -1 : 1; });
+  function de(ini, fim) { return doAno.filter(function(c) { var m = Number(c.competencia.slice(5, 7)); return m >= ini && m <= fim; }); }
+  function mes(m) { return ano + '-' + ('0' + m).slice(-2); }
+  if (REG_SUSAR_FAIXAS[regime]) return [{ colspan: 4, faixa: regime, ciclos: doAno, sugestao: ano === REG.dados.hoje.slice(0, 4) ? REG.dados.hoje.slice(0, 7) : mes(12) }];
+  if (meses === 6) return [[1, 6, '1º sem.'], [7, 12, '2º sem.']].map(function(s) { return { colspan: 2, rotulo: s[2], ciclos: de(s[0], s[1]), sugestao: mes(s[1]) }; });
+  if (meses === 2) return [{ colspan: 4, rotulo: 'Ciclos bimestrais', slots: [1, 3, 5, 7, 9, 11].map(function(m) { return { rotulo: REG_MESES[m - 1] + '–' + REG_MESES[m], ciclos: de(m, m + 1), sugestao: mes(m + 1) }; }) }];
+  return [1, 4, 7, 10].map(function(m, i) { return { colspan: 1, rotulo: (i + 1) + 'º trim.', ciclos: de(m, m + 2), sugestao: mes(m + 2) }; });
+}
+
+function regSusarCicloHtml(c) {
+  var s = regSusarSituacao(c);
+  return '<button type="button" class="reg-susar-ciclo" data-reg-acao="susar" data-reg-id="' + esc(c.id) + '" title="Abrir o ciclo de ' + regSusarMes(c.competencia) + '">' +
+    '<span class="reg-susar-mes">' + regSusarMes(c.competencia) + '</span>' + regChip(s[0], s[1]) + regSub(c.concluidoEm ? 'em ' + regBr(c.concluidoEm) : '') + regSub(c.observacoes) + '</button>';
+}
+
+function regSusarBlocoHtml(item, b) {
+  var nada = '<span class="reg-sem-data"><span aria-hidden="true">—</span><span class="sr-only">Nenhum ciclo</span></span>';
+  function registrar(sugestao) {
+    return !REG.dados.podeEditar ? nada : '<button type="button" class="tc-link reg-susar-novo" data-reg-acao="susar-novo" data-reg-id="' + esc(item.p.id + '|' + sugestao) + '">+ Registrar</button>';
+  }
+  function ciclos(lista, sugestao) { return lista.length ? lista.map(regSusarCicloHtml).join('') : registrar(sugestao); }
+  if (b.faixa) {
+    return '<td colspan="4" class="reg-susar-faixa reg-susar-faixa-' + b.faixa + '" data-rotulo="SUSARs"><strong>' + esc(REG_SUSAR_FAIXAS[b.faixa]) + '</strong>' + regSub(item.f.susarObservacoes) +
+      (b.ciclos.length ? '<div class="reg-susar-lista">' + b.ciclos.map(regSusarCicloHtml).join('') + '</div>' : '') + (b.faixa === 'aguardando' ? registrar(b.sugestao) : '') + '</td>';
+  }
+  if (b.slots) {
+    return '<td colspan="4" data-rotulo="' + esc(b.rotulo) + '"><div class="reg-susar-slots">' + b.slots.map(function(s) {
+      return '<div class="reg-susar-slot"><span class="reg-susar-rotulo">' + esc(s.rotulo) + '</span>' + ciclos(s.ciclos, s.sugestao) + '</div>';
+    }).join('') + '</div></td>';
+  }
+  return '<td' + (b.colspan > 1 ? ' colspan="' + b.colspan + '"' : '') + ' data-rotulo="' + esc(b.rotulo) + '">' + ciclos(b.ciclos, b.sugestao) + '</td>';
+}
+
+// Periodicidade só aparece quando é exceção ao trimestral.
+function regSusarProjetoHtml(linha) {
+  var p = linha.item.p, f = linha.item.f || {}, grupo = !linha.item.f && !linha.item.ciclos.length && regSubestudos(p.id).length;
+  var chips = [f.susarCanal ? regChip(f.susarCanal, 'gray') : '', { 6: regChip('Semestral', 'purple'), 2: regChip('Bimestral', 'purple') }[f.susarPeriodicidade] || '',
+    !f.susarRegime && !grupo ? regChip('Não configurado', 'yellow') : ''].join('');
+  return (linha.filho ? '<span class="sr-only">Subestudo de ' + esc(regProjetoNome(p.principalId)) + ': </span>' + regEstudoLink(p.id, p.codigo)
+    : regEstudoLink(p.id, p.nome) + regSub(regCodigo(p)) + regSub(p.investigador)) + (chips ? '<div class="reg-chips reg-susar-chips">' + chips + '</div>' : '');
+}
+
+// Datas do relatório parcial só de prazoRelatorio (regPrazoRelatorio_ no servidor).
+function regSusarPrazoHtml(item) {
+  var f = item.f, p = f ? f.prazoRelatorio : {};
+  return regPrazoHtml(f, item.p.id) + regSub(p.ultimo ? 'Último envio ' + regBr(p.ultimo) : '') +
+    (f && f.susarPendenteCep ? '<span class="reg-sub reg-inconsistente"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Ata de SUSAR pendente para o relatório</span>' : '');
+}
+
+function regSusarUrgencia(f) { return f && f.susarPendenteCep ? (f.prazoRelatorio.situacao === 'vencido' ? 'reg-linha-vencida' : 'reg-linha-semana') : ''; }
+
+function regHtmlSusars(itens, filtrada) {
+  var ano = regSusarAno();
+  var linhas = regOrdenarSusars(itens).map(function(linha) {
+    var item = linha.item, classes = [linha.filho ? 'reg-filho' : '', regSusarUrgencia(item.f)].filter(Boolean).join(' ');
+    return '<tr' + (classes ? ' class="' + classes + '"' : '') + '><td>' + regSusarProjetoHtml(linha) + '</td>' + regSusarBlocos(item, ano).map(function(b) { return regSusarBlocoHtml(item, b); }).join('') +
+      regTd('Próximo relatório CEP', regSusarPrazoHtml(item)) + '<td class="reg-col-acao">' + (REG.dados.podeEditar ? regBotao('susar-config', item.p.id, 'Configurar') : regBotao('estudo', item.p.id, 'Abrir')) + '</td></tr>';
+  });
+  return regTabela(['Projeto', '1º trim. (jan–mar)', '2º trim. (abr–jun)', '3º trim. (jul–set)', '4º trim. (out–dez)', 'Próximo relatório CEP', ''], linhas,
+    filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto com SUSARs.') +
+    (linhas.length ? '<p class="reg-nota">Ciclos de ' + ano + ', cada um no bloco do mês de referência. Semestrais ocupam dois trimestres; bimestrais mostram os seis ciclos.</p>' : '');
+}
+
+function regImprimirSusars(busca, filtro) {
+  var ano = regSusarAno(), linhas = regOrdenarSusars(regItens('susars', norm(busca)).filter(function(item) { return regPassaFiltro('susars', REG.filtro, item); }));
+  if (!linhas.length) { snack('Não há projetos exibidos para imprimir.'); return; }
+  function celula(html, colspan) { return '<td' + (colspan > 1 ? ' colspan="' + colspan + '"' : '') + '>' + html + '</td>'; }
+  function ciclos(lista) {
+    return lista.map(function(c) {
+      return esc(regSusarMes(c.competencia) + ': ' + regSusarSituacao(c)[0] + (c.concluidoEm ? ' em ' + regBr(c.concluidoEm) : '')) + (c.observacoes ? '<br><span style="color:#5f6368">' + esc(c.observacoes) + '</span>' : '');
+    }).join('<br>') || '—';
+  }
+  var corpo = linhas.map(function(linha) {
+    var p = linha.item.p, f = linha.item.f || {}, prazo = f.prazoRelatorio || {};
+    var blocos = regSusarBlocos(linha.item, ano).map(function(b) {
+      if (b.faixa) return celula('<b>' + esc(REG_SUSAR_FAIXAS[b.faixa]) + '</b>' + (f.susarObservacoes ? '<br>' + esc(f.susarObservacoes) : '') + (b.ciclos.length ? '<br>' + ciclos(b.ciclos) : ''), 4);
+      if (b.slots) return celula(b.slots.map(function(s) { return '<b>' + esc(s.rotulo) + ':</b> ' + ciclos(s.ciclos); }).join('<br>'), 4);
+      return celula(ciclos(b.ciclos), b.colspan);
+    }).join('');
+    var projeto = (linha.filho ? ['↳ ' + p.codigo] : [p.nome, p.investigador]).concat([f.susarCanal, { 6: 'Semestral', 2: 'Bimestral' }[f.susarPeriodicidade]]);
+    var cep = [regPrazoPartes(linha.item.f, p.id).slice(0, 2).filter(Boolean).join(' · '), prazo.ultimo ? 'Último envio ' + regBr(prazo.ultimo) : '', f.susarPendenteCep ? 'Ata de SUSAR pendente para o relatório' : ''];
+    return '<tr>' + celula(projeto.filter(Boolean).map(esc).join('<br>')) + blocos + celula(cep.filter(Boolean).map(esc).join('<br>')) + '</tr>';
+  }).join('');
+  var colunas = [['Projeto', '20%'], ['1º trim. (jan–mar)', '15%'], ['2º trim. (abr–jun)', '15%'], ['3º trim. (jul–set)', '15%'], ['4º trim. (out–dez)', '15%'], ['Próximo relatório CEP', '20%']];
+  var titulo = 'Regulatório · SUSARs ' + ano;
+  agendaAbrirJanelaImpressao(titulo, agendaPrintShell({
+    title: titulo, landscape: true, subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', regQtd(regContar('susars', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
+    body: '<table style="table-layout:fixed;overflow-wrap:anywhere"><thead><tr>' + colunas.map(function(c) { return '<th style="width:' + c[1] + '">' + esc(c[0]) + '</th>'; }).join('') + '</tr></thead><tbody>' + corpo + '</tbody></table>'
+  }));
 }
 
 // Cartões do Dashboard: abrem a mesma aba e o mesmo filtro dos cartões do módulo.
-var REG_INDICADORES_DASHBOARD = ['estudos', 'relatorios', 'emendas', 'tempos', 'cartas'];
+var REG_INDICADORES_DASHBOARD = ['estudos', 'relatorios', 'emendas', 'tempos', 'cartas', 'susars'];
 
 function regAbrirIndicadorDashboard(id) {
   if (!REG.dados || REG_INDICADORES_DASHBOARD.indexOf(id) < 0) return false;
@@ -375,6 +571,8 @@ function regAbrirIndicadorDashboard(id) {
 
 function regAbrirIndicador(id) {
   if (id === 'relatorios') regAba('fazer', 'relatorio');
+  // SUSARs: com pendência para o relatório CEP, abre nela; sem, em andamento.
+  else if (id === 'susars') regAba('susars', regSusarNumeros(REG.dados).pendentesCep ? 'cep' : 'andamento');
   else regAba(id, REG_FILTRO_PADRAO[id] || '');
   // O número do cartão é do ano; com uma só opção, a lista de anos não aparece.
   if (id === 'cartas' && regEl('regFiltroAno')) { regEl('regFiltroAno').value = REG.dados.hoje.slice(0, 4); regMudarSelects(); }
@@ -491,6 +689,11 @@ function regResumoTarefa(t) {
     r.tipo = pendencia ? 'evento' : 'emenda';
     r.icone = pendencia ? 'error' : 'difference';
     if (emenda && emenda.tcleVersao) r.detalhe = [r.detalhe, 'TCLE ' + emenda.tcleVersao].filter(Boolean).join(' · ');
+  } else if (t.tipo === 'susar') {
+    var ata = t.id ? regAchar(regSusars(d), t.id) : null;
+    r.tipo = 'susar';
+    r.icone = 'fact_check';
+    if (ata) r.etapa = regSusarSituacao(ata)[0];
   } else if (t.tipo === 'inicial') {
     r.tipo = 'submissao';
     r.icone = 'send';
@@ -513,6 +716,7 @@ function regHtmlFazer(tarefas, filtrada) {
     var acao = t.tipo === 'relatorio' ? regBotao('relatorio-estudo', t.projetoId, t.id ? 'Continuar' : (d.podeEditar ? 'Preparar' : 'Abrir')) : regBotao(t.tipo, t.id, 'Abrir');
     if (t.tipo === 'final') acao = regBotao('final-estudo', t.projetoId, 'Preparar');
     if (t.tipo === 'inicial') acao = regBotao('estudo', t.projetoId, 'Abrir projeto');
+    if (t.tipo === 'susar' && !t.id) acao = regBotao('susar-novo', t.projetoId + '|' + d.hoje.slice(0, 7), 'Registrar');
     if (!t.id && !d.podeEditar) acao = regBotao('estudo', t.projetoId, 'Abrir');
     else if (t.tipo === 'relatorio' && !t.id && regPodeProrrogar(regAchar(d.estudos, t.projetoId))) acao += regBotao('prorrogar', t.projetoId, 'Sem atualização (+6 meses)', 'tc-acao reg-prorrogar');
     return '<tr' + (urgencia ? ' class="' + urgencia + '"' : '') + '>' + regTd('Prazo', regChip(r.prazo[0], r.prazo[1]) + regSub(regBr(t.prazo))) +
@@ -657,12 +861,14 @@ function regHtmlEstudos(itens, filtrada) {
     var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f);
     return '<tr' + (linha.filho ? ' class="reg-filho"' : '') + '><td>' + (linha.filho ? '<span class="sr-only">Subestudo de ' + esc(regProjetoNome(p.principalId)) + ': </span>' + regProjetoCelula(p.id, p.codigo, r.papel === 'coordenador')
       : regProjetoCelula(p.id, p.nome, r.papel === 'coordenador') + ' ' + (r.subestudos ? regChip(r.subestudos, 'gray') : '') + regSub(regCodigo(p)) + regSub(p.investigador)) + regSub(r.cep) + '</td>' +
+      // O subestudo herda o status do principal, logo acima: texto discreto em vez de repetir o chip.
+      regTd('Status', !p.status ? '' : (linha.filho ? regSub(p.status) : projetoStatusChip(p))) +
       regTd('CAAE', f && f.caae ? '<span class="reg-numero">' + esc(f.caae) + '</span>' + regBotaoCopiar(f.caae, 'Copiar CAAE de ' + p.nome) : '') +
       regTd('Próximo relatório', regPrazoHtml(f, p.id) + regSub(r.ciclo)) +
       regTd('Emendas e TCLE', (r.emendas ? regChip(r.emendas[0], r.emendas[1]) : esc(r.historico)) + regSub(r.emenda || r.ultima) + regSub(r.tcle)) +
       '<td class="reg-col-acao">' + (f || !REG.dados.podeEditar || r.subestudos ? regBotao('estudo', p.id, 'Abrir') : regBotao('ficha', p.id, 'Preencher cadastro')) + '</td></tr>';
   });
-  return regTabela(['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
+  return regTabela(['Projeto', 'Status', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
 }
 
 // Imprimem a lista como está na tela: filtro, busca e ordem.
@@ -670,6 +876,7 @@ function regImprimirLista() {
   var busca = regValor('regBusca'), filtro = REG_FILTROS[REG.aba].find(function(f) { return f[0] === REG.filtro; });
   if (REG.aba === 'fazer') regImprimirFazer(busca, filtro);
   else if (REG.aba === 'emendas') regImprimirEmendas(busca, filtro);
+  else if (REG.aba === 'susars') regImprimirSusars(busca, filtro);
   else regImprimirEstudos(busca, filtro);
 }
 
@@ -706,10 +913,11 @@ function regImprimirEstudos(busca, filtro) {
   var titulo = 'Regulatório · Projetos';
   agendaAbrirJanelaImpressao(titulo, agendaPrintShell({
     title: titulo, landscape: true,
-    subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', regOrdemAtual() === 'prazo' ? 'Por prazo' : '', regQtd(regContar('estudos', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
-    body: regFolhaTabela([['Projeto', '27%'], ['CAAE', '17%'], ['Próximo relatório', '27%'], ['Emendas e TCLE', '29%']], linhas.map(function(linha) {
+    subtitle: [filtro[1], REG.status ? 'Status: ' + REG.status : '', busca ? 'Busca: ' + busca : '', regOrdemAtual() === 'prazo' ? 'Por prazo' : '',
+      regQtd(regContar('estudos', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
+    body: regFolhaTabela([['Projeto', '24%'], ['Status', '12%'], ['CAAE', '16%'], ['Próximo relatório', '23%'], ['Emendas e TCLE', '25%']], linhas.map(function(linha) {
       var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f), coordenador = r.papel === 'coordenador' ? 'Coordenador' : '';
-      return [linha.filho ? ['↳ ' + p.codigo, coordenador, r.cep] : [p.nome, regCodigo(p), p.investigador, r.subestudos, coordenador, r.cep], f ? f.caae : '',
+      return [linha.filho ? ['↳ ' + p.codigo, coordenador, r.cep] : [p.nome, regCodigo(p), p.investigador, r.subestudos, coordenador, r.cep], p.status || '—', f ? f.caae : '',
         [regPrazoPartes(f, p.id).slice(0, 2).filter(Boolean).join(' · '), r.ciclo], [r.emendas ? r.emendas[0] : r.historico, r.emenda || r.ultima, r.tcle]];
     }))
   }));
@@ -846,6 +1054,8 @@ function regCampo(id, rotulo, valor, opts) {
       return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === valor ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
     }).join('') + '</select>';
   } else if (opts.area) campo = '<textarea' + attrs + ' rows="' + (opts.linhas || 3) + '">' + esc(valor) + '</textarea>';
+  else if (opts.mes) campo = '<input type="month"' + attrs + ' pattern="\\d{4}-\\d{2}" value="' + esc(valor) + '">';
+  else if (opts.lista) campo = '<input type="text" autocomplete="off"' + attrs + ' list="' + id + 'Lista" value="' + esc(valor) + '"><datalist id="' + id + 'Lista">' + opts.lista.map(function(o) { return '<option value="' + esc(o) + '">'; }).join('') + '</datalist>';
   else if (opts.data) campo = '<input type="date"' + attrs + ' max="' + esc(REG.dados.hoje) + '" value="' + esc(valor) + '">';
   else campo = '<input type="text" autocomplete="off"' + attrs + ' value="' + esc(valor) + '">';
   return '<div class="field' + (opts.inteiro ? ' full' : '') + '"><label class="field-label" for="' + id + '">' + esc(rotulo) +
@@ -919,10 +1129,15 @@ function regEventosEstudo(id, ficha) {
     if (c.projetoId === id && c.situacao !== 'cancelada' && deRelatorio.indexOf(c.id) < 0) evento('carta', 'mail', c.enviadaEm || c.data, c.assunto, c,
       [!c.enviadaEm && c.origem !== 'importada' && ['Sem envio', 'orange']], regBotao('carta', c.id, 'Abrir', 'tc-acao tc-pilula'));
   });
+  // Atas de SUSAR concluídas (ou sem novos SUSARs): na data da conclusão, ou no mês de referência.
+  regSusarCiclosDe(id).forEach(function(c) {
+    if (c.situacao === 'concluido' || c.situacao === 'zero') evento('susar', 'fact_check', c.concluidoEm || c.competencia + '-01', 'Ata de SUSAR · ' + regSusarMes(c.competencia), null,
+      [c.situacao === 'zero' && ['Sem novos SUSARs', 'green']], regBotao('susar', c.id, 'Abrir', 'tc-acao tc-pilula'));
+  });
   return eventos.sort(function(a, b) { return a.data < b.data ? 1 : -1; });
 }
 
-var REG_GRUPOS_TEMPO = [['marco relatorio', 'Marcos e relatórios'], ['emenda', 'Emendas'], ['carta', 'Cartas']];
+var REG_GRUPOS_TEMPO = [['marco relatorio', 'Marcos e relatórios'], ['emenda', 'Emendas'], ['carta', 'Cartas'], ['susar', 'SUSARs']];
 
 function regEventoHtml(e) {
   var numero = e.numero ? '<span class="chip chip-gray reg-numero">' + esc(e.numero) + '</span>' : '', texto = '<span>' + esc(e.texto) + '</span>';
@@ -961,7 +1176,7 @@ function regImprimirEstudo(id) {
   var ativo = regEl('regModalCorpo').querySelector('.reg-filtros .active'), tipos = ativo ? ativo.getAttribute('data-reg-id') : '';
   var grupo = REG_GRUPOS_TEMPO.find(function(g) { return g[0] === tipos; });
   var eventos = regEventosEstudo(id, f).filter(function(e) { return !grupo || tipos.split(' ').indexOf(e.tipo) >= 0; });
-  var nomes = { marco: 'Marco', relatorio: 'Relatório', emenda: 'Emenda', carta: 'Carta' };
+  var nomes = { marco: 'Marco', relatorio: 'Relatório', emenda: 'Emenda', carta: 'Carta', susar: 'SUSAR' };
   function secao(titulo) { return '<h2 style="font-size:13px;color:#0b3f8a;margin:16px 0 6px;break-after:avoid">' + esc(titulo) + '</h2>'; }
   var dados = [['Título', p.titulo], ['Subestudo de', p.principalId ? regProjetoNome(p.principalId) : ''], ['CAAE', f ? f.caae || 'Não informado' : 'Cadastro ainda não preenchido'], ['Papel do IPS', f ? REG_PAPEL[f.papel] : ''],
     ['CEP responsável', f ? f.cepResponsavel : ''], ['Também chamado de', f ? f.apelidos.join(', ') : ''], ['Próximo relatório', prazo.slice(0, 2).filter(Boolean).join(' · ')], ['Como foi calculado', f && f.prazoRelatorio.base ? regPrazoRegra(f) : ''],
@@ -1036,7 +1251,7 @@ function regAbrirEstudo(id) {
   regAbrirJanela({
     titulo: p.nome, sub: [regCodigo(p), p.investigador].filter(Boolean).join(' · '), larga: true, acoes: acoes, topo: regBotao('imprimir-estudo', id, 'Imprimir', 'reg-topo-botao', 'print'),
     corpo: (p.principalId ? '<p class="reg-nota">Subestudo de ' + esc(regProjetoNome(p.principalId)) + '. ' + regBotao('estudo', p.principalId, 'Abrir projeto', 'tc-acao tc-pilula') + '</p>' : '') +
-      '<div class="reg-cartoes">' + regCartaoFicha(id, f) + regCartaoPrazo(id, f) + '</div>' +
+      '<div class="reg-cartoes">' + regCartaoFicha(id, f) + regCartaoPrazo(id, f) + '</div>' + regCartaoSusar(id, f) +
       (subestudos.length ? regSecao('Subestudos') + '<ul class="reg-linha-tempo">' + subestudos.map(function(s) {
         return '<li><strong>' + esc(s.codigo) + '</strong><span>' + regPrazoHtml(regAchar(d.estudos, s.id), s.id) + '</span>' + regBotao('estudo', s.id, 'Abrir', 'tc-acao tc-pilula') + '</li>';
       }).join('') + '</ul>' : '') + regLinhaTempoHtml(regEventosEstudo(id, f))
@@ -1072,11 +1287,13 @@ function regAbrirFicha(id, principalId) {
       regCampo('regFinalMotivo', 'Motivo da espera', f.finalMotivo, { max: 200, obrigatorio: true, exemplo: 'Aguardando patrocinador, COV', dica: 'Fica em Para fazer, sem contar atraso, até registrar o relatório final.' }) +
       '</div>' + regSecao('Outros dados') + '<div class="form-grid single">' +
       regCampo('regApelidos', 'Também chamado de', f.apelidos.join('\n'), { area: true, dica: 'Um nome por linha, como aparece nas planilhas e cartas.' }) +
-      regCampo('regObs', 'Observações', f.observacoes, { area: true, max: 2000 }) + '</div>',
+      regCampo('regObs', 'Observações', f.observacoes, { area: true, max: 2000 }) + '</div>' +
+      regSecao('Ciência de SUSARs') + '<div class="form-grid">' + regCamposSusar(f) + '</div>',
     acoes: (f.versao || subestudo ? '' : regBotao('novo-subestudo', id, 'Novo subestudo')) + regBotao('salvar-ficha', '', 'Salvar cadastro', 'btn-save')
   });
   regMostrarEspera();
   regMostrarCep();
+  regMostrarSusarPeriodo();
 }
 
 function regMostrarCep() {
@@ -1099,7 +1316,7 @@ function regSalvarFicha() {
     basePrimeiroRelatorio: regValor('regBase'), acompanhar: regValor('regAcompanhar'),
     finalDesde: espera ? regValor('regFinalDesde') : '', finalMotivo: espera ? regValor('regFinalMotivo') : '',
     apelidos: regValor('regApelidos').split('\n').map(function(t) { return t.trim(); }).filter(Boolean), observacoes: regValor('regObs')
-  }) });
+  }, regPayloadSusar()) });
 }
 
 // ── Cartas ──
@@ -1144,7 +1361,10 @@ function regAbrirCarta(id, projetoId) {
     titulo: c ? 'Carta ' + regNumeroCarta(c) : 'Nova carta', leitura: cancelada,
     sub: cancelada ? 'Cancelada: ' + c.motivoCancelamento : (deRelatorio ? 'Carta de relatório' : 'Protocolo IPS/Reg.'),
     form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', nova: !c, deRelatorio: deRelatorio },
-    corpo: '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
+    corpo: (!cancelada && d.podeEditar && regCartaSemRelatorio(c) ? '<p class="reg-nota reg-carta-relatorio">Carta de relatório sem relatório ' +
+        (c.enviadaEm ? 'enviado em ' + esc(regBr(c.enviadaEm)) : 'registrado') + ' no projeto. O envio preenchido só na carta não atualiza o prazo de relatórios do projeto. ' +
+        regBotao('relatorio-carta', c.id, 'Registrar como relatório enviado', 'tc-acao tc-pilula') + '</p>' : '') +
+      '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
         opcoes: [['', 'Sem modelo']].concat(d.modelosCarta.map(function(m) { return [m.id, m.nome]; })), dica: 'Com modelo, o app gera o Word já numerado, e vocês completam o conteúdo nele. Violação é o desvio que pode comprometer os dados, a pesquisa ou os participantes.' })) + (c ? '' : regCampoNumero()) +
       regCampo('regData', 'Data da carta', v.data, { data: true, obrigatorio: true, fixo: deRelatorio, aoMudar: 'regMudarDataCarta()' }) +
       regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo('Sem projeto do cadastro'), fixo: deRelatorio, aoMudar: 'regMudarModelo()' }) +
@@ -1189,7 +1409,19 @@ function regSalvarCarta() {
     assunto: regValor('regAssunto'), comprovante: regValor('regComprovante'), observacoes: regValor('regObs') };
   if (!f.deRelatorio) Object.assign(payload, { data: regValor('regData'), projetoId: regValor('regProjeto'), enviadaEm: regValor('regEnviada'), modelo: regValor('regModelo') });
   if (f.nova) payload.numero = regValor('regNumero');
-  regConferirNumero(payload.numero, payload.data, function() { regGravar({ method: 'salvarRegulatorioCarta', payload: payload }); });
+  var anterior = regAchar(REG.dados.cartas, f.id);
+  // Envio preenchido numa carta de relatório avulsa: em seguida abre o "Relatório já enviado" com a carta e a data, para o prazo do projeto acompanhar.
+  var salva = f.deRelatorio ? null : Object.assign({}, anterior || { situacao: 'ativa', origem: 'app' }, { id: f.id, assunto: payload.assunto, modelo: payload.modelo,
+    projetoId: payload.projetoId, data: payload.data, enviadaEm: payload.enviadaEm });
+  var seguir = salva && salva.enviadaEm && regCartaSemRelatorio(salva) ? function(res) {
+    snack(res.message);
+    carregarRegulatorio();
+    salva.numero = res.numero;
+    salva.ano = res.ano;
+    regAbrirAnterior(salva.projetoId, regTipoRelatorioDaCarta(salva), { carta: salva,
+      nota: 'Carta salva. Registre também o relatório enviado: só assim o próximo prazo de relatório do projeto conta deste envio.' });
+  } : null;
+  regConferirNumero(payload.numero, payload.data, function() { regGravar({ method: 'salvarRegulatorioCarta', payload: payload }, seguir); });
 }
 
 function regAbrirCancelamento(id) {
@@ -1213,7 +1445,7 @@ function regAbrirEmenda(id, projetoId) {
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
   var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP-UCS.' })) +
     regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
-    regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas) }) +
+    regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas), dica: 'Carta ainda sem envio recebe a data da submissão ao salvar.' }) +
     regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP-UCS', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
     regCampo('regManif', 'Recebida do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
     regCampo('regResposta', 'Pendência respondida em', v.respostaEm, { data: true, dica: 'Prazo de 10 dias úteis. O CEP pode prorrogar por até mais 10, com justificativa.' }) +
@@ -1504,18 +1736,400 @@ function regAbrirErrata(id) {
   });
 }
 
-function regAbrirAnterior(projetoId, tipo) {
-  var final = tipo === 'final';
+// Cartas que podem ser a do relatório: ativas, do projeto, sem relatório nem emenda ativa. As de relatório primeiro.
+function regCartasParaRelatorio(projetoId) {
+  var d = REG.dados, ligadas = {};
+  d.relatorios.forEach(function(r) { if (r.cartaId) ligadas[r.cartaId] = true; });
+  d.emendas.forEach(function(e) { if (e.cartaId && e.situacao !== 'cancelada') ligadas[e.cartaId] = true; });
+  return d.cartas.filter(function(c) { return c.projetoId === projetoId && c.situacao !== 'cancelada' && !ligadas[c.id]; }).sort(function(a, b) {
+    var ra = regTipoCarta(a) === 'relatorio', rb = regTipoCarta(b) === 'relatorio';
+    return ra !== rb ? (ra ? -1 : 1) : (a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
+  });
+}
+
+// Carta de relatório avulsa, de projeto com cadastro, sem relatório enviado na data dela: o envio só na carta não muda o prazo do projeto.
+function regCartaSemRelatorio(c) {
+  var d = REG.dados;
+  if (!c || c.situacao === 'cancelada' || !c.projetoId || !regAchar(d.estudos, c.projetoId) || regTipoCarta(c) !== 'relatorio') return false;
+  if (d.relatorios.some(function(r) { return r.cartaId === c.id || (c.enviadaEm && r.projetoId === c.projetoId && r.enviadoEm === c.enviadaEm); })) return false;
+  return !d.emendas.some(function(e) { return e.cartaId === c.id && e.situacao !== 'cancelada'; });
+}
+
+function regTipoRelatorioDaCarta(c) { return /\bfinal\b/.test(norm(c.assunto || '')) ? 'final' : 'parcial'; }
+
+// opts.carta: a carta de origem (pode ser mais nova que REG.dados, logo depois de salva); opts.nota: texto no topo.
+function regAbrirAnterior(projetoId, tipo, opts) {
+  opts = opts || {};
+  var final = tipo === 'final', origem = opts.carta || null;
+  var cartas = regCartasParaRelatorio(projetoId).filter(function(c) { return !origem || c.id !== origem.id; });
+  if (origem) cartas.unshift(origem);
+  var envios = {};
+  cartas.forEach(function(c) { envios[c.id] = c.enviadaEm || ''; });
+  var opcoes = cartas.map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto + (c.enviadaEm ? ' · enviada em ' + regBr(c.enviadaEm) : '')]; });
   regAbrirJanela({
-    titulo: final ? 'Relatório final enviado' : 'Relatório já enviado', sub: regProjetoNome(projetoId), form: { id: regNovoId(), projetoId: projetoId },
-    corpo: '<p class="reg-nota">' + (final ? 'Registre depois de enviar o relatório final ao CEP. O projeto sai de Para fazer.'
+    titulo: final ? 'Relatório final enviado' : 'Relatório já enviado', sub: regProjetoNome(projetoId), form: { id: regNovoId(), projetoId: projetoId, envios: envios },
+    corpo: (opts.nota ? '<p class="reg-nota">' + esc(opts.nota) + '</p>' : '') + '<p class="reg-nota">' + (final ? 'Registre depois de enviar o relatório final ao CEP. O projeto sai de Para fazer.'
       : 'Use para o último relatório enviado fora do app. O próximo prazo conta desta data, e os números viram a base do próximo relatório.') + '</p><div class="form-grid">' +
-      regCampo('regEnviada', 'Enviado em', '', { data: true, obrigatorio: true }) +
+      (opcoes.length ? regCampo('regCartaRelatorio', 'Carta já registrada', origem ? origem.id : '', { inteiro: true, aoMudar: 'regMudarCartaRelatorio()',
+        opcoes: [['', 'Nenhuma: sem carta na aba Cartas']].concat(opcoes),
+        dica: 'Se a carta do relatório já está na aba Cartas, escolha-a: ela fica vinculada, e o envio dela é preenchido com esta data.' }) : '') +
+      regCampo('regEnviada', 'Enviado em', opts.enviadoEm || (origem && origem.enviadaEm) || '', { data: true, obrigatorio: true }) +
       regCampo('regTipo', 'Tipo', tipo || 'parcial', { opcoes: [['parcial', 'Parcial'], ['final', 'Final']], dica: 'O relatório final encerra os prazos do projeto.' }) + '</div>' +
       regSecao('Números informados, se tiver') + '<table class="reg-totais"><tbody>' + REG.dados.camposTotais.map(function(c) {
         return '<tr><td><label for="regT_' + c.campo + '">' + esc(regRotuloTotal(c)) + '</label></td><td class="reg-num">' + regCampoTotal(c.campo, '') + '</td></tr>';
       }).join('') + '</tbody></table>',
     acoes: regBotao('salvar-anterior', '', 'Registrar relatório', 'btn-save')
+  });
+}
+
+// Carta já enviada: a data do relatório é a do envio dela.
+function regMudarCartaRelatorio() {
+  var enviada = (REG.form.envios || {})[regValor('regCartaRelatorio')];
+  if (enviada) regEl('regEnviada').value = enviada;
+}
+
+// ── SUSARs: ciclo, regras do projeto ──
+
+function regSusarCiclosDe(projetoId) {
+  return regSusars(REG.dados).filter(function(c) { return c.projetoId === projetoId; }).sort(function(a, b) { return a.competencia < b.competencia ? -1 : 1; });
+}
+
+// Campos das regras de SUSAR, na janela própria e no cadastro do projeto.
+function regCamposSusar(f) {
+  f = f || {};
+  return regCampo('regSusarRegime', 'Como registra a ciência', f.susarRegime, { opcoes: REG_SUSAR_REGIMES, aoMudar: 'regMostrarSusarPeriodo()',
+      dica: 'Ata periódica gera os ciclos e entra no cruzamento com o relatório parcial ao CEP.' }) +
+    regCampo('regSusarPeriodo', 'Periodicidade da ata', f.susarPeriodicidade || '3', { opcoes: REG_SUSAR_PERIODOS }) +
+    regCampo('regSusarCanal', 'Onde chegam os SUSARs', f.susarCanal, { max: 120, lista: REG_SUSAR_CANAIS, exemplo: 'Investigator Space' }) +
+    regCampo('regSusarObs', 'Regras do projeto', f.susarObservacoes, { area: true, max: 600, inteiro: true, dica: 'Ex.: Note to File do patrocinador, quem assina, onde arquivar.' });
+}
+
+function regMostrarSusarPeriodo() {
+  var campo = regEl('regSusarPeriodo');
+  if (campo) campo.closest('.field').style.display = ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0 ? '' : 'none';
+}
+
+function regPayloadSusar() {
+  return { susarRegime: regValor('regSusarRegime'), susarPeriodicidade: ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0 ? regValor('regSusarPeriodo') : '',
+    susarCanal: regValor('regSusarCanal'), susarObservacoes: regValor('regSusarObs') };
+}
+
+// Sem cadastro, as regras entram no cadastro completo do projeto.
+function regAbrirSusarConfig(projetoId) {
+  var p = regAchar(REG.dados.projetos, projetoId), f = regAchar(REG.dados.estudos, projetoId);
+  if (!p) return;
+  if (!f) { regAbrirFicha(projetoId); return; }
+  regAbrirJanela({
+    titulo: 'SUSARs do projeto', sub: p.nome, icone: 'fact_check', form: { id: projetoId, versao: f.versao },
+    corpo: '<div class="form-grid">' + regCamposSusar(f) + '</div>',
+    acoes: regBotao('estudo', projetoId, 'Abrir projeto') + regBotao('salvar-susar-config', '', 'Salvar', 'btn-save')
+  });
+  regMostrarSusarPeriodo();
+}
+
+function regSalvarSusarConfig() {
+  regGravar({ method: 'salvarRegulatorioEstudo', payload: Object.assign({ id: REG.form.id, versao: REG.form.versao }, regPayloadSusar()) });
+}
+
+// id: ciclo existente. Sem id, projetoId e competencia vêm da grade ("+ Registrar") ou de Para fazer.
+function regAbrirSusar(id, projetoId, competencia) {
+  var d = REG.dados, c = id ? regAchar(regSusars(d), id) : null;
+  if (id && !c) return;
+  projetoId = c ? c.projetoId : projetoId;
+  var p = regAchar(d.projetos, projetoId), f = regAchar(d.estudos, projetoId) || {};
+  if (!p) return;
+  var v = c || { competencia: competencia || d.hoje.slice(0, 7), situacao: 'fazer', concluidoEm: '', observacoes: '' };
+  var excluir = c && d.podeEditar ? regMaisAcoes(regBotao('excluir-susar', c.id, 'Excluir ciclo', 'reg-mais-item', 'delete')) : '';
+  regAbrirJanela({
+    titulo: c ? 'Ata de SUSAR · ' + regSusarMes(c.competencia) : 'Registrar ata de SUSAR', sub: [p.nome, f.susarCanal].filter(Boolean).join(' · '), icone: 'fact_check',
+    form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', projetoId: projetoId, proximoId: regNovoId(), ata: f.susarRegime === 'ata', meses: Number(f.susarPeriodicidade || 3) },
+    corpo: '<div class="form-grid">' +
+      regCampo('regSusarMes', 'Mês de referência', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()', dica: 'O último mês do período coberto pela ata.' }) +
+      regCampo('regSusarSituacao', 'Situação', v.situacao, { opcoes: REG_SUSAR_SITUACOES.map(function(s) { return [s[0], s[1]]; }), aoMudar: 'regMudarSusar()' }) +
+      regCampo('regSusarConcluido', 'Concluído em', v.concluidoEm, { data: true }) +
+      '</div><div class="form-grid single">' +
+      regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300 }) +
+      (d.podeEditar ? '<div class="reg-chips reg-susar-atalhos" role="group" aria-label="Observações frequentes">' + REG_SUSAR_ATALHOS.map(function(a) {
+        return '<button type="button" class="chip chip-gray reg-susar-atalho" data-reg-acao="susar-atalho" data-reg-id="' + esc(a) + '">' + esc(a) + '</button>';
+      }).join('') + '</div>' : '') +
+      '<label class="reg-susar-proximo" id="regSusarProximoCampo"><input type="checkbox" id="regSusarProximo" checked> <span id="regSusarProximoTexto"></span></label>' +
+      (REG_SUSAR_FAIXAS[f.susarRegime] ? '<p class="reg-nota">' + esc(REG_SUSAR_FAIXAS[f.susarRegime]) + (f.susarObservacoes ? ': ' + esc(f.susarObservacoes) : '') + '</p>' : '') + '</div>',
+    acoes: excluir + (c ? regBotao('estudo', projetoId, 'Abrir projeto') : '') + (d.podeEditar ? regBotao('salvar-susar', '', c ? 'Salvar' : 'Registrar', 'btn-save') : '')
+  });
+  regMudarSusar(true);
+}
+
+// Concluído ou sem novos SUSARs: sugere hoje. Ata periódica concluída pode prever o próximo ciclo, se ainda não existe.
+function regMudarSusar(abrindo) {
+  var situacao = regValor('regSusarSituacao'), fim = situacao === 'concluido' || situacao === 'zero', data = regEl('regSusarConcluido');
+  data.closest('.field').style.display = fim ? '' : 'none';
+  if (fim && !data.value && !abrindo) data.value = REG.dados.hoje;
+  var mes = regValor('regSusarMes'), proximo = /^\d{4}-\d{2}$/.test(mes) ? regSomarMesesCompetencia(mes, REG.form.meses) : '';
+  var existe = proximo && regSusarCiclosDe(REG.form.projetoId).some(function(c) { return c.competencia === proximo; });
+  var mostrar = REG.dados.podeEditar && REG.form.ata && fim && proximo && !existe;
+  regEl('regSusarProximoCampo').hidden = !mostrar;
+  if (mostrar) regEl('regSusarProximoTexto').textContent = 'Prever o próximo ciclo em ' + regSusarMes(proximo);
+}
+
+function regAtalhoSusar(texto) {
+  var campo = regEl('regSusarObsCiclo');
+  campo.value = texto;
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+  campo.focus();
+}
+
+function regSalvarSusar() {
+  var f = REG.form, mes = regValor('regSusarMes'), situacao = regValor('regSusarSituacao');
+  if (!/^\d{4}-\d{2}$/.test(mes)) return regErro('Informe o mês de referência (aaaa-mm).');
+  var fim = situacao === 'concluido' || situacao === 'zero';
+  var payload = { id: f.id, versao: f.versao, projetoId: f.projetoId, competencia: mes, situacao: situacao, concluidoEm: fim ? regValor('regSusarConcluido') : '', observacoes: regValor('regSusarObsCiclo') };
+  if (!regEl('regSusarProximoCampo').hidden && regEl('regSusarProximo').checked) payload.proximoId = f.proximoId;
+  regGravar({ method: 'salvarRegulatorioSusar', payload: payload });
+}
+
+function regExcluirSusar(id) {
+  var c = regAchar(regSusars(REG.dados), id);
+  if (!c) return;
+  abrirConfirmacaoDestrutiva({
+    titulo: 'Excluir ciclo de SUSAR', acao: 'Excluir',
+    mensagem: 'O ciclo de ' + regSusarMes(c.competencia) + ' de ' + regProjetoNome(c.projetoId) + ' sai da grade e dos indicadores. O registro fica na trilha de auditoria.',
+    onConfirm: function() { regGravar({ method: 'excluirRegulatorioSusar', payload: { id: c.id, versao: c.versao }, mensagem: 'Excluindo…' }); }
+  });
+}
+
+// Resumo na janela do projeto: regras, ciclos em aberto e o aviso do relatório CEP.
+function regCartaoSusar(id, f) {
+  var ciclos = regSusarCiclosDe(id), regime = f ? f.susarRegime || '' : '';
+  if (!regime && !ciclos.length) return '';
+  var abertos = ciclos.filter(function(c) { return regSusarAberto(c, REG.dados.hoje); });
+  var ultimo = ciclos.filter(function(c) { return c.situacao === 'concluido' || c.situacao === 'zero'; }).pop();
+  var regras = (REG_SUSAR_REGIMES.find(function(r) { return r[0] === regime; }) || ['', 'Não configurado'])[1];
+  var periodo = ['ata', 'aguardando'].indexOf(regime) >= 0 ? (REG_SUSAR_PERIODOS.find(function(x) { return x[0] === (f.susarPeriodicidade || '3'); }) || [])[1] : '';
+  var acoes = regBotao('ir-susars', id, 'Ver na aba SUSARs', 'tc-acao tc-pilula', 'table_view') + (REG.dados.podeEditar ? regBotao('susar-config', id, 'Regras', 'tc-acao tc-pilula', 'edit') : '');
+  return regSecao('Ciência de SUSARs') + '<section class="reg-cartao reg-cartao-susar' + (f && f.susarPendenteCep ? ' reg-proximo' : '') + '"><div class="reg-cartao-topo"><h3>' + esc(regras) + '</h3>' + acoes + '</div>' +
+    '<div class="reg-chips">' + [periodo ? regChip(periodo, 'gray') : '', f && f.susarCanal ? regChip(f.susarCanal, 'gray') : '', ultimo ? regChip('Última: ' + regSusarMes(ultimo.competencia), 'green') : ''].join('') + '</div>' +
+    (f && f.susarObservacoes ? '<p>' + esc(f.susarObservacoes) + '</p>' : '') +
+    (f && f.susarPendenteCep ? '<p class="reg-inconsistente"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Ata de SUSAR pendente para o relatório parcial ao CEP.</p>' : '') +
+    (abertos.length ? '<div class="reg-susar-lista">' + abertos.map(regSusarCicloHtml).join('') + '</div>' : '') + '</section>';
+}
+
+// Da janela do projeto para a aba, já buscando o projeto.
+function regIrSusars(id) {
+  var p = regAchar(REG.dados.projetos, id);
+  appClearUnsavedChanges('modalRegulatorio');
+  fecharOverlay('modalRegulatorio');
+  regAba('susars', '');
+  if (p) { regEl('regBusca').value = p.nome; regRenderLista(); }
+}
+
+// ── SUSARs: carga inicial única (planilha do setor, 12/2026) ──
+// Uso único, como a importação da v435: depois da carga em produção, o botão, esta lista e importarCargaInicialRegulatorioSusars podem sair.
+// [nome na planilha, regime, periodicidade, canal, regras, ciclos "aaaa-mm:situação"]. A planilha não trazia o dia da conclusão.
+// 2027 entra como previsto; só a Extensão do CGME751A12302 traz "sem novos SUSARs" (zero) em 2026-12.
+// Em assinatura vem com "Na pasta para assinar"; zero, com "Sem novos SUSARs".
+var REG_SUSAR_PI_SPACE = 'Acknowledge feito pelo PI no Investigator Space e ata padrão.';
+var REG_SUSAR_PSI = 'Acknowledge feito pelo PI no PSI Site Room e ata padrão.';
+var REG_SUSAR_NOTE = 'Note to File feito: PI e SUB recebem por e-mail e assinam para dar ciência (não é necessário fazer ata).';
+var REG_SUSAR_PRONTO = 'Modelo pronto, esperando SUSARs.';
+var REG_SUSAR_2027_FEV = '2027-02:previsto 2027-05:previsto 2027-08:previsto 2027-11:previsto';
+var REG_SUSAR_2027_MAR = '2027-03:previsto 2027-06:previsto 2027-09:previsto 2027-12:previsto';
+var REG_SUSAR_2027_JAN = '2027-01:previsto 2027-04:previsto 2027-07:previsto 2027-10:previsto';
+var REG_SUSAR_CARGA_INICIAL = [
+  ['ABX464-107 Manutenção', 'ata', '3', '', '', '2025-10:concluido 2026-02:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['AGIOS - ENERGIZE', 'encerrado', '', '', 'Projeto finalizado em 2027', '2025-07:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:previsto'],
+  ['ANT-010', 'ata', '3', '', '', '2025-09:concluido 2026-03:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['ARGX-117-2401', 'ata', '3', '', '', REG_SUSAR_2027_FEV],
+  ['ARGX-117-2402', 'ata', '3', 'Investigator Space', REG_SUSAR_PI_SPACE, '2026-11:assinatura ' + REG_SUSAR_2027_FEV],
+  ['BGB-11417-302 (CELESTIAL)', 'ata', '3', '', '', '2026-02:concluido 2026-06:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['BGB-3111-308 (MAHOGANY)', 'ata', '3', '', '', '2025-09:concluido 2025-12:concluido 2026-04:concluido 2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['BGB-43395-101 (Fase I Mama)', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:assinatura ' + REG_SUSAR_2027_FEV],
+  ['BGB-43395-302 (KANDELA)', 'ata', '3', '', 'Mesmo fluxo do BGB-43395-101.', '2026-11:previsto ' + REG_SUSAR_2027_FEV],
+  ['BGB-58067-101', 'ata', '3', 'Investigator Space', REG_SUSAR_PI_SPACE, '2026-09:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['BNT113-01', 'ata', '3', '', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['CDX0159-12 (EMBARQ)', 'ata', '3', '', '', '2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['CDX0159-17', 'aguardando', '3', '', 'Sem relatório e sem SUSARs até 2026.', REG_SUSAR_2027_FEV],
+  ['CGME751A12101 - JIMMY MEL', 'encerrado', '', '', 'Projeto finalizado.', '2025-08:concluido 2026-05:concluido'],
+  ['CGME751A12302 / Extensão', 'ata', '3', '', '', '2026-09:concluido 2026-12:zero ' + REG_SUSAR_2027_MAR],
+  ['CLOU064O12301 (RELIEVE)', 'encerrado', '', 'Investigator Space', 'Cancelado. Trocar a ordem dos médicos pois agora a Cássia é a PI; acknowledge pelo PI no Investigator Space.',
+    '2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['CONFIRMATION-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['CROSSING', 'ata', '3', '', '', '2025-12:concluido 2026-08:concluido 2026-12:concluido ' + REG_SUSAR_2027_FEV],
+  ['DS1062-A-U303 Tropion-Lung07', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['DS1062-A-U304 Tropion-Lung08', 'ata', '3', '', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['DS8201 Destiny Breast', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-06:concluido 2026-09:concluido 2026-10:assinatura ' + REG_SUSAR_2027_JAN],
+  ['DUET-UC', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['EASi-HF', 'ata', '3', '', '', '2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['EFC18325 (SUNSCAPE-1)', 'ata', '3', 'PSI Site Room', REG_SUSAR_PSI, '2026-09:concluido 2027-01:previsto 2027-06:previsto 2027-09:previsto 2027-12:previsto'],
+  ['EFC18326 (STARSCAPE-1)', 'ata', '3', 'PSI Site Room', REG_SUSAR_PSI, '2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['EFC18327 (STARSCAPE-2)', 'aguardando', '3', 'PSI Site Room', 'Modelo pronto, esperando SUSARs. Acknowledge pelo PI no PSI Site Room.', ''],
+  ['EFC18359 (SUNSCAPE-2)', 'aguardando', '3', 'PSI Site Room', 'Modelo pronto, esperando SUSARs. Acknowledge pelo PI no PSI Site Room.', ''],
+  ['FINALITY-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['FIORE', 'ata', '3', 'Veeva Vault', 'Acknowledge feito pelo PI no Veeva Vault e ata padrão.', '2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['FIORELLO', 'aguardando', '3', '', 'Sem SUSARs e sem modelo por enquanto.', ''],
+  ['GO42784 LIDERA', 'ata', '3', '', '', '2025-08:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['GS-US-626-6216/ STAR-121', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['I6T-MC-AMCD', 'ata', '3', '', '', '2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['I6T-MC-AMCE', 'ata', '3', '', '', '2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['J1I-MC-GZBO', 'ata', '3', 'Safran', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido ' + REG_SUSAR_2027_JAN],
+  ['J6E-MC-KWAM', 'aguardando', '3', '', REG_SUSAR_PRONTO, ''],
+  ['J6E-MC-KWAN', 'aguardando', '3', 'Safran', 'Safran (mesmo fluxo do GZBO). Modelo pronto, esperando SUSARs.', REG_SUSAR_2027_FEV],
+  ['J6Z-MC-IIBD (CD01)', 'aguardando', '3', '', 'Sem SUSARs e sem modelo por enquanto.', ''],
+  ['MB11-C-01-25 (LEON)', 'aguardando', '3', 'Investigator Space', 'Acknowledge feito pelo PI no Investigator Space e ata padrão. Modelo pronto, esperando SUSARs.', REG_SUSAR_2027_FEV],
+  ['MB12-C-02-24 (BENITO)', 'ata', '3', 'E-mail / Servidor', 'Recebidos por e-mail, baixados e arquivados no servidor e ata padrão.', '2026-07:concluido 2026-10:previsto ' + REG_SUSAR_2027_JAN],
+  ['MonumenTAL-3', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['MonumenTAL-6', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['NATALEE', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['NN6019-4958 (CLEOPATTRA)', 'ata', '3', 'Firecrest', 'Acknowledge feito pelo PI na plataforma Firecrest e ata padrão.', '2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['ORIGAMI-2', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['ORIGAMI-3', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-12:previsto ' + REG_SUSAR_2027_FEV],
+  ['PREVAIL', 'ata', '3', 'Advarra', 'Acknowledge feito pelo PI na plataforma Advarra e ata padrão.', '2026-02:concluido 2026-09:concluido ' + REG_SUSAR_2027_MAR],
+  ['REDEFINE-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['SPY123-201', 'aguardando', '3', 'PSI Site Room', 'Acknowledge feito pelo PI no PSI Site Room e ata padrão. Modelo pronto, esperando SUSARs.', ''],
+  ['SPY123-202', 'aguardando', '3', 'PSI Site Room', REG_SUSAR_PRONTO, ''],
+  ['TALISMAN', 'ata', '3', '', 'Mesmo fluxo dos MonumenTAL.', '2026-08:assinatura 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['TILIA', 'ata', '3', '', '', '2025-07:concluido 2026-03:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['TRILOGY-4', 'ata', '3', '', 'Mesmo fluxo dos MonumenTAL.', '2026-09:assinatura ' + REG_SUSAR_2027_MAR],
+  ['XmAb942-01', 'aguardando', '3', '', 'Sem relatório até 2026.', REG_SUSAR_2027_FEV]
+];
+var REG_SUSAR_CARGA_OBS = { assinatura: 'Na pasta para assinar', zero: 'Sem novos SUSARs' };
+
+// Chave de comparação: a mesma de regNorm_ no servidor (sem acento, caixa, espaço ou pontuação).
+function regChaveNome(texto) { return norm(texto || '').replace(/[^a-z0-9]+/g, ''); }
+
+// Partes do rótulo da planilha: inteiro, código antes do espaço/parêntese/barra, acrônimo entre parênteses, depois de " - " ou da barra, e o resto após o código.
+function regCargaPartes(nome) {
+  var codigo = nome.split(/[\s(/]/)[0], paren = /\(([^)]+)\)/.exec(nome), traco = nome.split(' - ')[1], barra = nome.split('/')[1];
+  return [nome, codigo, paren && paren[1], traco, barra, nome.slice(codigo.length).replace(/^[\s/-]+/, '')]
+    .map(function(p) { return regChaveNome(p); }).filter(function(p, i, lista) { return p.length >= 3 && lista.indexOf(p) === i; });
+}
+
+// Índice nome/código/apelido → projeto (ou subestudo); grafia que serve a dois não vincula nenhum.
+function regCargaIndice() {
+  var indice = Object.create(null), d = REG.dados;
+  function incluir(texto, id) {
+    var chave = regChaveNome(texto);
+    if (!chave) return;
+    indice[chave] = indice[chave] === undefined || indice[chave] === id ? id : null;
+  }
+  d.projetos.forEach(function(p) { incluir(p.nome, p.id); incluir(p.codigo, p.id); });
+  d.estudos.forEach(function(f) { (f.apelidos || []).forEach(function(a) { incluir(a, f.id); }); });
+  return indice;
+}
+
+// Vínculo automático: 1) o rótulo inteiro; 2) uma das partes; 3) um nome/código do cadastro contido no rótulo. Só com um único projeto.
+// nivel: quanto menor, mais forte; desempata dois estudos da planilha que caíram no mesmo projeto.
+function regCargaVinculo(nome, indice) {
+  var partes = regCargaPartes(nome);
+  if (indice[partes[0]]) return { id: indice[partes[0]], nivel: 1 };
+  var achados = partes.slice(1).map(function(p) { return indice[p]; }).filter(function(id, i, lista) { return id && lista.indexOf(id) === i; });
+  if (achados.length) return { id: achados.length === 1 ? achados[0] : '', nivel: 2 };
+  var contidos = Object.keys(indice).filter(function(chave) { return indice[chave] && chave.length >= 4 && partes[0].indexOf(chave) >= 0; })
+    .map(function(chave) { return indice[chave]; }).filter(function(id, i, lista) { return lista.indexOf(id) === i; });
+  return { id: contidos.length === 1 ? contidos[0] : '', nivel: 3 };
+}
+
+// Itens da carga com o vínculo sugerido. Dois estudos da planilha no mesmo projeto ficam sem vínculo, para escolha manual.
+function regCargaItens() {
+  var indice = regCargaIndice();
+  var itens = REG_SUSAR_CARGA_INICIAL.map(function(l, i) {
+    var vinculo = regCargaVinculo(l[0], indice);
+    return { i: i, nome: l[0], susarRegime: l[1], susarPeriodicidade: l[2], susarCanal: l[3], susarObservacoes: l[4], projetoId: vinculo.id, nivel: vinculo.nivel,
+      ciclos: l[5].split(' ').filter(Boolean).map(function(c) {
+        var partes = c.split(':');
+        return { id: regNovoId(), competencia: partes[0], situacao: partes[1], observacoes: REG_SUSAR_CARGA_OBS[partes[1]] || '' };
+      }) };
+  });
+  // Mesmo projeto para dois estudos: fica o vínculo mais forte, se for o único nesse nível; os demais vão para escolha manual.
+  itens.forEach(function(item) {
+    var rivais = itens.filter(function(o) { return o !== item && item.projetoId && o.projetoId === item.projetoId; });
+    if (rivais.some(function(o) { return o.nivel <= item.nivel; })) item.conflito = true;
+  });
+  itens.forEach(function(item) { if (item.conflito) item.projetoId = ''; });
+  return itens;
+}
+
+function regCargaSelecionado(item) { var el = regEl('regCarga_' + item.i); return el ? el.value : item.projetoId; }
+
+// Ciclos já ativos no projeto escolhido: a carga não os duplica.
+function regCargaExistentes(item, projetoId) {
+  return item.ciclos.filter(function(c) {
+    return regSusars(REG.dados).some(function(s) { return s.projetoId === projetoId && s.competencia === c.competencia; });
+  }).length;
+}
+
+function regCargaSituacao(item, projetoId) {
+  if (!projetoId) return item.conflito ? regChip('Mais de um estudo no mesmo projeto', 'orange') : regChip('Sem vínculo: não será importado', 'yellow');
+  var f = regAchar(REG.dados.estudos, projetoId), existentes = regCargaExistentes(item, projetoId), novos = item.ciclos.length - existentes;
+  var sobrescrever = regEl('regCargaSobrescrever') && regEl('regCargaSobrescrever').checked;
+  var regras = !f ? 'Cria o cadastro' : (!f.susarRegime ? 'Preenche as regras' : (sobrescrever ? 'Substitui as regras atuais' : 'Regras já configuradas: mantidas'));
+  return regChip(regras, f && f.susarRegime && !sobrescrever ? 'gray' : 'blue') + ' ' + regChip(regQtd(novos, 'ciclo novo', 'ciclos novos'), novos ? 'green' : 'gray') +
+    (existentes ? regSub(regQtd(existentes, 'ciclo já registrado: mantido', 'ciclos já registrados: mantidos')) : '');
+}
+
+function regCargaResumo(item) {
+  var regime = (REG_SUSAR_REGIMES.find(function(r) { return r[0] === item.susarRegime; }) || [])[1];
+  var periodo = { 6: 'Semestral', 2: 'Bimestral', 3: 'Trimestral' }[item.susarPeriodicidade] || '';
+  return [regime, periodo, item.susarCanal, regQtd(item.ciclos.length, 'ciclo', 'ciclos')].filter(Boolean).join(' · ');
+}
+
+function regAbrirCargaSusars() {
+  var d = REG.dados, itens = regCargaItens();
+  // Os sem vínculo primeiro, para resolver à mão; depois, na ordem da planilha.
+  var ordem = itens.slice().sort(function(a, b) { return (a.projetoId ? 1 : 0) - (b.projetoId ? 1 : 0) || a.i - b.i; });
+  var opcoes = [['', '— Não importar (vincular depois) —']].concat(d.projetos.map(function(p) { return [p.id, p.nome]; }).sort(regOrdenarNome));
+  var linhas = ordem.map(function(item) {
+    return '<tr id="regCargaLinha_' + item.i + '"' + (item.projetoId ? '' : ' class="reg-carga-pendente"') + '><td data-rotulo="Na planilha"><strong>' + esc(item.nome) + '</strong>' + regSub(regCargaResumo(item)) + '</td>' +
+      '<td data-rotulo="Projeto no app"><select class="f-input f-select" id="regCarga_' + item.i + '" aria-label="Projeto para ' + esc(item.nome) + '" onchange="regCargaAtualizar()">' + opcoes.map(function(o) {
+        return '<option value="' + esc(o[0]) + '"' + (o[0] === item.projetoId ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></td><td data-rotulo="O que acontece" id="regCargaSituacao_' + item.i + '"></td></tr>';
+  });
+  regAbrirJanela({
+    titulo: 'Carga inicial das atas de SUSAR', sub: 'Planilha do setor · ' + regQtd(itens.length, 'estudo', 'estudos'), larga: true, icone: 'upload_file', form: { carga: itens },
+    corpo: '<p class="reg-nota">Confira o projeto de cada estudo. Os sem vínculo ficam no topo e não são importados até você escolher o projeto. ' +
+      'Ciclos de 2027 entram como previstos; a planilha não trazia o dia da conclusão. Repetir a carga não duplica ciclos nem desfaz edições.</p>' +
+      '<label class="reg-susar-proximo"><input type="checkbox" id="regCargaSobrescrever" onchange="regCargaAtualizar()"> <span>Atualizar regras SUSAR já preenchidas</span></label>' +
+      '<p class="reg-nota" id="regCargaTotal" aria-live="polite"></p>' +
+      '<div class="reg-tabela reg-carga"><table class="data-table"><thead><tr><th scope="col">Na planilha</th><th scope="col">Projeto no app</th><th scope="col">O que acontece</th></tr></thead><tbody>' +
+      linhas.join('') + '</tbody></table></div>',
+    acoes: regBotao('confirmar-carga-susars', '', 'Carregar', 'btn-save', 'upload_file')
+  });
+  regCargaAtualizar();
+}
+
+function regCargaAtualizar() {
+  var itens = REG.form.carga || [], vinculados = 0, ciclos = 0, usados = {};
+  itens.forEach(function(item) {
+    var id = regCargaSelecionado(item);
+    regEl('regCargaSituacao_' + item.i).innerHTML = regCargaSituacao(item, id);
+    regEl('regCargaLinha_' + item.i).classList.toggle('reg-carga-pendente', !id);
+    if (!id) return;
+    vinculados++;
+    ciclos += item.ciclos.length - regCargaExistentes(item, id);
+    usados[id] = (usados[id] || 0) + 1;
+  });
+  var repetidos = Object.keys(usados).filter(function(id) { return usados[id] > 1; }).length;
+  regEl('regCargaTotal').textContent = vinculados + ' de ' + itens.length + ' estudos vinculados · ' + regQtd(ciclos, 'ciclo novo', 'ciclos novos') +
+    (repetidos ? ' · ' + regQtd(repetidos, 'projeto escolhido para mais de um estudo', 'projetos escolhidos para mais de um estudo') : '');
+}
+
+function regConfirmarCargaSusars() {
+  var itens = (REG.form.carga || []).map(function(item) { return Object.assign({}, item, { projetoId: regCargaSelecionado(item) }); }).filter(function(item) { return item.projetoId; });
+  if (!itens.length) return regErro('Vincule ao menos um estudo a um projeto.');
+  var usados = {};
+  var repetido = itens.find(function(item) { if (usados[item.projetoId]) return true; usados[item.projetoId] = true; return false; });
+  if (repetido) return regErro('O projeto de "' + repetido.nome + '" foi escolhido para mais de um estudo.');
+  var sobrescrever = regEl('regCargaSobrescrever').checked;
+  var ciclos = itens.reduce(function(t, item) { return t + item.ciclos.length - regCargaExistentes(item, item.projetoId); }, 0);
+  abrirConfirmacaoDestrutiva({
+    titulo: 'Carregar atas de SUSAR', acao: 'Carregar',
+    mensagem: 'Serão gravados ' + regQtd(itens.length, 'estudo', 'estudos') + ' e ' + regQtd(ciclos, 'ciclo novo', 'ciclos novos') + '. ' +
+      (sobrescrever ? 'As regras SUSAR já preenchidas serão substituídas.' : 'Regras SUSAR já preenchidas ficam como estão.'),
+    onConfirm: function() {
+      regGravar({ method: 'importarCargaInicialRegulatorioSusars', mensagem: 'Carregando…', payload: { sobrescreverRegras: sobrescrever, itens: itens.map(function(item) {
+        return { nome: item.nome, projetoId: item.projetoId, susarRegime: item.susarRegime, susarPeriodicidade: item.susarPeriodicidade, susarCanal: item.susarCanal,
+          susarObservacoes: item.susarObservacoes, ciclos: item.ciclos };
+      }) } });
+    }
   });
 }
 
@@ -1526,13 +2140,16 @@ var REG_ABRIR = {
   tempos: regAbrirTempos,
   estudo: regAbrirEstudo, ficha: function(id) { regAbrirFicha(id); }, 'novo-subestudo': function(id) { regAbrirFicha('', id); }, carta: function(id) { regAbrirCarta(id); }, 'carta-estudo': function(id) { regAbrirCarta('', id); }, 'cancelar-carta': regAbrirCancelamento, emenda: regAbrirEmenda,
   'emenda-estudo': function(id) { regAbrirEmenda('', id); }, relatorio: regAbrirRelatorio, 'relatorio-estudo': function(id) { regAbrirRelatorioEstudo(id); },
-  errata: regAbrirErrata, 'final-estudo': function(id) { regAbrirRelatorioEstudo(id, 'final'); },
-  anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); }
+  errata: regAbrirErrata, 'carga-susars': regAbrirCargaSusars, susar: function(id) { regAbrirSusar(id); }, 'susar-config': regAbrirSusarConfig,
+  'susar-novo': function(id) { var partes = id.split('|'); regAbrirSusar('', partes[0], partes[1]); }, 'final-estudo': function(id) { regAbrirRelatorioEstudo(id, 'final'); },
+  anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); },
+  'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); }
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
+  'limpar-status': function() { REG.status = REG.filtro = ''; if (regEl('regFiltroStatus')) regEl('regFiltroStatus').value = ''; regRenderLista(); },
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
-  'salvar-ficha': regSalvarFicha, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
+  'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars, 'confirmar-carga-susars': regConfirmarCargaSusars, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });
@@ -1541,7 +2158,8 @@ var REG_EXECUTAR = {
     regGravar({ method: 'registrarRegulatorioErrata', payload: { id: REG.form.id, versao: REG.form.versao, campo: regValor('regErrataCampo'), valor: regValor('regErrataValor'), motivo: regValor('regMotivo') } });
   },
   'salvar-anterior': function() {
-    regGravar({ method: 'registrarRegulatorioRelatorioAnterior', payload: { id: REG.form.id, projetoId: REG.form.projetoId, tipo: regValor('regTipo'), enviadoEm: regValor('regEnviada'), totais: regTotaisTela() } });
+    regGravar({ method: 'registrarRegulatorioRelatorioAnterior', payload: { id: REG.form.id, projetoId: REG.form.projetoId, tipo: regValor('regTipo'), enviadoEm: regValor('regEnviada'),
+      cartaId: regValor('regCartaRelatorio'), totais: regTotaisTela() } });
   }
 };
 
