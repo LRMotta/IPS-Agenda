@@ -11220,14 +11220,38 @@ function salvarFeriadoApp() {
 function confirmarExcluirFeriado(id) {
   var item = _feriados.find(function(value) { return value.id === id; }) || {};
   document.getElementById('confirmFeriadoNome').textContent = 'Excluir "' + (item.nome || id) + '" em ' + feriadoDataBr_(item.dataIso) + '?';
-  document.getElementById('btnConfirmExcluirFeriado').onclick = function() {
+  var btn = document.getElementById('btnConfirmExcluirFeriado');
+  var cancel = document.querySelector('#confirmFeriado .confirm-actions .btn-txt');
+  feriadoExclusaoOcupada_(btn, cancel, false);
+  btn.onclick = function() {
+    if (btn.disabled) return;
+    // A exclusao leva alguns segundos no servidor: o botao mostra o andamento
+    // e bloqueia clique duplo ate a resposta.
+    feriadoExclusaoOcupada_(btn, cancel, true);
     appServerRun({
       method: 'excluirFeriado', args: [id],
-      onSuccess: function() { fecharOverlay('confirmFeriado'); if (typeof notificarAgendaReferenciasAlteradas === 'function') notificarAgendaReferenciasAlteradas(); carregarFeriados(true); snack('Feriado excluído.'); },
-      onFailure: function(error) { snackErro(error); }
+      onSuccess: function() {
+        feriadoExclusaoOcupada_(btn, cancel, false);
+        fecharOverlay('confirmFeriado');
+        // Tira a linha na hora; a recarga silenciosa confirma com o servidor.
+        renderFeriados(_feriados.filter(function(value) { return value.id !== id; }));
+        if (typeof notificarAgendaReferenciasAlteradas === 'function') notificarAgendaReferenciasAlteradas();
+        getCadastrosBootstrapCached('feriados', function(res) { renderFeriados((res && res.data) || []); }, function(e) { snackErro(appErrorMessage(e)); }, true);
+        snack('Feriado excluído.');
+      },
+      onFailure: function(error) {
+        feriadoExclusaoOcupada_(btn, cancel, false);
+        snackErro(error);
+      }
     });
   };
   document.getElementById('confirmFeriado').classList.add('open');
+}
+
+function feriadoExclusaoOcupada_(btn, cancel, busy) {
+  btn.disabled = !!busy;
+  if (cancel) cancel.disabled = !!busy;
+  btn.innerHTML = busy ? '<span class="material-symbols-outlined">hourglass_empty</span> Excluindo...' : 'Excluir';
 }
 
 </script>
