@@ -513,7 +513,10 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     const assinado = await pInv.page.locator('.tc-wiz-main').innerText();
     assert.match(assinado, /Falta anexar os documentos assinados e digitalizados[\s\S]*Abra o rascunho do pedido de coleta no Gmail e anexe os documentos assinados e digitalizados[\s\S]*Anexe ao e-mail a GRU e o extrato/);
     assert.doesNotMatch(assinado, /Imprima os documentos|Digitalize uma via/);
-    assert.equal(await pInv.page.locator('[data-tc-check]').count(), 4);
+    // GRU e extrato também seguem impressos com a caixa: item próprio, sem botão (estão no servidor).
+    assert.match(assinado, /Anexe ao e-mail a GRU e o extrato[\s\S]*Imprima a GRU e o extrato\. Eles estão na pasta deste envio[\s\S]*Clique em Enviar no Gmail[\s\S]*a GRU e o extrato impressos\. Mantenha tudo junto com a caixa/);
+    assert.equal(await pInv.page.locator('.tc-check strong', { hasText: 'Imprima a GRU e o extrato' }).count(), 1);
+    assert.equal(await pInv.page.locator('[data-tc-check]').count(), 5);
     await pInv.page.close();
     // Petição no Drive, mas fora do rascunho: pede para anexá-la e aponta o arquivo.
     const pPet2 = await abrir(browser, 1280);
@@ -535,6 +538,7 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     const semGuia = await pSemGuia.page.locator('.tc-wiz-main').innerText();
     assert.match(semGuia, /já traz a CE do estudo em anexo[\s\S]*A guia \(AWB\) da OCASA não está no rascunho\. Anexe ao e-mail o PDF da guia/);
     assert.match(semGuia, /A CE não precisa ser digitalizada/);
+    assert.doesNotMatch(semGuia, /GRU/, 'sem GRU pronta, nada de imprimir a GRU e o extrato');
     assert.equal(await pSemGuia.page.locator('.tc-check strong', { hasText: 'guia (AWB) da OCASA' }).count(), 1);
     await pSemGuia.page.close();
     // PINEX com os números: não há rascunho; responde na conversa do agendamento.
@@ -543,6 +547,7 @@ test('passo Enviar: GRU e extrato, PINEX sem rascunho; AWB avisada pode ser conf
     const pinex = await p2.page.locator('.tc-wiz-main').innerText();
     assert.match(pinex, /conversa do agendamento com a PINEX[\s\S]*documentos assinados e digitalizados[\s\S]*Anexe ao e-mail a GRU, o extrato e a petição/);
     assert.doesNotMatch(pinex, /Abra o rascunho/);
+    assert.match(pinex, /Imprima a GRU e o extrato[\s\S]*a GRU e o extrato impressos/, 'PINEX internacional também imprime a GRU e o extrato');
     await p2.page.close();
     // PINEX (Agendamento): o Formulário só serve ao pré-agendamento; não é impresso, assinado nem digitalizado.
     const pAg = await abrir(browser, 1280);
