@@ -110,6 +110,14 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
+  - **Status do Cadastro de Projetos (10/12/2026):** coluna própria "Status", entre Projeto e CAAE, com o chip colorido padrão do app
+    (`projetoStatusChip`; vazio mostra "—"). O texto vem da mesma leitura da aba `Projetos` em `regProjetos_` (`status`, coluna N, e
+    `classificacaoStatus`, de `classificarProjetoStatus_`), sem chamada extra ao Sheets; o subestudo herda os dois do principal
+    (`regComSubestudos_`) e, logo abaixo dele, mostra o status em texto discreto, sem repetir o chip. A busca também encontra o status.
+  - O select "Todos os status", ao lado da ordem, lista os status presentes na aba (pt-BR) e recorta a lista como o tipo e o ano nas
+    outras abas: as pílulas contam só o status escolhido. Os indicadores do topo e o resumo do Dashboard ignoram o select. Trocar de
+    aba limpa o status; recarregar mantém. Quando só o status esconde os resultados, "Mostrar" limpa o status e o filtro.
+  - A folha A4 paisagem leva a coluna Status, e o subtítulo registra "Status: …" quando o select está filtrado.
 - **Aba Submissões:** emendas e submissões iniciais, com filtro por tipo (chave interna `emendas`). A submissão inicial não é um registro
   próprio: `regIniciais` a monta no navegador com as datas do cadastro, e "Abrir projeto" leva à janela do projeto. Cadastro sem nenhuma das
   três datas não aparece. Na coluna Submissão, o ícone separa os tipos, como na aba Cartas: `send` verde na inicial, `difference` roxo

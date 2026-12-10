@@ -1304,3 +1304,60 @@ test('SUSARs: grade do módulo agrupa ciclos por trimestre, semestre ou bimestre
   assert.equal(context.regSusarNumeros(context.REG.dados).abertos, plain(f.server.getRegulatorioDashboardResumo_()).susars.abertos);
   assert.equal(context.regSusarMes('2026-11'), 'nov/2026');
 });
+
+test('aba Projetos: status do Cadastro de Projetos em coluna, busca, select que recorta os contadores e impressão', () => {
+  const f = setup();
+  const linha = (pid) => f.ss.sheets.Projetos.rows.find((r) => r[0] === pid);
+  linha('P1')[13] = 'Em recrutamento';
+  linha('P2')[13] = 'Em acompanhamento';
+  comRegistros(f, {
+    estudos: [
+      { id: 'P3', papel: 'participante', acompanhar: 'Sim' },
+      { id: id(11), principalId: 'P1', subestudo: 'SUB-A', papel: 'participante', acompanhar: 'Sim' }
+    ]
+  });
+  const d = f.painel();
+  const status = (pid) => { const p = d.projetos.find((x) => x.id === pid); return [p.status, p.classificacaoStatus, p.ativo, p.selecionado]; };
+  assert.deepEqual(status('P1'), ['Em recrutamento', 'ativo', true, true]);
+  assert.deepEqual(status('P3'), ['Concluído', 'concluido', false, true]);
+  assert.deepEqual(status(id(11)), ['Em recrutamento', 'ativo', true, true], 'o subestudo herda o status do principal');
+  // O resumo do Dashboard continua só com números agregados.
+  assert.doesNotMatch(JSON.stringify(plain(f.server.getRegulatorioDashboardResumo_())), /Em recrutamento|classificacaoStatus/);
+
+  const ctx = moduloComSiv(d, {});
+  ctx.projetoStatusChip = (p) => '<span class="chip">' + p.status + '</span>';
+  ctx.REG.aba = 'estudos';
+  const ids = (itens) => Array.from(itens, (i) => i.p.id).sort();
+  // Opções: status presentes na aba, em ordem pt-BR, depois de "Todos os status".
+  assert.deepEqual([...ctx.regSelectStatus().matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]), ['', 'Concluído', 'Em acompanhamento', 'Em recrutamento']);
+  assert.match(ctx.regSelectStatus(), /id="regFiltroStatus" aria-label="Filtrar por status"[^]*>Todos os status</);
+  // Busca textual pelo status.
+  assert.deepEqual(ids(ctx.regItens('estudos', 'acompanhamento')), ['P2']);
+  // Select: recorta a lista e, com ela, os contadores das pílulas.
+  const todos = ctx.regItens('estudos', '');
+  assert.equal(ctx.regContar('estudos', '', todos), 3);
+  ctx.REG.status = 'Em recrutamento';
+  const recorte = ctx.regItens('estudos', '');
+  assert.deepEqual(ids(recorte), ['P1', id(11)].sort());
+  assert.equal(ctx.regContar('estudos', '', recorte), 1, 'o principal com subestudo é só o título do grupo');
+  assert.equal(ctx.regContar('estudos', 'encerrado', recorte), 0);
+  assert.deepEqual(ids(ctx.regItens('estudos', '', true)), ids(todos), 'opções e indicadores ignoram o select');
+  // Tabela: coluna própria entre Projeto e CAAE; o subestudo mostra o status do principal sem repetir o chip.
+  const html = ctx.regHtmlEstudos(recorte, true);
+  assert.match(html, /<th scope="col">Projeto<\/th><th scope="col">Status<\/th><th scope="col">CAAE<\/th>/);
+  assert.match(html, /<td data-rotulo="Status"><span class="chip">Em recrutamento<\/span><\/td>/);
+  assert.match(html, /class="reg-filho"[^]*<td data-rotulo="Status"><span class="reg-sub">Em recrutamento<\/span><\/td>/);
+  assert.equal((html.match(/class="chip">Em recrutamento/g) || []).length, 1);
+  // Impressão: coluna Status e o recorte no subtítulo.
+  let folha;
+  ctx.agendaPrintShell = (opts) => opts;
+  ctx.agendaAbrirJanelaImpressao = (titulo, opts) => { folha = opts; };
+  ctx.regImprimirEstudos('', ['', 'Todos']);
+  assert.match(folha.subtitle, /^Todos · Status: Em recrutamento · 1 projeto$/);
+  assert.match(folha.body, /<th style="width:24%">Projeto<\/th><th style="width:12%">Status<\/th><th style="width:16%">CAAE<\/th>/);
+  assert.match(folha.body, /<td>ALFA<br>ALF-001[^]*?<\/td><td>Em recrutamento<\/td>/);
+  ctx.REG.status = '';
+  ctx.regImprimirEstudos('', ['', 'Todos']);
+  assert.doesNotMatch(folha.subtitle, /Status:/);
+  assert.match(folha.body, /<td>Concluído<\/td>/);
+});

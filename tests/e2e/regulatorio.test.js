@@ -70,7 +70,8 @@ async function abrir(browser, width) {
       'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons'])}
     ${readProjectFile('IndexCoreScripts.html').match(/var SEARCH_CLEAR_HANDLERS = \{[^}]*\};/)[0]}
     var CADASTROS_BOOTSTRAP_CACHE_TTL_MS = 300000, PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0, PROJ_SIV_ESPERA = null;
-    ${['cadastroBootstrapCacheValid', 'obterProjetosSiv_'].map((nome) => readProjectFile('IndexCoreScripts.html').match(new RegExp('function ' + nome + '\\([^]*?\\n\\}'))[0]).join('\n')}
+    ${readProjectFile('IndexCoreScripts.html').match(/var FASE_AUTO_COLORS = \[[^\]]*\];/)[0]}
+    ${['cadastroBootstrapCacheValid', 'obterProjetosSiv_', 'projetoClassificacaoStatus_', 'faseAutoColor', 'projetoStatusAutoColor', 'projetoStatusChip'].map((nome) => readProjectFile('IndexCoreScripts.html').match(new RegExp('function ' + nome + '\\([^]*?\\n\\}'))[0]).join('\n')}
     setupSearchClearButtons();
     document.addEventListener('input',function(e){var s=appEditableDirtyScope(e.target);if(s)appMarkUnsavedChanges(s);},true);
     appInitContentAccessibility();` });
@@ -637,7 +638,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.equal(await linhas.count(), 5);
     assert.match(await linhas.first().innerText(), /Ciclo de 6 meses[^]*1 em andamento\s+Emenda 2, protocolo v3\.0/);
     assert.match(await linhas.nth(1).innerText(), /Coordenador[^]*CEP fictício/);
-    assert.deepEqual(await page.locator('#regLista thead th').allTextContents(), ['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', 'Ações'], 'sem a coluna Papel e CEP');
+    assert.deepEqual(await page.locator('#regLista thead th').allTextContents(), ['Projeto', 'Status', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', 'Ações'], 'sem a coluna Papel e CEP; Status do Cadastro de Projetos');
     // Busca que só acha fora do filtro oferece o caminho.
     await page.locator('#regBusca').fill('estudo-5');
     assert.match(await page.locator('#regLista').innerText(), /Há 1 registro fora deste filtro/);
@@ -662,10 +663,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     // Estudos: subestudos sob o principal, ordem por prazo, preparo do relatório e TCLE.
     const andamento = (etapa, rotulo) => ({ etapa, rotulo, proximo: 'Fazer', vigenteDesde: '', prazo: '' });
     const prazoEm = (dias) => ({ situacao: dias < 0 ? 'vencido' : (dias < 45 ? 'proximo' : 'em_dia'), prazo: '2026-12-31', dias, origem: 'ultimo_envio', base: '2026-06-10', calculada: '2026-12-10', ultimo: '2026-06-10' });
-    const projeto = (id, nome, extra) => Object.assign({ id, nome, codigo: 'C-' + nome, investigador: 'Dra. Fictícia', titulo: '', ativo: true, selecionado: true }, extra);
+    const projeto = (id, nome, extra) => Object.assign({ id, nome, codigo: 'C-' + nome, investigador: 'Dra. Fictícia', titulo: '', ativo: true, selecionado: true, classificacaoStatus: 'ativo' }, extra);
     const vigente = (n, tcleVersao, desde, extra) => emenda(n, Object.assign({ projetoId: 'A', tcleVersao, submetidaEm: desde, etapa: { etapa: 'concluida', rotulo: 'Manifestação arquivada', proximo: '', vigenteDesde: desde, prazo: '' } }, extra));
     const portfolio = {
-      projetos: [projeto('A', 'ALFA'), projeto('M', 'MEGA'), projeto('Z', 'ZETA'), projeto('S1', 'MEGA · S001', { codigo: 'S001', principalId: 'M' }), projeto('S2', 'MEGA · S002', { codigo: 'S002', principalId: 'M' })],
+      // Status do Cadastro de Projetos; o subestudo chega com o do principal (regComSubestudos_).
+      projetos: [projeto('A', 'ALFA', { status: 'Em recrutamento' }), projeto('M', 'MEGA', { status: 'Em acompanhamento' }), projeto('Z', 'ZETA', { status: 'Em acompanhamento' }),
+        projeto('S1', 'MEGA · S001', { codigo: 'S001', principalId: 'M', status: 'Em acompanhamento' }), projeto('S2', 'MEGA · S002', { codigo: 'S002', principalId: 'M', status: 'Em acompanhamento' })],
       estudos: [ficha('A', { prazoRelatorio: Object.assign(prazoEm(90), { meses: 12, prorrogado: true }) }), ficha('Z', { papel: 'coordenador', cepResponsavel: 'CEP-UCS', prazoRelatorio: prazoEm(-3) }), ficha('M', { caae: '', prazoRelatorio: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } }),
         ficha('S1', { prazoRelatorio: prazoEm(60) }), ficha('S2', { prazoRelatorio: prazoEm(20) })],
       relatorios: [Object.assign({}, base.relatorios[0], { id: 'r1', projetoId: 'Z', situacao: 'rascunho', enviadoEm: '' }), Object.assign({}, base.relatorios[0], { id: 'r2', projetoId: 'S2', situacao: 'numerado', enviadoEm: '' })],
@@ -746,6 +749,46 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     // Sem o principal na lista, o subestudo leva o nome completo.
     await filtro(/Próximos\/atrasados 2/).click();
     assert.deepEqual(await nomes(), ['ZETA', 'MEGA · S002']);
+    // Status do Cadastro de Projetos: coluna própria, chip só no principal, busca e select que recorta as pílulas.
+    await filtro(/Todos/).click();
+    await page.locator('#regOrdem').selectOption('');
+    const statusDasLinhas = () => linhas.evaluateAll((els) => els.map((el) => { const td = el.querySelector('td[data-rotulo="Status"]'); return td ? td.textContent : ''; }));
+    assert.deepEqual(await nomes(), ['ALFA', 'MEGA', 'S001', 'S002', 'ZETA']);
+    assert.deepEqual(await statusDasLinhas(), ['Em recrutamento', 'Em acompanhamento', 'Em acompanhamento', 'Em acompanhamento', 'Em acompanhamento']);
+    assert.equal(await page.locator('#regLista td[data-rotulo="Status"] .chip').count(), 3, 'o subestudo não repete o chip do principal');
+    assert.equal(await page.locator('#regLista .reg-filho td[data-rotulo="Status"] .reg-sub').count(), 2);
+    if (width >= 1280) assert.deepEqual(await page.locator('#regLista thead th').evaluateAll((els) => els.slice(0, 3).map((el) => el.textContent)), ['Projeto', 'Status', 'CAAE']);
+    assert.deepEqual(await page.locator('#regFiltroStatus option').evaluateAll((els) => els.map((el) => [el.value, el.textContent])),
+      [['', 'Todos os status'], ['Em acompanhamento', 'Em acompanhamento'], ['Em recrutamento', 'Em recrutamento']]);
+    assert.equal(await filtro(/Todos 4/).count(), 1);
+    await page.locator('#regFiltroStatus').selectOption('Em acompanhamento');
+    assert.deepEqual(await nomes(), ['MEGA', 'S001', 'S002', 'ZETA']);
+    assert.equal(await filtro(/Todos 3/).count(), 1, 'as pílulas contam só o status escolhido');
+    assert.equal(await filtro(/Em andamento 3/).count(), 1);
+    assert.equal(await cartao(0).locator('.stat-value').textContent(), '4', 'o cartão ignora o select, como o Dashboard');
+    await foto('principal-estudos-status');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral com o filtro de status ' + width);
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    const folhaStatus = await page.evaluate(() => window.impressos.at(-1));
+    assert.match(folhaStatus, /Todos · Status: Em acompanhamento · 3 projetos · Emitido em/);
+    assert.match(folhaStatus, /<th style="width:24%">Projeto<\/th><th style="width:12%">Status<\/th><th style="width:16%">CAAE<\/th>/);
+    assert.match(folhaStatus, /<td>ZETA<br>[^]*?<\/td><td>Em acompanhamento<\/td>/);
+    assert.doesNotMatch(folhaStatus, /ALFA/);
+    // Busca pelo status; quando é o select que esconde tudo, "Mostrar" limpa o status.
+    await page.locator('#regBusca').fill('recrutamento');
+    assert.equal(await linhas.count(), 0);
+    assert.match(await page.locator('#regLista').innerText(), /Nenhum projeto encontrado\.[^]*Há 1 registro fora deste filtro/);
+    await page.locator('#regLista').getByRole('button', { name: 'Mostrar', exact: true }).click();
+    assert.equal(await page.locator('#regFiltroStatus').inputValue(), '');
+    assert.deepEqual(await nomes(), ['ALFA']);
+    await page.locator('#regBusca').fill('');
+    // Trocar de aba limpa o status.
+    await page.locator('#regFiltroStatus').selectOption('Em recrutamento');
+    await page.locator('#regTabCartas').click();
+    await page.locator('#regTabEstudos').click();
+    assert.equal(await page.locator('#regFiltroStatus').inputValue(), '');
+    assert.deepEqual(await nomes(), ['ALFA', 'MEGA', 'S001', 'S002', 'ZETA']);
+    await page.locator('#regOrdem').selectOption('prazo');
     // Emenda importada depois da última versão conhecida: o app não afirma o TCLE.
     await carregar({ emendas: portfolio.emendas.concat(emenda(7, { projetoId: 'A', origem: 'importada', tcleVersao: '', submetidaEm: '2026-08-01' })) });
     await filtro(/Todos/).click();

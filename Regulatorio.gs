@@ -351,8 +351,11 @@ function regProjetos_() {
   return getCodexSheetDataByName_('Projetos').slice(1).map(function(r) {
     var id = regTexto_(r[0]);
     contagem[id] = (contagem[id] || 0) + 1;
+    var classificacao = classificarProjetoStatus_(r[13]);
+    // status: texto do Cadastro de Projetos, exibido e filtrado na aba Projetos; ativo e selecionado seguem a classificação.
     return { id: id, nome: regTexto_(r[1]) || regTexto_(r[2]), codigo: regTexto_(r[2]), investigador: regTexto_(r[5]),
-      titulo: regTexto_(r[16]), ativo: classificarProjetoStatus_(r[13]) === 'ativo', selecionado: classificarProjetoStatus_(r[13]) !== 'nao_selecionado' };
+      titulo: regTexto_(r[16]), status: regTexto_(r[13]), classificacaoStatus: classificacao,
+      ativo: classificacao === 'ativo', selecionado: classificacao !== 'nao_selecionado' };
   }).filter(function(p) { return p.id && contagem[p.id] === 1; });
 }
 
@@ -361,7 +364,8 @@ function regComSubestudos_(projetos, fichas) {
   return projetos.concat(fichas.filter(function(f) { return f.principalId; }).map(function(f) {
     var principal = regAchar_(projetos, f.principalId);
     return principal && { id: f.id, principalId: principal.id, nome: principal.nome + ' · ' + f.subestudo, codigo: f.subestudo, investigador: principal.investigador,
-      titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, ativo: principal.ativo, selecionado: principal.selecionado };
+      titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, status: principal.status, classificacaoStatus: principal.classificacaoStatus,
+      ativo: principal.ativo, selecionado: principal.selecionado };
   }).filter(Boolean));
 }
 

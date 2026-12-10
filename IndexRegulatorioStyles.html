@@ -102,10 +102,13 @@
     @media (min-width: 761px) {
       .reg-tabela-fazer th:nth-child(1) { width: 150px; }
       .reg-tabela-fazer th:nth-child(2) { width: 30%; }
-      .reg-tabela-estudos th:nth-child(1) { width: 30%; }
-      .reg-tabela-estudos th:nth-child(2) { width: 200px; }
-      .reg-tabela-estudos th:nth-child(3) { width: 27%; }
-      .reg-tabela-estudos td:nth-child(2) { white-space: nowrap; }
+      .reg-tabela-estudos th:nth-child(1) { width: 24%; }
+      .reg-tabela-estudos th:nth-child(2) { width: 175px; }
+      .reg-tabela-estudos th:nth-child(3) { width: 200px; }
+      .reg-tabela-estudos th:nth-child(4) { width: 24%; }
+      .reg-tabela-estudos td:nth-child(3) { white-space: nowrap; }
+      /* Status do Cadastro de Projetos: os usuais cabem em uma linha; um mais longo quebra dentro da coluna em vez de alargá-la. */
+      .reg-tabela-estudos td:nth-child(2) .chip { white-space: normal; max-width: 100%; }
       .reg-tabela-estudos td:empty::before { content: '—'; color: var(--text-muted); }
       .reg-tabela-estudos .reg-filho td { background: #fbfcff; }
       .reg-tabela-estudos .reg-filho:hover td { background: #f6f9ff; }
@@ -124,8 +127,10 @@
       .reg-tabela-emendas th:nth-child(3) { width: 22%; }
       .reg-tabela-emendas th:nth-child(4) { width: 120px; }
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
+      /* Projetos tem dois selects (status e ordem): a barra segue em uma linha a partir de 1280px. */
+      .reg-barra-selects .f-select { max-width: 160px; text-overflow: ellipsis; }
     }
-    .reg-barra .search-wrap { flex: 1 1 200px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+    .reg-barra .search-wrap { flex: 1 1 150px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
     /* A troca de aba limpa a busca sem evento de digitação. */
     #regBusca:placeholder-shown ~ .search-clear-btn { display: none; }
@@ -136,6 +141,8 @@
     /* Prorrogação do ciclo: abaixo da ação principal, sem alargar a coluna. */
     .reg-tabela .reg-col-acao .reg-prorrogar { display: block; margin: 4px 0 0 auto; font-size: 12px; }
     .reg-sub { display: block; font-size: 12px; color: var(--text-muted); }
+    /* Status herdado pelo subestudo: ao lado do rótulo no celular. */
+    .reg-tabela-estudos td[data-rotulo="Status"] .reg-sub { display: inline; }
     /* Aviso discreto de cadastro: treinamento (SIV) antes da aprovação ética. */
     .reg-sub.reg-inconsistente { color: #8a5300; }
     .reg-inconsistente .material-symbols-outlined { font-size: 14px; vertical-align: -2px; margin-right: 3px; }

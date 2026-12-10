@@ -2,7 +2,8 @@
 // Regulatório: cinco abas sobre uma única leitura (getRegulatorioPainel) e uma janela reaproveitada para os formulários.
 // Regras e permissões são do servidor; aqui ficam só a apresentação e os avisos que não bloqueiam.
 // siv: datas de SIV por ID de projeto (getProjetosSivDatas), em segunda etapa; null até chegar. estudo: janela do projeto aberta.
-var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
+// status: status do Cadastro de Projetos escolhido no select da aba Projetos.
+var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', status: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
 var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
@@ -153,7 +154,7 @@ function regAba(aba, filtro) {
   if (aba !== REG.aba || filtro !== undefined) {
     regEl('regBusca').value = '';
     REG.filtro = filtro === undefined ? REG_FILTRO_PADRAO[aba] || '' : filtro;
-    REG.ano = REG.tipo = '';
+    REG.ano = REG.tipo = REG.status = '';
   }
   REG.aba = aba;
   document.querySelectorAll('#regTabs [data-reg-tab]').forEach(function(tab) {
@@ -172,7 +173,7 @@ function regAba(aba, filtro) {
   }).map(function(f) {
     return '<button type="button" class="proj-seg-btn" data-reg-acao="filtrar" data-reg-id="' + f[0] + '">' + f[1] + ' <span class="proj-seg-count"></span></button>';
   }).join('');
-  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
+  regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelectStatus() + regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
     (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : (aba === 'susars' ? regSelectsSusars() : '')));
   var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta',
     susars: 'Buscar projeto, investigador, plataforma ou observação' }[aba];
@@ -207,23 +208,33 @@ function regSelectsCartas() {
     (anos.length > 1 ? regSelect('regFiltroAno', 'Filtrar por ano', REG.ano, [['', 'Todos os anos']].concat(anos.map(function(ano) { return [ano, ano]; }))) : '');
 }
 
+// Status do Cadastro de Projetos presentes na aba Projetos (sem busca nem filtros). O escolhido fica, mesmo que suma após recarregar.
+function regSelectStatus() {
+  var status = regItens('estudos', '', true).map(function(item) { return item.p.status || ''; }).concat(REG.status)
+    .filter(function(s, i, lista) { return s && lista.indexOf(s) === i; }).sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); });
+  return regSelect('regFiltroStatus', 'Filtrar por status', REG.status, [['', 'Todos os status']].concat(status.map(function(s) { return [s, s]; })));
+}
+
 // O filtro de prazo abre por urgência, sem mudar a ordem escolhida para os demais.
 function regOrdemAtual() { return REG.filtro === 'prazo' ? REG.ordemPrazo : REG.ordem; }
 
 function regMudarSelects() {
   REG.tipo = regValor('regFiltroTipo');
   REG.ano = regValor('regFiltroAno');
+  REG.status = regValor('regFiltroStatus');
   if (regEl('regOrdem')) REG[REG.filtro === 'prazo' ? 'ordemPrazo' : 'ordem'] = regValor('regOrdem');
   regRenderLista();
 }
 
 // Registros da aba que atendem à busca e às listas. Os filtros contam sobre eles.
-function regItens(aba, q) {
+// todosStatus: na aba Projetos, ignora o select de status (opções do select e aviso de registros ocultos).
+function regItens(aba, q, todosStatus) {
   var d = REG.dados;
   function achou(partes) { return !q || norm(partes.join(' ')).indexOf(q) >= 0; }
   if (aba === 'fazer') return d.tarefas.filter(function(t) { return achou([regTarefaEstudo(t), regCodigo(regAchar(d.projetos, t.projetoId) || {}), t.titulo, t.detalhe]); });
   if (aba === 'estudos') return d.projetos.map(function(p) { return { p: p, f: regAchar(d.estudos, p.id) }; }).filter(function(item) {
-    return (item.f || item.p.ativo) && achou([item.p.nome, item.p.codigo, regCodigo(item.p), item.p.investigador, item.f ? item.f.caae + ' ' + item.f.apelidos.join(' ') : '']);
+    return (item.f || item.p.ativo) && (todosStatus || !REG.status || (item.p.status || '') === REG.status) &&
+      achou([item.p.nome, item.p.codigo, regCodigo(item.p), item.p.investigador, item.p.status, item.f ? item.f.caae + ' ' + item.f.apelidos.join(' ') : '']);
   });
   // SUSARs: projetos ativos e os que têm regime configurado ou ciclos registrados.
   if (aba === 'susars') return d.projetos.map(function(p) {
@@ -310,7 +321,7 @@ function regContar(aba, filtro, itens) {
 function regRenderLista() {
   if (!REG.dados) return;
   var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars }[REG.aba];
-  var itens = regItens(REG.aba, norm(regValor('regBusca')));
+  var q = norm(regValor('regBusca')), itens = regItens(REG.aba, q);
   regEl('regFiltros').querySelectorAll('button').forEach(function(b) {
     var filtro = b.getAttribute('data-reg-id'), ativo = filtro === REG.filtro;
     b.classList.toggle('active', ativo);
@@ -320,8 +331,11 @@ function regRenderLista() {
   if (regEl('regOrdem')) regEl('regOrdem').value = regOrdemAtual();
   regEl('regLista').setAttribute('aria-busy', 'false');
   var exibidos = itens.filter(function(item) { return regPassaFiltro(REG.aba, REG.filtro, item); });
-  regEl('regLista').innerHTML = montar(exibidos, !!(regValor('regBusca') || REG.filtro || REG.ano || REG.tipo)) +
-    (!exibidos.length && itens.length ? '<p class="reg-nota">Há ' + regQtd(itens.length, 'registro', 'registros') + ' fora deste filtro. ' + regBotao('filtrar', '', 'Mostrar', 'tc-link') + '</p>' : '');
+  // Sem nada na lista, avisa o que os filtros escondem. Quando é o status do select que esconde, "Mostrar" limpa o status e o filtro.
+  var ocultos = exibidos.length ? 0 : itens.length, acao = 'filtrar';
+  if (!exibidos.length && !itens.length && REG.aba === 'estudos' && REG.status) { ocultos = regItens('estudos', q, true).length; acao = 'limpar-status'; }
+  regEl('regLista').innerHTML = montar(exibidos, !!(regValor('regBusca') || REG.filtro || REG.ano || REG.tipo || REG.status)) +
+    (ocultos ? '<p class="reg-nota">Há ' + regQtd(ocultos, 'registro', 'registros') + ' fora deste filtro. ' + regBotao(acao, '', 'Mostrar', 'tc-link') + '</p>' : '');
 }
 
 // ── Indicadores ──
@@ -368,8 +382,8 @@ function regIndicadoresHtml(d) {
     ['teal', 'fact_check', 'Atas SUSAR em aberto']].map(function(c) { return cartao('', '', c[0], c[1], c[2], '—', []); }).join('');
   function situacao(nome) { return d.estudos.filter(function(f) { return f.prazoRelatorio.situacao === nome; }).length; }
   var vencidos = situacao('vencido'), proximos = situacao('proximo'), final = situacao('aguarda_final'), comPrazo = vencidos + proximos + situacao('em_dia');
-  // Os mesmos números dos filtros da aba Projetos.
-  var projetos = regItens('estudos', ''), pendentes = regContar('estudos', 'incompleta', projetos);
+  // Os mesmos números dos filtros da aba Projetos, sem o status escolhido lá (iguais aos do Dashboard).
+  var projetos = regItens('estudos', '', true), pendentes = regContar('estudos', 'incompleta', projetos);
   var coordenador = regContar('estudos', 'andamento', projetos.filter(function(item) { return item.f && item.f.papel === 'coordenador'; }));
   // Os mesmos números do filtro "Em andamento" da aba Submissões, sem o filtro de tipo escolhido lá.
   var submissoes = regIniciais().concat(d.emendas).filter(function(e) { return regPassaFiltro('emendas', 'andamento', e); });
@@ -845,12 +859,14 @@ function regHtmlEstudos(itens, filtrada) {
     var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f);
     return '<tr' + (linha.filho ? ' class="reg-filho"' : '') + '><td>' + (linha.filho ? '<span class="sr-only">Subestudo de ' + esc(regProjetoNome(p.principalId)) + ': </span>' + regProjetoCelula(p.id, p.codigo, r.papel === 'coordenador')
       : regProjetoCelula(p.id, p.nome, r.papel === 'coordenador') + ' ' + (r.subestudos ? regChip(r.subestudos, 'gray') : '') + regSub(regCodigo(p)) + regSub(p.investigador)) + regSub(r.cep) + '</td>' +
+      // O subestudo herda o status do principal, logo acima: texto discreto em vez de repetir o chip.
+      regTd('Status', !p.status ? '' : (linha.filho ? regSub(p.status) : projetoStatusChip(p))) +
       regTd('CAAE', f && f.caae ? '<span class="reg-numero">' + esc(f.caae) + '</span>' + regBotaoCopiar(f.caae, 'Copiar CAAE de ' + p.nome) : '') +
       regTd('Próximo relatório', regPrazoHtml(f, p.id) + regSub(r.ciclo)) +
       regTd('Emendas e TCLE', (r.emendas ? regChip(r.emendas[0], r.emendas[1]) : esc(r.historico)) + regSub(r.emenda || r.ultima) + regSub(r.tcle)) +
       '<td class="reg-col-acao">' + (f || !REG.dados.podeEditar || r.subestudos ? regBotao('estudo', p.id, 'Abrir') : regBotao('ficha', p.id, 'Preencher cadastro')) + '</td></tr>';
   });
-  return regTabela(['Projeto', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
+  return regTabela(['Projeto', 'Status', 'CAAE', 'Próximo relatório', 'Emendas e TCLE', ''], linhas, filtrada ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ativo no Cadastro de Projetos.');
 }
 
 // Imprimem a lista como está na tela: filtro, busca e ordem.
@@ -895,10 +911,11 @@ function regImprimirEstudos(busca, filtro) {
   var titulo = 'Regulatório · Projetos';
   agendaAbrirJanelaImpressao(titulo, agendaPrintShell({
     title: titulo, landscape: true,
-    subtitle: [filtro[1], busca ? 'Busca: ' + busca : '', regOrdemAtual() === 'prazo' ? 'Por prazo' : '', regQtd(regContar('estudos', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
-    body: regFolhaTabela([['Projeto', '27%'], ['CAAE', '17%'], ['Próximo relatório', '27%'], ['Emendas e TCLE', '29%']], linhas.map(function(linha) {
+    subtitle: [filtro[1], REG.status ? 'Status: ' + REG.status : '', busca ? 'Busca: ' + busca : '', regOrdemAtual() === 'prazo' ? 'Por prazo' : '',
+      regQtd(regContar('estudos', REG.filtro, linhas.map(function(l) { return l.item; })), 'projeto', 'projetos')].filter(Boolean).join(' · '),
+    body: regFolhaTabela([['Projeto', '24%'], ['Status', '12%'], ['CAAE', '16%'], ['Próximo relatório', '23%'], ['Emendas e TCLE', '25%']], linhas.map(function(linha) {
       var p = linha.item.p, f = linha.item.f, r = regResumoEstudo(p, f), coordenador = r.papel === 'coordenador' ? 'Coordenador' : '';
-      return [linha.filho ? ['↳ ' + p.codigo, coordenador, r.cep] : [p.nome, regCodigo(p), p.investigador, r.subestudos, coordenador, r.cep], f ? f.caae : '',
+      return [linha.filho ? ['↳ ' + p.codigo, coordenador, r.cep] : [p.nome, regCodigo(p), p.investigador, r.subestudos, coordenador, r.cep], p.status || '—', f ? f.caae : '',
         [regPrazoPartes(f, p.id).slice(0, 2).filter(Boolean).join(' · '), r.ciclo], [r.emendas ? r.emendas[0] : r.historico, r.emenda || r.ultima, r.tcle]];
     }))
   }));
@@ -1864,6 +1881,7 @@ var REG_ABRIR = {
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
+  'limpar-status': function() { REG.status = REG.filtro = ''; if (regEl('regFiltroStatus')) regEl('regFiltroStatus').value = ''; regRenderLista(); },
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
