@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, carregarRegulatorio, regAvisosTotais, REG */
+/* global window, document, carregarRegulatorio, regAvisosTotais, regAbrirIndicadorDashboard, REG */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -532,7 +532,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const filtro = (nome) => page.locator('#regFiltros').getByRole('button', { name: nome });
     const linhas = page.locator('#regLista tbody tr');
     await page.evaluate(() => carregarRegulatorio());
-    assert.equal(await page.locator('#regIndicadores .stat-card:disabled').count(), 5, 'sem dados, os cartões não respondem');
+    assert.equal(await page.locator('#regIndicadores .stat-card:disabled').count(), 6, 'sem dados, os cartões não respondem');
     await responder(page, 'getRegulatorioPainel', dados);
     const textos = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)));
     assert.deepEqual(textos, [
@@ -540,7 +540,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       ['66%', 'Relatórios no prazo', '1 atrasado · 1 aguarda final'],
       ['1', 'Submissões em andamento', ''],
       ['20 dias', 'CEP: pacote inicial', 'Últimos 12 meses: 15 dias · emendas: 25 dias'],
-      ['7', 'Cartas em 2026', 'Última: IPS/Reg. 310/2026 · 1 sem envio']
+      ['7', 'Cartas em 2026', 'Última: IPS/Reg. 310/2026 · 1 sem envio'],
+      ['0', 'Atas SUSAR em aberto', '']
     ]);
     assert.match(await cartao(1).getAttribute('class'), /stat-accent-red/);
     await foto('principal-fazer');
@@ -945,5 +946,98 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
     }
   } finally {
     await browser.close();
+  }
+});
+
+test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashboard', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const base = painel();
+  const ciclo = (id, competencia, situacao, extra) => Object.assign({ id, versao: '1', projetoId: 'P1', competencia, situacao, concluidoEm: '', observacoes: '' }, extra);
+  const dados = painel({
+    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '', susarPendenteCep: true }),
+      { id: 'P2', versao: '1', papel: 'participante', apelidos: [], acompanhar: 'Sim', susarRegime: 'dispensado', susarPeriodicidade: '', susarCanal: '', susarObservacoes: 'Note to File do patrocinador',
+        susarPendenteCep: false, prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 144, origem: 'submissao', base: '2026-10-10' } }],
+    susars: [ciclo('susar-ficticio-0001', '2026-08', 'concluido', { concluidoEm: '2026-09-03' }), ciclo('susar-ficticio-0002', '2026-11', 'assinatura', { observacoes: 'Na pasta para assinar' })],
+    tarefas: base.tarefas.concat([{ tipo: 'susar', id: 'susar-ficticio-0002', projetoId: 'P1', titulo: 'Concluir a ata de SUSAR em assinatura', detalhe: 'Referência nov/2026 · Na pasta para assinar',
+      prazo: '2026-11-30', dias: -7, desde: '2026-11-01' }])
+  });
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const foto = (nome) => page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-' + nome + '-' + width + '.png') });
+    const modal = page.locator('#modalRegulatorio');
+    await page.evaluate(() => carregarRegulatorio());
+    await responder(page, 'getRegulatorioPainel', dados);
+    // Cartão do módulo: o ciclo em assinatura, em vermelho porque o relatório CEP está atrasado.
+    const cartao = page.locator('#regIndicadores .stat-card').nth(5);
+    assert.deepEqual(await cartao.evaluate((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)),
+      ['1', 'Atas SUSAR em aberto', '1 em assinatura · 1 p/ relatório CEP']);
+    assert.match(await cartao.getAttribute('class'), /stat-accent-red/);
+    // Para fazer: filtro SUSARs com a tarefa do ciclo.
+    await page.locator('#regFiltros').getByRole('button', { name: /SUSARs/ }).click();
+    assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Concluir a ata de SUSAR em assinatura/);
+
+    // Aba SUSARs pela navegação por setas, a partir de Submissões.
+    await page.locator('#regTabEmendas').click();
+    await page.locator('#regTabEmendas').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#regTabSusars').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#regPanel').getAttribute('aria-labelledby'), 'regTabSusars');
+    assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
+    const linha = page.locator('#regLista tbody tr').first();
+    assert.match(await linha.innerText(), /ALFA[^]*Investigator Space[^]*ago\/2026[^]*Concluído[^]*nov\/2026[^]*Em assinatura[^]*Na pasta para assinar/);
+    assert.match(await linha.innerText(), /Ata de SUSAR pendente para o relatório/);
+    assert.match(await linha.getAttribute('class'), /reg-linha-vencida/);
+    await page.locator('#regFiltros').getByRole('button', { name: /Dispensados/ }).click();
+    assert.match(await page.locator('#regLista').innerText(), /BETA <b>[^]*Dispensado de ata \(Note to File\)[^]*Note to File do patrocinador/);
+    await page.locator('#regFiltros').getByRole('button', { name: /Em andamento/ }).click();
+    await foto('susars');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em SUSARs ' + width);
+    // Impressão A4 paisagem com o ano e o filtro.
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    const impresso = await page.evaluate(() => window.impressos.at(-1));
+    assert.match(impresso, /Regulatório · SUSARs 2026/);
+    assert.match(impresso, /Em andamento/);
+    assert.match(impresso, /nov\/2026: Em assinatura/);
+
+    // Em assinatura → Concluído: hoje sugerido e o próximo ciclo previsto (trimestral).
+    await linha.getByRole('button', { name: /nov\/2026/ }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Ata de SUSAR · nov/2026');
+    assert.equal(await page.locator('#regSusarConcluido').isVisible(), false);
+    await page.locator('#regSusarSituacao').selectOption('concluido');
+    assert.equal(await page.locator('#regSusarConcluido').inputValue(), '2026-12-07');
+    assert.equal(await page.locator('#regSusarProximoTexto').innerText(), 'Prever o próximo ciclo em fev/2027');
+    await modal.getByRole('button', { name: 'Assinado, falta digitalizar' }).click();
+    assert.equal(await page.locator('#regSusarObsCiclo').inputValue(), 'Assinado, falta digitalizar');
+    await foto('susar-ciclo');
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar' }).click();
+    const enviado = await ultima(page, 'salvarRegulatorioSusar');
+    assert.deepEqual([enviado.id, enviado.versao, enviado.competencia, enviado.situacao, enviado.concluidoEm, enviado.observacoes],
+      ['susar-ficticio-0002', '1', '2026-11', 'concluido', '2026-12-07', 'Assinado, falta digitalizar']);
+    assert.match(enviado.proximoId, /^[A-Za-z0-9-]{16,64}$/);
+    await responder(page, 'salvarRegulatorioSusar', { ok: true, message: 'Ciclo de nov/2026 atualizado. Próximo ciclo previsto em fev/2027.' });
+    assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
+    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Ciclo de nov/2026 atualizado. Próximo ciclo previsto em fev/2027.');
+    const concluido = painel(Object.assign({}, dados, { tarefas: base.tarefas, estudos: [Object.assign({}, dados.estudos[0], { susarPendenteCep: false })].concat(dados.estudos.slice(1)),
+      susars: [dados.susars[0], Object.assign({}, dados.susars[1], { versao: '2', situacao: 'concluido', concluidoEm: '2026-12-07', observacoes: 'Assinado, falta digitalizar' }),
+        ciclo('susar-ficticio-0003', '2027-02', 'previsto')] }));
+    await responder(page, 'getRegulatorioPainel', concluido);
+    assert.equal(await page.locator('#regTabSusars').getAttribute('aria-selected'), 'true');
+    assert.match(await page.locator('#regLista tbody tr').first().innerText(), /nov\/2026[^]*Concluído/);
+    assert.equal(await page.locator('#regIndicadores .stat-card').nth(5).locator('.stat-value').textContent(), '0');
+
+    // Atalho do cartão do Dashboard (dashOpenRegulatorio → regAbrirIndicadorDashboard): abre a aba SUSARs.
+    await page.locator('#regTabFazer').click();
+    assert.equal(await page.evaluate(() => regAbrirIndicadorDashboard('susars')), true);
+    assert.equal(await page.locator('#regTabSusars').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
+    // Com pendência para o relatório CEP, o atalho abre nesse filtro.
+    await page.evaluate((d) => { REG.dados = d; }, dados);
+    await page.evaluate(() => regAbrirIndicadorDashboard('susars'));
+    assert.match(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), /Pendentes p\/ relatório CEP 1/);
+    assert.deepEqual(erros, []);
+    await page.close();
   }
 });

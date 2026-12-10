@@ -69,7 +69,36 @@
     .reg-como ul { margin: 0; padding: 0 14px 10px 36px; }
     .reg-como li + li { margin-top: 4px; }
     /* Larguras: o espaço de telas largas vai para as colunas de texto. */
-    @media (max-width: 1100px) { .reg-indicadores > .stat-card:last-child { grid-column: 1 / -1; } }
+    /* Seis indicadores: 6 por linha; 3 em telas médias e 2 no celular, sem cartão sobrando. */
+    .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    @media (max-width: 1100px) { .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 700px) { .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* SUSARs: grade anual por projeto. */
+    .reg-a-susar > .material-symbols-outlined { color: #00695c; }
+    .reg-trilha .reg-t-susar .reg-trilha-icone { background: #e0f2f1; color: #00695c; }
+    .reg-tabela-susars td { vertical-align: top; }
+    .reg-susar-ciclo { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; margin: 0 0 6px; padding: 6px 8px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+    .reg-susar-ciclo:last-child { margin-bottom: 0; }
+    .reg-susar-ciclo:hover { border-color: #c5d5fb; background: #fafbff; }
+    .reg-susar-ciclo:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .reg-susar-ciclo .chip { padding: 1px 8px; line-height: 16px; }
+    .reg-susar-ciclo .reg-sub { overflow-wrap: anywhere; }
+    .reg-susar-mes { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .reg-susar-slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+    .reg-susar-rotulo { display: block; margin-bottom: 4px; font-size: 11px; color: var(--text-muted); }
+    .reg-susar-faixa { background: #f8f9fa; font-size: 12.5px; }
+    .reg-susar-faixa-aguardando { background: #fff8e6; }
+    .reg-susar-faixa .reg-susar-lista { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .reg-susar-faixa .reg-susar-ciclo { width: auto; margin: 0; }
+    .reg-susar-chips { margin-top: 4px; }
+    .reg-susar-chips .chip { padding: 1px 8px; line-height: 16px; font-size: 11px; }
+    .reg-cartao-susar .reg-susar-lista { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .reg-cartao-susar .reg-susar-ciclo { width: auto; margin: 0; }
+    .reg-susar-atalhos { margin-top: -4px; }
+    .reg-susar-atalho { border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+    .reg-susar-atalho:hover { background: #e8eaed; }
+    .reg-susar-proximo { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .reg-susar-proximo[hidden] { display: none; }
     @media (min-width: 761px) {
       .reg-tabela-fazer th:nth-child(1) { width: 150px; }
       .reg-tabela-fazer th:nth-child(2) { width: 30%; }
@@ -86,6 +115,10 @@
       .reg-tabela-cartas td:nth-child(2) { white-space: nowrap; }
       .reg-tabela-cartas th:nth-child(3) { width: 22%; }
       .reg-tabela-cartas th:nth-child(5) { width: 130px; }
+      .reg-tabela-susars th:nth-child(1) { width: 20%; }
+      .reg-tabela-susars th:nth-child(2), .reg-tabela-susars th:nth-child(3), .reg-tabela-susars th:nth-child(4), .reg-tabela-susars th:nth-child(5) { width: 14%; }
+      .reg-tabela-susars .reg-filho td { background: #fbfcff; }
+      .reg-tabela-susars .reg-filho td:first-child { padding-left: 40px; box-shadow: inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
       .reg-tabela-emendas th:nth-child(1) { width: 18%; }
       .reg-tabela-emendas th:nth-child(2) { width: 20%; }
       .reg-tabela-emendas th:nth-child(3) { width: 22%; }
@@ -219,6 +252,7 @@
       .reg-tabela .reg-linha-vencida td, .reg-tabela .reg-linha-vencida:hover td { background: none; }
       .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
+      .reg-susar-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .reg-tabela .reg-col-acao { width: auto; text-align: left; padding-top: 8px; }
       .reg-tabela .reg-col-acao .reg-prorrogar { margin-left: 0; }
       .reg-totais .reg-num { width: 70px; padding-left: 4px; padding-right: 4px; }

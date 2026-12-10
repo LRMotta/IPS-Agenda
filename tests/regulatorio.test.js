@@ -59,8 +59,8 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
   for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
-    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar)Regulatorio/.test(n));
-    assert.equal(escritas.length, 10);
+    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir)Regulatorio/.test(n));
+    assert.equal(escritas.length, 12);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
@@ -185,14 +185,15 @@ test('aguardando relatório final: fica em Para fazer sem atraso até o envio do
 test('aba de estudos da versão 430: lida sem as colunas novas e completada na próxima gravação', () => {
   const { server, ss, painel } = comFicha();
   const aba = ss.getSheetByName('Regulatorio_Estudos');
-  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base'];
+  const novas = ['Aguarda_Final_Desde', 'Aguarda_Final_Motivo', 'Projeto_Principal_ID', 'Subestudo', 'Titulo_Subestudo', 'Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base',
+    'SUSAR_Regime', 'SUSAR_Periodicidade_Meses', 'SUSAR_Canal', 'SUSAR_Observacoes'];
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
   aba.rows.forEach((linha) => { linha.length = 17; });
   assert.deepEqual([painel().estudos[0].prazoRelatorio.prazo, painel().estudos[0].finalDesde], ['2026-12-31', '']);
   assert.equal(aba.rows[0].length, 17, 'leitura não altera a aba');
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', acompanhar: 'Final', finalDesde: '2026-11-03', finalMotivo: 'COV' });
   assert.deepEqual(plain(aba.rows[0].slice(17)), novas);
-  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '', '', '']);
+  assert.deepEqual(plain(aba.rows[1].slice(17)), ['2026-11-03', 'COV', '', '', '', '', '', '', '', '', '', '']);
   aba.rows[0][17] = 'Outra';
   assert.throws(() => painel(), /colunas diferentes/);
 });
@@ -206,8 +207,8 @@ test('aba de estudos da versão 436: lida sem Data_Treinamento; a data manual é
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-12-31' }), /Equipe treinada em: a data não pode ser futura/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '31/07/2026' }), /Equipe treinada em: informe uma data válida/);
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', dataTreinamento: '2026-08-03' });
-  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base']);
-  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03', '', '']);
+  assert.deepEqual(plain(aba.rows[0].slice(22)), ['Data_Treinamento', 'Pendencia_Inicial_Em', 'Prorrogado_Base', 'SUSAR_Regime', 'SUSAR_Periodicidade_Meses', 'SUSAR_Canal', 'SUSAR_Observacoes']);
+  assert.deepEqual(plain(aba.rows[1].slice(22)), ['2026-08-03', '', '', '', '', '', '']);
   // Campo omitido não apaga o valor.
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança no treinamento' });
   assert.equal(painel().estudos[0].dataTreinamento, '2026-08-03');
@@ -223,8 +224,8 @@ test('pendência do CEP na submissão inicial: opcional, entre a submissão e a 
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-25' }), /não pode ser posterior à aprovação/);
   assert.throws(() => server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '31/07/2026' }), /Pendência do CEP em: informe uma data válida/);
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '1', pendenciaInicialEm: '2026-07-01' });
-  assert.deepEqual(plain(aba.rows[0].slice(23)), ['Pendencia_Inicial_Em', 'Prorrogado_Base']);
-  assert.deepEqual(plain(aba.rows[1].slice(23)), ['2026-07-01', '']);
+  assert.deepEqual(plain(aba.rows[0].slice(23)), ['Pendencia_Inicial_Em', 'Prorrogado_Base', 'SUSAR_Regime', 'SUSAR_Periodicidade_Meses', 'SUSAR_Canal', 'SUSAR_Observacoes']);
+  assert.deepEqual(plain(aba.rows[1].slice(23)), ['2026-07-01', '', '', '', '', '']);
   server.salvarRegulatorioEstudo({ id: 'P1', versao: '2', observacoes: 'Sem mudança na pendência' });
   assert.equal(painel().estudos[0].pendenciaInicialEm, '2026-07-01');
   // A aprovação não pode ir para antes da pendência registrada.
@@ -507,7 +508,8 @@ test('sem atualização (+6 meses): 12 meses da mesma base, uma vez por ciclo, d
     ['2026-06-15', '2027-06-30', '2027-06-15', 12, true, 'em_dia']);
   assert.deepEqual(painel().tarefas, [], 'sai de Para fazer até 45 dias antes da nova data');
   const aba = ss.getSheetByName('Regulatorio_Estudos');
-  assert.deepEqual([aba.rows[0].at(-1), aba.rows[1].at(-1)], ['Prorrogado_Base', '2026-06-15']);
+  const coluna = aba.rows[0].indexOf('Prorrogado_Base');
+  assert.deepEqual([coluna, aba.rows[1][coluna]], [24, '2026-06-15']);
   // Teto de 12 meses: a segunda prorrogação do mesmo ciclo é recusada.
   assert.throws(() => prorrogar('2'), /já foi prorrogado: o prazo máximo é de 12 meses/);
   // Entrou participante ou houve EAG: volta a 6 meses; repetir o desfazer não muda nada.
@@ -831,9 +833,11 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
     [r.relatorios.noPrazoPct + '%', apoio(qtd(r.relatorios.vencidos, 'atrasado', 'atrasados'), qtd(r.relatorios.proximos, 'próximo', 'próximos'), qtd(r.relatorios.aguardaFinal, 'aguarda final', 'aguardam final'))],
     [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
     [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
-    [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')]
+    [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')],
+    [String(r.susars.abertos), apoio(r.susars.assinatura && r.susars.assinatura + ' em assinatura', r.susars.pendentesCep && r.susars.pendentesCep + ' p/ relatório CEP')]
   ]);
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
+  assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
 });
 
 // Script do módulo sobre o painel, com o mapa de SIV de getProjetosSivDatas (null = ainda não chegou).
@@ -1089,4 +1093,214 @@ test('Dashboard: calendário dos relatórios em aberto, ciclos prorrogados e per
   // Janela do calendário atravessa a virada do ano a partir do mês de hoje.
   const cal = cenarioPeriodos().server.regCalendarioRelatorios_([], '2026-08-31');
   assert.deepEqual(plain(cal.meses).map((m) => m.mes), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01']);
+});
+
+// ── Atas de ciência de SUSARs ──
+
+const SUSAR_COLUNAS = ['SUSAR_Regime', 'SUSAR_Periodicidade_Meses', 'SUSAR_Canal', 'SUSAR_Observacoes'];
+
+test('SUSARs: cadastro antigo sem as colunas é lido, a leitura não cria a aba e a gravação completa o cabeçalho', () => {
+  const f = comFicha();
+  const aba = f.ss.sheets.Regulatorio_Estudos;
+  // Aba de antes das atas de SUSAR: sem as quatro colunas finais.
+  aba.rows = aba.rows.map((linha) => linha.slice(0, -4));
+  const abas = Object.keys(f.ss.sheets).length;
+  const painel = f.painel();
+  assert.deepEqual(painel.susars, []);
+  assert.deepEqual(['susarRegime', 'susarPeriodicidade', 'susarCanal', 'susarObservacoes'].map((c) => painel.estudos[0][c]), ['', '', '', '']);
+  assert.equal(painel.estudos[0].susarPendenteCep, false);
+  assert.deepEqual(plain(f.server.getRegulatorioDashboardResumo_()).susars,
+    { abertos: 0, assinatura: 0, pendentesCep: 0, pendentesVencidos: 0, projetos: 0, situacao: { emDia: 0, assinatura: 0, fazer: 0, aguardando: 0, dispensado: 0 } });
+  assert.equal(Object.keys(f.ss.sheets).length, abas);
+  assert.equal(f.ss.getSheetByName('Regulatorio_Susars'), null);
+  assert.equal(f.estado.lock.acquired, 1);
+
+  // Só as regras de SUSAR no payload: o restante do cadastro fica como estava. Ata periódica sem periodicidade = trimestral.
+  f.server.salvarRegulatorioEstudo({ id: 'P1', versao: painel.estudos[0].versao, susarRegime: 'ata', susarCanal: 'Investigator Space' });
+  assert.deepEqual(aba.rows[0].slice(-4), SUSAR_COLUNAS);
+  const ficha = f.painel().estudos[0];
+  assert.deepEqual([ficha.caae, ficha.susarRegime, ficha.susarPeriodicidade, ficha.susarCanal], ['12345678.9.0000.1234', 'ata', '3', 'Investigator Space']);
+  assert.throws(() => f.server.salvarRegulatorioEstudo({ id: 'P1', versao: ficha.versao, susarRegime: 'anual' }), /ciência de SUSARs/);
+  assert.throws(() => f.server.salvarRegulatorioEstudo({ id: 'P1', versao: ficha.versao, susarPeriodicidade: '12' }), /periodicidade/);
+  assert.throws(() => f.server.salvarRegulatorioEstudo({ id: 'P1', versao: ficha.versao, susarObservacoes: 'x'.repeat(601) }), /SUSARs/);
+  assert.equal(f.ss.getSheetByName('Regulatorio_Susars'), null);
+});
+
+test('SUSARs: ciclo criado, único por mês, com versão, conclusão, próximo previsto e exclusão auditada', () => {
+  const f = comFicha({ susarRegime: 'ata' });
+  const salvar = (p) => f.server.salvarRegulatorioSusar(p);
+  const ciclo = (cid) => f.painel().susars.find((c) => c.id === cid);
+  assert.equal(salvar({ id: id(70), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura', observacoes: 'Na pasta para assinar' }).message, 'Ciclo de nov/2026 registrado.');
+  assert.ok(f.ss.getSheetByName('Regulatorio_Susars'));
+  assert.deepEqual(f.ss.sheets.Regulatorio_Susars.rows[0].slice(0, 6), ['Susar_ID', 'Projeto_ID', 'Competencia', 'Situacao', 'Concluido_Em', 'Observacoes']);
+  // Repetição depois de resposta perdida: não duplica.
+  assert.equal(salvar({ id: id(70), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura' }).message, 'Ciclo de SUSAR já registrado.');
+  assert.equal(f.painel().susars.length, 1);
+  assert.throws(() => salvar({ id: id(71), projetoId: 'P1', competencia: '2026-11' }), /já tem o ciclo de SUSAR de nov\/2026/);
+  assert.throws(() => salvar({ id: id(71), projetoId: 'P1', competencia: '2026-13' }), /mês de referência/);
+  assert.throws(() => salvar({ id: id(71), projetoId: 'P9', competencia: '2026-10' }), /Cadastro de Projetos/);
+  assert.throws(() => salvar({ id: id(70), versao: 'antiga', situacao: 'concluido' }), /alterado por outro usuário/);
+  const versao = ciclo(id(70)).versao;
+  assert.throws(() => salvar({ id: id(70), versao, situacao: 'concluido', concluidoEm: '2026-12-20' }), /não pode ser futura/);
+  assert.throws(() => salvar({ id: id(70), versao, situacao: 'arquivado' }), /situação/);
+
+  // Conclusão de ata periódica trimestral: o próximo ciclo entra como previsto, três meses depois.
+  const res = salvar({ id: id(70), versao, situacao: 'concluido', concluidoEm: '2026-12-05', proximoId: id(72) });
+  assert.equal(res.message, 'Ciclo de nov/2026 atualizado. Próximo ciclo previsto em fev/2027.');
+  assert.deepEqual([ciclo(id(70)).situacao, ciclo(id(70)).concluidoEm, ciclo(id(70)).observacoes], ['concluido', '2026-12-05', 'Na pasta para assinar']);
+  assert.deepEqual([ciclo(id(72)).competencia, ciclo(id(72)).situacao, ciclo(id(72)).projetoId], ['2027-02', 'previsto', 'P1']);
+  // Mesmo próximo já existente: nada a criar.
+  assert.equal(salvar({ id: id(70), versao: ciclo(id(70)).versao, situacao: 'zero', concluidoEm: '2026-12-05', proximoId: id(73) }).message, 'Ciclo de nov/2026 atualizado.');
+  assert.equal(f.painel().susars.length, 2);
+  // Fora de concluído ou sem novos SUSARs, a data de conclusão é limpa.
+  salvar({ id: id(72), versao: ciclo(id(72)).versao, situacao: 'fazer', concluidoEm: '2026-12-01' });
+  assert.equal(ciclo(id(72)).concluidoEm, '');
+
+  // Exclusão: sai do painel, a linha fica com o rastro, e o mês volta a ficar livre.
+  assert.throws(() => f.server.excluirRegulatorioSusar({ id: id(72), versao: 'antiga' }), /alterado por outro usuário/);
+  assert.equal(f.server.excluirRegulatorioSusar({ id: id(72), versao: ciclo(id(72)).versao }).message, 'Ciclo de fev/2027 excluído.');
+  assert.equal(ciclo(id(72)), undefined);
+  assert.equal(f.server.excluirRegulatorioSusar({ id: id(72) }).message, 'Ciclo já excluído.');
+  const linhas = f.ss.sheets.Regulatorio_Susars.rows, excluida = linhas.find((l) => l[0] === id(72));
+  assert.equal(excluida[3], 'excluido');
+  assert.throws(() => salvar({ id: id(72), versao: excluida[linhas[0].indexOf('Versao')], situacao: 'fazer' }), /excluído/);
+  salvar({ id: id(74), projetoId: 'P1', competencia: '2027-02', situacao: 'previsto' });
+  assert.deepEqual(f.estado.mudancas.filter((m) => m.recordId === id(72)).map((m) => m.action), ['salvarRegulatorioSusar', 'salvarRegulatorioSusar', 'excluirRegulatorioSusar']);
+  assert.ok(f.estado.auditoria.some((a) => JSON.stringify(a).includes('excluirRegulatorioSusar')));
+});
+
+test('SUSARs: periodicidade 3, 6 e 2 meses define o próximo ciclo; só ata periódica o cria', () => {
+  for (const [meses, proximo] of [['3', '2027-02'], ['6', '2027-05'], ['2', '2027-01']]) {
+    const f = comFicha({ susarRegime: 'ata', susarPeriodicidade: meses });
+    f.server.salvarRegulatorioSusar({ id: id(80), projetoId: 'P1', competencia: '2026-11', situacao: 'concluido', concluidoEm: '2026-12-01', proximoId: id(81) });
+    assert.deepEqual(f.painel().susars.map((c) => [c.competencia, c.situacao]), [['2026-11', 'concluido'], [proximo, 'previsto']], meses);
+  }
+  // Virada de ano e fim de mês sem transbordo.
+  const virada = comFicha({ susarRegime: 'ata', susarPeriodicidade: '2' });
+  virada.server.salvarRegulatorioSusar({ id: id(80), projetoId: 'P1', competencia: '2026-12', situacao: 'zero', proximoId: id(81) });
+  assert.equal(virada.painel().susars.find((c) => c.id === id(81)).competencia, '2027-02');
+  for (const regime of ['aguardando', 'dispensado']) {
+    const f = comFicha({ susarRegime: regime });
+    f.server.salvarRegulatorioSusar({ id: id(80), projetoId: 'P1', competencia: '2026-11', situacao: 'concluido', concluidoEm: '2026-12-01', proximoId: id(81) });
+    assert.equal(f.painel().susars.length, 1, regime);
+  }
+  // Sem pedir o próximo, nada é previsto.
+  const sem = comFicha({ susarRegime: 'ata' });
+  sem.server.salvarRegulatorioSusar({ id: id(80), projetoId: 'P1', competencia: '2026-11', situacao: 'concluido', concluidoEm: '2026-12-01' });
+  assert.equal(sem.painel().susars.length, 1);
+});
+
+test('SUSARs: pendência para o relatório parcial ao CEP e tarefas em Para fazer', () => {
+  // P1: relatório parcial a até 45 dias, contado da submissão (15/06/2026). Ata trimestral sem nenhum ciclo desde então: pendente.
+  const f = comFicha({ susarRegime: 'ata' });
+  let painel = f.painel(), p = painel.estudos[0].prazoRelatorio;
+  assert.equal(p.situacao, 'proximo');
+  assert.equal(painel.estudos[0].susarPendenteCep, true);
+  const susar = () => f.painel().tarefas.filter((t) => t.tipo === 'susar');
+  assert.deepEqual(susar(), [{ tipo: 'susar', id: '', projetoId: 'P1', titulo: 'Registrar a ata de SUSAR do período', detalhe: 'Para o relatório parcial ao CEP', prazo: p.prazo, dias: p.dias, desde: p.base }]);
+
+  // Ciclo aberto até o mês do prazo: a tarefa é dele, com o prazo do relatório.
+  f.server.salvarRegulatorioSusar({ id: id(90), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura', observacoes: 'Falta anterior' });
+  assert.deepEqual(susar(), [{ tipo: 'susar', id: id(90), projetoId: 'P1', titulo: 'Concluir a ata de SUSAR em assinatura', detalhe: 'Referência nov/2026 · Falta anterior', prazo: p.prazo, dias: p.dias, desde: '2026-11-01' }]);
+  assert.equal(f.painel().estudos[0].susarPendenteCep, true);
+  // Concluído: sem pendência e sem tarefa. Previsto futuro não cobra; previsto do mês corrente vira "Preparar", sem o prazo do relatório se for depois dele.
+  const v = f.painel().susars[0].versao;
+  f.server.salvarRegulatorioSusar({ id: id(90), versao: v, situacao: 'concluido', concluidoEm: '2026-12-02', proximoId: id(91) });
+  painel = f.painel();
+  assert.equal(painel.estudos[0].susarPendenteCep, false);
+  assert.deepEqual(susar(), []);
+  f.server.salvarRegulatorioSusar({ id: id(92), projetoId: 'P1', competencia: '2026-12', situacao: 'previsto' });
+  assert.deepEqual(susar().map((t) => [t.id, t.titulo, t.prazo]), [[id(92), 'Preparar a ata de SUSAR', p.prazo]]);
+  assert.equal(f.painel().estudos[0].susarPendenteCep, true);
+
+  // Dispensado (Note to File) e aguardando: sem pendência; ciclo aberto de dispensado não vira tarefa.
+  for (const regime of ['dispensado', 'aguardando', 'encerrado']) {
+    const g = comFicha({ susarRegime: regime });
+    g.server.salvarRegulatorioSusar({ id: id(93), projetoId: 'P1', competencia: '2026-11', situacao: 'fazer' });
+    const painelG = g.painel();
+    assert.equal(painelG.estudos[0].susarPendenteCep, false, regime);
+    assert.equal(painelG.tarefas.filter((t) => t.tipo === 'susar').length, regime === 'aguardando' ? 1 : 0, regime);
+    if (regime === 'aguardando') assert.equal(painelG.tarefas.find((t) => t.tipo === 'susar').prazo, '');
+  }
+  // Relatório em dia (longe do prazo): ciclo aberto vira tarefa sem prazo, sem pendência.
+  const longe = comFicha({ susarRegime: 'ata', dataSubmissao: '2026-10-01', dataAprovacao: '2026-10-20' });
+  longe.server.salvarRegulatorioSusar({ id: id(94), projetoId: 'P1', competencia: '2026-11', situacao: 'fazer' });
+  const painelL = longe.painel();
+  assert.equal(painelL.estudos[0].prazoRelatorio.situacao, 'em_dia');
+  assert.equal(painelL.estudos[0].susarPendenteCep, false);
+  assert.deepEqual(painelL.tarefas.filter((t) => t.tipo === 'susar').map((t) => [t.titulo, t.prazo, t.dias]), [['Preparar a ata de SUSAR', '', null]]);
+});
+
+function cenarioSusars() {
+  const f = cenarioDashboard();
+  // Direto na aba: P2 tem cadastro incompleto (base na aprovação sem a data), que a gravação recusaria.
+  const aba = f.ss.sheets.Regulatorio_Estudos, col = aba.rows[0].indexOf('SUSAR_Regime');
+  const regimes = { P1: 'ata', P2: 'aguardando', [id(11)]: 'dispensado', [id(12)]: 'encerrado' };
+  aba.rows.slice(1).forEach((linha) => { if (regimes[linha[0]]) { linha[col] = regimes[linha[0]]; linha[col + 1] = '3'; } });
+  comRegistros(f, { susars: [
+    { id: id(101), projetoId: 'P1', competencia: '2026-08', situacao: 'concluido', concluidoEm: '2026-09-02' },
+    { id: id(102), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura' },
+    { id: id(103), projetoId: 'P1', competencia: '2026-12', situacao: 'previsto' },
+    { id: id(104), projetoId: 'P1', competencia: '2027-02', situacao: 'previsto' },
+    { id: id(105), projetoId: id(11), competencia: '2026-07', situacao: 'zero' },
+    { id: id(106), projetoId: id(11), competencia: '2026-10', situacao: 'fazer' },
+    { id: id(107), projetoId: 'P2', competencia: '2026-05', situacao: 'concluido', concluidoEm: '2026-06-10' },
+    { id: id(108), projetoId: 'P1', competencia: '2026-09', situacao: 'excluido' }
+  ] });
+  return f;
+}
+
+test('SUSARs: Dashboard repete os números do cartão do módulo e soma as atas concluídas nos recortes', () => {
+  const f = cenarioSusars();
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  // Abertos: assinatura de nov e o previsto do mês corrente (P1). Previsto futuro, excluído e ciclo de dispensado não contam.
+  assert.deepEqual(r.susars, { abertos: 2, assinatura: 1, pendentesCep: 1, pendentesVencidos: 0, projetos: 2,
+    situacao: { emDia: 0, assinatura: 1, fazer: 0, aguardando: 1, dispensado: 1 } });
+  const modulo = cartoesDoModulo(f.painel());
+  assert.deepEqual(modulo.cartoes[5], [String(r.susars.abertos), r.susars.assinatura + ' em assinatura · ' + r.susars.pendentesCep + ' p/ relatório CEP']);
+  assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
+  // As tarefas do módulo são os mesmos ciclos em aberto.
+  assert.deepEqual(f.painel().tarefas.filter((t) => t.tipo === 'susar').map((t) => t.id).sort(), [id(102), id(103)]);
+  // Entregas: pela data de conclusão; sem ela, pelo mês de referência. Excluído não conta.
+  const p = r.periodos;
+  assert.equal(p.meses['2026-09'].entregas.susar, 1);
+  assert.equal(p.meses['2026-07'].entregas.susar, 1);
+  assert.equal(p.meses['2026-06'].entregas.susar, 1);
+  assert.equal(p.anos['2026'].entregas.susar, 3);
+  assert.equal(p.global.entregas.susar, 3);
+  assert.equal(Object.keys(p.meses).filter((k) => (p.meses[k].entregas || {}).susar).reduce((t, k) => t + p.meses[k].entregas.susar, 0), p.anos['2026'].entregas.susar);
+  // Nada de ID ou observação de ciclo no resumo.
+  assert.equal(JSON.stringify(r).includes('teste-registro'), false);
+});
+
+test('SUSARs: grade do módulo agrupa ciclos por trimestre, semestre ou bimestre e filtra como os cartões', () => {
+  const f = cenarioSusars();
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = f.painel();
+  const itens = context.regItens('susars', '');
+  const item = (pid) => itens.find((i) => i.p.id === pid);
+  const contar = (filtro) => context.regContar('susars', filtro, itens);
+  assert.equal(contar('cep'), 1);
+  assert.equal(contar('assinatura'), 1);
+  assert.equal(contar('aguardando'), 1);
+  assert.equal(contar('dispensados'), 2);
+  // Trimestral: 4 blocos de uma coluna; o ciclo de dezembro cai no 4º.
+  const tri = context.regSusarBlocos(item('P1'), '2026');
+  assert.deepEqual(Array.from(tri, (b) => [b.colspan, b.ciclos.length]), [[1, 0], [1, 0], [1, 1], [1, 2]]);
+  // Semestral: 2 blocos de duas colunas; bimestral: 6 ciclos na largura dos 4.
+  const semestral = Object.assign({}, item('P1'), { f: Object.assign({}, item('P1').f, { susarPeriodicidade: '6' }) });
+  assert.deepEqual(Array.from(context.regSusarBlocos(semestral, '2026'), (b) => [b.colspan, b.rotulo, b.ciclos.length]), [[2, '1º sem.', 0], [2, '2º sem.', 3]]);
+  const bimestral = Object.assign({}, item('P1'), { f: Object.assign({}, item('P1').f, { susarPeriodicidade: '2' }) });
+  const bi = context.regSusarBlocos(bimestral, '2026');
+  assert.equal(bi.length, 1);
+  assert.deepEqual(Array.from(bi[0].slots, (s) => s.ciclos.length), [0, 0, 0, 1, 0, 2]);
+  // Dispensado: faixa nas quatro colunas, com os ciclos do ano.
+  const faixa = context.regSusarBlocos(item(id(11)), '2026');
+  assert.deepEqual(Array.from(faixa, (b) => [b.colspan, b.faixa, b.ciclos.length]), [[4, 'dispensado', 2]]);
+  // Mesmo número do Dashboard.
+  assert.equal(context.regSusarNumeros(context.REG.dados).abertos, plain(f.server.getRegulatorioDashboardResumo_()).susars.abertos);
+  assert.equal(context.regSusarMes('2026-11'), 'nov/2026');
 });

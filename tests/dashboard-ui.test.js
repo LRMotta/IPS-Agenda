@@ -614,14 +614,14 @@ test('todos os gráficos do dashboard recebem cópia isolada em PNG', () => {
   const dashboard = readProjectFile('IndexDashboard.html');
   const content = readProjectFile('IndexDashboardContent.html');
   const canvasIds = Array.from(content.matchAll(/<canvas id="([^"]+)"/g), (match) => match[1]);
-  // Regulatório: entregas, cartas por tipo, calendário dos relatórios e o perfil ético dividido em papel e CEP.
-  assert.equal(canvasIds.length, 29);
+  // Regulatório: entregas, cartas por tipo, calendário dos relatórios, atas de SUSAR e o perfil ético dividido em papel e CEP.
+  assert.equal(canvasIds.length, 30);
   // Transportes: temperatura, evolução, couriers, laboratórios e protocolos, com recorte próprio.
   ['chartTranspTemperatura', 'chartTranspEvolucao', 'chartTranspCouriers', 'chartTranspLabs', 'chartTranspProtocolos'].forEach((id) => assert.ok(canvasIds.includes(id), id));
   ['chartAgendaCourierAno', 'chartAgendaTransportLabs'].forEach((id) => assert.equal(canvasIds.includes(id), false, id));
   assert.match(content, /id="dashTranspPeriodTipo" onchange="onDashTranspPeriodChange\(\)"/);
   assert.match(dashboard, /'Indicadores de Transportes · ' \+ \(_dashTranspResumoAtual \? 'Recorte: ' \+ dashTranspPeriodoLabel\(\)/);
-  ['chartRegProducao', 'chartRegCartasTipo', 'chartRegCalendarioRelatorios', 'chartRegPapel', 'chartRegCep'].forEach((id) => assert.ok(canvasIds.includes(id), id));
+  ['chartRegProducao', 'chartRegCartasTipo', 'chartRegCalendarioRelatorios', 'chartRegSusars', 'chartRegPapel', 'chartRegCep'].forEach((id) => assert.ok(canvasIds.includes(id), id));
   assert.equal(canvasIds.includes('chartRegPerfil'), false);
   // Recorte do Regulatório: troca pelos selects sem RPC e entra no título da impressão.
   assert.match(content, /id="dashRegPeriodTipo" onchange="onDashRegPeriodChange\(\)"/);

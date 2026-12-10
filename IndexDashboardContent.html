@@ -284,8 +284,8 @@
             <select class="dash-period-select" aria-label="Mês" id="dashRegPeriodMes" onchange="onDashRegPeriodChange()" style="display:none"></select>
           </div>
         </div>
-        <p class="dash-transport-note" id="dashRegPeriodoNota">Tempo mediano, cartas e entregas seguem o recorte. Projetos, relatórios, submissões, vencimentos e perfil ético mostram a situação de hoje.</p>
-        <div class="dash-grid dash-grid-5 dash-spaced" id="dashRegKpis">
+        <p class="dash-transport-note" id="dashRegPeriodoNota">Tempo mediano, cartas e entregas seguem o recorte. Projetos, relatórios, submissões, atas de SUSAR, vencimentos e perfil ético mostram a situação de hoje.</p>
+        <div class="dash-grid dash-grid-6 dash-spaced" id="dashRegKpis">
           <div class="dash-kpi">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></div>
             <div class="dash-kpi-val" id="dashRegProjetos">—</div>
@@ -316,11 +316,17 @@
             <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas</div>
             <div class="dash-kpi-apoio" id="dashRegCartasApoio"></div>
           </div>
+          <div class="dash-kpi" title="Ciclos de ata de ciência de SUSARs a fazer, em assinatura, a conferir ou previstos já vencidos">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">fact_check</span></div>
+            <div class="dash-kpi-val" id="dashRegSusars">—</div>
+            <div class="dash-kpi-lbl">Atas SUSAR em aberto</div>
+            <div class="dash-kpi-apoio" id="dashRegSusarsApoio"></div>
+          </div>
         </div>
         <div class="dash-grid dash-grid-2 dash-spaced">
           <section aria-labelledby="chartRegProducaoTitle" class="chart-card">
             <h2 class="chart-card-title" id="chartRegProducaoTitle"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span> Entregas regulatórias</h2>
-            <p class="dash-transport-note" id="chartRegProducaoNote">Pela data de conclusão: relatórios enviados, submissões iniciais aprovadas e emendas concluídas ou vigentes.</p>
+            <p class="dash-transport-note" id="chartRegProducaoNote">Pela data de conclusão: relatórios enviados, submissões iniciais aprovadas, emendas concluídas ou vigentes e atas de SUSAR concluídas (sem data, pelo mês de referência).</p>
             <div class="chart-wrap" style="height:240px;"><canvas id="chartRegProducao" role="img" aria-labelledby="chartRegProducaoTitle" aria-describedby="chartRegProducaoNote chartRegProducaoData"></canvas></div>
           </section>
           <section aria-labelledby="chartRegCartasTipoTitle" class="chart-card">
@@ -339,11 +345,16 @@
             <div class="chart-wrap" style="height:240px;"><canvas id="chartRegSubmissoes" role="img" aria-labelledby="chartRegSubmissoesTitle" aria-describedby="chartRegSubmissoesData"></canvas></div>
           </section>
         </div>
-        <div class="dash-grid dash-spaced">
+        <div class="dash-grid dash-grid-2 dash-spaced">
           <section aria-labelledby="chartRegCalendarioRelatoriosTitle" class="chart-card">
             <h2 class="chart-card-title" id="chartRegCalendarioRelatoriosTitle"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> Vencimentos dos próximos relatórios</h2>
             <p class="dash-transport-note" id="chartRegCalendarioRelatoriosNote">Relatórios periódicos em aberto pelo mês do prazo, nos próximos 6 meses.</p>
             <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCalendarioRelatorios" role="img" aria-labelledby="chartRegCalendarioRelatoriosTitle" aria-describedby="chartRegCalendarioRelatoriosNote chartRegCalendarioRelatoriosData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegSusarsTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegSusarsTitle"><span class="material-symbols-outlined" aria-hidden="true">fact_check</span> Situação das atas de SUSAR</h2>
+            <p class="dash-transport-note" id="chartRegSusarsNote">Projetos com ciência de SUSARs configurada, pela situação mais urgente; encerrados ficam de fora.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegSusars" role="img" aria-labelledby="chartRegSusarsTitle" aria-describedby="chartRegSusarsNote chartRegSusarsData"></canvas></div>
           </section>
         </div>
         <div class="dash-grid dash-grid-2 dash-spaced">
