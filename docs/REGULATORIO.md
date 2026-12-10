@@ -82,6 +82,14 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   muda, e o valor corrigido é a base do próximo.
 - **Cartas:** sequência por ano, sem repetir. Com nenhuma carta no app, o primeiro número é obrigatório e continua a
   planilha. Carta cancelada mantém o número ocupado. Cancelar a carta de um relatório não enviado devolve o rascunho.
+- **Relatório já enviado com carta existente (10/12/2026):** a janela "Relatório já enviado" lista as cartas ativas do projeto
+  sem relatório nem emenda ativa vinculados, as de relatório primeiro (`regTipoCarta`). A escolha é opcional; a carta já enviada
+  preenche "Enviado em" com a data dela, e o servidor recusa outra data. Ao registrar, o relatório grava `Carta_ID` e, se a
+  carta estava sem envio, ela recebe a data do relatório (não antes da data da carta), com carimbo e auditoria; a carta sai
+  de "Sem envio" e de Para fazer. Carta de relatório avulsa (importada ou do app) de projeto com cadastro, sem relatório enviado
+  na data dela, mostra na janela o aviso de que o envio só na carta não muda o prazo de relatórios e o botão "Registrar como
+  relatório enviado". Salvar essa carta com "Enviada em" preenchido abre em seguida a mesma janela, já com a carta e a data;
+  fechar sem registrar mantém só a carta.
 - **Número da carta:** nas telas, mensagens e tarefas aparece como `IPS/Reg. 008/2026`; nos documentos, "Protocolo IPS/Reg. nº 008/2026",
   como no modelo. Na planilha, número e ano ficam em colunas próprias, sem o prefixo. A busca aceita `8/2026`, `008/2026` e o prefixo.
 - **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o
@@ -181,6 +189,11 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   CEP-UCS (PA 107), que só registra. Emenda importada ou submetida antes desse campo fica sem a data. Coordenador ou
   unicêntrico: vigente com a aprovação. Implementação imediata por segurança (art. 16, § 1º): vigente desde ela, com os
   demais passos ainda em "Para fazer"; não aprovada, deixa de valer. O papel é copiado do cadastro ao criar a emenda.
+- **Envio da carta da emenda (10/12/2026):** emenda ativa com carta vinculada e submissão preenchida grava, na carta ainda sem
+  envio, "Enviada em" = data da submissão (com carimbo e auditoria), e a carta sai de "Sem envio" e de Para fazer. Envio já
+  preenchido na carta não é trocado, e carta de relatório segue pelo relatório. Submissão anterior à data da carta é recusada
+  quando a data ou o vínculo mudam nessa gravação; em registro antigo já assim, a emenda é salva, a carta fica sem envio e a
+  mensagem avisa.
 - **Prazos do CEP nas emendas** (Lei 14.874/2024, art. 14, e Despacho Inaep 2/2026), em dias úteis, com os feriados do app:
   - Parecer, com o IPS coordenador: 40 da submissão. É o teto de 10 para o aceite documental e 30 para o parecer; o app não
     registra a data do aceite.
@@ -219,6 +232,15 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   Pendentes p/ relatório CEP, Em assinatura, Aguardando 1º SUSAR, Dispensados / Encerrados e Todos; seletor de ano (anos com
   ciclos, o atual e o próximo); busca por projeto, código, apelido, investigador, canal e observações; impressão A4 paisagem com
   o ano, o filtro e a busca. A janela do ciclo tem atalhos de observação; a do projeto mostra um resumo e as atas concluídas na linha do tempo.
+- **Carga inicial (uso único):** botão "Carga inicial" na aba SUSARs, só para quem edita. Abre a prévia dos 54 estudos da planilha
+  do setor (`REG_SUSAR_CARGA_INICIAL`), com o projeto sugerido por nome, código ou apelido, depois por código ou acrônimo do rótulo
+  e, por fim, por nome ou código do cadastro contido no rótulo, só quando aponta um único projeto; dois estudos no mesmo projeto
+  ficam sem vínculo. Os sem vínculo ficam no topo e não são importados. `importarCargaInicialRegulatorioSusars` valida o lote inteiro
+  antes de gravar; preenche só os campos de SUSAR (regras já preenchidas ficam, salvo "Atualizar regras SUSAR já preenchidas"),
+  acrescenta o nome da planilha aos apelidos quando não identifica outro projeto e cria o cadastro que falta. Os ciclos entram num
+  só bloco, sem data de conclusão (a planilha não trazia o dia); os de 2027 como previstos. Ciclo com o mesmo ID, ou com projeto e mês
+  já ativos, é ignorado: repetir a carga não duplica nem desfaz edições. Depois da carga em produção, o botão, a lista e a RPC
+  podem sair, como a importação da v435.
 - **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura e os projetos pendentes para o relatório no apoio;
   vermelho com relatório atrasado, âmbar com pendência. Abre a aba SUSARs em Pendentes (se houver) ou Em andamento.
 

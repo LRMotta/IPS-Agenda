@@ -177,7 +177,7 @@ test('recebimentos e movimentações da Farmácia mantêm RPCs públicas usadas 
 test('Regulatório: RPCs das atas de SUSAR são públicas e chamadas pelo módulo', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexRegulatorioScripts.html', source: readProjectFile('IndexRegulatorioScripts.html') }]);
-  for (const name of ['salvarRegulatorioSusar', 'excluirRegulatorioSusar']) {
+  for (const name of ['salvarRegulatorioSusar', 'excluirRegulatorioSusar', 'importarCargaInicialRegulatorioSusars']) {
     assert.ok(publicFunctions.has(name), name + ' não é pública');
     assert.ok(rpcNames.has(name), name + ' não é chamada pelo módulo');
   }

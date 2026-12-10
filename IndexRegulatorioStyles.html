@@ -99,6 +99,14 @@
     .reg-susar-atalho:hover { background: #e8eaed; }
     .reg-susar-proximo { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .reg-susar-proximo[hidden] { display: none; }
+    /* Carga inicial: os estudos sem vínculo ficam no topo, em destaque. */
+    .reg-carga { max-height: 58vh; overflow: auto; margin-top: 8px; border: 1px solid #e8edf8; border-radius: var(--r-sm); }
+    .reg-carga td { vertical-align: top; }
+    .reg-carga th:nth-child(1) { width: 32%; }
+    .reg-carga th:nth-child(2) { width: 36%; }
+    .reg-carga .f-select { width: 100%; min-width: 0; }
+    .reg-carga .reg-carga-pendente td { background: #fff8e6; }
+    .reg-carga .reg-carga-pendente td:first-child { box-shadow: inset 3px 0 0 #e08a00; }
     @media (min-width: 761px) {
       .reg-tabela-fazer th:nth-child(1) { width: 150px; }
       .reg-tabela-fazer th:nth-child(2) { width: 30%; }
@@ -260,6 +268,8 @@
       .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
       .reg-susar-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .reg-carga .reg-carga-pendente { background: #fff8e6; box-shadow: inset 3px 0 0 #e08a00; }
+      .reg-carga .reg-carga-pendente td, .reg-carga .reg-carga-pendente td:first-child { background: none; box-shadow: none; }
       .reg-tabela .reg-col-acao { width: auto; text-align: left; padding-top: 8px; }
       .reg-tabela .reg-col-acao .reg-prorrogar { margin-left: 0; }
       .reg-totais .reg-num { width: 70px; padding-left: 4px; padding-right: 4px; }

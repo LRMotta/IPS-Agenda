@@ -182,7 +182,9 @@ function regAba(aba, filtro) {
   var acoes = {
     fazer: regBotao('emenda', '', 'Nova emenda', '', 'add') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     cartas: regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
-    emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add')
+    emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add'),
+    // Carga única da planilha do setor: sai depois da carga em produção.
+    susars: regBotao('carga-susars', '', 'Carga inicial', '', 'upload_file')
   };
   regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
@@ -1359,7 +1361,10 @@ function regAbrirCarta(id, projetoId) {
     titulo: c ? 'Carta ' + regNumeroCarta(c) : 'Nova carta', leitura: cancelada,
     sub: cancelada ? 'Cancelada: ' + c.motivoCancelamento : (deRelatorio ? 'Carta de relatório' : 'Protocolo IPS/Reg.'),
     form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', nova: !c, deRelatorio: deRelatorio },
-    corpo: '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
+    corpo: (!cancelada && d.podeEditar && regCartaSemRelatorio(c) ? '<p class="reg-nota reg-carta-relatorio">Carta de relatório sem relatório ' +
+        (c.enviadaEm ? 'enviado em ' + esc(regBr(c.enviadaEm)) : 'registrado') + ' no projeto. O envio preenchido só na carta não atualiza o prazo de relatórios do projeto. ' +
+        regBotao('relatorio-carta', c.id, 'Registrar como relatório enviado', 'tc-acao tc-pilula') + '</p>' : '') +
+      '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
         opcoes: [['', 'Sem modelo']].concat(d.modelosCarta.map(function(m) { return [m.id, m.nome]; })), dica: 'Com modelo, o app gera o Word já numerado, e vocês completam o conteúdo nele. Violação é o desvio que pode comprometer os dados, a pesquisa ou os participantes.' })) + (c ? '' : regCampoNumero()) +
       regCampo('regData', 'Data da carta', v.data, { data: true, obrigatorio: true, fixo: deRelatorio, aoMudar: 'regMudarDataCarta()' }) +
       regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo('Sem projeto do cadastro'), fixo: deRelatorio, aoMudar: 'regMudarModelo()' }) +
@@ -1404,7 +1409,19 @@ function regSalvarCarta() {
     assunto: regValor('regAssunto'), comprovante: regValor('regComprovante'), observacoes: regValor('regObs') };
   if (!f.deRelatorio) Object.assign(payload, { data: regValor('regData'), projetoId: regValor('regProjeto'), enviadaEm: regValor('regEnviada'), modelo: regValor('regModelo') });
   if (f.nova) payload.numero = regValor('regNumero');
-  regConferirNumero(payload.numero, payload.data, function() { regGravar({ method: 'salvarRegulatorioCarta', payload: payload }); });
+  var anterior = regAchar(REG.dados.cartas, f.id);
+  // Envio preenchido numa carta de relatório avulsa: em seguida abre o "Relatório já enviado" com a carta e a data, para o prazo do projeto acompanhar.
+  var salva = f.deRelatorio ? null : Object.assign({}, anterior || { situacao: 'ativa', origem: 'app' }, { id: f.id, assunto: payload.assunto, modelo: payload.modelo,
+    projetoId: payload.projetoId, data: payload.data, enviadaEm: payload.enviadaEm });
+  var seguir = salva && salva.enviadaEm && regCartaSemRelatorio(salva) ? function(res) {
+    snack(res.message);
+    carregarRegulatorio();
+    salva.numero = res.numero;
+    salva.ano = res.ano;
+    regAbrirAnterior(salva.projetoId, regTipoRelatorioDaCarta(salva), { carta: salva,
+      nota: 'Carta salva. Registre também o relatório enviado: só assim o próximo prazo de relatório do projeto conta deste envio.' });
+  } : null;
+  regConferirNumero(payload.numero, payload.data, function() { regGravar({ method: 'salvarRegulatorioCarta', payload: payload }, seguir); });
 }
 
 function regAbrirCancelamento(id) {
@@ -1428,7 +1445,7 @@ function regAbrirEmenda(id, projetoId) {
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
   var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP-UCS.' })) +
     regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
-    regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas) }) +
+    regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas), dica: 'Carta ainda sem envio recebe a data da submissão ao salvar.' }) +
     regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP-UCS', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
     regCampo('regManif', 'Recebida do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
     regCampo('regResposta', 'Pendência respondida em', v.respostaEm, { data: true, dica: 'Prazo de 10 dias úteis. O CEP pode prorrogar por até mais 10, com justificativa.' }) +
@@ -1719,19 +1736,56 @@ function regAbrirErrata(id) {
   });
 }
 
-function regAbrirAnterior(projetoId, tipo) {
-  var final = tipo === 'final';
+// Cartas que podem ser a do relatório: ativas, do projeto, sem relatório nem emenda ativa. As de relatório primeiro.
+function regCartasParaRelatorio(projetoId) {
+  var d = REG.dados, ligadas = {};
+  d.relatorios.forEach(function(r) { if (r.cartaId) ligadas[r.cartaId] = true; });
+  d.emendas.forEach(function(e) { if (e.cartaId && e.situacao !== 'cancelada') ligadas[e.cartaId] = true; });
+  return d.cartas.filter(function(c) { return c.projetoId === projetoId && c.situacao !== 'cancelada' && !ligadas[c.id]; }).sort(function(a, b) {
+    var ra = regTipoCarta(a) === 'relatorio', rb = regTipoCarta(b) === 'relatorio';
+    return ra !== rb ? (ra ? -1 : 1) : (a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
+  });
+}
+
+// Carta de relatório avulsa, de projeto com cadastro, sem relatório enviado na data dela: o envio só na carta não muda o prazo do projeto.
+function regCartaSemRelatorio(c) {
+  var d = REG.dados;
+  if (!c || c.situacao === 'cancelada' || !c.projetoId || !regAchar(d.estudos, c.projetoId) || regTipoCarta(c) !== 'relatorio') return false;
+  if (d.relatorios.some(function(r) { return r.cartaId === c.id || (c.enviadaEm && r.projetoId === c.projetoId && r.enviadoEm === c.enviadaEm); })) return false;
+  return !d.emendas.some(function(e) { return e.cartaId === c.id && e.situacao !== 'cancelada'; });
+}
+
+function regTipoRelatorioDaCarta(c) { return /\bfinal\b/.test(norm(c.assunto || '')) ? 'final' : 'parcial'; }
+
+// opts.carta: a carta de origem (pode ser mais nova que REG.dados, logo depois de salva); opts.nota: texto no topo.
+function regAbrirAnterior(projetoId, tipo, opts) {
+  opts = opts || {};
+  var final = tipo === 'final', origem = opts.carta || null;
+  var cartas = regCartasParaRelatorio(projetoId).filter(function(c) { return !origem || c.id !== origem.id; });
+  if (origem) cartas.unshift(origem);
+  var envios = {};
+  cartas.forEach(function(c) { envios[c.id] = c.enviadaEm || ''; });
+  var opcoes = cartas.map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto + (c.enviadaEm ? ' · enviada em ' + regBr(c.enviadaEm) : '')]; });
   regAbrirJanela({
-    titulo: final ? 'Relatório final enviado' : 'Relatório já enviado', sub: regProjetoNome(projetoId), form: { id: regNovoId(), projetoId: projetoId },
-    corpo: '<p class="reg-nota">' + (final ? 'Registre depois de enviar o relatório final ao CEP. O projeto sai de Para fazer.'
+    titulo: final ? 'Relatório final enviado' : 'Relatório já enviado', sub: regProjetoNome(projetoId), form: { id: regNovoId(), projetoId: projetoId, envios: envios },
+    corpo: (opts.nota ? '<p class="reg-nota">' + esc(opts.nota) + '</p>' : '') + '<p class="reg-nota">' + (final ? 'Registre depois de enviar o relatório final ao CEP. O projeto sai de Para fazer.'
       : 'Use para o último relatório enviado fora do app. O próximo prazo conta desta data, e os números viram a base do próximo relatório.') + '</p><div class="form-grid">' +
-      regCampo('regEnviada', 'Enviado em', '', { data: true, obrigatorio: true }) +
+      (opcoes.length ? regCampo('regCartaRelatorio', 'Carta já registrada', origem ? origem.id : '', { inteiro: true, aoMudar: 'regMudarCartaRelatorio()',
+        opcoes: [['', 'Nenhuma: sem carta na aba Cartas']].concat(opcoes),
+        dica: 'Se a carta do relatório já está na aba Cartas, escolha-a: ela fica vinculada, e o envio dela é preenchido com esta data.' }) : '') +
+      regCampo('regEnviada', 'Enviado em', opts.enviadoEm || (origem && origem.enviadaEm) || '', { data: true, obrigatorio: true }) +
       regCampo('regTipo', 'Tipo', tipo || 'parcial', { opcoes: [['parcial', 'Parcial'], ['final', 'Final']], dica: 'O relatório final encerra os prazos do projeto.' }) + '</div>' +
       regSecao('Números informados, se tiver') + '<table class="reg-totais"><tbody>' + REG.dados.camposTotais.map(function(c) {
         return '<tr><td><label for="regT_' + c.campo + '">' + esc(regRotuloTotal(c)) + '</label></td><td class="reg-num">' + regCampoTotal(c.campo, '') + '</td></tr>';
       }).join('') + '</tbody></table>',
     acoes: regBotao('salvar-anterior', '', 'Registrar relatório', 'btn-save')
   });
+}
+
+// Carta já enviada: a data do relatório é a do envio dela.
+function regMudarCartaRelatorio() {
+  var enviada = (REG.form.envios || {})[regValor('regCartaRelatorio')];
+  if (enviada) regEl('regEnviada').value = enviada;
 }
 
 // ── SUSARs: ciclo, regras do projeto ──
@@ -1868,6 +1922,217 @@ function regIrSusars(id) {
   if (p) { regEl('regBusca').value = p.nome; regRenderLista(); }
 }
 
+// ── SUSARs: carga inicial única (planilha do setor, 12/2026) ──
+// Uso único, como a importação da v435: depois da carga em produção, o botão, esta lista e importarCargaInicialRegulatorioSusars podem sair.
+// [nome na planilha, regime, periodicidade, canal, regras, ciclos "aaaa-mm:situação"]. A planilha não trazia o dia da conclusão.
+// 2027 entra como previsto; só a Extensão do CGME751A12302 traz "sem novos SUSARs" (zero) em 2026-12.
+// Em assinatura vem com "Na pasta para assinar"; zero, com "Sem novos SUSARs".
+var REG_SUSAR_PI_SPACE = 'Acknowledge feito pelo PI no Investigator Space e ata padrão.';
+var REG_SUSAR_PSI = 'Acknowledge feito pelo PI no PSI Site Room e ata padrão.';
+var REG_SUSAR_NOTE = 'Note to File feito: PI e SUB recebem por e-mail e assinam para dar ciência (não é necessário fazer ata).';
+var REG_SUSAR_PRONTO = 'Modelo pronto, esperando SUSARs.';
+var REG_SUSAR_2027_FEV = '2027-02:previsto 2027-05:previsto 2027-08:previsto 2027-11:previsto';
+var REG_SUSAR_2027_MAR = '2027-03:previsto 2027-06:previsto 2027-09:previsto 2027-12:previsto';
+var REG_SUSAR_2027_JAN = '2027-01:previsto 2027-04:previsto 2027-07:previsto 2027-10:previsto';
+var REG_SUSAR_CARGA_INICIAL = [
+  ['ABX464-107 Manutenção', 'ata', '3', '', '', '2025-10:concluido 2026-02:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['AGIOS - ENERGIZE', 'encerrado', '', '', 'Projeto finalizado em 2027', '2025-07:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:previsto'],
+  ['ANT-010', 'ata', '3', '', '', '2025-09:concluido 2026-03:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['ARGX-117-2401', 'ata', '3', '', '', REG_SUSAR_2027_FEV],
+  ['ARGX-117-2402', 'ata', '3', 'Investigator Space', REG_SUSAR_PI_SPACE, '2026-11:assinatura ' + REG_SUSAR_2027_FEV],
+  ['BGB-11417-302 (CELESTIAL)', 'ata', '3', '', '', '2026-02:concluido 2026-06:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['BGB-3111-308 (MAHOGANY)', 'ata', '3', '', '', '2025-09:concluido 2025-12:concluido 2026-04:concluido 2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['BGB-43395-101 (Fase I Mama)', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:assinatura ' + REG_SUSAR_2027_FEV],
+  ['BGB-43395-302 (KANDELA)', 'ata', '3', '', 'Mesmo fluxo do BGB-43395-101.', '2026-11:previsto ' + REG_SUSAR_2027_FEV],
+  ['BGB-58067-101', 'ata', '3', 'Investigator Space', REG_SUSAR_PI_SPACE, '2026-09:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['BNT113-01', 'ata', '3', '', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['CDX0159-12 (EMBARQ)', 'ata', '3', '', '', '2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['CDX0159-17', 'aguardando', '3', '', 'Sem relatório e sem SUSARs até 2026.', REG_SUSAR_2027_FEV],
+  ['CGME751A12101 - JIMMY MEL', 'encerrado', '', '', 'Projeto finalizado.', '2025-08:concluido 2026-05:concluido'],
+  ['CGME751A12302 / Extensão', 'ata', '3', '', '', '2026-09:concluido 2026-12:zero ' + REG_SUSAR_2027_MAR],
+  ['CLOU064O12301 (RELIEVE)', 'encerrado', '', 'Investigator Space', 'Cancelado. Trocar a ordem dos médicos pois agora a Cássia é a PI; acknowledge pelo PI no Investigator Space.',
+    '2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['CONFIRMATION-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['CROSSING', 'ata', '3', '', '', '2025-12:concluido 2026-08:concluido 2026-12:concluido ' + REG_SUSAR_2027_FEV],
+  ['DS1062-A-U303 Tropion-Lung07', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['DS1062-A-U304 Tropion-Lung08', 'ata', '3', '', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['DS8201 Destiny Breast', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-06:concluido 2026-09:concluido 2026-10:assinatura ' + REG_SUSAR_2027_JAN],
+  ['DUET-UC', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['EASi-HF', 'ata', '3', '', '', '2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['EFC18325 (SUNSCAPE-1)', 'ata', '3', 'PSI Site Room', REG_SUSAR_PSI, '2026-09:concluido 2027-01:previsto 2027-06:previsto 2027-09:previsto 2027-12:previsto'],
+  ['EFC18326 (STARSCAPE-1)', 'ata', '3', 'PSI Site Room', REG_SUSAR_PSI, '2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['EFC18327 (STARSCAPE-2)', 'aguardando', '3', 'PSI Site Room', 'Modelo pronto, esperando SUSARs. Acknowledge pelo PI no PSI Site Room.', ''],
+  ['EFC18359 (SUNSCAPE-2)', 'aguardando', '3', 'PSI Site Room', 'Modelo pronto, esperando SUSARs. Acknowledge pelo PI no PSI Site Room.', ''],
+  ['FINALITY-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['FIORE', 'ata', '3', 'Veeva Vault', 'Acknowledge feito pelo PI no Veeva Vault e ata padrão.', '2026-07:concluido 2026-10:concluido ' + REG_SUSAR_2027_JAN],
+  ['FIORELLO', 'aguardando', '3', '', 'Sem SUSARs e sem modelo por enquanto.', ''],
+  ['GO42784 LIDERA', 'ata', '3', '', '', '2025-08:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido 2026-12:previsto ' + REG_SUSAR_2027_MAR],
+  ['GS-US-626-6216/ STAR-121', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['I6T-MC-AMCD', 'ata', '3', '', '', '2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['I6T-MC-AMCE', 'ata', '3', '', '', '2026-09:concluido ' + REG_SUSAR_2027_FEV],
+  ['J1I-MC-GZBO', 'ata', '3', 'Safran', '', '2025-12:concluido 2026-03:concluido 2026-06:concluido 2026-09:concluido ' + REG_SUSAR_2027_JAN],
+  ['J6E-MC-KWAM', 'aguardando', '3', '', REG_SUSAR_PRONTO, ''],
+  ['J6E-MC-KWAN', 'aguardando', '3', 'Safran', 'Safran (mesmo fluxo do GZBO). Modelo pronto, esperando SUSARs.', REG_SUSAR_2027_FEV],
+  ['J6Z-MC-IIBD (CD01)', 'aguardando', '3', '', 'Sem SUSARs e sem modelo por enquanto.', ''],
+  ['MB11-C-01-25 (LEON)', 'aguardando', '3', 'Investigator Space', 'Acknowledge feito pelo PI no Investigator Space e ata padrão. Modelo pronto, esperando SUSARs.', REG_SUSAR_2027_FEV],
+  ['MB12-C-02-24 (BENITO)', 'ata', '3', 'E-mail / Servidor', 'Recebidos por e-mail, baixados e arquivados no servidor e ata padrão.', '2026-07:concluido 2026-10:previsto ' + REG_SUSAR_2027_JAN],
+  ['MonumenTAL-3', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['MonumenTAL-6', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['NATALEE', 'ata', '3', '', '', '2025-11:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['NN6019-4958 (CLEOPATTRA)', 'ata', '3', 'Firecrest', 'Acknowledge feito pelo PI na plataforma Firecrest e ata padrão.', '2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['ORIGAMI-2', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['ORIGAMI-3', 'ata', '3', '', '', '2025-07:concluido 2026-02:concluido 2026-05:concluido 2026-08:concluido 2026-12:previsto ' + REG_SUSAR_2027_FEV],
+  ['PREVAIL', 'ata', '3', 'Advarra', 'Acknowledge feito pelo PI na plataforma Advarra e ata padrão.', '2026-02:concluido 2026-09:concluido ' + REG_SUSAR_2027_MAR],
+  ['REDEFINE-HF', 'dispensado', '', 'E-mail direto', REG_SUSAR_NOTE, ''],
+  ['SPY123-201', 'aguardando', '3', 'PSI Site Room', 'Acknowledge feito pelo PI no PSI Site Room e ata padrão. Modelo pronto, esperando SUSARs.', ''],
+  ['SPY123-202', 'aguardando', '3', 'PSI Site Room', REG_SUSAR_PRONTO, ''],
+  ['TALISMAN', 'ata', '3', '', 'Mesmo fluxo dos MonumenTAL.', '2026-08:assinatura 2026-11:concluido ' + REG_SUSAR_2027_FEV],
+  ['TILIA', 'ata', '3', '', '', '2025-07:concluido 2026-03:concluido 2026-09:concluido 2026-12:assinatura ' + REG_SUSAR_2027_MAR],
+  ['TRILOGY-4', 'ata', '3', '', 'Mesmo fluxo dos MonumenTAL.', '2026-09:assinatura ' + REG_SUSAR_2027_MAR],
+  ['XmAb942-01', 'aguardando', '3', '', 'Sem relatório até 2026.', REG_SUSAR_2027_FEV]
+];
+var REG_SUSAR_CARGA_OBS = { assinatura: 'Na pasta para assinar', zero: 'Sem novos SUSARs' };
+
+// Chave de comparação: a mesma de regNorm_ no servidor (sem acento, caixa, espaço ou pontuação).
+function regChaveNome(texto) { return norm(texto || '').replace(/[^a-z0-9]+/g, ''); }
+
+// Partes do rótulo da planilha: inteiro, código antes do espaço/parêntese/barra, acrônimo entre parênteses, depois de " - " ou da barra, e o resto após o código.
+function regCargaPartes(nome) {
+  var codigo = nome.split(/[\s(/]/)[0], paren = /\(([^)]+)\)/.exec(nome), traco = nome.split(' - ')[1], barra = nome.split('/')[1];
+  return [nome, codigo, paren && paren[1], traco, barra, nome.slice(codigo.length).replace(/^[\s/-]+/, '')]
+    .map(function(p) { return regChaveNome(p); }).filter(function(p, i, lista) { return p.length >= 3 && lista.indexOf(p) === i; });
+}
+
+// Índice nome/código/apelido → projeto (ou subestudo); grafia que serve a dois não vincula nenhum.
+function regCargaIndice() {
+  var indice = Object.create(null), d = REG.dados;
+  function incluir(texto, id) {
+    var chave = regChaveNome(texto);
+    if (!chave) return;
+    indice[chave] = indice[chave] === undefined || indice[chave] === id ? id : null;
+  }
+  d.projetos.forEach(function(p) { incluir(p.nome, p.id); incluir(p.codigo, p.id); });
+  d.estudos.forEach(function(f) { (f.apelidos || []).forEach(function(a) { incluir(a, f.id); }); });
+  return indice;
+}
+
+// Vínculo automático: 1) o rótulo inteiro; 2) uma das partes; 3) um nome/código do cadastro contido no rótulo. Só com um único projeto.
+// nivel: quanto menor, mais forte; desempata dois estudos da planilha que caíram no mesmo projeto.
+function regCargaVinculo(nome, indice) {
+  var partes = regCargaPartes(nome);
+  if (indice[partes[0]]) return { id: indice[partes[0]], nivel: 1 };
+  var achados = partes.slice(1).map(function(p) { return indice[p]; }).filter(function(id, i, lista) { return id && lista.indexOf(id) === i; });
+  if (achados.length) return { id: achados.length === 1 ? achados[0] : '', nivel: 2 };
+  var contidos = Object.keys(indice).filter(function(chave) { return indice[chave] && chave.length >= 4 && partes[0].indexOf(chave) >= 0; })
+    .map(function(chave) { return indice[chave]; }).filter(function(id, i, lista) { return lista.indexOf(id) === i; });
+  return { id: contidos.length === 1 ? contidos[0] : '', nivel: 3 };
+}
+
+// Itens da carga com o vínculo sugerido. Dois estudos da planilha no mesmo projeto ficam sem vínculo, para escolha manual.
+function regCargaItens() {
+  var indice = regCargaIndice();
+  var itens = REG_SUSAR_CARGA_INICIAL.map(function(l, i) {
+    var vinculo = regCargaVinculo(l[0], indice);
+    return { i: i, nome: l[0], susarRegime: l[1], susarPeriodicidade: l[2], susarCanal: l[3], susarObservacoes: l[4], projetoId: vinculo.id, nivel: vinculo.nivel,
+      ciclos: l[5].split(' ').filter(Boolean).map(function(c) {
+        var partes = c.split(':');
+        return { id: regNovoId(), competencia: partes[0], situacao: partes[1], observacoes: REG_SUSAR_CARGA_OBS[partes[1]] || '' };
+      }) };
+  });
+  // Mesmo projeto para dois estudos: fica o vínculo mais forte, se for o único nesse nível; os demais vão para escolha manual.
+  itens.forEach(function(item) {
+    var rivais = itens.filter(function(o) { return o !== item && item.projetoId && o.projetoId === item.projetoId; });
+    if (rivais.some(function(o) { return o.nivel <= item.nivel; })) item.conflito = true;
+  });
+  itens.forEach(function(item) { if (item.conflito) item.projetoId = ''; });
+  return itens;
+}
+
+function regCargaSelecionado(item) { var el = regEl('regCarga_' + item.i); return el ? el.value : item.projetoId; }
+
+// Ciclos já ativos no projeto escolhido: a carga não os duplica.
+function regCargaExistentes(item, projetoId) {
+  return item.ciclos.filter(function(c) {
+    return regSusars(REG.dados).some(function(s) { return s.projetoId === projetoId && s.competencia === c.competencia; });
+  }).length;
+}
+
+function regCargaSituacao(item, projetoId) {
+  if (!projetoId) return item.conflito ? regChip('Mais de um estudo no mesmo projeto', 'orange') : regChip('Sem vínculo: não será importado', 'yellow');
+  var f = regAchar(REG.dados.estudos, projetoId), existentes = regCargaExistentes(item, projetoId), novos = item.ciclos.length - existentes;
+  var sobrescrever = regEl('regCargaSobrescrever') && regEl('regCargaSobrescrever').checked;
+  var regras = !f ? 'Cria o cadastro' : (!f.susarRegime ? 'Preenche as regras' : (sobrescrever ? 'Substitui as regras atuais' : 'Regras já configuradas: mantidas'));
+  return regChip(regras, f && f.susarRegime && !sobrescrever ? 'gray' : 'blue') + ' ' + regChip(regQtd(novos, 'ciclo novo', 'ciclos novos'), novos ? 'green' : 'gray') +
+    (existentes ? regSub(regQtd(existentes, 'ciclo já registrado: mantido', 'ciclos já registrados: mantidos')) : '');
+}
+
+function regCargaResumo(item) {
+  var regime = (REG_SUSAR_REGIMES.find(function(r) { return r[0] === item.susarRegime; }) || [])[1];
+  var periodo = { 6: 'Semestral', 2: 'Bimestral', 3: 'Trimestral' }[item.susarPeriodicidade] || '';
+  return [regime, periodo, item.susarCanal, regQtd(item.ciclos.length, 'ciclo', 'ciclos')].filter(Boolean).join(' · ');
+}
+
+function regAbrirCargaSusars() {
+  var d = REG.dados, itens = regCargaItens();
+  // Os sem vínculo primeiro, para resolver à mão; depois, na ordem da planilha.
+  var ordem = itens.slice().sort(function(a, b) { return (a.projetoId ? 1 : 0) - (b.projetoId ? 1 : 0) || a.i - b.i; });
+  var opcoes = [['', '— Não importar (vincular depois) —']].concat(d.projetos.map(function(p) { return [p.id, p.nome]; }).sort(regOrdenarNome));
+  var linhas = ordem.map(function(item) {
+    return '<tr id="regCargaLinha_' + item.i + '"' + (item.projetoId ? '' : ' class="reg-carga-pendente"') + '><td data-rotulo="Na planilha"><strong>' + esc(item.nome) + '</strong>' + regSub(regCargaResumo(item)) + '</td>' +
+      '<td data-rotulo="Projeto no app"><select class="f-input f-select" id="regCarga_' + item.i + '" aria-label="Projeto para ' + esc(item.nome) + '" onchange="regCargaAtualizar()">' + opcoes.map(function(o) {
+        return '<option value="' + esc(o[0]) + '"' + (o[0] === item.projetoId ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></td><td data-rotulo="O que acontece" id="regCargaSituacao_' + item.i + '"></td></tr>';
+  });
+  regAbrirJanela({
+    titulo: 'Carga inicial das atas de SUSAR', sub: 'Planilha do setor · ' + regQtd(itens.length, 'estudo', 'estudos'), larga: true, icone: 'upload_file', form: { carga: itens },
+    corpo: '<p class="reg-nota">Confira o projeto de cada estudo. Os sem vínculo ficam no topo e não são importados até você escolher o projeto. ' +
+      'Ciclos de 2027 entram como previstos; a planilha não trazia o dia da conclusão. Repetir a carga não duplica ciclos nem desfaz edições.</p>' +
+      '<label class="reg-susar-proximo"><input type="checkbox" id="regCargaSobrescrever" onchange="regCargaAtualizar()"> <span>Atualizar regras SUSAR já preenchidas</span></label>' +
+      '<p class="reg-nota" id="regCargaTotal" aria-live="polite"></p>' +
+      '<div class="reg-tabela reg-carga"><table class="data-table"><thead><tr><th scope="col">Na planilha</th><th scope="col">Projeto no app</th><th scope="col">O que acontece</th></tr></thead><tbody>' +
+      linhas.join('') + '</tbody></table></div>',
+    acoes: regBotao('confirmar-carga-susars', '', 'Carregar', 'btn-save', 'upload_file')
+  });
+  regCargaAtualizar();
+}
+
+function regCargaAtualizar() {
+  var itens = REG.form.carga || [], vinculados = 0, ciclos = 0, usados = {};
+  itens.forEach(function(item) {
+    var id = regCargaSelecionado(item);
+    regEl('regCargaSituacao_' + item.i).innerHTML = regCargaSituacao(item, id);
+    regEl('regCargaLinha_' + item.i).classList.toggle('reg-carga-pendente', !id);
+    if (!id) return;
+    vinculados++;
+    ciclos += item.ciclos.length - regCargaExistentes(item, id);
+    usados[id] = (usados[id] || 0) + 1;
+  });
+  var repetidos = Object.keys(usados).filter(function(id) { return usados[id] > 1; }).length;
+  regEl('regCargaTotal').textContent = vinculados + ' de ' + itens.length + ' estudos vinculados · ' + regQtd(ciclos, 'ciclo novo', 'ciclos novos') +
+    (repetidos ? ' · ' + regQtd(repetidos, 'projeto escolhido para mais de um estudo', 'projetos escolhidos para mais de um estudo') : '');
+}
+
+function regConfirmarCargaSusars() {
+  var itens = (REG.form.carga || []).map(function(item) { return Object.assign({}, item, { projetoId: regCargaSelecionado(item) }); }).filter(function(item) { return item.projetoId; });
+  if (!itens.length) return regErro('Vincule ao menos um estudo a um projeto.');
+  var usados = {};
+  var repetido = itens.find(function(item) { if (usados[item.projetoId]) return true; usados[item.projetoId] = true; return false; });
+  if (repetido) return regErro('O projeto de "' + repetido.nome + '" foi escolhido para mais de um estudo.');
+  var sobrescrever = regEl('regCargaSobrescrever').checked;
+  var ciclos = itens.reduce(function(t, item) { return t + item.ciclos.length - regCargaExistentes(item, item.projetoId); }, 0);
+  abrirConfirmacaoDestrutiva({
+    titulo: 'Carregar atas de SUSAR', acao: 'Carregar',
+    mensagem: 'Serão gravados ' + regQtd(itens.length, 'estudo', 'estudos') + ' e ' + regQtd(ciclos, 'ciclo novo', 'ciclos novos') + '. ' +
+      (sobrescrever ? 'As regras SUSAR já preenchidas serão substituídas.' : 'Regras SUSAR já preenchidas ficam como estão.'),
+    onConfirm: function() {
+      regGravar({ method: 'importarCargaInicialRegulatorioSusars', mensagem: 'Carregando…', payload: { sobrescreverRegras: sobrescrever, itens: itens.map(function(item) {
+        return { nome: item.nome, projetoId: item.projetoId, susarRegime: item.susarRegime, susarPeriodicidade: item.susarPeriodicidade, susarCanal: item.susarCanal,
+          susarObservacoes: item.susarObservacoes, ciclos: item.ciclos };
+      }) } });
+    }
+  });
+}
+
 // ── Cliques ──
 
 // Trocam o conteúdo da janela aberta: com mudanças não salvas, confirmam antes.
@@ -1875,15 +2140,16 @@ var REG_ABRIR = {
   tempos: regAbrirTempos,
   estudo: regAbrirEstudo, ficha: function(id) { regAbrirFicha(id); }, 'novo-subestudo': function(id) { regAbrirFicha('', id); }, carta: function(id) { regAbrirCarta(id); }, 'carta-estudo': function(id) { regAbrirCarta('', id); }, 'cancelar-carta': regAbrirCancelamento, emenda: regAbrirEmenda,
   'emenda-estudo': function(id) { regAbrirEmenda('', id); }, relatorio: regAbrirRelatorio, 'relatorio-estudo': function(id) { regAbrirRelatorioEstudo(id); },
-  errata: regAbrirErrata, susar: function(id) { regAbrirSusar(id); }, 'susar-config': regAbrirSusarConfig,
+  errata: regAbrirErrata, 'carga-susars': regAbrirCargaSusars, susar: function(id) { regAbrirSusar(id); }, 'susar-config': regAbrirSusarConfig,
   'susar-novo': function(id) { var partes = id.split('|'); regAbrirSusar('', partes[0], partes[1]); }, 'final-estudo': function(id) { regAbrirRelatorioEstudo(id, 'final'); },
-  anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); }
+  anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); },
+  'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); }
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
   'limpar-status': function() { REG.status = REG.filtro = ''; if (regEl('regFiltroStatus')) regEl('regFiltroStatus').value = ''; regRenderLista(); },
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
-  'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
+  'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars, 'confirmar-carga-susars': regConfirmarCargaSusars, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });
@@ -1892,7 +2158,8 @@ var REG_EXECUTAR = {
     regGravar({ method: 'registrarRegulatorioErrata', payload: { id: REG.form.id, versao: REG.form.versao, campo: regValor('regErrataCampo'), valor: regValor('regErrataValor'), motivo: regValor('regMotivo') } });
   },
   'salvar-anterior': function() {
-    regGravar({ method: 'registrarRegulatorioRelatorioAnterior', payload: { id: REG.form.id, projetoId: REG.form.projetoId, tipo: regValor('regTipo'), enviadoEm: regValor('regEnviada'), totais: regTotaisTela() } });
+    regGravar({ method: 'registrarRegulatorioRelatorioAnterior', payload: { id: REG.form.id, projetoId: REG.form.projetoId, tipo: regValor('regTipo'), enviadoEm: regValor('regEnviada'),
+      cartaId: regValor('regCartaRelatorio'), totais: regTotaisTela() } });
   }
 };
 

@@ -1189,8 +1189,30 @@ function salvarRegulatorioEmenda(payload) {
       if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste projeto.');
     }
     regValidarEmenda_(emenda, anterior);
+    // Submissão com carta vinculada: a carta foi enviada nesse dia. Só preenche envio em branco; carta de relatório segue pelo relatório.
+    var cartaEnvio = null, aviso = '';
+    if (emenda.situacao !== 'cancelada' && emenda.cartaId && emenda.submetidaEm) {
+      cartaEnvio = regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId);
+      if (!cartaEnvio || cartaEnvio.situacao === 'cancelada' || cartaEnvio.enviadaEm || regLer_(ctx.ss, 'relatorios').some(function(r) { return r.cartaId === cartaEnvio.id; })) {
+        cartaEnvio = null;
+      } else if (emenda.submetidaEm < cartaEnvio.data) {
+        // Data ou vínculo novos bloqueiam; legado inconsistente não impede editar o resto, mas a carta não recebe data inválida.
+        if (!anterior || anterior.submetidaEm !== emenda.submetidaEm || anterior.cartaId !== emenda.cartaId) {
+          throw new Error('A submissão não pode ser anterior à data da carta ' + regRotuloCarta_(cartaEnvio) + ' (' + regDataBr_(cartaEnvio.data) + ').');
+        }
+        aviso = ' A carta ' + regRotuloCarta_(cartaEnvio) + ' segue sem envio: a submissão é anterior à data dela.';
+        cartaEnvio = null;
+      }
+    }
+    // A carta primeiro, como no envio do relatório: se a emenda falhar, a repetição encontra o envio já preenchido e segue.
+    if (cartaEnvio) {
+      var cartaEnviada = regMesclar_(cartaEnvio);
+      cartaEnviada.enviadaEm = emenda.submetidaEm;
+      regSalvar_(ctx, 'cartas', cartaEnviada, cartaEnvio);
+      aviso = ' Carta ' + regRotuloCarta_(cartaEnviada) + ' marcada como enviada em ' + regDataBr_(cartaEnviada.enviadaEm) + '.';
+    }
     regSalvar_(ctx, 'emendas', emenda, anterior);
-    return { ok: true, id: id, message: 'Emenda salva.' };
+    return { ok: true, id: id, message: 'Emenda salva.' + aviso };
   });
 }
 
@@ -1263,6 +1285,147 @@ function excluirRegulatorioSusar(payload) {
     ciclo.situacao = 'excluido';
     regSalvar_(ctx, 'susars', ciclo, anterior);
     return { ok: true, id: ciclo.id, message: 'Ciclo de ' + regMesAbrev_(ciclo.competencia) + ' excluído.' };
+  });
+}
+
+// ── Carga inicial das atas de SUSAR ──────────────────────────
+// Uso único (planilha do setor, 12/2026), como a importação da v435: pode sair depois da carga em produção.
+// itens: [{ nome, projetoId, susarRegime, susarPeriodicidade, susarCanal, susarObservacoes, ciclos: [{ id, competencia, situacao, observacoes }] }].
+// Tudo é validado antes da primeira escrita. Regras já configuradas ficam como estão (salvo sobrescreverRegras);
+// ciclo com o mesmo ID, ou com projeto e mês já ativos, é ignorado: repetir a carga não duplica nem desfaz edições.
+var REG_SUSAR_CARGA_MAX_ = 200;
+
+function importarCargaInicialRegulatorioSusars(payload) {
+  payload = payload || {};
+  var itens = Array.isArray(payload.itens) ? payload.itens : [];
+  var sobrescrever = payload.sobrescreverRegras === true;
+  return regEscrever_('importarCargaInicialRegulatorioSusars', function(ctx) {
+    if (!itens.length) throw new Error('Nenhum estudo vinculado para carregar.');
+    if (itens.length > REG_SUSAR_CARGA_MAX_) throw new Error('A carga aceita até ' + REG_SUSAR_CARGA_MAX_ + ' estudos.');
+    var fichas = regLer_(ctx.ss, 'estudos');
+    var cadastro = regProjetos_();
+    var projetos = regComSubestudos_(cadastro, fichas);
+    var susars = regLer_(ctx.ss, 'susars');
+    var plano = regPlanoCargaSusars_(itens, projetos);
+    // Linhas que a leitura pula (sem ID) são regravadas como estão, no bloco único das fichas.
+    var abaEstudos = ctx.ss.getSheetByName(REG_TABELAS_.estudos.aba);
+    var largura = REG_TABELAS_.estudos.campos.length, ultima = abaEstudos ? abaEstudos.getLastRow() : 0;
+    var brutas = ultima > 1 ? abaEstudos.getRange(2, 1, ultima - 1, largura).getValues() : [];
+
+    // Fichas: só os campos de SUSAR (e o nome da planilha como apelido, se não identificar outro projeto).
+    var indice = regIndiceEstudos_(projetos, fichas);
+    var alteradas = [], criadas = [];
+    plano.forEach(function(item) {
+      var anterior = regAchar_(fichas, item.projetoId);
+      var ficha = regMesclar_(anterior, regFichaNova_(item.projetoId));
+      if (sobrescrever || !ficha.susarRegime) {
+        ['susarRegime', 'susarPeriodicidade', 'susarCanal', 'susarObservacoes'].forEach(function(campo) {
+          if (sobrescrever || !ficha[campo]) ficha[campo] = item.regras[campo];
+        });
+        regAplicarSusarFicha_(ficha, {});
+      }
+      var apelidos = regJson_(ficha.apelidos, []), chave = regNorm_(item.nome);
+      if (chave && indice[chave] === undefined && apelidos.length < 30 && item.nome.length <= 80) {
+        ficha.apelidos = JSON.stringify(apelidos.concat(item.nome));
+        indice[chave] = item.projetoId;
+      }
+      var mudou = !anterior || regMudancas_('estudos', anterior, ficha).some(function(m) { return m.oldValue !== m.newValue; });
+      if (!mudou) return;
+      regCarimbar_(ctx, ficha, anterior);
+      (anterior ? alteradas : criadas).push({ ficha: ficha, anterior: anterior });
+    });
+
+    // Ciclos novos: mesmo ID já gravado (mesmo excluído) ou projeto e mês ativos ficam de fora.
+    var ids = Object.create(null), ativos = Object.create(null);
+    susars.forEach(function(c) {
+      ids[c.id] = true;
+      if (c.situacao !== 'excluido') ativos[c.projetoId + '|' + c.competencia] = true;
+    });
+    var novos = [], ignorados = 0;
+    plano.forEach(function(item) {
+      item.ciclos.forEach(function(c) {
+        var chave = item.projetoId + '|' + c.competencia;
+        if (ids[c.id] || ativos[chave]) { ignorados++; return; }
+        ids[c.id] = ativos[chave] = true;
+        var ciclo = regSusarNovo_(c.id);
+        ciclo.projetoId = item.projetoId;
+        ciclo.competencia = c.competencia;
+        ciclo.situacao = c.situacao;
+        ciclo.observacoes = c.observacoes;
+        novos.push(regCarimbar_(ctx, ciclo, null));
+      });
+    });
+
+    // Escritas depois de todas as leituras: um bloco para as fichas (alteradas e novas) e um para os ciclos.
+    if (alteradas.length || criadas.length) {
+      var shEstudos = regAbaEscrita_(ctx.ss, 'estudos');
+      var porLinha = Object.create(null);
+      fichas.forEach(function(f) { porLinha[f._linha] = f; });
+      alteradas.forEach(function(a) { porLinha[a.anterior._linha] = a.ficha; });
+      var inicio = alteradas.length ? Math.min.apply(null, alteradas.map(function(a) { return a.anterior._linha; })) : ultima + 1;
+      var matriz = [];
+      // Do primeiro trecho alterado em diante: registros relidos agora, sob o mesmo lock; as demais linhas, como estavam.
+      for (var linha = inicio; linha <= ultima; linha++) {
+        matriz.push(porLinha[linha] ? regLinha_('estudos', porLinha[linha]) : brutas[linha - 2].map(function(v) {
+          return Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, REG_FUSO_, 'yyyy-MM-dd') : String(v == null ? '' : v);
+        }));
+      }
+      criadas.forEach(function(c) { matriz.push(regLinha_('estudos', c.ficha)); });
+      regEscreverLinhas_(shEstudos, inicio, matriz);
+    }
+    if (novos.length) {
+      var shSusars = regAbaEscrita_(ctx.ss, 'susars');
+      regEscreverLinhas_(shSusars, shSusars.getLastRow() + 1, novos.map(function(c) { return regLinha_('susars', c); }));
+    }
+
+    codexWriteAuditLog_(ctx.acao, REG_MODULO_, 'carga-susars');
+    var trilha = alteradas.concat(criadas).map(function(a) {
+      return { moduleName: REG_MODULO_, action: ctx.acao, recordId: a.ficha.id, changes: regMudancas_('estudos', a.anterior, a.ficha).filter(function(m) { return m.oldValue !== m.newValue; }),
+        note: 'Carga inicial das atas de SUSAR' };
+    }).concat(novos.map(function(c) {
+      return { moduleName: REG_MODULO_, action: ctx.acao, recordId: c.id, changes: regMudancas_('susars', null, c), note: 'Carga inicial das atas de SUSAR' };
+    }));
+    if (trilha.length) codexWriteAuditChangesBatch_(trilha);
+
+    var partes = [regQtdTexto_(alteradas.length, 'cadastro atualizado', 'cadastros atualizados'), regQtdTexto_(criadas.length, 'cadastro criado', 'cadastros criados'),
+      regQtdTexto_(novos.length, 'ciclo registrado', 'ciclos registrados')];
+    return { ok: true, fichasAtualizadas: alteradas.length, fichasCriadas: criadas.length, ciclosCriados: novos.length, ciclosIgnorados: ignorados,
+      message: 'Carga inicial concluída: ' + partes.join(', ') + (ignorados ? '; ' + regQtdTexto_(ignorados, 'ciclo já existente ignorado', 'ciclos já existentes ignorados') : '') + '.' };
+  });
+}
+
+function regQtdTexto_(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+
+// Valida o lote inteiro e devolve os itens normalizados. O erro cita o nome do estudo na planilha.
+function regPlanoCargaSusars_(itens, projetos) {
+  var vinculados = Object.create(null), idsLote = Object.create(null);
+  return itens.map(function(bruto, i) {
+    bruto = bruto || {};
+    var nome = regTexto_(bruto.nome).slice(0, 120) || 'Item ' + (i + 1);
+    try {
+      var projeto = regAchar_(projetos, regTexto_(bruto.projetoId));
+      if (!projeto) throw new Error('selecione um projeto do Cadastro de Projetos.');
+      if (vinculados[projeto.id]) throw new Error('o projeto também está vinculado a "' + vinculados[projeto.id] + '".');
+      vinculados[projeto.id] = nome;
+      var regras = { susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '' };
+      regAplicarSusarFicha_(regras, { susarRegime: bruto.susarRegime, susarPeriodicidade: regTexto_(bruto.susarPeriodicidade),
+        susarCanal: bruto.susarCanal, susarObservacoes: bruto.susarObservacoes });
+      var ciclosBrutos = Array.isArray(bruto.ciclos) ? bruto.ciclos : [];
+      if (ciclosBrutos.length > 60) throw new Error('no máximo 60 ciclos por estudo.');
+      var meses = Object.create(null);
+      var ciclos = ciclosBrutos.map(function(c) {
+        c = c || {};
+        var ciclo = { id: regId_(c.id), competencia: regCompetencia_(c.competencia),
+          situacao: regOpcao_(c.situacao, REG_SUSAR_SITUACOES_, 'situação do ciclo inválida.'), observacoes: regTexto_(c.observacoes, 300, 'A observação do ciclo') };
+        if (meses[ciclo.competencia]) throw new Error('o ciclo de ' + regMesAbrev_(ciclo.competencia) + ' aparece duas vezes.');
+        if (idsLote[ciclo.id]) throw new Error('identificação de ciclo repetida no lote.');
+        meses[ciclo.competencia] = idsLote[ciclo.id] = true;
+        return ciclo;
+      });
+      return { nome: regTexto_(bruto.nome), projetoId: projeto.id, regras: regras, ciclos: ciclos };
+    } catch (erro) {
+      throw new Error(nome + ': ' + String(erro && erro.message || erro).replace(/^Error: /, ''), { cause: erro });
+    }
   });
 }
 
@@ -1372,8 +1535,25 @@ function registrarRegulatorioRelatorioAnterior(payload) {
     relatorio.situacao = 'enviado';
     relatorio.origem = 'historico';
     relatorio.totais = JSON.stringify(regTotais_(payload.totais));
+    // Carta já registrada (importada ou avulsa): o vínculo evita duas linhas do mesmo envio e tira a carta de "Sem envio".
+    var cartaAnterior = null, carta = null;
+    if (regTexto_(payload.cartaId)) {
+      cartaAnterior = regAchar_(regLer_(ctx.ss, 'cartas'), regTexto_(payload.cartaId));
+      if (!cartaAnterior || cartaAnterior.situacao === 'cancelada' || cartaAnterior.projetoId !== relatorio.projetoId) throw new Error('Selecione uma carta ativa deste projeto.');
+      if (relatorios.some(function(r) { return r.cartaId === cartaAnterior.id; })) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' já é de outro relatório.');
+      if (regLer_(ctx.ss, 'emendas').some(function(e) { return e.cartaId === cartaAnterior.id && e.situacao !== 'cancelada'; })) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' está vinculada a uma emenda.');
+      if (cartaAnterior.enviadaEm && cartaAnterior.enviadaEm !== relatorio.enviadoEm) throw new Error('A carta ' + regRotuloCarta_(cartaAnterior) + ' foi enviada em ' + regDataBr_(cartaAnterior.enviadaEm) + ': use a mesma data.');
+      if (relatorio.enviadoEm < cartaAnterior.data) throw new Error('O envio não pode ser anterior à data da carta.');
+      relatorio.cartaId = cartaAnterior.id;
+      if (!cartaAnterior.enviadaEm) {
+        carta = regMesclar_(cartaAnterior);
+        carta.enviadaEm = relatorio.enviadoEm;
+      }
+    }
+    // A carta primeiro: se o relatório falhar, a repetição encontra a carta com a mesma data e segue.
+    if (carta) regSalvar_(ctx, 'cartas', carta, cartaAnterior);
     regSalvar_(ctx, 'relatorios', relatorio, null);
-    return { ok: true, id: id, message: 'Relatório de ' + regDataBr_(relatorio.enviadoEm) + ' registrado.' };
+    return { ok: true, id: id, message: 'Relatório de ' + regDataBr_(relatorio.enviadoEm) + ' registrado' + (cartaAnterior ? ' com a carta ' + regRotuloCarta_(cartaAnterior) : '') + '.' };
   });
 }
 

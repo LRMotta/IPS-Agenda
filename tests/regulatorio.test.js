@@ -59,8 +59,8 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
   for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
-    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir)Regulatorio/.test(n));
-    assert.equal(escritas.length, 12);
+    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir|importarCargaInicial)Regulatorio/.test(n));
+    assert.equal(escritas.length, 13);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
@@ -693,6 +693,65 @@ test('registros importados da planilha antiga: carta sem cobrança de envio e em
   assert.equal(painel().emendas[0].etapa.vigenteDesde, '2026-12-04');
 });
 
+
+test('relatório já enviado: vincula carta existente, preenche o envio em branco e não duplica', () => {
+  const { server, ss, painel, estado } = comFicha();
+  legado(server, ss, 'cartas', [{ id: id(40), numero: '307', ano: '2026', data: '2026-06-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Rel. Parcial' },
+    { id: id(44), numero: '306', ano: '2026', data: '2026-06-01', para: 'CEP-UCS', projetoId: 'P2', assunto: 'Rel. Parcial' }]);
+  server.salvarRegulatorioCarta({ id: id(42), versao: '', data: '2026-09-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Relatório parcial', enviadaEm: '2026-09-10' });
+  server.salvarRegulatorioCarta({ id: id(45), versao: '', data: '2026-10-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Relatório de emenda' });
+  server.salvarRegulatorioEmenda({ id: id(46), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-10-01', cartaId: id(45) });
+  const anterior = (n, extra) => server.registrarRegulatorioRelatorioAnterior(Object.assign({ id: id(n), projetoId: 'P1', tipo: 'parcial', totais: {} }, extra));
+  assert.throws(() => anterior(1, { enviadoEm: '2026-06-05', cartaId: id(44) }), /carta ativa deste projeto/);
+  assert.throws(() => anterior(1, { enviadoEm: '2026-05-30', cartaId: id(40) }), /anterior à data da carta/);
+  assert.throws(() => anterior(1, { enviadoEm: '2026-10-05', cartaId: id(45) }), /vinculada a uma emenda/);
+  assert.equal(ss.getSheetByName('Regulatorio_Relatorios'), null, 'recusa antes de gravar');
+  const antes = estado.auditoria.length;
+  assert.match(anterior(1, { enviadoEm: '2026-06-05', cartaId: id(40) }).message, /com a carta IPS\/Reg\. 307\/2026/);
+  let dados = painel();
+  const carta = (cid) => dados.cartas.find((c) => c.id === cid);
+  assert.deepEqual([carta(id(40)).enviadaEm, carta(id(40)).versao, dados.relatorios[0].cartaId], ['2026-06-05', '2', id(40)]);
+  assert.deepEqual(estado.auditoria.slice(antes).map((a) => a[2]), [id(40), id(1)], 'carta com carimbo e auditoria, antes do relatório');
+  assert.match(anterior(1, { enviadoEm: '2026-06-05', cartaId: id(40) }).message, /já registrado/);
+  assert.throws(() => anterior(2, { enviadoEm: '2026-07-05', cartaId: id(40) }), /já é de outro relatório/);
+  // Carta já enviada: a data é a dela, e ela não é regravada.
+  assert.throws(() => anterior(3, { enviadoEm: '2026-09-11', cartaId: id(42) }), /enviada em 10\/09\/2026: use a mesma data/);
+  anterior(3, { enviadoEm: '2026-09-10', cartaId: id(42) });
+  dados = painel();
+  assert.deepEqual([carta(id(42)).versao, dados.relatorios.find((r) => r.id === id(3)).cartaId], ['1', id(42)]);
+  assert.deepEqual(dados.tarefas.filter((t) => t.tipo === 'carta').map((t) => t.id), [id(45)], 'cartas vinculadas saem de Para fazer');
+  // Sem carta: continua como antes.
+  anterior(4, { enviadoEm: '2026-11-10' });
+  assert.equal(painel().relatorios.find((r) => r.id === id(4)).cartaId, '');
+});
+
+test('emenda submetida preenche o envio em branco da carta vinculada, sem trocar o já preenchido', () => {
+  const { server, ss, painel, estado } = comFicha();
+  server.salvarRegulatorioCarta({ id: id(50), versao: '', numero: '310', data: '2026-11-15', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Submissão Emenda 1' });
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-11-01', cartaId: id(50) });
+  const carta = (cid) => painel().cartas.find((c) => c.id === cid);
+  assert.equal(carta(id(50)).enviadaEm, '', 'sem submissão, a carta segue sem envio');
+  const submeter = (versao, submetidaEm) => server.salvarRegulatorioEmenda({ id: id(1), versao, treinamentoEm: '2026-11-10', aprovadaCepEm: '2026-11-05', submetidaEm });
+  assert.throws(() => submeter('1', '2026-11-12'), /anterior à data da carta IPS\/Reg\. 310\/2026 \(15\/11\/2026\)/);
+  assert.equal(painel().emendas[0].submetidaEm, '', 'nada gravado');
+  const antes = estado.auditoria.length;
+  assert.match(submeter('1', '2026-11-20').message, /Carta IPS\/Reg\. 310\/2026 marcada como enviada em 20\/11\/2026/);
+  assert.deepEqual([carta(id(50)).enviadaEm, carta(id(50)).versao], ['2026-11-20', '2']);
+  assert.deepEqual(estado.auditoria.slice(antes).map((a) => [a[0], a[2]]), [['salvarRegulatorioEmenda', id(50)], ['salvarRegulatorioEmenda', id(1)]]);
+  assert.deepEqual(painel().tarefas.filter((t) => t.tipo === 'carta'), [], 'a carta sai de Para fazer');
+  submeter('2', '2026-11-21');
+  assert.deepEqual([carta(id(50)).enviadaEm, carta(id(50)).versao], ['2026-11-20', '2'], 'envio já preenchido não é trocado');
+  // Registro antigo inconsistente: a emenda é salva, a carta fica sem data inválida e a mensagem avisa.
+  legado(server, ss, 'cartas', [{ id: id(51), numero: '305', ano: '2026', data: '2026-12-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Emenda 2' }]);
+  legado(server, ss, 'emendas', [{ id: id(52), projetoId: 'P1', titulo: 'Emenda 2', papel: 'participante', submetidaEm: '2026-11-25', cartaId: id(51) }]);
+  assert.match(server.salvarRegulatorioEmenda({ id: id(52), versao: '1', observacoes: 'Conferida' }).message, /305\/2026 segue sem envio/);
+  assert.equal(carta(id(51)).enviadaEm, '');
+  // Emenda cancelada não mexe na carta.
+  server.salvarRegulatorioCarta({ id: id(53), versao: '', data: '2026-11-15', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Emenda 3' });
+  server.salvarRegulatorioEmenda({ id: id(54), versao: '', projetoId: 'P1', titulo: 'Emenda 3', recebidaEm: '2026-11-01', treinamentoEm: '2026-11-10', aprovadaCepEm: '2026-11-05',
+    submetidaEm: '2026-11-20', cartaId: id(53), situacao: 'cancelada' });
+  assert.equal(carta(id(53)).enviadaEm, '');
+});
 
 test('aba com cabeçalho trocado interrompe antes de qualquer gravação', () => {
   const { server, ss } = comFicha();
@@ -1360,4 +1419,133 @@ test('aba Projetos: status do Cadastro de Projetos em coluna, busca, select que 
   ctx.regImprimirEstudos('', ['', 'Todos']);
   assert.doesNotMatch(folha.subtitle, /Status:/);
   assert.match(folha.body, /<td>Concluído<\/td>/);
+});
+
+// ── Carga inicial das atas de SUSAR ──
+
+const CARGA_ITENS = () => [
+  { nome: 'ALF-001 Manutenção', projetoId: 'P1', susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: 'Acknowledge no Investigator Space.',
+    ciclos: [{ id: id(201), competencia: '2026-09', situacao: 'concluido', observacoes: '' }, { id: id(202), competencia: '2026-12', situacao: 'assinatura', observacoes: 'Na pasta para assinar' },
+      { id: id(203), competencia: '2027-02', situacao: 'previsto', observacoes: '' }] },
+  { nome: 'BETA (CONFIRMATION)', projetoId: 'P2', susarRegime: 'dispensado', susarPeriodicidade: '', susarCanal: 'E-mail direto', susarObservacoes: 'Note to File feito.', ciclos: [] }
+];
+
+test('carga inicial de SUSARs: autoriza, cria e completa cadastros sem tocar nos campos éticos, grava em lote e audita', () => {
+  const f = comFicha({ apelidos: ['Alfa Um'], observacoes: 'Ficha original' });
+  f.server.salvarRegulatorioEstudo({ id: 'P3', versao: '', papel: 'coordenador', acompanhar: 'Não' });
+  const aba = f.ss.sheets.Regulatorio_Estudos;
+  const antes = f.painel().estudos.find((e) => e.id === 'P1');
+  const linhaP3 = aba.rows.find((l) => l[0] === 'P3').slice();
+  const carga = (extra) => f.server.importarCargaInicialRegulatorioSusars(Object.assign({ itens: CARGA_ITENS() }, extra));
+
+  for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
+    f.estado.email = email;
+    assert.throws(() => carga(), /não tem permissão/, email);
+  }
+  f.estado.email = 'edita@example.invalid';
+  assert.equal(f.ss.getSheetByName('Regulatorio_Susars'), null);
+  const escritasEstudos = aba.writes;
+
+  const res = plain(carga());
+  assert.deepEqual([res.ok, res.fichasAtualizadas, res.fichasCriadas, res.ciclosCriados, res.ciclosIgnorados], [true, 1, 1, 3, 0]);
+  assert.equal(res.message, 'Carga inicial concluída: 1 cadastro atualizado, 1 cadastro criado, 3 ciclos registrados.');
+  // Uma escrita para as fichas (alterada e nova), uma para o cabeçalho e uma para os ciclos.
+  assert.equal(aba.writes - escritasEstudos, 1);
+  assert.equal(f.ss.sheets.Regulatorio_Susars.writes, 2);
+
+  const painel = f.painel(), p1 = painel.estudos.find((e) => e.id === 'P1'), p2 = painel.estudos.find((e) => e.id === 'P2');
+  // Campos éticos e prazos intactos; só os de SUSAR e o nome da planilha como apelido.
+  ['caae', 'papel', 'dataSubmissao', 'dataAprovacao', 'basePrimeiroRelatorio', 'observacoes', 'criadoEm', 'criadoPor'].forEach((c) => assert.equal(p1[c], antes[c], c));
+  assert.deepEqual(p1.apelidos, ['Alfa Um', 'ALF-001 Manutenção']);
+  assert.equal(p1.versao, String(Number(antes.versao) + 1));
+  assert.deepEqual([p1.susarRegime, p1.susarPeriodicidade, p1.susarCanal, p1.susarObservacoes], ['ata', '3', 'Investigator Space', 'Acknowledge no Investigator Space.']);
+  assert.deepEqual([p2.papel, p2.acompanhar, p2.susarRegime, p2.susarPeriodicidade, p2.susarCanal, p2.apelidos], ['participante', 'Sim', 'dispensado', '', 'E-mail direto', ['BETA (CONFIRMATION)']]);
+  assert.deepEqual(aba.rows.find((l) => l[0] === 'P3'), linhaP3);
+  assert.deepEqual(painel.susars.map((c) => [c.id, c.projetoId, c.competencia, c.situacao, c.concluidoEm, c.observacoes, c.versao]), [
+    [id(201), 'P1', '2026-09', 'concluido', '', '', '1'], [id(202), 'P1', '2026-12', 'assinatura', '', 'Na pasta para assinar', '1'], [id(203), 'P1', '2027-02', 'previsto', '', '', '1']]);
+  // Trilha: uma entrada no Audit_Log e as mudanças de cada cadastro e ciclo num único lote.
+  assert.ok(f.estado.auditoria.some((a) => a[0] === 'importarCargaInicialRegulatorioSusars' && a[2] === 'carga-susars'));
+  const trilha = f.estado.mudancas.filter((m) => m.action === 'importarCargaInicialRegulatorioSusars');
+  assert.deepEqual(trilha.map((m) => m.recordId).sort(), ['P1', 'P2', id(201), id(202), id(203)].sort());
+  assert.deepEqual(plain(trilha.find((m) => m.recordId === 'P1').changes.map((c) => c.field.split(' - ')[1]).sort()),
+    ['Apelidos_JSON', 'SUSAR_Canal', 'SUSAR_Observacoes', 'SUSAR_Periodicidade_Meses', 'SUSAR_Regime']);
+
+  // Edições manuais depois da carga: repetir (mesmos IDs ou IDs novos de outra janela) não duplica nem desfaz.
+  const c202 = painel.susars.find((c) => c.id === id(202));
+  f.server.salvarRegulatorioSusar({ id: id(202), versao: c202.versao, situacao: 'concluido', concluidoEm: '2026-12-05' });
+  f.server.salvarRegulatorioEstudo({ id: 'P1', versao: p1.versao, susarCanal: 'Veeva Vault' });
+  const repetida = plain(carga());
+  assert.deepEqual([repetida.fichasAtualizadas, repetida.fichasCriadas, repetida.ciclosCriados, repetida.ciclosIgnorados], [0, 0, 0, 3]);
+  assert.equal(repetida.message, 'Carga inicial concluída: 0 cadastros atualizados, 0 cadastros criados, 0 ciclos registrados; 3 ciclos já existentes ignorados.');
+  const novosIds = CARGA_ITENS();
+  novosIds[0].ciclos.forEach((c, i) => { c.id = id(300 + i); });
+  assert.equal(f.server.importarCargaInicialRegulatorioSusars({ itens: novosIds }).ciclosCriados, 0);
+  const depois = f.painel();
+  assert.equal(depois.susars.length, 3);
+  assert.deepEqual([depois.susars.find((c) => c.id === id(202)).situacao, depois.estudos.find((e) => e.id === 'P1').susarCanal], ['concluido', 'Veeva Vault']);
+  // Só com a opção marcada as regras já preenchidas são substituídas.
+  assert.equal(carga({ sobrescreverRegras: true }).fichasAtualizadas, 1);
+  assert.equal(f.painel().estudos.find((e) => e.id === 'P1').susarCanal, 'Investigator Space');
+});
+
+test('carga inicial de SUSARs: o lote inteiro é validado antes da primeira escrita', () => {
+  const f = comFicha();
+  const aba = f.ss.sheets.Regulatorio_Estudos, escritas = aba.writes;
+  const com = (ajuste) => { const itens = CARGA_ITENS(); ajuste(itens); return () => f.server.importarCargaInicialRegulatorioSusars({ itens }); };
+  assert.throws(com((i) => { i[1].ciclos = [{ id: id(210), competencia: '2026-13', situacao: 'previsto' }]; }), /^Error: BETA \(CONFIRMATION\): Informe o mês de referência/);
+  assert.throws(com((i) => { i[1].projetoId = 'P1'; }), /BETA \(CONFIRMATION\): o projeto também está vinculado a "ALF-001 Manutenção"/);
+  assert.throws(com((i) => { i[1].projetoId = 'P9'; }), /Cadastro de Projetos/);
+  assert.throws(com((i) => { i[0].ciclos[1].competencia = '2026-09'; }), /ciclo de set\/2026 aparece duas vezes/);
+  assert.throws(com((i) => { i[1].ciclos = [{ id: id(201), competencia: '2026-10', situacao: 'previsto' }]; }), /repetida no lote/);
+  assert.throws(com((i) => { i[0].ciclos[0].situacao = 'excluido'; }), /situação do ciclo inválida/);
+  assert.throws(com((i) => { i[0].ciclos[0].id = 'curto'; }), /Identificação do registro inválida/);
+  assert.throws(com((i) => { i[0].susarRegime = 'anual'; }), /ciência de SUSARs/);
+  assert.throws(com((i) => { i[0].susarCanal = 'x'.repeat(121); }), /canal dos SUSARs/);
+  assert.throws(com((i) => { i[0].ciclos[0].observacoes = 'x'.repeat(301); }), /observação do ciclo/);
+  assert.throws(() => f.server.importarCargaInicialRegulatorioSusars({ itens: [] }), /Nenhum estudo/);
+  assert.equal(aba.writes, escritas);
+  assert.equal(f.ss.getSheetByName('Regulatorio_Susars'), null);
+  assert.equal(f.estado.mudancas.filter((m) => m.action === 'importarCargaInicialRegulatorioSusars').length, 0);
+});
+
+test('carga inicial de SUSARs: 54 estudos da planilha, vínculo automático por código, acrônimo e apelido, sem vínculo duplicado', () => {
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: { crypto: { randomUUID: (() => { let n = 0; return () => 'uuid-carga-' + String(++n).padStart(8, '0'); })() } },
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  const proj = (id, nome, codigo) => ({ id, nome, codigo, investigador: '', ativo: true, selecionado: true });
+  context.REG.dados = { hoje: '2026-12-10', podeEditar: true, susars: [],
+    projetos: [proj('X1', 'CELESTIAL', 'BGB-11417-302'), proj('X2', 'TROPION-LUNG07', 'TL07'), proj('X3', 'BNT113', 'BNT113'), proj('X4', 'ORIGAMI', 'ORIGAMI'),
+      proj('X5', 'SUNSCAPE 1', 'SUN-1'), proj('X6', 'Estudo Fiore', 'FIO-01'), proj('X7', 'MONUMENTAL-3', 'MON3'), proj('X8', 'Plataforma GS', 'GS-US-626-6216'),
+      proj('X9', 'JIMMY MEL', 'JM'), proj('X10', 'LEON', 'LEON'), proj('X11', 'LEON', 'LEON-B')],
+    estudos: [{ id: 'X6', apelidos: ['FIORE'] }] };
+  const itens = context.regCargaItens();
+  assert.equal(itens.length, 54);
+  const vinculo = Object.fromEntries(Array.from(itens, (i) => [i.nome, i.projetoId]));
+  assert.equal(vinculo['BGB-11417-302 (CELESTIAL)'], 'X1');
+  assert.equal(vinculo['DS1062-A-U303 Tropion-Lung07'], 'X2');
+  assert.equal(vinculo['DS1062-A-U304 Tropion-Lung08'], '');
+  assert.equal(vinculo['BNT113-01'], 'X3');
+  assert.equal(vinculo['EFC18325 (SUNSCAPE-1)'], 'X5');
+  assert.equal(vinculo.FIORE, 'X6');
+  assert.equal(vinculo.FIORELLO, '');
+  assert.equal(vinculo['MonumenTAL-3'], 'X7');
+  assert.equal(vinculo['MonumenTAL-6'], '');
+  assert.equal(vinculo['GS-US-626-6216/ STAR-121'], 'X8');
+  assert.equal(vinculo['CGME751A12101 - JIMMY MEL'], 'X9');
+  // "LEON" serve a dois projetos: não vincula. ORIGAMI-2 e ORIGAMI-3 cairiam no mesmo projeto: ficam para escolha manual.
+  assert.equal(vinculo['MB11-C-01-25 (LEON)'], '');
+  assert.deepEqual([vinculo['ORIGAMI-2'], vinculo['ORIGAMI-3']], ['', '']);
+  assert.equal(itens.find((i) => i.nome === 'ORIGAMI-2').conflito, true);
+  // Conteúdo do pacote: 2027 só como previsto; o único "sem novos SUSARs" é a Extensão em 2026-12; IDs do navegador e únicos.
+  const ciclos = Array.from(itens).flatMap((i) => Array.from(i.ciclos, (c) => Object.assign({ nome: i.nome }, c)));
+  assert.ok(ciclos.filter((c) => c.competencia.startsWith('2027')).every((c) => c.situacao === 'previsto'));
+  assert.deepEqual(ciclos.filter((c) => c.situacao === 'zero').map((c) => [c.nome, c.competencia, c.observacoes]), [['CGME751A12302 / Extensão', '2026-12', 'Sem novos SUSARs']]);
+  assert.ok(ciclos.filter((c) => c.situacao === 'assinatura').every((c) => c.observacoes === 'Na pasta para assinar'));
+  assert.equal(new Set(ciclos.map((c) => c.id)).size, ciclos.length);
+  assert.ok(ciclos.every((c) => /^[A-Za-z0-9-]{16,64}$/.test(c.id) && /^\d{4}-(0[1-9]|1[0-2])$/.test(c.competencia)));
+  assert.equal(ciclos.length, 295);
+  const regimes = Array.from(itens, (i) => i.susarRegime);
+  assert.deepEqual(['ata', 'aguardando', 'dispensado', 'encerrado'].map((r) => regimes.filter((x) => x === r).length), [37, 11, 3, 3]);
+  assert.ok(Array.from(itens).every((i) => i.susarCanal.length <= 120 && i.susarObservacoes.length <= 600 && ['', '3'].includes(i.susarPeriodicidade)));
 });

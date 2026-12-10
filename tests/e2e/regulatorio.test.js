@@ -1084,3 +1084,133 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     await page.close();
   }
 });
+
+test('Regulatório: carga inicial de SUSARs com prévia, vínculo e confirmação', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const base = painel();
+  const projeto = (id, nome, codigo) => ({ id, nome, codigo, investigador: '', titulo: '', ativo: true, selecionado: true });
+  const dados = painel({
+    projetos: base.projetos.concat([projeto('P3', 'CELESTIAL', 'BGB-11417-302'), projeto('P4', 'TILIA', 'TIL-01')]),
+    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: '', susarObservacoes: '' }),
+      { id: 'P4', versao: '1', papel: 'participante', apelidos: [], acompanhar: 'Sim', susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '',
+        prazoRelatorio: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } }],
+    susars: [{ id: 'susar-ficticio-0009', versao: '1', projetoId: 'P4', competencia: '2026-12', situacao: 'concluido', concluidoEm: '2026-12-05', observacoes: '' }]
+  });
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const modal = page.locator('#modalRegulatorio');
+    await page.evaluate(() => carregarRegulatorio());
+    await responder(page, 'getRegulatorioPainel', dados);
+    // Só na aba SUSARs, para quem edita.
+    assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).count(), 0);
+    await page.locator('#regTabSusars').click();
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Carga inicial das atas de SUSAR');
+    assert.equal(await modal.locator('tbody tr').count(), 54);
+    // Vínculos automáticos (código e acrônimo do CELESTIAL; nome do TILIA) no fim; os sem vínculo no topo, em destaque.
+    assert.equal(await page.locator('#regCarga_5').inputValue(), 'P3');
+    assert.equal(await page.locator('#regCarga_51').inputValue(), 'P4');
+    assert.match(await modal.locator('tbody tr').first().getAttribute('class'), /reg-carga-pendente/);
+    assert.equal(await modal.locator('tbody tr').last().getAttribute('id'), 'regCargaLinha_51');
+    assert.equal(await page.locator('#regCargaTotal').innerText(), '2 de 54 estudos vinculados · 15 ciclos novos');
+    // TILIA já tem o ciclo de dez/2026: não duplica. CELESTIAL não tem cadastro: cria.
+    assert.match(await page.locator('#regCargaSituacao_51').innerText(), /Preenche as regras[^]*7 ciclos novos[^]*1 ciclo já registrado: mantido/);
+    assert.match(await page.locator('#regCargaSituacao_5').innerText(), /Cria o cadastro[^]*8 ciclos novos/);
+    // Vínculo manual: ARGX-117-2402 no ALFA, que já tem regras: mantidas, salvo a opção marcada.
+    await page.locator('#regCarga_4').selectOption('P1');
+    assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Regras já configuradas: mantidas[^]*5 ciclos novos/);
+    await page.locator('#regCargaSobrescrever').check();
+    assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Substitui as regras atuais/);
+    await page.locator('#regCargaSobrescrever').uncheck();
+    assert.equal(await page.locator('#regCargaTotal').innerText(), '3 de 54 estudos vinculados · 20 ciclos novos');
+    // Mesmo projeto em dois estudos: recusado antes de enviar.
+    await page.locator('#regCarga_0').selectOption('P1');
+    assert.match(await page.locator('#regCargaTotal').innerText(), /1 projeto escolhido para mais de um estudo/);
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /ARGX-117-2402|ABX464-107 Manutenção/);
+    await page.locator('#regCarga_0').selectOption('');
+    await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-carga-susars-' + width + '.png') });
+
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
+    assert.match(await page.locator('#confirmDelMsg').innerText(), /3 estudos e 20 ciclos novos\. Regras SUSAR já preenchidas ficam como estão\./);
+    await page.locator('#btnConfirmDel').click();
+    const enviado = await ultima(page, 'importarCargaInicialRegulatorioSusars');
+    assert.equal(enviado.sobrescreverRegras, false);
+    assert.deepEqual(enviado.itens.map((i) => [i.nome, i.projetoId, i.susarRegime, i.ciclos.length]),
+      [['ARGX-117-2402', 'P1', 'ata', 5], ['BGB-11417-302 (CELESTIAL)', 'P3', 'ata', 8], ['TILIA', 'P4', 'ata', 8]]);
+    assert.deepEqual(enviado.itens[1].ciclos.slice(3, 5).map((c) => [c.competencia, c.situacao, c.observacoes]), [['2026-12', 'assinatura', 'Na pasta para assinar'], ['2027-03', 'previsto', '']]);
+    assert.ok(enviado.itens.every((i) => i.ciclos.every((c) => /^[A-Za-z0-9-]{16,64}$/.test(c.id))));
+    await responder(page, 'importarCargaInicialRegulatorioSusars', { ok: true, fichasAtualizadas: 2, fichasCriadas: 1, ciclosCriados: 20, ciclosIgnorados: 1,
+      message: 'Carga inicial concluída: 2 cadastros atualizados, 1 cadastro criado, 20 ciclos registrados; 1 ciclo já existente ignorado.' });
+    assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
+    assert.match(await page.evaluate(() => window.snacks.at(-1)), /^Carga inicial concluída/);
+    await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { podeEditar: false })));
+    // Consulta: sem o botão.
+    assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).count(), 0);
+    assert.deepEqual(erros, []);
+    await page.close();
+  }
+});
+
+test('Regulatório: carta de relatório avulsa registra o relatório enviado com vínculo e data', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const base = painel();
+  const carta = (id, numero, data, assunto, extra) => Object.assign({}, base.cartas[0], { id, numero, data, assunto }, extra);
+  const dados = painel({ cartas: base.cartas.concat([carta('carta-ficticia-0003', '305', '2026-11-01', 'Rel. Parcial', { origem: 'importada' }),
+    carta('carta-ficticia-0004', '306', '2026-11-10', 'Relatório parcial', { enviadaEm: '2026-11-20' }), carta('carta-ficticia-0005', '307', '2026-05-30', 'Relatório parcial', { enviadaEm: '2026-05-30' })]) });
+  const { page, erros } = await abrir(browser, 1280);
+  const botao = (name) => page.locator('#modalRegulatorio').getByRole('button', { name, exact: true });
+  await page.evaluate(() => carregarRegulatorio());
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Carta de relatório sem relatório do projeto: aviso e atalho. Com relatório enviado na data dela, ou de emenda, nada.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0003'));
+  assert.match(await page.locator('#regModalCorpo .reg-carta-relatorio').innerText(), /sem relatório registrado no projeto[^]*não atualiza o prazo de relatórios/);
+  for (const id of ['carta-ficticia-0005', 'carta-ficticia-0001']) {
+    await page.evaluate((cid) => window.regAbrirCarta(cid), id);
+    assert.equal(await page.locator('#regModalCorpo .reg-carta-relatorio').count(), 0, id);
+  }
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0003'));
+  await botao('Registrar como relatório enviado').click();
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório já enviado');
+  assert.equal(await page.locator('#regCartaRelatorio').inputValue(), 'carta-ficticia-0003');
+  // Só as cartas livres do projeto, as de relatório primeiro; a 307 já tem relatório na data dela, mas não vínculo, então aparece.
+  assert.deepEqual(await page.locator('#regCartaRelatorio option').evaluateAll((os) => os.map((o) => o.value)),
+    ['', 'carta-ficticia-0003', 'carta-ficticia-0004', 'carta-ficticia-0005', 'carta-ficticia-0001']);
+  assert.equal(await page.locator('#regEnviada').inputValue(), '');
+  await page.locator('#regCartaRelatorio').selectOption('carta-ficticia-0004');
+  assert.equal(await page.locator('#regEnviada').inputValue(), '2026-11-20', 'carta já enviada preenche a data');
+  await page.locator('#regCartaRelatorio').selectOption('carta-ficticia-0003');
+  await page.locator('#regEnviada').fill('2026-11-05');
+  await botao('Registrar relatório').click();
+  const enviado = await ultima(page, 'registrarRegulatorioRelatorioAnterior');
+  assert.deepEqual([enviado.projetoId, enviado.tipo, enviado.enviadoEm, enviado.cartaId], ['P1', 'parcial', '2026-11-05', 'carta-ficticia-0003']);
+  await responder(page, 'registrarRegulatorioRelatorioAnterior', { ok: true, message: 'Relatório de 05/11/2026 registrado com a carta IPS/Reg. 305/2026.' });
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Envio preenchido na própria carta: ao salvar, abre o relatório já com a carta e a data.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0003'));
+  await page.locator('#regEnviada').fill('2026-11-06');
+  await botao('Salvar').click();
+  assert.equal((await ultima(page, 'salvarRegulatorioCarta')).enviadaEm, '2026-11-06');
+  await responder(page, 'salvarRegulatorioCarta', { ok: true, id: 'carta-ficticia-0003', numero: '305', ano: '2026', message: 'Carta IPS/Reg. 305/2026 atualizada.' });
+  assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Carta IPS/Reg. 305/2026 atualizada.');
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório já enviado');
+  assert.match(await page.locator('#regModalCorpo').innerText(), /Carta salva\. Registre também o relatório enviado/);
+  assert.deepEqual([await page.locator('#regCartaRelatorio').inputValue(), await page.locator('#regEnviada').inputValue()], ['carta-ficticia-0003', '2026-11-06']);
+  await responder(page, 'getRegulatorioPainel', dados);
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório já enviado', 'a recarga não fecha a janela');
+
+  // Carta de outro assunto: salva e fecha, como antes.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0001'));
+  await page.locator('#regEnviada').fill('2026-12-05');
+  await botao('Salvar').click();
+  await responder(page, 'salvarRegulatorioCarta', { ok: true, id: 'carta-ficticia-0001', numero: '310', ano: '2026', message: 'Carta IPS/Reg. 310/2026 atualizada.' });
+  assert.equal(await page.locator('#modalRegulatorio').evaluate((el) => el.classList.contains('open')), false);
+  assert.deepEqual(erros, []);
+  await page.close();
+});
