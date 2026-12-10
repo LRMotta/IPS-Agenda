@@ -193,6 +193,27 @@ Relatório enviado antes, se baixado de novo, sai com este visual; com a coluna 
 Os relatórios e as cartas seguem o texto dos modelos do Regulatório e são baixados em Word ou PDF. Nada é salvo no Drive: o arquivo é
 refeito a partir dos dados gravados. O documento assinado continua na Rede UCS, que o Apps Script não acessa.
 
+## Dashboard Gerencial
+
+A aba Regulatório do Dashboard lê o resumo de `getRegulatorioDashboardResumo_` uma vez (a mesma leitura das quatro abas)
+e o servidor devolve só números já agregados, sem listas de registros.
+
+- **Fotografia de hoje (não muda com o recorte):** Projetos em andamento, Relatórios no prazo (com os ciclos prorrogados no
+  apoio), Submissões em andamento, Situação dos relatórios periódicos, Submissões em andamento por etapa, Vencimentos dos
+  próximos relatórios (atrasados e os 6 meses a partir do mês de hoje, pelo mês do prazo) e o perfil ético, em dois
+  gráficos: Papel do IPS e CEP responsável, cada um somando os projetos uma vez.
+- **Recorte Global · Ano · Mês (padrão: ano corrente):** Tempo mediano CEP, Cartas emitidas, Cartas emitidas por tipo e
+  Entregas regulatórias. `regPeriodosDashboard_` agrega por mês (`aaaa-mm`), ano (`aaaa`) e global; trocar o recorte só
+  redesenha no navegador, sem nova consulta.
+  - Cartas: o ano da numeração e o mês da data da carta; sem canceladas; "sem envio" exclui as importadas. O tipo segue
+    `regTipoCarta_`, igual a `regTipoCarta` do módulo.
+  - Tempo mediano: pacote inicial da submissão à aprovação, pelo mês da aprovação (datas iguais ficam de fora); emendas
+    na mesma série do cartão (equipe com 5 ou mais, senão CEP), pelo mês da data final. Sem aprovações no período: "—".
+  - Entregas, pela data de conclusão: relatórios enviados (parciais e finais) por `Enviado_Em`; submissões iniciais por
+    `Data_Aprovacao`, quando diferente da submissão; emendas concluídas pela manifestação ou, no centro participante,
+    vigentes desde a submissão. Canceladas e não aprovadas não contam.
+- A impressão da aba leva o recorte no título dos indicadores e dos gráficos que dependem dele.
+
 ## Dados importados da planilha antiga
 
 A importação por colagem do Excel foi usada uma única vez, até a versão 435, para trazer CAAE, pacotes iniciais e

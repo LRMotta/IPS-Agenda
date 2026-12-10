@@ -976,3 +976,117 @@ test('RPC do Dashboard autoriza antes de ler o Regulatório e transforma falha d
   assert.equal(falha.regulatorioResumo, null);
   assert.match(falha.avisos[0], /Regulatório: dados indisponíveis/);
 });
+
+function cenarioPeriodos() {
+  const f = setup();
+  f.ss.sheets.Projetos.rows.push(projeto('P4', 'DELTA', 'DEL-004'), projeto('P5', 'PLATAFORMA', 'PLA-005'));
+  comRegistros(f, {
+    estudos: [
+      { id: 'P1', papel: 'participante', cepResponsavel: 'CEP-UCS', dataSubmissao: '2026-06-15', basePrimeiroRelatorio: 'submissao', acompanhar: 'Sim' },
+      { id: 'P2', papel: 'coordenador', cepResponsavel: 'CEP-UCS', dataSubmissao: '2025-12-01', dataAprovacao: '2026-01-10', basePrimeiroRelatorio: 'aprovacao', acompanhar: 'Sim' },
+      { id: 'P4', papel: 'participante', cepResponsavel: 'CEP Hospital X', dataSubmissao: '2026-02-01', dataAprovacao: '2026-03-01', basePrimeiroRelatorio: 'aprovacao', acompanhar: 'Sim' },
+      { id: id(11), principalId: 'P5', subestudo: 'APX-A', papel: 'participante', dataSubmissao: '2024-12-01', dataAprovacao: '2025-01-10', basePrimeiroRelatorio: 'aprovacao',
+        prorrogadoBase: '2026-08-01', acompanhar: 'Sim' },
+      { id: id(12), principalId: 'P5', subestudo: 'APX-B', acompanhar: 'Final', finalDesde: '2026-09-01', finalMotivo: 'COV' }
+    ],
+    relatorios: [
+      { id: id(51), projetoId: 'P2', tipo: 'parcial', situacao: 'enviado', enviadoEm: '2026-09-10', cartaId: id(61) },
+      { id: id(52), projetoId: id(12), tipo: 'final', situacao: 'enviado', enviadoEm: '2026-10-05' },
+      { id: id(53), projetoId: 'P1', tipo: 'parcial', situacao: 'numerado' },
+      { id: id(54), projetoId: id(11), tipo: 'parcial', situacao: 'enviado', enviadoEm: '2026-08-01' }
+    ],
+    cartas: [
+      { id: id(61), numero: '10', ano: '2026', data: '2026-09-08', projetoId: 'P2', assunto: 'Ofício de encaminhamento', enviadaEm: '2026-09-10', situacao: 'ativa' },
+      { id: id(62), numero: '11', ano: '2026', data: '2026-09-20', projetoId: 'P1', assunto: 'Notificação de desvio de protocolo', enviadaEm: '2026-09-21', situacao: 'ativa' },
+      { id: id(63), numero: '12', ano: '2026', data: '2026-10-01', projetoId: 'P1', assunto: 'Carta Submissão Emenda 3', situacao: 'ativa' },
+      { id: id(64), numero: '13', ano: '2026', data: '2026-10-02', projetoId: 'P4', assunto: 'Pacote', modelo: 'submissao', enviadaEm: '2026-10-02', situacao: 'ativa' },
+      { id: id(65), numero: '40', ano: '2025', data: '2025-12-01', projetoId: 'P4', assunto: 'Notificação de encerramento', situacao: 'ativa', origem: 'importada' },
+      { id: id(66), numero: '5', ano: '2024', data: '', projetoId: 'P4', assunto: 'Rel. semestral', situacao: 'ativa', origem: 'importada' },
+      { id: id(67), numero: '99', ano: '2026', data: '2026-09-25', projetoId: 'P1', assunto: 'Emenda', situacao: 'cancelada' },
+      { id: id(68), numero: '14', ano: '2026', data: '2026-11-03', projetoId: 'P1', assunto: 'Relatório de EAG', modelo: 'eag', enviadaEm: '2026-11-03', situacao: 'ativa' }
+    ],
+    emendas: [
+      { id: id(21), projetoId: 'P1', papel: 'participante', treinamentoEm: '2026-11-05', submetidaEm: '2026-11-10', situacao: 'ativa' },
+      { id: id(22), projetoId: 'P2', papel: 'coordenador', treinamentoEm: '2026-10-02', submetidaEm: '2026-10-05', manifestacaoEm: '2026-11-01', manifestacaoTipo: 'aprovada', situacao: 'ativa' },
+      { id: id(23), projetoId: 'P2', papel: 'coordenador', treinamentoEm: '2026-09-10', submetidaEm: '2026-09-20', manifestacaoEm: '2026-10-15', manifestacaoTipo: 'nao_aprovada', situacao: 'ativa' },
+      { id: id(24), projetoId: 'P1', papel: 'participante', treinamentoEm: '2026-09-10', submetidaEm: '2026-09-12', manifestacaoEm: '2026-09-30', manifestacaoTipo: 'ciencia', situacao: 'cancelada' },
+      { id: id(25), projetoId: 'P2', papel: 'coordenador', treinamentoEm: '2026-11-20', submetidaEm: '2026-11-25', situacao: 'ativa' }
+    ]
+  });
+  return f;
+}
+
+test('Dashboard por período: cartas, entregas e tempos agregados por mês, ano e global, sem lista de registros', () => {
+  const f = cenarioPeriodos();
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  const p = r.periodos;
+  assert.equal(p.version, 1);
+  assert.equal(p.origemEmendas, 'cep');
+  // Anos de cartas, relatórios, submissões e emendas, mais o atual, do mais recente ao mais antigo.
+  assert.deepEqual(p.anosDisponiveis, ['2026', '2025', '2024']);
+  // Nenhum texto de assunto, projeto ou ID vai ao navegador; só contagens e o rótulo da última carta.
+  const texto = JSON.stringify(p);
+  ['Ofício', 'desvio', 'P1', 'APX', 'teste-registro'].forEach((t) => assert.equal(texto.includes(t), false, t));
+
+  // Cartas: sem canceladas; sem envio só das não importadas; a última é a de maior número, mesmo cancelada (regra do cartão do módulo).
+  assert.deepEqual(p.anos['2026'].cartas, { emitidas: 5, semEnvio: 1, ultima: 'IPS/Reg. 099/2026' });
+  assert.deepEqual(p.anos['2026'].cartasTipo, { relatorio: 1, evento: 2, emenda: 1, submissao: 1 });
+  assert.deepEqual(p.meses['2026-10'].cartas, { emitidas: 2, semEnvio: 1, ultima: 'IPS/Reg. 013/2026' });
+  assert.deepEqual(p.meses['2026-09'].cartas, { emitidas: 2, ultima: 'IPS/Reg. 099/2026' });
+  assert.deepEqual(p.anos['2025'].cartas, { emitidas: 1, ultima: 'IPS/Reg. 040/2025' });
+  // Importada sem data: entra no ano, não em mês.
+  assert.deepEqual(p.anos['2024'], { cartas: { emitidas: 1, ultima: 'IPS/Reg. 005/2024' }, cartasTipo: { relatorio: 1 } });
+  assert.equal(Object.keys(p.meses).some((k) => k.startsWith('2024')), false);
+  assert.deepEqual(p.global.cartas, { emitidas: 7, semEnvio: 1, ultima: 'IPS/Reg. 099/2026' });
+  // A soma dos tipos é o total de cartas emitidas.
+  ['2026', '2025', '2024'].forEach((ano) => assert.equal(Object.values(p.anos[ano].cartasTipo).reduce((a, b) => a + b), p.anos[ano].cartas.emitidas, ano));
+
+  // Entregas pela data de conclusão. Relatório numerado não conta; emenda não aprovada, cancelada ou do coordenador sem parecer, também não.
+  // Emenda do centro participante submetida e vigente conta pela submissão.
+  assert.deepEqual(p.anos['2026'].entregas, { inicial: 2, parcial: 2, final: 1, emenda: 2 });
+  assert.deepEqual(p.meses['2026-11'].entregas, { emenda: 2 });
+  assert.deepEqual(p.meses['2026-01'].entregas, { inicial: 1 });
+  assert.deepEqual(p.anos['2025'].entregas, { inicial: 1 });
+  assert.deepEqual(p.global.entregas, { inicial: 3, parcial: 2, final: 1, emenda: 2 });
+
+  // Tempo mediano pelo mês da aprovação; emendas na série do CEP (menos de 5 com recebimento), com a não aprovada.
+  assert.deepEqual(p.anos['2026'].tempos, { inicial: { n: 2, mediana: 34 }, emendas: { n: 2, mediana: 26 } });
+  assert.deepEqual(p.meses['2026-03'].tempos, { inicial: { n: 1, mediana: 28 } });
+  assert.deepEqual(p.anos['2025'].tempos, { inicial: { n: 1, mediana: 40 } });
+  assert.deepEqual(p.global.tempos, { inicial: { n: 3, mediana: 40 }, emendas: { n: 2, mediana: 26 } });
+  // O global confere com o cartão de sempre.
+  assert.equal(p.global.tempos.inicial.mediana, r.tempos.inicial.mediana);
+  assert.equal(p.global.tempos.emendas.mediana, r.tempos.emendas.mediana);
+});
+
+test('Dashboard: tipo da carta no servidor é o mesmo do módulo', () => {
+  const f = cenarioPeriodos();
+  const painel = f.painel();
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel;
+  const deRelatorio = Object.fromEntries(painel.relatorios.filter((x) => x.cartaId).map((x) => [x.cartaId, true]));
+  const extras = ['Rel. Desvio', 'EAG grave', 'Evento adverso', 'Notif. de término', 'Pacote inicial', 'Relatório anual', 'Agradecimento', 'Submissão de emenda', 'Violação'].map((assunto, i) => ({ id: 'x' + i, assunto }));
+  const cartas = painel.cartas.concat(extras, [{ id: 'm1', assunto: 'Qualquer', modelo: 'desvio' }, { id: 'm2', assunto: 'Qualquer', modelo: 'submissao' }]);
+  const servidor = cartas.map((c) => f.server.regTipoCarta_(c, deRelatorio));
+  assert.deepEqual(servidor, cartas.map((c) => context.regTipoCarta(c)));
+  assert.deepEqual(plain(f.server.REG_TIPOS_CARTA_), plain(context.REG_TIPOS_CARTA.map((t) => t[0])));
+  assert.equal(servidor.slice(0, 2).join(), 'relatorio,evento');
+});
+
+test('Dashboard: calendário dos relatórios em aberto, ciclos prorrogados e perfil ético somando cada projeto uma vez', () => {
+  const r = plain(cenarioPeriodos().server.getRegulatorioDashboardResumo_());
+  // P4 vencido; P1 em dez/2026; P2 em mar/2027; APX-A prorrogado (+12 meses do último envio) vence em ago/2027, depois da janela.
+  assert.deepEqual(r.calendario, { atrasados: 1, meses: [['2026-12', 1], ['2027-01', 0], ['2027-02', 0], ['2027-03', 1], ['2027-04', 0], ['2027-05', 0]].map(([mes, n]) => ({ mes, n })),
+    depois: 1, prorrogados: 1 });
+  // Mesmo conjunto do gráfico de situação: atrasados + 6 meses + depois = relatórios com prazo.
+  assert.equal(r.calendario.atrasados + r.calendario.meses.reduce((t, m) => t + m.n, 0) + r.calendario.depois, r.relatorios.comPrazo);
+  const perfil = r.perfil;
+  assert.equal(perfil.participante + perfil.coordenador + perfil.papelNaoInformado, perfil.total);
+  assert.equal(perfil.cepUcs + perfil.cepOutro + perfil.cepNaoInformado, perfil.total);
+  // Janela do calendário atravessa a virada do ano a partir do mês de hoje.
+  const cal = cenarioPeriodos().server.regCalendarioRelatorios_([], '2026-08-31');
+  assert.deepEqual(plain(cal.meses).map((m) => m.mes), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01']);
+});

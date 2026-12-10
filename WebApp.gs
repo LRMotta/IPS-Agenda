@@ -8545,7 +8545,7 @@ function dashboardAgendaResumoVazio_() {
   return {
     totalAno: 0, visitasRealizadasAno: 0, participantesAtendidosAno: 0, labCentralAno: 0, monitoriaDiasAno: 0,
     visitasMes: [], visitasPorProtocolo: [], monitoriaPorProtocolo: [], visitasPorMedico: [], labCentralMes: [],
-    visitasPorDiaSemana: [], cancelReagPorProtocolo: [], courierUsoAno: [], transporteLaboratoriosAno: [], eventosPeriodo: []
+    visitasPorDiaSemana: [], cancelReagPorProtocolo: [], eventosPeriodo: []
   };
 }
 
@@ -8558,6 +8558,20 @@ function getDashboardAgendaData(request) {
       out.secoes.agenda = false;
       out.avisos.push('Agenda: dados indisponíveis. Tente atualizar novamente.');
       out.agendaResumo = dashboardAgendaResumoVazio_();
+    }
+  });
+}
+
+// Aba Transportes: Agenda, LabCentral e, só quando necessários, Transporte_Registros e Projetos, lidos uma vez.
+function getDashboardTransportesData(request) {
+  return dashboardSecaoRpc_('getDashboardTransportesData', 'transportes', request, function(measure, out) {
+    try {
+      out.transportesResumo = measure('transportes', function() { return getTransportesDashboardResumo_(); });
+    } catch (e) {
+      Logger.log('[getDashboardTransportesData] ERRO transportes: ' + e.message);
+      out.secoes.transportes = false;
+      out.avisos.push('Transportes: dados indisponíveis. Tente atualizar novamente.');
+      out.transportesResumo = null;
     }
   });
 }
@@ -9166,8 +9180,6 @@ function getAgendaDashboardResumo_() {
     visitasPorMedico: [],
     visitasPorDiaSemana: dias.map(function(d) { return { label: d, value: 0 }; }),
     cancelReagPorProtocolo: [],
-    courierUsoAno: [],
-    transporteLaboratoriosAno: [],
     periodos: { version: 1, anosDisponiveis: [], global: null, anos: {}, meses: {} },
     qualidade: { semDataValida: 0 }
   };
@@ -9177,34 +9189,13 @@ function getAgendaDashboardResumo_() {
   var porMonProtDia = {};
   var porMed = {};
   var cancelReagProt = {};
-  var courierUso = Object.create(null);
-  var transporteLaboratorios = Object.create(null);
   var participantesAtendidos = {};
   var periodos = { global: agendaDashboardPeriodoNovo_(), anos: Object.create(null), meses: Object.create(null) };
   var hoje = new Date();
   hoje.setHours(23, 59, 59, 999);
-  var laboratoriosDestino;
-  function carregarLaboratoriosDestino() {
-    if (laboratoriosDestino !== undefined) return laboratoriosDestino;
-    // Getter de cadastro existente cria schema; o Dashboard deve apenas ler.
-    var labRows = [];
-    try {
-      var labSheet = getCodexSpreadsheet_().getSheetByName('LabCentral');
-      var lastLabRow = labSheet ? labSheet.getLastRow() : 0;
-      if (lastLabRow > 1) labRows = codexReadValuesMeasured_(labSheet.getRange(2, 1, lastLabRow - 1, 5), false);
-    } catch (e) {
-      Logger.log('Dashboard: cadastro de laboratórios indisponível para resolver destinos históricos.');
-    }
-    laboratoriosDestino = labRows.map(function(row) {
-      return { id: String(row[0] || '').trim(), nomeAbreviado: String(row[1] || '').trim(),
-        nomeCompleto: String(row[2] || '').trim(), cidade: String(row[4] || '').split(',')[0].trim() };
-    }).filter(function(lab) { return lab.nomeAbreviado; });
-    return laboratoriosDestino;
-  }
   vals.forEach(function(r) {
     agendaDashboardProcessRow_(r, {
       idx: i,
-      carregarLaboratoriosDestino: carregarLaboratoriosDestino,
       anoAtual: anoAtual,
       hoje: hoje,
       resumo: resumo,
@@ -9212,8 +9203,6 @@ function getAgendaDashboardResumo_() {
       porMonProtDia: porMonProtDia,
       porMed: porMed,
       cancelReagProt: cancelReagProt,
-      courierUso: courierUso,
-      transporteLaboratorios: transporteLaboratorios,
       participantesAtendidos: participantesAtendidos,
       periodos: periodos
     });
@@ -9229,8 +9218,6 @@ function getAgendaDashboardResumo_() {
   resumo.monitoriaPorProtocolo = agendaMapToPairs_(monMap, 15);
   resumo.visitasPorMedico = agendaMapToPairs_(porMed, 12);
   resumo.cancelReagPorProtocolo = agendaMapToPairs_(cancelReagProt, 15);
-  resumo.courierUsoAno = agendaDashboardTransportPairs_(courierUso, 12);
-  resumo.transporteLaboratoriosAno = agendaDashboardTransportPairs_(transporteLaboratorios, 12);
   resumo.periodos.global = agendaDashboardPeriodoFinalizar_(periodos.global, true);
   resumo.periodos.anosDisponiveis = Object.keys(periodos.anos).map(Number).sort(function(a, b) { return b - a; });
   Object.keys(periodos.anos).forEach(function(key) { resumo.periodos.anos[key] = agendaDashboardPeriodoFinalizar_(periodos.anos[key], false); });
@@ -9246,7 +9233,7 @@ function agendaDashboardProcessRow_(r, ctx) {
     if (String(r[i.tipo] || '').trim() || String(r[i.projeto] || '').trim()) ctx.resumo.qualidade.semDataValida++;
     return;
   }
-  var rowInfo = agendaDashboardRowInfo_(r, i, data, ctx.carregarLaboratoriosDestino);
+  var rowInfo = agendaDashboardRowInfo_(r, i, data);
   var ano = data.getFullYear(), mes = data.getMonth() + 1, mesKey = ano + '-' + mes;
   if (!ctx.periodos.anos[ano]) ctx.periodos.anos[ano] = agendaDashboardPeriodoNovo_();
   if (!ctx.periodos.meses[mesKey]) ctx.periodos.meses[mesKey] = agendaDashboardPeriodoNovo_();
@@ -9259,13 +9246,12 @@ function agendaDashboardProcessRow_(r, ctx) {
   agendaDashboardCountLabCentral_(rowInfo, ctx.resumo, ctx.hoje);
   agendaDashboardCountMonitoria_(rowInfo, ctx.porMonProtDia);
   agendaDashboardCountVisita_(r, rowInfo, ctx);
-  agendaDashboardCountCourier_(r, rowInfo, ctx);
 }
 
 function agendaDashboardPeriodoNovo_() {
   return { total: 0, visits: 0, semProtocolo: 0, semMedico: 0, labs: 0, labsPrevistos: 0, participants: Object.create(null), monitoringDays: Object.create(null),
     visitsBuckets: Object.create(null), labBuckets: Object.create(null), labPrevBuckets: Object.create(null), protocols: Object.create(null),
-    monitoring: Object.create(null), monitoringPrev: Object.create(null), doctors: Object.create(null), cancellations: Object.create(null), couriers: Object.create(null), transportLabs: Object.create(null),
+    monitoring: Object.create(null), monitoringPrev: Object.create(null), doctors: Object.create(null), cancellations: Object.create(null),
     days: ['Dom','Seg','Ter','Qua','Qui','Sex','Sab'].map(function(label) { return { label: label, value: 0 }; }) };
 }
 
@@ -9295,7 +9281,6 @@ function agendaDashboardPeriodoContar_(info, out, bucket, hoje) {
     }
   }
   if (info.isCancelado || info.isReagendado) add(out.cancellations, info.projeto);
-  agendaDashboardCountTransports_(info, out.couriers, out.transportLabs);
 }
 
 // Lab Central reúne transportes realizados (enviado/entregue) e previstos. Evento
@@ -9338,11 +9323,11 @@ function agendaDashboardPeriodoFinalizar_(out, global) {
     monitoringDaysPrevistos: monitoringPrevistos,
     visitsBuckets: buckets(out.visitsBuckets), labBuckets: splitBuckets(out.labBuckets, out.labPrevBuckets), days: out.days,
     protocols: agendaMapToPairs_(out.protocols, 15), monitoring: splitPairs(out.monitoring, out.monitoringPrev, 15),
-    doctors: agendaMapToPairs_(out.doctors, 12), cancellations: agendaMapToPairs_(out.cancellations, 15),
-    couriers: agendaDashboardTransportPairs_(out.couriers, 12), transportLabs: agendaDashboardTransportPairs_(out.transportLabs, 12) };
+    doctors: agendaMapToPairs_(out.doctors, 12), cancellations: agendaMapToPairs_(out.cancellations, 15) };
 }
 
-function agendaDashboardRowInfo_(r, i, data, carregarLaboratoriosDestino) {
+// Os transportes do evento só classificam o Lab Central (realizado/previsto); destinos ficam na aba Transportes.
+function agendaDashboardRowInfo_(r, i, data) {
   var tipo = normText_(r[i.tipo]);
   var status = normText_(r[i.status]);
   var semProtocolo = !String(r[i.projeto] || '').trim();
@@ -9385,7 +9370,7 @@ function agendaDashboardRowInfo_(r, i, data, carregarLaboratoriosDestino) {
     isEventoComTransporte: info.isEventoComTransporte,
     participanteKey: agendaDashboardParticipantKey_(r, i),
     couriers: couriersEvento,
-    transportes: agendaDashboardTransportesEvento_(r, i, carregarLaboratoriosDestino)
+    transportes: agendaDashboardTransportesEvento_(r, i)
   };
   return info;
 }
@@ -9439,72 +9424,103 @@ function agendaDashboardCountVisita_(r, info, ctx) {
   ctx.porMed[info.medico] = (ctx.porMed[info.medico] || 0) + 1;
 }
 
-function agendaDashboardCountCourier_(r, info, ctx) {
-  agendaDashboardCountTransports_(info, ctx.courierUso, ctx.transporteLaboratorios);
+// Sufixos institucionais que não fazem parte da marca usada no texto histórico.
+var DASH_DESTINO_SUFIXOS_ = /\s+(global|central labs?|central laborator(?:y|ies)|laborator(?:y|ies)|labs|north america|latin america|international|inc|ltd|ltda|llc)$/;
+
+function agendaDashboardDestinoMarca_(nome) {
+  var marca = normText_(String(nome || '').split('(')[0]).replace(/[^a-z0-9]+/g, ' ').trim();
+  var anterior;
+  do {
+    anterior = marca;
+    marca = marca.replace(DASH_DESTINO_SUFIXOS_, '').trim();
+  } while (marca !== anterior);
+  return marca;
 }
 
 function agendaDashboardDestinoMaterial_(material, laboratorios) {
-  function normalizar(value) { return normText_(value).replace(/[^a-z0-9]+/g, ' ').trim(); }
-  var texto = ' ' + normalizar(material) + ' ';
-  var grupos = Object.create(null);
-  (laboratorios || []).forEach(function(lab) {
-    // Modificadores institucionais não fazem parte do nome usado no histórico.
-    var marca = normalizar(String(lab.nomeAbreviado || '').split('(')[0])
-      .replace(/\s+(global|central lab|north america)$/, '');
-    if (marca.length < 3) return;
-    if (!grupos[marca]) grupos[marca] = [];
-    grupos[marca].push(lab);
-  });
-  var marcas = Object.keys(grupos).filter(function(marca) { return texto.indexOf(' ' + marca + ' ') !== -1; });
-  if (marcas.length !== 1) return '';
-  var candidatos = grupos[marcas[0]];
-  if (candidatos.length > 1) {
-    candidatos = candidatos.filter(function(lab) {
-      var cidade = normalizar(lab.cidade);
-      return cidade && texto.indexOf(' ' + cidade + ' ') !== -1;
-    });
-  }
-  return candidatos.length === 1 ? candidatos[0].nomeAbreviado : '';
+  var lab = agendaDashboardDestinoMaterialLab_(material, laboratorios);
+  return lab ? lab.nomeAbreviado : '';
 }
 
-function agendaDashboardTransportesEvento_(r, i, carregarLaboratoriosDestino) {
-  var transportes = [];
-  var slots = [i.c1, i.c2, i.c3, i.c4].filter(Boolean).map(function(c) {
-    var slot = agendaCourierToObject_(r, c);
-    // O resumo estruturado pode omitir o laboratório descrito no texto legado.
-    slot.material = String(r[c.material] || slot.material || '');
-    return slot;
+// Laboratório citado no material do slot, só quando inequívoco: marca (nome abreviado ou completo, sem sufixos
+// institucionais) e, com mais de um laboratório da marca, a cidade. Sem marca, vale a cidade de um único laboratório.
+// Duas marcas de laboratórios diferentes, marca parcial ("XIQVIA") ou cidade compartilhada: nenhum.
+function agendaDashboardDestinoMaterialLab_(material, laboratorios) {
+  function normalizar(value) { return normText_(value).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function contem(texto, termo) { return texto.indexOf(' ' + termo + ' ') !== -1; }
+  var texto = ' ' + normalizar(material) + ' ';
+  if (!texto.trim()) return null;
+  var labs = (laboratorios || []).filter(function(lab) { return lab && lab.nomeAbreviado; });
+  var grupos = Object.create(null);
+  labs.forEach(function(lab) {
+    [lab.nomeAbreviado, lab.nomeCompleto].forEach(function(nome) {
+      var marca = agendaDashboardDestinoMarca_(nome);
+      if (marca.length < 3) return;
+      if (!grupos[marca]) grupos[marca] = [];
+      if (grupos[marca].indexOf(lab) < 0) grupos[marca].push(lab);
+    });
   });
-  // Backup vinculado é espelho do envio I/II/III, na data do destino.
-  // O legado "Adicionado à Agenda" pode não ter a referência estruturada.
+  function porCidade(candidatos) {
+    return candidatos.filter(function(lab) {
+      var cidade = normalizar(String(lab.cidade || '').split(',')[0]);
+      return cidade.length >= 4 && contem(texto, cidade);
+    });
+  }
+  var marcas = Object.keys(grupos).filter(function(marca) { return contem(texto, marca); });
+  // A marca mais longa prevalece sobre a contida nela ("labcorp drug development" sobre "labcorp").
+  marcas = marcas.filter(function(marca) {
+    return !marcas.some(function(outra) { return outra !== marca && contem(' ' + outra + ' ', marca); });
+  });
+  var candidatos;
+  if (marcas.length) {
+    candidatos = grupos[marcas[0]].filter(function(lab) {
+      return marcas.every(function(marca) { return grupos[marca].indexOf(lab) !== -1; });
+    });
+    if (candidatos.length > 1) candidatos = porCidade(candidatos);
+    return candidatos.length === 1 ? candidatos[0] : null;
+  }
+  if (Object.keys(grupos).some(function(marca) { return texto.indexOf(marca) !== -1; })) return null;
+  candidatos = porCidade(labs);
+  return candidatos.length === 1 ? candidatos[0] : null;
+}
+
+// Slots que contam como envio: I a IV e Backup/Backup II diretos. O Backup vinculado é espelho do envio I/II/III
+// na data do destino; o legado "Adicionado à Agenda" pode não ter a referência estruturada. Courier inválida,
+// cancelada ou não aplicável fica fora. Pinex (Agendamento) é alias de apresentação de Pinex.
+function agendaDashboardTransportSlots_(r, i) {
+  var slots = [];
+  [['1', i.c1], ['2', i.c2], ['3', i.c3], ['4', i.c4]].forEach(function(par) {
+    if (!par[1]) return;
+    var slot = agendaCourierToObject_(r, par[1]);
+    // O resumo estruturado pode omitir o laboratório descrito no texto legado.
+    slot.material = String(r[par[1].material] || slot.material || '');
+    slot.slot = par[0];
+    slots.push(slot);
+  });
   ['backup', 'backup2'].forEach(function(key) {
     var backup = agendaBackupFromRow_(r, key);
     var materialOriginal = key === 'backup' ? r[i.cb.material]
       : i.backup2Dados >= 0 && r[i.backup2Dados] ? JSON.parse(String(r[i.backup2Dados])).material : '';
     backup.material = String(materialOriginal || backup.material || '');
+    backup.slot = key;
     if (!backup.agendamentos.length && normText_(backup.status) !== 'adicionado a agenda') slots.push(backup);
   });
-  slots.forEach(function(c) {
+  return slots.filter(function(c) {
     var nome = String(c.nome || '').trim();
-    if (!isCourierNomeValidoAgenda_(nome)) return;
+    if (!isCourierNomeValidoAgenda_(nome)) return false;
     var status = AgendaServerRules_.courierStatusKey(c.status);
-    if (status === 'cancelado' || status === 'naoaplicavel') return;
-    // Alias de apresentação apenas: o cadastro e o fluxo operacional não mudam.
-    if (normText_(nome) === 'pinex (agendamento)') nome = 'Pinex';
-    var destino = String(c.destino || '').trim();
-    var material = String(c.material || '').trim();
-    var laboratorios = carregarLaboratoriosDestino ? carregarLaboratoriosDestino() : [];
-    if (!destino && material && carregarLaboratoriosDestino) {
-      destino = agendaDashboardDestinoMaterial_(material, laboratorios);
-    }
-    var laboratorio = agendaDashboardLaboratorio_(destino, laboratorios);
-    if (laboratorio) destino = laboratorio.nomeAbreviado;
-    // Ausência nas duas fontes não comprova ausência de destino no Transporte.
-    if (!destino) destino = 'Destino não identificado na Agenda';
-    transportes.push({ courier: nome, destino: destino,
-      laboratorioId: laboratorio ? laboratorio.id : '', realizado: status === 'enviado' || status === 'entregue' });
+    if (status === 'cancelado' || status === 'naoaplicavel') return false;
+    c.nome = normText_(nome) === 'pinex (agendamento)' ? 'Pinex' : nome;
+    c.statusKey = status;
+    c.realizado = status === 'enviado' || status === 'entregue';
+    return true;
   });
-  return transportes;
+}
+
+function agendaDashboardTransportesEvento_(r, i) {
+  return agendaDashboardTransportSlots_(r, i).map(function(c) {
+    return { courier: c.nome, realizado: c.realizado };
+  });
 }
 
 function agendaDashboardLaboratorio_(destino, laboratorios) {
@@ -9519,19 +9535,6 @@ function agendaDashboardLaboratorio_(destino, laboratorios) {
   return candidatos.length === 1 ? candidatos[0] : null;
 }
 
-function agendaDashboardCountTransports_(info, couriers, laboratorios) {
-  if (!info.isEventoComTransporte || info.isCancelado || info.isReagendado || !info.lab) return;
-  function add(map, key, label, realizado) {
-    if (!map[key]) map[key] = { label: label, realizados: 0, previstos: 0 };
-    map[key][realizado ? 'realizados' : 'previstos']++;
-  }
-  info.evento.transportes.forEach(function(transporte) {
-    add(couriers, transporte.courier, transporte.courier, transporte.realizado);
-    add(laboratorios, transporte.laboratorioId ? 'id:' + transporte.laboratorioId : 'legado:' + transporte.destino,
-      transporte.destino, transporte.realizado);
-  });
-}
-
 function agendaDashboardTransportPairs_(map, limit) {
   var pairs = Object.keys(map).map(function(label) {
     return { label: map[label].label || label, value: map[label].realizados + map[label].previstos,
@@ -9543,6 +9546,328 @@ function agendaDashboardTransportPairs_(map, limit) {
     outros.value += pair.value; outros.realizados += pair.realizados; outros.previstos += pair.previstos;
   });
   return pairs.slice(0, limit - 1).concat([outros]);
+}
+
+// ── Dashboard · Transportes ──
+// Mesma contagem de envios da Agenda: slots I a IV e Backup/Backup II diretos, em eventos com operação de transporte
+// e Lab Central, sem agendamentos cancelados/reagendados. Realizados: enviado ou entregue; previstos: os demais.
+// Os recortes Global, Ano e Mês saem prontos; nenhum dado de participante entra no resumo.
+var DASH_TRANSP_TEMPERATURAS_ = [['CONGELADO', 'Congelado'], ['AMBIENTE', 'Ambiente'], ['REFRIGERADO', 'Refrigerado'],
+  ['AMBIENTE + CONGELADO', 'Ambiente + Congelado'], ['AMBIENTE + REFRIGERADO', 'Ambiente + Refrigerado']];
+// Coletas não agendadas de dias anteriores entram no alerta só dentro desta janela; o histórico antigo não acende o cartão.
+var DASH_TRANSP_JANELA_NAO_AGENDADAS_DIAS_ = 30;
+
+function getTransportesDashboardResumo_() {
+  var sh = getDashboardAgendaSheetForRead_();
+  var lastRow = sh.getLastRow();
+  var vals = lastRow < 2 ? [] : codexReadValuesMeasured_(sh.getRange(2, 1, lastRow - 1, AGENDA_CFG.lastCol), false);
+  var i = AGENDA_CFG.idx;
+  var agora = new Date();
+  var hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
+  var inicioJanela = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - DASH_TRANSP_JANELA_NAO_AGENDADAS_DIAS_).getTime();
+  var fotografia = { emTransito: 0, naoAgendadas: 0, aguardandoConfirmacao: 0, naoAgendadasVencidas: 0,
+    janelaVencidasDias: DASH_TRANSP_JANELA_NAO_AGENDADAS_DIAS_ };
+  var envios = [];
+  vals.forEach(function(r) {
+    var data = parseAgendaDateAny_(r[i.data]) || (r[i.data] instanceof Date ? r[i.data] : new Date(r[i.data]));
+    if (!data || isNaN(data.getTime())) return;
+    var tipo = normText_(r[i.tipo]), status = normText_(r[i.status]);
+    if (!AgendaServerRules_.hasTransportOperation(tipo) || AgendaServerRules_.isCancelled(status) ||
+      AgendaServerRules_.isRescheduled(status) || !AgendaServerRules_.isLabCentral(r[i.labCentral])) return;
+    var dia = new Date(data.getFullYear(), data.getMonth(), data.getDate()).getTime();
+    var projeto = String(r[i.projeto] || '').trim();
+    var agendaId = String(r[i.id] || '').trim();
+    agendaDashboardTransportSlots_(r, i).forEach(function(slot) {
+      envios.push({
+        ano: data.getFullYear(), mes: data.getMonth() + 1,
+        projeto: projeto || 'Sem protocolo', projetoChave: normText_(projeto),
+        courier: slot.nome, courierChave: dashTranspCourierChave_(slot.nome),
+        temperatura: dashTranspTemperatura_(slot.temperatura), realizado: slot.realizado,
+        agendaId: agendaId, slot: slot.slot, destinoAgenda: String(slot.destino || '').trim(),
+        material: String(slot.material || '').trim(), destino: null, fonte: ''
+      });
+      dashTranspFotografiaContar_(fotografia, slot, dia, hoje, inicioJanela);
+    });
+  });
+  dashTranspResolverDestinos_(envios, dashTranspFontes_());
+  var periodos = { global: dashTranspPeriodoNovo_(), anos: Object.create(null), meses: Object.create(null) };
+  var resolucao = { agenda: 0, registro: 0, material: 0, protocolo: 0, semDestino: 0 };
+  envios.forEach(function(e) {
+    var mesKey = e.ano + '-' + e.mes;
+    if (!periodos.anos[e.ano]) periodos.anos[e.ano] = dashTranspPeriodoNovo_();
+    if (!periodos.meses[mesKey]) periodos.meses[mesKey] = dashTranspPeriodoNovo_();
+    dashTranspPeriodoContar_(periodos.global, e, String(e.ano));
+    dashTranspPeriodoContar_(periodos.anos[e.ano], e, String(e.mes));
+    dashTranspPeriodoContar_(periodos.meses[mesKey], e, String(e.mes));
+    resolucao[e.fonte || 'semDestino']++;
+  });
+  var resumo = {
+    periodos: { version: 1, anosDisponiveis: Object.keys(periodos.anos).map(Number).sort(function(a, b) { return b - a; }),
+      global: dashTranspPeriodoFinalizar_(periodos.global, 'global'), anos: {}, meses: {} },
+    fotografia: fotografia,
+    resolucao: resolucao
+  };
+  Object.keys(periodos.anos).forEach(function(key) { resumo.periodos.anos[key] = dashTranspPeriodoFinalizar_(periodos.anos[key], 'ano'); });
+  Object.keys(periodos.meses).forEach(function(key) { resumo.periodos.meses[key] = dashTranspPeriodoFinalizar_(periodos.meses[key], 'mes'); });
+  return resumo;
+}
+
+function dashTranspCourierChave_(nome) {
+  var chave = normText_(nome);
+  return chave === 'pinex (agendamento)' ? 'pinex' : chave;
+}
+
+// Normalização oficial do Transporte; texto fora das cinco faixas fica como "Não informada" ('').
+function dashTranspTemperatura_(valor) {
+  var temperatura = transporteNormalizeTemperaturaFromCodex_(valor);
+  return DASH_TRANSP_TEMPERATURAS_.some(function(par) { return par[0] === temperatura; }) ? temperatura : '';
+}
+
+// Fotografia de hoje, fora do recorte: em trânsito (enviado, aguardando entrega) e coletas de hoje em diante
+// não agendadas ou aguardando confirmação. Alerta: não agendada de hoje ou vencida dentro da janela.
+function dashTranspFotografiaContar_(foto, slot, dia, hoje, inicioJanela) {
+  if (slot.statusKey === 'enviado') {
+    foto.emTransito++;
+    return;
+  }
+  if (AgendaServerRules_.courierNeedsSchedule(slot.status, slot.awb)) {
+    if (dia >= hoje) foto.naoAgendadas++;
+    if (dia <= hoje && dia >= inicioJanela) foto.naoAgendadasVencidas++;
+    return;
+  }
+  if (dia >= hoje && AgendaServerRules_.courierIsAwaitingConfirmation(slot.status)) foto.aguardandoConfirmacao++;
+}
+
+// Fontes lidas sob demanda e uma única vez por execução. Leituras não criam nem alteram abas;
+// uma fonte indisponível só deixa de ajudar a resolver destinos.
+function dashTranspFontes_() {
+  var lidas = Object.create(null);
+  function ler(nome, leitor, vazio) {
+    if (!(nome in lidas)) {
+      try {
+        lidas[nome] = leitor();
+      } catch (e) {
+        Logger.log('Dashboard Transportes: ' + nome + ' indisponível para resolver destinos.');
+        lidas[nome] = vazio;
+      }
+    }
+    return lidas[nome];
+  }
+  return {
+    laboratorios: function() { return ler('LabCentral', dashboardLerLaboratoriosDestino_, []); },
+    registros: function() { return ler('Transporte_Registros', dashTranspLerDestinosRegistros_, Object.create(null)); },
+    regrasCaixas: function() { return ler('Projetos', dashTranspLerRegrasCaixas_, []); }
+  };
+}
+
+// Getter de cadastro existente cria schema; o Dashboard apenas lê. Coluna 9: País.
+function dashboardLerLaboratoriosDestino_() {
+  var sh = getCodexSpreadsheet_().getSheetByName('LabCentral');
+  var lastRow = sh ? sh.getLastRow() : 0;
+  if (lastRow < 2) return [];
+  return codexReadValuesMeasured_(sh.getRange(2, 1, lastRow - 1, 9), false).map(function(row) {
+    return { id: String(row[0] || '').trim(), nomeAbreviado: String(row[1] || '').trim(),
+      nomeCompleto: String(row[2] || '').trim(), cidade: String(row[4] || '').split(',')[0].trim(),
+      pais: String(row[8] || '').trim() };
+  }).filter(function(lab) { return lab.nomeAbreviado; });
+}
+
+// Destino salvo no preparo do envio, pela chave agendaId|slot. Aba ausente ou com cabeçalho divergente: nenhum.
+function dashTranspLerDestinosRegistros_() {
+  var out = Object.create(null);
+  var sh = getCodexSpreadsheet_().getSheetByName('Transporte_Registros');
+  var lastRow = sh ? sh.getLastRow() : 0;
+  if (lastRow < 2) return out;
+  var valores = codexReadValuesMeasured_(sh.getRange(1, 1, lastRow, 4), false);
+  if (String(valores[0][0]) !== 'Chave' || String(valores[0][3]) !== 'Dados_JSON') {
+    Logger.log('Dashboard Transportes: cabeçalhos de Transporte_Registros divergentes; destinos salvos ignorados.');
+    return out;
+  }
+  for (var n = 1; n < valores.length; n++) {
+    var chave = String(valores[n][0] || '').trim();
+    var texto = String(valores[n][3] || '');
+    if (!chave || !texto) continue;
+    try {
+      var destino = String((JSON.parse(texto) || {}).destino || '').trim();
+      if (destino) out[chave] = destino;
+    } catch (ignored) {}
+  }
+  return out;
+}
+
+// Regras de caixas especiais dos projetos (courier, temperatura e laboratório por ID). Courier sem cadastro
+// vale para qualquer courier do protocolo, o que só torna a inferência mais restrita.
+function dashTranspLerRegrasCaixas_() {
+  var dados = getCodexSheetDataByName_('Projetos');
+  if (!dados.length) return [];
+  var col = projetoCaixasTransporteColumn_(dados[0]);
+  if (col < 0) return [];
+  var nomesCourier = null;
+  var out = [];
+  for (var n = 1; n < dados.length; n++) {
+    var texto = String(dados[n][col] || '').trim();
+    if (!texto || texto === '[]') continue;
+    var regras;
+    try { regras = JSON.parse(texto); } catch (ignored) { continue; }
+    if (!Array.isArray(regras)) continue;
+    if (!nomesCourier) {
+      nomesCourier = Object.create(null);
+      try {
+        getAgendaCourierRows_().forEach(function(c) { nomesCourier[String(c.id || '').trim()] = c.nome; });
+      } catch (e) {
+        Logger.log('Dashboard Transportes: cadastro de couriers indisponível para as caixas especiais.');
+      }
+    }
+    var projetos = [normText_(dados[n][1]), normText_(dados[n][2])].filter(Boolean);
+    regras.forEach(function(regra) {
+      var laboratorioId = String(regra && regra.laboratorioId || '').trim();
+      if (!laboratorioId) return;
+      var nomeCourier = nomesCourier[String(regra.courierId || '').trim()] || '';
+      out.push({ projetos: projetos, laboratorioId: laboratorioId,
+        courier: nomeCourier ? dashTranspCourierChave_(nomeCourier) : '*',
+        temperatura: dashTranspTemperatura_(regra.temperatura) || '*' });
+    });
+  }
+  return out;
+}
+
+function dashTranspDestinoDoLab_(lab) {
+  return { chave: lab.id ? 'id:' + lab.id : 'nome:' + normText_(lab.nomeAbreviado), rotulo: lab.nomeAbreviado, pais: lab.pais || '' };
+}
+
+function dashTranspCombina_(evidencia, valor) {
+  return evidencia === '*' || evidencia === valor;
+}
+
+// Cascata determinística, só em memória:
+// 1. Destino do slot na Agenda (ID do LabCentral, nome abreviado ou completo; texto fora do cadastro vale como está);
+// 2. destino salvo em Transporte_Registros para agendaId|slot;
+// 3. material do slot, quando cita um único laboratório;
+// 4. Protocolo + Courier + Temperatura, depois Protocolo + Courier, depois Protocolo: a primeira chave com evidência
+//    (passos 1 a 3 e caixas especiais do projeto) decide, e só atribui quando aponta exatamente um laboratório.
+// O que sobra fica sem destino identificado, fora do ranking de laboratórios.
+function dashTranspResolverDestinos_(envios, fontes) {
+  if (!envios.length) return;
+  var laboratorios = fontes.laboratorios();
+  function porTexto(destino) {
+    destino = String(destino || '').trim();
+    if (!destino) return null;
+    var lab = agendaDashboardLaboratorio_(destino, laboratorios);
+    return lab ? dashTranspDestinoDoLab_(lab) : { chave: 'legado:' + normText_(destino), rotulo: destino, pais: '' };
+  }
+  envios.forEach(function(e) {
+    e.destino = porTexto(e.destinoAgenda);
+    if (e.destino) e.fonte = 'agenda';
+  });
+  var pendentes = envios.filter(function(e) { return !e.destino; });
+  if (!pendentes.length) return;
+  var registros = pendentes.some(function(e) { return e.agendaId; }) ? fontes.registros() : Object.create(null);
+  pendentes.forEach(function(e) {
+    if (e.agendaId) e.destino = porTexto(registros[e.agendaId + '|' + e.slot]);
+    if (e.destino) { e.fonte = 'registro'; return; }
+    var lab = e.material ? agendaDashboardDestinoMaterialLab_(e.material, laboratorios) : null;
+    if (lab) { e.destino = dashTranspDestinoDoLab_(lab); e.fonte = 'material'; }
+  });
+  pendentes = pendentes.filter(function(e) { return !e.destino && e.projetoChave; });
+  if (!pendentes.length) return;
+  var evidencias = Object.create(null);
+  function evidenciar(projeto, courier, temperatura, destino) {
+    if (!evidencias[projeto]) evidencias[projeto] = [];
+    evidencias[projeto].push({ courier: courier, temperatura: temperatura, destino: destino });
+  }
+  envios.forEach(function(e) {
+    if (e.destino && e.projetoChave) evidenciar(e.projetoChave, e.courierChave, e.temperatura || '*', e.destino);
+  });
+  var labsPorId = Object.create(null);
+  laboratorios.forEach(function(lab) { if (lab.id) labsPorId[lab.id] = lab; });
+  fontes.regrasCaixas().forEach(function(regra) {
+    var lab = labsPorId[regra.laboratorioId];
+    if (!lab) return;
+    regra.projetos.forEach(function(projeto) { evidenciar(projeto, regra.courier, regra.temperatura, dashTranspDestinoDoLab_(lab)); });
+  });
+  pendentes.forEach(function(e) {
+    var lista = evidencias[e.projetoChave] || [];
+    var niveis = [
+      function(x) { return !!e.temperatura && dashTranspCombina_(x.courier, e.courierChave) && dashTranspCombina_(x.temperatura, e.temperatura); },
+      function(x) { return dashTranspCombina_(x.courier, e.courierChave); },
+      function() { return true; }
+    ];
+    for (var n = 0; n < niveis.length; n++) {
+      var distintos = Object.create(null), unico = null, total = 0;
+      lista.forEach(function(x) {
+        if (!niveis[n](x) || distintos[x.destino.chave]) return;
+        distintos[x.destino.chave] = true;
+        unico = x.destino;
+        total++;
+      });
+      if (!total) continue;
+      if (total === 1) { e.destino = unico; e.fonte = 'protocolo'; }
+      break;
+    }
+  });
+}
+
+function dashTranspPaisClasse_(pais) {
+  var p = normText_(pais);
+  if (!p) return '';
+  return ['brasil', 'brazil', 'br', 'bra'].indexOf(p) >= 0 ? 'nacional' : 'internacional';
+}
+
+function dashTranspPeriodoNovo_() {
+  return { realizados: 0, previstos: 0, congelados: { realizados: 0, previstos: 0 }, internacionais: 0, nacionais: 0, semPais: 0,
+    temperaturas: Object.create(null), evolucao: Object.create(null), couriers: Object.create(null), labs: Object.create(null),
+    protocolos: Object.create(null), semDestino: { realizados: 0, previstos: 0 } };
+}
+
+function dashTranspPeriodoContar_(out, e, bucket) {
+  var campo = e.realizado ? 'realizados' : 'previstos';
+  function add(map, key, label) {
+    if (!map[key]) map[key] = { label: label, realizados: 0, previstos: 0 };
+    map[key][campo]++;
+  }
+  out[campo]++;
+  if (e.temperatura === 'CONGELADO' || e.temperatura === 'AMBIENTE + CONGELADO') out.congelados[campo]++;
+  add(out.temperaturas, e.temperatura, e.temperatura);
+  add(out.evolucao, bucket, bucket);
+  add(out.couriers, e.courierChave, e.courier);
+  add(out.protocolos, e.projeto, e.projeto);
+  if (!e.destino) {
+    out.semDestino[campo]++;
+    out.semPais++;
+    return;
+  }
+  add(out.labs, e.destino.chave, e.destino.rotulo);
+  var pais = dashTranspPaisClasse_(e.destino.pais);
+  if (pais === 'nacional') out.nacionais++;
+  else if (pais === 'internacional') out.internacionais++;
+  else out.semPais++;
+}
+
+// tipo: 'global' (evolução por ano), 'ano' (Jan..Dez) ou 'mes' (a evolução vem do ano no cliente).
+function dashTranspPeriodoFinalizar_(out, tipo) {
+  var meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  var zero = { realizados: 0, previstos: 0 };
+  function par(c, label) {
+    c = c || zero;
+    return { label: label, value: c.realizados + c.previstos, realizados: c.realizados, previstos: c.previstos };
+  }
+  var temperaturas = DASH_TRANSP_TEMPERATURAS_.map(function(t) { return par(out.temperaturas[t[0]], t[1]); });
+  if (out.temperaturas['']) temperaturas.push(par(out.temperaturas[''], 'Não informada'));
+  var evolucao = tipo === 'global'
+    ? Object.keys(out.evolucao).sort(function(a, b) { return Number(a) - Number(b); }).map(function(k) { return par(out.evolucao[k], k); })
+    : tipo === 'ano' ? meses.map(function(m, idx) { return par(out.evolucao[String(idx + 1)], m); }) : [];
+  var semDestino = par(out.semDestino, 'Sem destino identificado');
+  return {
+    total: out.realizados + out.previstos, realizados: out.realizados, previstos: out.previstos,
+    congelados: par(out.congelados, 'Congelados'),
+    internacionais: out.internacionais, nacionais: out.nacionais, semPais: out.semPais,
+    temperaturas: temperaturas, evolucao: evolucao,
+    couriers: agendaDashboardTransportPairs_(out.couriers, 12),
+    transportLabs: agendaDashboardTransportPairs_(out.labs, 12),
+    protocolos: agendaDashboardTransportPairs_(out.protocolos, 15),
+    semDestinoIdentificado: { value: semDestino.value, realizados: semDestino.realizados, previstos: semDestino.previstos },
+    couriersAtivos: Object.keys(out.couriers).length, destinosAtivos: Object.keys(out.labs).length
+  };
 }
 
 function isCourierNomeValidoAgenda_(nome) {

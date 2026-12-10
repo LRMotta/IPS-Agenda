@@ -14,7 +14,8 @@
       <!-- Cada aba busca os próprios dados na primeira vez que é aberta (IndexDashboard.html: dashAtivarAba). -->
       <div class="tc-tabs dash-tabs" id="dashTabs" role="tablist" aria-label="Seções do Dashboard" onkeydown="dashTabsTecla(event)">
         <button type="button" class="tc-tab active" role="tab" id="dashTab-projetos" data-dash-tab="projetos" aria-selected="true" aria-controls="dashPanel-projetos" onclick="dashAtivarAba('projetos')">Projetos e Participantes</button>
-        <button type="button" class="tc-tab" role="tab" id="dashTab-agenda" data-dash-tab="agenda" aria-selected="false" aria-controls="dashPanel-agenda" tabindex="-1" onclick="dashAtivarAba('agenda')">Agenda e Transportes</button>
+        <button type="button" class="tc-tab" role="tab" id="dashTab-agenda" data-dash-tab="agenda" aria-selected="false" aria-controls="dashPanel-agenda" tabindex="-1" onclick="dashAtivarAba('agenda')">Agenda</button>
+        <button type="button" class="tc-tab" role="tab" id="dashTab-transportes" data-dash-tab="transportes" aria-selected="false" aria-controls="dashPanel-transportes" tabindex="-1" onclick="dashAtivarAba('transportes')">Transportes</button>
         <button type="button" class="tc-tab" role="tab" id="dashTab-regulatorio" data-dash-tab="regulatorio" aria-selected="false" aria-controls="dashPanel-regulatorio" tabindex="-1" onclick="dashAtivarAba('regulatorio')">Regulatório</button>
         <button type="button" class="tc-tab" role="tab" id="dashTab-estoque" data-dash-tab="estoque" aria-selected="false" aria-controls="dashPanel-estoque" tabindex="-1" onclick="dashAtivarAba('estoque')" hidden>Estoque</button>
       </div>
@@ -185,32 +186,105 @@
         </div>
         </div>
         </section>
-        <section class="dash-agenda-section" id="dashAgendaTransportes" aria-labelledby="dashAgendaTransportesTitle">
-          <h3 class="dash-agenda-section-title" id="dashAgendaTransportesTitle">Transportes de amostras</h3>
-        <div class="dash-agenda-section-body">
-        <div class="dash-grid dash-grid-2 dash-transport-grid">
-          <div class="chart-card">
-            <h3 class="chart-card-title" id="chartAgendaCourierAnoTitle"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> Couriers</h3>
-            <div class="chart-wrap" style="height:280px;"><canvas id="chartAgendaCourierAno" role="img" aria-labelledby="chartAgendaCourierAnoTitle" aria-describedby="chartAgendaCourierAnoData"></canvas></div>
+      </section>
+      </div>
+      <div class="dash-tabpanel" role="tabpanel" id="dashPanel-transportes" aria-labelledby="dashTab-transportes" hidden>
+      <div class="loading-row dash-panel-loading" id="dashPanelStatus-transportes"><div class="spinner"></div>Carregando…</div>
+      <section aria-labelledby="dashTransportesTitle" class="dash-transp-block" id="dashTransportesBlock" style="display:none;">
+        <div class="dash-section-head">
+          <h2 class="chart-card-title" id="dashTransportesTitle"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> Indicadores de Transportes</h2>
+          <div class="dash-period-controls">
+            <span class="dash-period-chip"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>Recorte</span>
+            <span class="dash-period-chip" id="dashTranspPeriodoAtual">—</span>
+            <select class="dash-period-select" aria-label="Período" id="dashTranspPeriodTipo" onchange="onDashTranspPeriodChange()">
+              <option value="global">Global</option>
+              <option value="ano" selected>Ano</option>
+              <option value="mes">Mês</option>
+            </select>
+            <select class="dash-period-select" aria-label="Ano" id="dashTranspPeriodAno" onchange="onDashTranspPeriodChange()"></select>
+            <select class="dash-period-select" aria-label="Mês" id="dashTranspPeriodMes" onchange="onDashTranspPeriodChange()" style="display:none"></select>
           </div>
-          <div class="chart-card">
-            <h3 class="chart-card-title" id="chartAgendaTransportLabsTitle"><span class="material-symbols-outlined" aria-hidden="true">science</span> Laboratórios de destino</h3>
-            <div class="chart-wrap" style="height:280px;"><canvas id="chartAgendaTransportLabs" role="img" aria-labelledby="chartAgendaTransportLabsTitle" aria-describedby="chartAgendaTransportLabsData"></canvas></div>
+        </div>
+        <p class="dash-transport-note" id="dashTranspPeriodoNota">Cartões e gráficos seguem o recorte, pela data do agendamento. O cartão “Em trânsito” mostra a situação de hoje.</p>
+        <div class="dash-grid dash-grid-4 dash-spaced" id="dashTranspKpis">
+          <div class="dash-kpi" title="Envios com status Enviado ou Entregue no recorte">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span></div>
+            <div class="dash-kpi-val" id="dashTranspRealizados">—</div>
+            <div class="dash-kpi-lbl">Envios realizados</div>
+            <div class="dash-kpi-apoio" id="dashTranspRealizadosApoio"></div>
           </div>
+          <div class="dash-kpi" title="Envios Congelado ou Ambiente + Congelado sobre o total do recorte">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">ac_unit</span></div>
+            <div class="dash-kpi-val" id="dashTranspCongelados">—</div>
+            <div class="dash-kpi-lbl">Congelados · gelo seco</div>
+            <div class="dash-kpi-apoio" id="dashTranspCongeladosApoio"></div>
+          </div>
+          <div class="dash-kpi" title="Pelo país do laboratório de destino no cadastro (Brasil = nacional); envios sem país identificado ficam fora do percentual">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">public</span></div>
+            <div class="dash-kpi-val" id="dashTranspInternacionais">—</div>
+            <div class="dash-kpi-lbl">Envios internacionais</div>
+            <div class="dash-kpi-apoio" id="dashTranspInternacionaisApoio"></div>
+          </div>
+          <div class="dash-kpi" title="Fotografia de hoje, fora do recorte: enviados aguardando entrega e coletas de hoje em diante não agendadas ou aguardando confirmação. Alerta: coleta não agendada de hoje ou dos últimos 30 dias">
+            <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">flight_takeoff</span></div>
+            <div class="dash-kpi-val" id="dashTranspFoto">—</div>
+            <div class="dash-kpi-lbl">Em trânsito · hoje</div>
+            <div class="dash-kpi-apoio" id="dashTranspFotoApoio"></div>
+          </div>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced dash-transport-grid">
+          <section aria-labelledby="chartTranspTemperaturaTitle" class="chart-card">
+            <h3 class="chart-card-title" id="chartTranspTemperaturaTitle"><span class="material-symbols-outlined" aria-hidden="true">thermostat</span><span class="dash-chart-title-text">Envios por temperatura</span></h3>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartTranspTemperatura" role="img" aria-labelledby="chartTranspTemperaturaTitle" aria-describedby="chartTranspTemperaturaData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartTranspEvolucaoTitle" class="chart-card">
+            <h3 class="chart-card-title" id="chartTranspEvolucaoTitle"><span class="material-symbols-outlined" aria-hidden="true">stacked_bar_chart</span><span class="dash-chart-title-text">Evolução de envios</span></h3>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartTranspEvolucao" role="img" aria-labelledby="chartTranspEvolucaoTitle" aria-describedby="chartTranspEvolucaoData"></canvas></div>
+          </section>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced dash-transport-grid">
+          <section aria-labelledby="chartTranspCouriersTitle" class="chart-card">
+            <h3 class="chart-card-title" id="chartTranspCouriersTitle"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span><span class="dash-chart-title-text">Couriers</span></h3>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartTranspCouriers" role="img" aria-labelledby="chartTranspCouriersTitle" aria-describedby="chartTranspCouriersData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartTranspLabsTitle" class="chart-card">
+            <h3 class="chart-card-title" id="chartTranspLabsTitle"><span class="material-symbols-outlined" aria-hidden="true">science</span><span class="dash-chart-title-text">Laboratórios de destino</span></h3>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartTranspLabs" role="img" aria-labelledby="chartTranspLabsTitle" aria-describedby="dashTranspDestinoNota chartTranspLabsData"></canvas></div>
+            <p class="dash-transport-note" id="dashTranspDestinoNota" hidden></p>
+          </section>
+        </div>
+        <div class="dash-grid dash-spaced">
+          <section aria-labelledby="chartTranspProtocolosTitle" class="chart-card">
+            <h3 class="chart-card-title" id="chartTranspProtocolosTitle"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span><span class="dash-chart-title-text">Envios por protocolo</span></h3>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartTranspProtocolos" role="img" aria-labelledby="chartTranspProtocolosTitle" aria-describedby="chartTranspProtocolosData"></canvas></div>
+          </section>
         </div>
         <details class="dash-transport-help" id="dashTransportHelp">
           <summary>Como interpretar os transportes</summary>
-          <p class="dash-transport-note">Cada transporte I, II ou III conta uma vez; um agendamento pode ter vários transportes. Realizados: enviados ou entregues. Previstos: ainda não enviados. Total: realizados + previstos. Cancelados e reagendamentos excluídos; Backup não incluído.</p>
-          <p class="dash-transport-note">Fonte: destino na Agenda; no histórico, descrição do material quando identifica um único laboratório cadastrado. “Destino não identificado na Agenda” não comprova agendamento sem destino.</p>
+          <p class="dash-transport-note">Cada transporte I, II, III ou IV e cada Backup ou Backup II direto conta uma vez; um agendamento pode ter vários transportes. O Backup vinculado a outro envio e o “Adicionado à Agenda” não duplicam a contagem. Realizados: enviados ou entregues. Previstos: ainda não enviados. Total: realizados + previstos. Agendamentos cancelados ou reagendados e transportes cancelados ou não aplicáveis ficam fora.</p>
+          <p class="dash-transport-note">Laboratório de destino, nesta ordem: destino do transporte na Agenda; destino salvo no preparo do envio; descrição do material, quando cita um único laboratório cadastrado; e, por último, o protocolo, somente quando a mesma courier e temperatura (ou a courier, ou o protocolo inteiro) sempre levaram a um único laboratório, também nas caixas especiais do projeto. Protocolos com dois ou mais laboratórios possíveis não são inferidos.</p>
+          <p class="dash-transport-note">Envios que continuam sem laboratório identificado não aparecem como barra no ranking de laboratórios: a nota abaixo do gráfico informa quantos são. Couriers e protocolos incluem todos os envios. Nacional ou internacional segue o país do laboratório no cadastro.</p>
         </details>
-        </div>
-        </section>
       </section>
       </div>
       <div class="dash-tabpanel" role="tabpanel" id="dashPanel-regulatorio" aria-labelledby="dashTab-regulatorio" hidden>
       <div class="loading-row dash-panel-loading" id="dashPanelStatus-regulatorio"><div class="spinner"></div>Carregando…</div>
       <section aria-labelledby="dashRegTitle" class="dash-reg-block" id="dashRegBlock" style="display:none;">
-        <h2 class="dash-sr-only" id="dashRegTitle">Indicadores do Regulatório</h2>
+        <div class="dash-section-head">
+          <h2 class="chart-card-title" id="dashRegTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> Indicadores do Regulatório</h2>
+          <div class="dash-period-controls">
+            <span class="dash-period-chip"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>Recorte</span>
+            <span class="dash-period-chip" id="dashRegPeriodoAtual">—</span>
+            <select class="dash-period-select" aria-label="Período" id="dashRegPeriodTipo" onchange="onDashRegPeriodChange()">
+              <option value="global">Global</option>
+              <option value="ano" selected>Ano</option>
+              <option value="mes">Mês</option>
+            </select>
+            <select class="dash-period-select" aria-label="Ano" id="dashRegPeriodAno" onchange="onDashRegPeriodChange()"></select>
+            <select class="dash-period-select" aria-label="Mês" id="dashRegPeriodMes" onchange="onDashRegPeriodChange()" style="display:none"></select>
+          </div>
+        </div>
+        <p class="dash-transport-note" id="dashRegPeriodoNota">Tempo mediano, cartas e entregas seguem o recorte. Projetos, relatórios, submissões, vencimentos e perfil ético mostram a situação de hoje.</p>
         <div class="dash-grid dash-grid-5 dash-spaced" id="dashRegKpis">
           <div class="dash-kpi">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></div>
@@ -230,7 +304,7 @@
             <div class="dash-kpi-lbl">Submissões em andamento</div>
             <div class="dash-kpi-apoio" id="dashRegSubmissoesApoio"></div>
           </div>
-          <div class="dash-kpi" title="Mediana da submissão à aprovação, em dias corridos; datas iguais ficam de fora">
+          <div class="dash-kpi" title="Mediana da submissão à aprovação, em dias corridos, pelo mês da aprovação; datas iguais ficam de fora">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">schedule</span></div>
             <div class="dash-kpi-val" id="dashRegTempo">—</div>
             <div class="dash-kpi-lbl">Tempo mediano CEP · pacote inicial</div>
@@ -239,9 +313,21 @@
           <div class="dash-kpi" title="Sem as cartas canceladas">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">mail</span></div>
             <div class="dash-kpi-val" id="dashRegCartas">—</div>
-            <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas no ano</div>
+            <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas</div>
             <div class="dash-kpi-apoio" id="dashRegCartasApoio"></div>
           </div>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced">
+          <section aria-labelledby="chartRegProducaoTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegProducaoTitle"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span> Entregas regulatórias</h2>
+            <p class="dash-transport-note" id="chartRegProducaoNote">Pela data de conclusão: relatórios enviados, submissões iniciais aprovadas e emendas concluídas ou vigentes.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegProducao" role="img" aria-labelledby="chartRegProducaoTitle" aria-describedby="chartRegProducaoNote chartRegProducaoData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegCartasTipoTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCartasTipoTitle"><span class="material-symbols-outlined" aria-hidden="true">mail</span> Cartas emitidas por tipo</h2>
+            <p class="dash-transport-note" id="chartRegCartasTipoNote">Sem as cartas canceladas.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCartasTipo" role="img" aria-labelledby="chartRegCartasTipoTitle" aria-describedby="chartRegCartasTipoNote chartRegCartasTipoData"></canvas></div>
+          </section>
         </div>
         <div class="dash-grid dash-grid-2 dash-spaced">
           <section aria-labelledby="chartRegRelatoriosTitle" class="chart-card">
@@ -254,10 +340,22 @@
           </section>
         </div>
         <div class="dash-grid dash-spaced">
-          <section aria-labelledby="chartRegPerfilTitle" class="chart-card">
-            <h2 class="chart-card-title" id="chartRegPerfilTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> Perfil ético dos projetos em andamento</h2>
-            <p class="dash-transport-note" id="chartRegPerfilNote">Papel do IPS e CEP responsável pela análise, nos projetos e subestudos em andamento com ficha.</p>
-            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegPerfil" role="img" aria-labelledby="chartRegPerfilTitle" aria-describedby="chartRegPerfilNote chartRegPerfilData"></canvas></div>
+          <section aria-labelledby="chartRegCalendarioRelatoriosTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCalendarioRelatoriosTitle"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> Vencimentos dos próximos relatórios</h2>
+            <p class="dash-transport-note" id="chartRegCalendarioRelatoriosNote">Relatórios periódicos em aberto pelo mês do prazo, nos próximos 6 meses.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCalendarioRelatorios" role="img" aria-labelledby="chartRegCalendarioRelatoriosTitle" aria-describedby="chartRegCalendarioRelatoriosNote chartRegCalendarioRelatoriosData"></canvas></div>
+          </section>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced">
+          <section aria-labelledby="chartRegPapelTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegPapelTitle"><span class="material-symbols-outlined" aria-hidden="true">account_tree</span> Papel do IPS nos projetos em andamento</h2>
+            <p class="dash-transport-note" id="chartRegPapelNote">Projetos e subestudos em andamento com cadastro.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegPapel" role="img" aria-labelledby="chartRegPapelTitle" aria-describedby="chartRegPapelNote chartRegPapelData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegCepTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCepTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> CEP responsável nos projetos em andamento</h2>
+            <p class="dash-transport-note" id="chartRegCepNote">Projetos e subestudos em andamento com cadastro.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCep" role="img" aria-labelledby="chartRegCepTitle" aria-describedby="chartRegCepNote chartRegCepData"></canvas></div>
           </section>
         </div>
       </section>

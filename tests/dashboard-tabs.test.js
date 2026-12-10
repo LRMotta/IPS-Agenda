@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readProjectFile } = require('./helpers/load-app-script');
 
-const RPCS = ['getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData'];
+const RPCS = ['getDashboardData', 'getDashboardAgendaData', 'getDashboardTransportesData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData'];
 
 function fixture(opts = {}) {
   let now = 1000000;
@@ -35,7 +35,7 @@ function fixture(opts = {}) {
   context.google = { script: { run: runner() } };
   vm.runInContext(readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
   context.renderDashboard = data => { renders.push({ aba: 'projetos', data }); return true; };
-  ['Agenda:renderDashboardAgendaSecao_', 'Regulatorio:renderDashboardRegulatorio_', 'Estoque:renderDashboardEstoqueSecao_'].forEach(item => {
+  ['Agenda:renderDashboardAgendaSecao_', 'Transportes:renderDashboardTransportesSecao_', 'Regulatorio:renderDashboardRegulatorio_', 'Estoque:renderDashboardEstoqueSecao_'].forEach(item => {
     const [aba, name] = item.split(':');
     context[name] = data => { renders.push({ aba: aba.toLowerCase(), data }); return true; };
   });
@@ -56,7 +56,7 @@ test('abertura consulta só Projetos e Participantes; Agenda e Regulatório só 
   assert.equal(f.node('dashPanel-projetos').hidden, true);
   assert.equal(f.node('dashTab-agenda').attrs['aria-selected'], 'true');
   assert.equal(f.node('dashTab-projetos').attrs['aria-selected'], 'false');
-  assert.match(f.node('page-dashboard').attrs['data-print-title'], /Agenda e Transportes/);
+  assert.equal(f.node('page-dashboard').attrs['data-print-title'], 'Dashboard Gerencial · Agenda');
   f.requests[1].success({ secao: 'agenda', secoes: { agenda: true }, agendaResumo: { totalAno: 3 } });
   assert.equal(f.renders.at(-1).aba, 'agenda');
   // Voltar à aba dentro do TTL não consulta de novo.
@@ -71,6 +71,28 @@ test('abertura consulta só Projetos e Participantes; Agenda e Regulatório só 
   assert.ok(f.storage['codexDashboardData:agenda:v4']);
   assert.ok(f.storage['codexDashboardData:regulatorio:v4']);
   assert.equal(JSON.parse(f.storage['codexDashboardData:regulatorio:v4']).version, f.context.DASHBOARD_SESSION_CACHE_VERSION);
+});
+
+test('Transportes tem aba própria, entre Agenda e Regulatório, consultada só na primeira visita', () => {
+  const f = fixture();
+  assert.deepEqual(Array.from(f.context.DASH_ABAS), ['projetos', 'agenda', 'transportes', 'regulatorio', 'estoque']);
+  assert.equal(f.context.DASH_ABA_ROTULOS.agenda, 'Agenda');
+  assert.equal(f.context.DASH_ABA_ROTULOS.transportes, 'Transportes');
+  f.context.dashAtivarAba('agenda');
+  f.context.dashTabsTecla({ key: 'ArrowRight', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'transportes');
+  assert.deepEqual(f.methods(), ['getDashboardAgendaData', 'getDashboardTransportesData']);
+  assert.equal(f.node('dashPanel-transportes').hidden, false);
+  assert.equal(f.node('dashTab-transportes').attrs['aria-selected'], 'true');
+  assert.equal(f.node('page-dashboard').attrs['data-print-title'], 'Dashboard Gerencial · Transportes');
+  f.requests[1].success({ secao: 'transportes', secoes: { transportes: true }, transportesResumo: { periodos: { version: 1 } } });
+  assert.equal(f.renders.at(-1).aba, 'transportes');
+  assert.ok(f.storage['codexDashboardData:transportes:v4']);
+  f.context.dashTabsTecla({ key: 'ArrowRight', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'regulatorio');
+  f.context.dashTabsTecla({ key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(f.context._dashAba, 'transportes');
+  assert.equal(f.methods().filter(m => m === 'getDashboardTransportesData').length, 1, 'volta à aba dentro do TTL não consulta de novo');
 });
 
 test('Estoque congelado: sem aba visível e sem consulta, mesmo se a aba for pedida', () => {
@@ -186,7 +208,7 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
     window: { INDEX_ESTOQUE_CONGELADO: true }, setTimeout: fn => fn(),
     document: { readyState: 'loading', addEventListener() {}, getElementById: id => (id.startsWith('dashErrorBox') ? null : node(id)), querySelectorAll: () => [] } });
   vm.runInContext(readProjectFile('IndexDashboard.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
-  context._barH = (id, labels, datasets) => { charts[id] = { labels: Array.from(labels), data: Array.from(datasets[0].data) }; };
+  context._barH = (id, labels, datasets, click, stacked) => { charts[id] = { labels: Array.from(labels), data: Array.from(datasets[0].data), series: Array.from(datasets, (ds) => ds.label), stacked: !!stacked, totais: Array.from(labels).map((_, i) => datasets.reduce((t, ds) => t + ds.data[i], 0)) }; };
   context._setChartHeight = () => {};
   context.dashboardDrawEmptyChart_ = (canvas, message) => vazios.push([canvas.id, message]);
   context.bindDashboardChartCopyButtons = () => {};
@@ -196,24 +218,86 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
     submissoes: { andamento: 3, aSubmeter: 1, emAnalise: 1, pendencia: 1, atrasadas: 1 },
     tempos: { inicial: { n: 2, mediana: 37.5, recenteN: 1, recenteMediana: 35 }, emendas: { n: 1, mediana: 27, origem: 'cep' } },
     cartas: { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 },
-    perfil: { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 0, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 }
+    perfil: { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 0, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 },
+    calendario: { atrasados: 1, meses: [['2026-12', 1], ['2027-01', 0], ['2027-02', 2], ['2027-03', 0], ['2027-04', 0], ['2027-05', 0]].map(([mes, n]) => ({ mes, n })), depois: 1, prorrogados: 1 },
+    periodos: { version: 1, hoje: '2026-12-07', origemEmendas: 'cep', anosDisponiveis: ['2026', '2025'],
+      global: { cartas: { emitidas: 3, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2, emenda: 1 }, entregas: { inicial: 2, emenda: 1 },
+        tempos: { inicial: { n: 2, mediana: 37.5 }, emendas: { n: 1, mediana: 27 } } },
+      anos: {
+        2026: { cartas: { emitidas: 2, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2 }, entregas: { inicial: 1, emenda: 1, parcial: 2 },
+          tempos: { inicial: { n: 1, mediana: 35 }, emendas: { n: 1, mediana: 27 } } },
+        2025: { cartas: { emitidas: 1, ultima: 'IPS/Reg. 030/2025' }, cartasTipo: { emenda: 1 }, entregas: { inicial: 1 }, tempos: { inicial: { n: 1, mediana: 40 } } }
+      },
+      meses: {
+        '2026-03': { cartas: { emitidas: 1, ultima: 'IPS/Reg. 007/2026' }, cartasTipo: { outro: 1 }, entregas: { parcial: 2 } },
+        '2026-07': { entregas: { inicial: 1 }, tempos: { inicial: { n: 1, mediana: 35 } } },
+        '2026-11': { entregas: { emenda: 1 }, tempos: { emendas: { n: 1, mediana: 27 } } }
+      } }
   };
   assert.equal(context.renderDashboardRegulatorio_({ secoes: { regulatorio: true }, regulatorioResumo: resumo }), true);
   assert.equal(node('dashRegProjetos').textContent, '5');
   assert.equal(node('dashRegProjetosApoio').textContent, '1 como coordenador · 2 com cadastro pendente');
   assert.equal(node('dashRegRelatorios').textContent, '50%');
-  assert.equal(node('dashRegRelatoriosApoio').textContent, '1 atrasado · 1 próximo em 45 dias · 1 aguarda o final');
+  assert.equal(node('dashRegRelatoriosApoio').textContent, '1 atrasado · 1 próximo em 45 dias · 1 aguarda o final · 1 com ciclo prorrogado (+6 meses)');
   assert.equal(node('dashRegRelatorios:card').classes['dash-kpi-alerta'], true);
   assert.equal(node('dashRegSubmissoesApoio').textContent, '1 com pendência do CEP · 1 com prazo vencido');
-  assert.equal(node('dashRegTempo').textContent, '38 dias');
-  assert.equal(node('dashRegTempoApoio').textContent, 'Últimos 12 meses: 35 dias · emendas: 27 dias');
+  // Recorte padrão: o ano corrente, com a comparação do ano anterior no apoio.
+  assert.equal(node('dashRegPeriodoAtual').textContent, '2026');
+  assert.equal(node('dashRegPeriodAno').value, '2026');
+  assert.equal(node('dashRegPeriodMes').style.display, 'none');
+  assert.equal(node('dashRegTempo').textContent, '35 dias');
+  assert.equal(node('dashRegTempoApoio').textContent, 'n = 1 · 2025: 40 dias · emendas: 27 dias');
   assert.equal(node('dashRegCartasLbl').textContent, 'Cartas emitidas em 2026');
+  assert.equal(node('dashRegCartas').textContent, '2');
   assert.equal(node('dashRegCartasApoio').textContent, 'Última: IPS/Reg. 009/2026 · 1 sem envio');
+  assert.deepEqual(charts.chartRegCartasTipo.labels, ['Relatórios', 'Emendas', 'Desvio, violação ou EAG', 'Submissões', 'Notificações', 'Outras']);
+  assert.deepEqual(charts.chartRegCartasTipo.data, [0, 0, 0, 0, 0, 2]);
+  // Ano: Jan..Dez empilhado por tipo de entrega.
+  assert.equal(charts.chartRegProducao.labels.length, 12);
+  assert.equal(charts.chartRegProducao.stacked, true);
+  assert.deepEqual(charts.chartRegProducao.series, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas']);
+  assert.deepEqual(charts.chartRegProducao.totais, [0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  // Fotografia de hoje.
   assert.deepEqual(charts.chartRegRelatorios.data, [0, 1, 1, 1, 2]);
   assert.deepEqual(charts.chartRegSubmissoes.labels, ['A submeter / Equipe', 'Submetidas em análise', 'Com pendência do CEP']);
-  // "Papel não informado" (zero) some; "CEP não informado" aparece.
-  assert.deepEqual(charts.chartRegPerfil.labels, ['Centro participante', 'Coordenador ou unicêntrico', 'CEP-UCS', 'Outro CEP', 'CEP não informado']);
+  assert.deepEqual(charts.chartRegCalendarioRelatorios.labels, ['Atrasados', 'Dez/2026', 'Jan/2027', 'Fev/2027', 'Mar/2027', 'Abr/2027', 'Mai/2027']);
+  assert.deepEqual(charts.chartRegCalendarioRelatorios.data, [1, 1, 0, 2, 0, 0, 0]);
+  assert.match(node('chartRegCalendarioRelatoriosNote').textContent, /1 vence depois. 1 estudo com ciclo prorrogado/);
+  // Perfil ético em dois gráficos, cada um somando os projetos uma vez. "Não informado" (zero) some; "CEP não informado" aparece.
+  assert.equal(charts.chartRegPerfil, undefined);
+  assert.deepEqual(charts.chartRegPapel.labels, ['Centro participante', 'Coordenador ou unicêntrico']);
+  assert.deepEqual(charts.chartRegCep.labels, ['CEP-UCS', 'Outro CEP', 'CEP não informado']);
+  assert.equal(charts.chartRegCep.data.reduce((a, b) => a + b), resumo.perfil.total);
   assert.equal(node('dashPanelStatus-regulatorio').hidden, true);
+
+  // Troca de recorte: só redesenha no navegador (não há google.script.run neste contexto).
+  const fotografia = JSON.stringify([charts.chartRegRelatorios, charts.chartRegCalendarioRelatorios, charts.chartRegPapel, node('dashRegProjetos').textContent]);
+  node('dashRegPeriodTipo').value = 'mes'; node('dashRegPeriodAno').value = '2026'; node('dashRegPeriodMes').value = '3';
+  context.onDashRegPeriodChange();
+  assert.equal(node('dashRegPeriodoAtual').textContent, 'Mar/2026');
+  assert.equal(node('dashRegPeriodMes').style.display, '');
+  assert.equal(node('dashRegCartasLbl').textContent, 'Cartas emitidas em Mar/2026');
+  assert.equal(node('dashRegCartasApoio').textContent, 'Última: IPS/Reg. 007/2026');
+  assert.equal(node('dashRegTempo').textContent, '—');
+  assert.equal(node('dashRegTempoApoio').textContent, 'Sem aprovações no período');
+  assert.deepEqual(charts.chartRegProducao.labels, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas']);
+  assert.deepEqual(charts.chartRegProducao.data, [2, 0, 0, 0]);
+  node('dashRegPeriodTipo').value = 'global';
+  context.onDashRegPeriodChange();
+  assert.equal(node('dashRegPeriodAno').style.display, 'none');
+  assert.equal(node('dashRegCartasLbl').textContent, 'Cartas emitidas');
+  assert.equal(node('dashRegCartas').textContent, '3');
+  assert.equal(node('dashRegTempoApoio').textContent, 'n = 2 · Últimos 12 meses: 35 dias · emendas: 27 dias');
+  assert.deepEqual(charts.chartRegProducao.labels, ['2025', '2026']);
+  assert.deepEqual(charts.chartRegProducao.totais, [1, 4]);
+  assert.equal(JSON.stringify([charts.chartRegRelatorios, charts.chartRegCalendarioRelatorios, charts.chartRegPapel, node('dashRegProjetos').textContent]), fotografia);
+  // Mês sem nada: zeros e vazios, sem erro.
+  node('dashRegPeriodTipo').value = 'mes'; node('dashRegPeriodMes').value = '1';
+  context.onDashRegPeriodChange();
+  assert.equal(node('dashRegCartas').textContent, '0');
+  assert.ok(vazios.some(([canvasId, msg]) => canvasId === 'chartRegProducao' && msg === 'Sem entregas no período'));
+  node('dashRegPeriodTipo').value = 'ano';
+  context.onDashRegPeriodChange();
   // Sem atraso, sem destaque.
   context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { relatorios: Object.assign({}, resumo.relatorios, { vencidos: 0, comPrazo: 1, noPrazoPct: 100 }) }) });
   assert.equal(node('dashRegRelatorios:card').classes['dash-kpi-alerta'], false);

@@ -845,8 +845,12 @@
         (peticaoId ? 'a petição está no Drive, junto do PDF dos documentos.' : 'a petição seguiu no e-mail do formulário ANVISA.'), forte: true,
         extra: peticaoId ? transpCentralLinkDrive(peticaoId, peticaoNome) : '' });
     }
+    // GRU e extrato também seguem impressos com a caixa. Ficam no servidor (o app não o acessa): sem botão de imprimir.
+    if (gru) itens.push({ texto: 'Imprima a GRU e o extrato. Eles estão na pasta deste envio, no servidor.', forte: true });
     itens.push({ texto: 'Clique em Enviar no Gmail e volte aqui.' });
-    if (!soFormulario) itens.push({ texto: dhl ? 'Entregue ao laboratório todas as vias assinadas e mantenha-as juntas com a caixa de envio das amostras.'
+    if (!soFormulario && gru) itens.push({ texto: 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, ' +
+      (transpCentralImprimeCe(registro) ? 'a CE impressa, ' : '') + 'a GRU e o extrato impressos. Mantenha tudo junto com a caixa de envio das amostras.' });
+    else if (!soFormulario) itens.push({ texto: dhl ? 'Entregue ao laboratório todas as vias assinadas e mantenha-as juntas com a caixa de envio das amostras.'
       : (transpCentralImprimeCe(registro) ? 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e a CE impressa. Mantenha tudo junto com a caixa de envio das amostras.'
         : 'Entregue ao laboratório todas as vias assinadas, inclusive a que foi digitalizada, e mantenha-as juntas com a caixa de envio das amostras.') });
     var marcados = TC_ENVIO.checks || (TC_ENVIO.checks = {});

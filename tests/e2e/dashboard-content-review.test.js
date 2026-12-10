@@ -59,14 +59,14 @@ test('Dashboard responsivo: títulos, filtros, tabelas acessíveis e navegação
       assert.ok((await page.locator('#chartPartProjTitle').textContent()).includes('exceto etapa regulatória'));
       assert.ok((await page.locator('#dashEstoqueBlock').textContent()).includes('Registros de estoque'));
       assert.deepEqual(await page.locator('[role=tabpanel]').evaluateAll(els => els.map(el => el.id)),
-        ['dashPanel-projetos', 'dashPanel-agenda', 'dashPanel-regulatorio', 'dashPanel-estoque']);
+        ['dashPanel-projetos', 'dashPanel-agenda', 'dashPanel-transportes', 'dashPanel-regulatorio', 'dashPanel-estoque']);
       assert.equal(await page.locator('#dashPanel-estoque').evaluate(el => el.contains(document.getElementById('dashEstoqueBlock'))), true);
       for (const label of ['Período', 'Ano']) assert.equal(await page.getByRole('combobox', { name: label, exact: true }).count(), 1);
       assert.equal(await page.locator('#dashAgendaPeriodMes').getAttribute('aria-label'), 'Mês');
       assert.deepEqual(await page.locator('canvas').evaluateAll(canvases => canvases.map(canvas =>
-        Boolean(document.getElementById(canvas.getAttribute('aria-labelledby'))))), Array(22).fill(true));
+        Boolean(document.getElementById(canvas.getAttribute('aria-labelledby'))))), Array(29).fill(true));
       assert.deepEqual(await page.locator('section').evaluateAll(sections => sections.map(section =>
-        section.contains(document.getElementById(section.getAttribute('aria-labelledby'))))), Array(18).fill(true));
+        section.contains(document.getElementById(section.getAttribute('aria-labelledby'))))), Array(27).fill(true));
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       const stockCols = await page.locator('#dashEstoqueBlock .dash-grid').evaluate(el => window.getComputedStyle(el).gridTemplateColumns.split(' ').length);
       assert.equal(stockCols, width === 390 ? 2 : 5);
@@ -100,7 +100,7 @@ test('Dashboard responsivo: títulos, filtros, tabelas acessíveis e navegação
       await page.getByRole('combobox', { name: 'Período', exact: true }).selectOption('global');
       assert.equal(await page.locator('#dashAgendaCardsTitle').textContent(), 'Visitas realizadas por ano');
       assert.equal(await page.locator('#chartAgendaVisitasMesTitle .dash-chart-title-text').textContent(), 'Visitas realizadas por ano');
-      assert.equal(await page.locator('.dash-chart-copy').count(), 22);
+      assert.equal(await page.locator('.dash-chart-copy').count(), 29);
       await page.evaluate(() => {
         window.savedDashboardRender = window.renderDashboard;
         window.renderDashboard = () => true;

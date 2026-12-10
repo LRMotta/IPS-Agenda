@@ -183,11 +183,15 @@ test('Dashboard: cada aba tem RPC pública própria, autorizada e medida no serv
   assert.match(corpo('getDashboardData'), /codexMeasureReadPerformance_\('getDashboardData'/);
   assert.match(corpo('dashboardSecaoRpc_'), /measure\('access', function\(\) \{ codexAssertCanRead_\(\); \}\)/);
   assert.match(corpo('dashboardSecaoRpc_'), /codexMeasureReadPerformance_\(operation, 'total'/);
-  for (const name of ['getDashboardData', 'getDashboardAgendaData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData']) {
+  for (const name of ['getDashboardData', 'getDashboardAgendaData', 'getDashboardTransportesData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData']) {
     assert.ok(rpcNames.has(name), 'interface não chama ' + name);
     assert.ok(publicFunctions.has(name), name + ' não é pública');
     if (name !== 'getDashboardData') assert.ok(corpo(name).includes("dashboardSecaoRpc_('" + name + "'"), name);
   }
   // A abertura (aba inicial) não lê Agenda, Estoque nem Regulatório.
-  assert.doesNotMatch(corpo('getDashboardData'), /getAgendaDashboardResumo_|getEstoqueDashboardResumo_|getRegulatorioDashboardResumo_/);
+  assert.doesNotMatch(corpo('getDashboardData'), /getAgendaDashboardResumo_|getEstoqueDashboardResumo_|getRegulatorioDashboardResumo_|getTransportesDashboardResumo_/);
+  // Agenda e Transportes têm resumos separados: a Agenda não lê o cadastro de laboratórios nem agrega destinos.
+  assert.ok(corpo('getDashboardTransportesData').includes('getTransportesDashboardResumo_()'));
+  assert.doesNotMatch(corpo('getDashboardAgendaData'), /getTransportesDashboardResumo_/);
+  assert.doesNotMatch(corpo('getAgendaDashboardResumo_'), /LabCentral|dashboardLerLaboratoriosDestino_|transportLabs/);
 });
