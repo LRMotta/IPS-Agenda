@@ -189,6 +189,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await semRolagemLateral('Envio');
       await botao('Registrar envio').click();
       assert.match(await page.locator('#confirmDelMsg').innerText(), /travados[^]*próximo relatório será em 6 meses/);
+      // A confirmação aberta de dentro da janela do Regulatório é pintada por cima dela. A janela de trás fica inert,
+      // então o clique atravessa mesmo pintado errado: a conferência é pela camada, não por elementFromPoint.
+      assert.ok(await page.evaluate(() => {
+        const z = (id) => Number(window.getComputedStyle(document.getElementById(id)).zIndex);
+        return z('confirmDel') > z('modalRegulatorio');
+      }), 'confirmação acima da janela ' + width);
       await page.locator('#btnConfirmDel').click();
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '4' });
       assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '' });
