@@ -611,7 +611,14 @@ test('todos os gráficos do dashboard recebem cópia isolada em PNG', () => {
   const dashboard = readProjectFile('IndexDashboard.html');
   const content = readProjectFile('IndexDashboardContent.html');
   const canvasIds = Array.from(content.matchAll(/<canvas id="([^"]+)"/g), (match) => match[1]);
-  assert.equal(canvasIds.length, 22);
+  // Regulatório: entregas, cartas por tipo, calendário dos relatórios e o perfil ético dividido em papel e CEP.
+  assert.equal(canvasIds.length, 26);
+  ['chartRegProducao', 'chartRegCartasTipo', 'chartRegCalendarioRelatorios', 'chartRegPapel', 'chartRegCep'].forEach((id) => assert.ok(canvasIds.includes(id), id));
+  assert.equal(canvasIds.includes('chartRegPerfil'), false);
+  // Recorte do Regulatório: troca pelos selects sem RPC e entra no título da impressão.
+  assert.match(content, /id="dashRegPeriodTipo" onchange="onDashRegPeriodChange\(\)"/);
+  assert.match(dashboard, /function onDashRegPeriodChange\(\)/);
+  assert.match(dashboard, /'Indicadores do Regulatório · ' \+ \(_dashRegResumoAtual \? 'Recorte: ' \+ dashRegPeriodoLabel\(\)/);
   assert.equal(new Set(canvasIds).size, canvasIds.length);
   assert.match(dashboard, /function copiarGraficoDashboard\(canvasId, button\)/);
   assert.match(dashboard, /new ClipboardItem\(\{ 'image\/png': blob \}\)/);

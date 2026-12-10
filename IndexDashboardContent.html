@@ -210,7 +210,21 @@
       <div class="dash-tabpanel" role="tabpanel" id="dashPanel-regulatorio" aria-labelledby="dashTab-regulatorio" hidden>
       <div class="loading-row dash-panel-loading" id="dashPanelStatus-regulatorio"><div class="spinner"></div>Carregando…</div>
       <section aria-labelledby="dashRegTitle" class="dash-reg-block" id="dashRegBlock" style="display:none;">
-        <h2 class="dash-sr-only" id="dashRegTitle">Indicadores do Regulatório</h2>
+        <div class="dash-section-head">
+          <h2 class="chart-card-title" id="dashRegTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> Indicadores do Regulatório</h2>
+          <div class="dash-period-controls">
+            <span class="dash-period-chip"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>Recorte</span>
+            <span class="dash-period-chip" id="dashRegPeriodoAtual">—</span>
+            <select class="dash-period-select" aria-label="Período" id="dashRegPeriodTipo" onchange="onDashRegPeriodChange()">
+              <option value="global">Global</option>
+              <option value="ano" selected>Ano</option>
+              <option value="mes">Mês</option>
+            </select>
+            <select class="dash-period-select" aria-label="Ano" id="dashRegPeriodAno" onchange="onDashRegPeriodChange()"></select>
+            <select class="dash-period-select" aria-label="Mês" id="dashRegPeriodMes" onchange="onDashRegPeriodChange()" style="display:none"></select>
+          </div>
+        </div>
+        <p class="dash-transport-note" id="dashRegPeriodoNota">Tempo mediano, cartas e entregas seguem o recorte. Projetos, relatórios, submissões, vencimentos e perfil ético mostram a situação de hoje.</p>
         <div class="dash-grid dash-grid-5 dash-spaced" id="dashRegKpis">
           <div class="dash-kpi">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></div>
@@ -230,7 +244,7 @@
             <div class="dash-kpi-lbl">Submissões em andamento</div>
             <div class="dash-kpi-apoio" id="dashRegSubmissoesApoio"></div>
           </div>
-          <div class="dash-kpi" title="Mediana da submissão à aprovação, em dias corridos; datas iguais ficam de fora">
+          <div class="dash-kpi" title="Mediana da submissão à aprovação, em dias corridos, pelo mês da aprovação; datas iguais ficam de fora">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">schedule</span></div>
             <div class="dash-kpi-val" id="dashRegTempo">—</div>
             <div class="dash-kpi-lbl">Tempo mediano CEP · pacote inicial</div>
@@ -239,9 +253,21 @@
           <div class="dash-kpi" title="Sem as cartas canceladas">
             <div class="dash-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">mail</span></div>
             <div class="dash-kpi-val" id="dashRegCartas">—</div>
-            <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas no ano</div>
+            <div class="dash-kpi-lbl" id="dashRegCartasLbl">Cartas emitidas</div>
             <div class="dash-kpi-apoio" id="dashRegCartasApoio"></div>
           </div>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced">
+          <section aria-labelledby="chartRegProducaoTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegProducaoTitle"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span> Entregas regulatórias</h2>
+            <p class="dash-transport-note" id="chartRegProducaoNote">Pela data de conclusão: relatórios enviados, submissões iniciais aprovadas e emendas concluídas ou vigentes.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegProducao" role="img" aria-labelledby="chartRegProducaoTitle" aria-describedby="chartRegProducaoNote chartRegProducaoData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegCartasTipoTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCartasTipoTitle"><span class="material-symbols-outlined" aria-hidden="true">mail</span> Cartas emitidas por tipo</h2>
+            <p class="dash-transport-note" id="chartRegCartasTipoNote">Sem as cartas canceladas.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCartasTipo" role="img" aria-labelledby="chartRegCartasTipoTitle" aria-describedby="chartRegCartasTipoNote chartRegCartasTipoData"></canvas></div>
+          </section>
         </div>
         <div class="dash-grid dash-grid-2 dash-spaced">
           <section aria-labelledby="chartRegRelatoriosTitle" class="chart-card">
@@ -254,10 +280,22 @@
           </section>
         </div>
         <div class="dash-grid dash-spaced">
-          <section aria-labelledby="chartRegPerfilTitle" class="chart-card">
-            <h2 class="chart-card-title" id="chartRegPerfilTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> Perfil ético dos projetos em andamento</h2>
-            <p class="dash-transport-note" id="chartRegPerfilNote">Papel do IPS e CEP responsável pela análise, nos projetos e subestudos em andamento com ficha.</p>
-            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegPerfil" role="img" aria-labelledby="chartRegPerfilTitle" aria-describedby="chartRegPerfilNote chartRegPerfilData"></canvas></div>
+          <section aria-labelledby="chartRegCalendarioRelatoriosTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCalendarioRelatoriosTitle"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> Vencimentos dos próximos relatórios</h2>
+            <p class="dash-transport-note" id="chartRegCalendarioRelatoriosNote">Relatórios periódicos em aberto pelo mês do prazo, nos próximos 6 meses.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCalendarioRelatorios" role="img" aria-labelledby="chartRegCalendarioRelatoriosTitle" aria-describedby="chartRegCalendarioRelatoriosNote chartRegCalendarioRelatoriosData"></canvas></div>
+          </section>
+        </div>
+        <div class="dash-grid dash-grid-2 dash-spaced">
+          <section aria-labelledby="chartRegPapelTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegPapelTitle"><span class="material-symbols-outlined" aria-hidden="true">account_tree</span> Papel do IPS nos projetos em andamento</h2>
+            <p class="dash-transport-note" id="chartRegPapelNote">Projetos e subestudos em andamento com cadastro.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegPapel" role="img" aria-labelledby="chartRegPapelTitle" aria-describedby="chartRegPapelNote chartRegPapelData"></canvas></div>
+          </section>
+          <section aria-labelledby="chartRegCepTitle" class="chart-card">
+            <h2 class="chart-card-title" id="chartRegCepTitle"><span class="material-symbols-outlined" aria-hidden="true">gavel</span> CEP responsável nos projetos em andamento</h2>
+            <p class="dash-transport-note" id="chartRegCepNote">Projetos e subestudos em andamento com cadastro.</p>
+            <div class="chart-wrap" style="height:240px;"><canvas id="chartRegCep" role="img" aria-labelledby="chartRegCepTitle" aria-describedby="chartRegCepNote chartRegCepData"></canvas></div>
           </section>
         </div>
       </section>

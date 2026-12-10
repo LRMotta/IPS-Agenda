@@ -15,7 +15,7 @@
   var _dashKpiRecrutZeroKeys = {};
   // Cache de sessão por aba, com chave e versão próprias. A aba Projetos e Participantes usa as variáveis _dash* acima.
   var DASHBOARD_SESSION_CACHE_KEY = 'codexDashboardData:projetos:v4';
-  var DASHBOARD_SESSION_CACHE_VERSION = '2026.12.09-dashboard-abas-v1';
+  var DASHBOARD_SESSION_CACHE_VERSION = '2026.12.10-dashboard-reg-periodo-v1';
   var DASHBOARD_SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
   // Chart.js não bloqueia a abertura do app: é baixado só na primeira visita ao Dashboard.
   var DASH_CHART_JS_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js';
@@ -1161,6 +1161,15 @@
   }
 
   // ── Regulatório: resumo já agregado no servidor (getRegulatorioDashboardResumo_) ──
+  // Fotografia de hoje: projetos, relatórios, submissões, vencimentos e perfil ético.
+  // Recorte (Global, Ano, Mês): tempo mediano, cartas e entregas, lidos dos buckets de r.periodos sem nova consulta.
+
+  var _dashRegResumoAtual = null;
+  var _dashRegPeriod = { tipo: 'ano', ano: new Date().getFullYear(), mes: new Date().getMonth() + 1 };
+  var DASH_REG_TIPOS_CARTA = [['relatorio', 'Relatórios', '#1266f1'], ['emenda', 'Emendas', '#00796b'], ['evento', 'Desvio, violação ou EAG', '#c62828'],
+    ['submissao', 'Submissões', '#0d47a1'], ['notificacao', 'Notificações', '#f9a825'], ['outro', 'Outras', '#90a4ae']];
+  var DASH_REG_ENTREGAS = [['parcial', 'Relatórios parciais', '#1266f1'], ['final', 'Relatórios finais', '#6a1b9a'],
+    ['inicial', 'Submissões iniciais', '#0d47a1'], ['emenda', 'Emendas', '#00796b']];
 
   function dashRegQtd_(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
 
@@ -1180,16 +1189,22 @@
     if (card && card.classList) card.classList.toggle('dash-kpi-alerta', !!alerta);
   }
 
-  function dashRegGrafico_(canvasId, linhas, rotulo) {
+  function dashRegGrafico_(canvasId, linhas, rotulo, vazio) {
     var canvas = document.getElementById(canvasId);
     if (!canvas) return;
     if (!linhas.some(function(l) { return l[1] > 0; })) {
-      dashboardDrawEmptyChart_(canvas, 'Sem dados disponíveis');
+      dashboardDrawEmptyChart_(canvas, vazio || 'Sem dados disponíveis');
       return;
     }
     _setChartHeight(canvasId, linhas.length, 34, 200, 320);
     _barH(canvasId, linhas.map(function(l) { return l[0]; }), [{ label: rotulo, data: linhas.map(function(l) { return l[1]; }),
       backgroundColor: linhas.map(function(l) { return l[2]; }), borderRadius: 4 }]);
+  }
+
+  // Título do gráfico com o recorte: aparece também na cópia, na tabela acessível e na impressão.
+  function dashRegTituloGrafico_(canvasId, texto) {
+    var title = dashboardChartTitleElement(document.getElementById(canvasId));
+    if (title) dashboardChartTitleTextElement(title).textContent = texto;
   }
 
   function bindDashboardRegulatorioKpis_() {
@@ -1200,45 +1215,172 @@
     _dashBindKpi('dashRegCartas', 'reg-cartas', 'Cartas do Regulatório');
   }
 
+  function dashRegMesRotulo_(chave) {
+    return dashAgendaMonthNames()[Number(String(chave).slice(5, 7)) - 1] + '/' + String(chave).slice(0, 4);
+  }
+
+  function dashRegPeriodoLabel() {
+    if (_dashRegPeriod.tipo === 'global') return 'Global';
+    if (_dashRegPeriod.tipo === 'mes') return dashAgendaMonthNames()[Number(_dashRegPeriod.mes || 1) - 1] + '/' + _dashRegPeriod.ano;
+    return String(_dashRegPeriod.ano);
+  }
+
+  function dashRegChaveMes_(ano, mes) { return ano + '-' + ('0' + mes).slice(-2); }
+
+  // Bucket do recorte atual. Sem registros no período, um bucket vazio: os números ficam em zero.
+  function dashRegBucket_(periodos, tipo, ano, mes) {
+    if (!periodos) return {};
+    if (tipo === 'global') return periodos.global || {};
+    if (tipo === 'mes') return (periodos.meses || {})[dashRegChaveMes_(ano, mes)] || {};
+    return (periodos.anos || {})[String(ano)] || {};
+  }
+
+  function setupDashRegPeriodControls() {
+    var tipoEl = document.getElementById('dashRegPeriodTipo');
+    var anoEl = document.getElementById('dashRegPeriodAno');
+    var mesEl = document.getElementById('dashRegPeriodMes');
+    if (!tipoEl || !anoEl || !mesEl) return;
+    var periodos = _dashRegResumoAtual && _dashRegResumoAtual.periodos;
+    var years = (periodos && periodos.anosDisponiveis && periodos.anosDisponiveis.length ? periodos.anosDisponiveis : [new Date().getFullYear()]).map(Number);
+    if (years.indexOf(Number(_dashRegPeriod.ano)) < 0) _dashRegPeriod.ano = years[0];
+    tipoEl.value = _dashRegPeriod.tipo || 'ano';
+    anoEl.innerHTML = years.map(function(y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
+    anoEl.value = String(_dashRegPeriod.ano);
+    mesEl.innerHTML = dashAgendaMonthNames().map(function(m, idx) { return '<option value="' + (idx + 1) + '">' + m + '</option>'; }).join('');
+    mesEl.value = String(_dashRegPeriod.mes || (new Date().getMonth() + 1));
+    anoEl.style.display = tipoEl.value === 'global' ? 'none' : '';
+    mesEl.style.display = tipoEl.value === 'mes' ? '' : 'none';
+  }
+
+  // Troca de recorte: só redesenha, sem RPC.
+  function onDashRegPeriodChange() {
+    var tipoEl = document.getElementById('dashRegPeriodTipo');
+    var anoEl = document.getElementById('dashRegPeriodAno');
+    var mesEl = document.getElementById('dashRegPeriodMes');
+    _dashRegPeriod.tipo = tipoEl && tipoEl.value ? tipoEl.value : 'ano';
+    _dashRegPeriod.ano = anoEl && anoEl.value ? Number(anoEl.value) : new Date().getFullYear();
+    _dashRegPeriod.mes = mesEl && mesEl.value ? Number(mesEl.value) : new Date().getMonth() + 1;
+    setupDashRegPeriodControls();
+    if (_dashRegResumoAtual && typeof Chart !== 'undefined') {
+      renderDashboardRegPeriodo_(_dashRegResumoAtual);
+      bindDashboardChartCopyButtons();
+    }
+  }
+
+  function renderDashboardRegPeriodo_(r) {
+    var periodos = r.periodos || {};
+    var tipo = _dashRegPeriod.tipo, ano = Number(_dashRegPeriod.ano), mes = Number(_dashRegPeriod.mes);
+    var b = dashRegBucket_(periodos, tipo, ano, mes), label = dashRegPeriodoLabel();
+    var labelEl = document.getElementById('dashRegPeriodoAtual');
+    if (labelEl) labelEl.textContent = label;
+
+    // Tempo mediano: pacote inicial pelo mês da aprovação; emendas na mesma série do cartão de sempre.
+    var tempos = b.tempos || {}, ini = tempos.inicial, em = tempos.emendas;
+    var emendaTxt = em ? (periodos.origemEmendas === 'equipe' ? 'emendas no IPS: ' : 'emendas: ') + dashRegDias_(em.mediana) : '';
+    var comparacao = '';
+    if (tipo === 'ano') {
+      var anterior = ((dashRegBucket_(periodos, 'ano', ano - 1).tempos) || {}).inicial;
+      if (anterior) comparacao = (ano - 1) + ': ' + dashRegDias_(anterior.mediana);
+    } else if (tipo === 'global' && r.tempos && r.tempos.inicial.recenteN) {
+      comparacao = 'Últimos 12 meses: ' + dashRegDias_(r.tempos.inicial.recenteMediana);
+    }
+    dashRegKpi_('dashRegTempo', ini ? dashRegDias_(ini.mediana) : '—',
+      ini ? ['n = ' + ini.n, comparacao, emendaTxt] : ['Sem aprovações no período', emendaTxt]);
+
+    var cartas = b.cartas || {};
+    var cartasLbl = document.getElementById('dashRegCartasLbl');
+    if (cartasLbl) cartasLbl.textContent = tipo === 'global' ? 'Cartas emitidas' : 'Cartas emitidas em ' + label;
+    dashRegKpi_('dashRegCartas', String(cartas.emitidas || 0), [cartas.ultima ? 'Última: ' + cartas.ultima : '',
+      cartas.semEnvio ? cartas.semEnvio + ' sem envio' : '']);
+
+    var tipos = b.cartasTipo || {};
+    dashRegTituloGrafico_('chartRegCartasTipo', 'Cartas emitidas por tipo · ' + label);
+    dashRegGrafico_('chartRegCartasTipo', DASH_REG_TIPOS_CARTA.map(function(t) { return [t[1], tipos[t[0]] || 0, t[2]]; }), 'Cartas', 'Sem cartas no período');
+
+    renderDashboardRegProducao_(periodos, tipo, ano, mes, label);
+  }
+
+  // Entregas concluídas: Ano por mês, Global por ano (barras empilhadas); Mês, o total por tipo.
+  function renderDashboardRegProducao_(periodos, tipo, ano, mes, label) {
+    var id = 'chartRegProducao';
+    if (tipo === 'mes') {
+      var e = dashRegBucket_(periodos, 'mes', ano, mes).entregas || {};
+      dashRegTituloGrafico_(id, 'Entregas regulatórias · ' + label);
+      dashRegGrafico_(id, DASH_REG_ENTREGAS.map(function(t) { return [t[1], e[t[0]] || 0, t[2]]; }), 'Entregas', 'Sem entregas no período');
+      return;
+    }
+    var linhas;
+    if (tipo === 'global') {
+      linhas = (periodos.anosDisponiveis || []).slice().sort().map(function(a) { return [String(a), ((periodos.anos || {})[a] || {}).entregas || {}]; })
+        .filter(function(l) { return Object.keys(l[1]).length; });
+    } else {
+      linhas = dashAgendaMonthNames().map(function(m, idx) { return [m, dashRegBucket_(periodos, 'mes', ano, idx + 1).entregas || {}]; });
+    }
+    dashRegTituloGrafico_(id, 'Entregas regulatórias · ' + (tipo === 'global' ? 'por ano' : label + ' por mês'));
+    var canvas = document.getElementById(id);
+    if (!canvas) return;
+    if (!linhas.some(function(l) { return Object.keys(l[1]).length; })) {
+      dashboardDrawEmptyChart_(canvas, 'Sem entregas no período');
+      return;
+    }
+    _setChartHeight(id, linhas.length, 24, 240, 380);
+    _barH(id, linhas.map(function(l) { return l[0]; }), DASH_REG_ENTREGAS.map(function(t) {
+      return { label: t[1], data: linhas.map(function(l) { return l[1][t[0]] || 0; }), backgroundColor: t[2], borderRadius: 3 };
+    }), null, true);
+  }
+
   function renderDashboardRegulatorio_(d) {
     dashRemoverErro_('regulatorio');
     var r = d.regulatorioResumo;
     var block = document.getElementById('dashRegBlock');
     if (block) block.style.display = '';
     var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas'];
+    var tipoEl = document.getElementById('dashRegPeriodTipo');
+    var controles = tipoEl && tipoEl.closest ? tipoEl.closest('.dash-period-controls') : null;
     if ((d.secoes && d.secoes.regulatorio === false) || !r) {
+      _dashRegResumoAtual = null;
+      if (controles) controles.style.display = 'none';
       ids.forEach(function(id) { dashRegKpi_(id, 'Dados indisponíveis', [], false); });
       dashCanvasDaAba_('regulatorio').forEach(function(canvas) { dashboardDrawEmptyChart_(canvas, 'Dados indisponíveis'); });
       dashFinalizarSecao_('regulatorio', d);
       return true;
     }
+    if (controles) controles.style.display = '';
     if (!dashChartDisponivel_('regulatorio')) return false;
-    var rel = r.relatorios, sub = r.submissoes, tempos = r.tempos, cartas = r.cartas, perfil = r.perfil;
+    _dashRegResumoAtual = r;
+    var rel = r.relatorios, sub = r.submissoes, perfil = r.perfil;
+    var cal = r.calendario || { atrasados: 0, meses: [], depois: 0, prorrogados: 0 };
     dashRegKpi_('dashRegProjetos', String(r.projetos.andamento), [
       r.projetos.coordenador ? r.projetos.coordenador + ' como coordenador' : '',
       r.projetos.fichaPendente ? r.projetos.fichaPendente + ' com cadastro pendente' : '']);
     dashRegKpi_('dashRegRelatorios', rel.noPrazoPct === null ? '—' : rel.noPrazoPct + '%', [
       rel.vencidos ? dashRegQtd_(rel.vencidos, 'atrasado', 'atrasados') : '',
       rel.proximos ? dashRegQtd_(rel.proximos, 'próximo em 45 dias', 'próximos em 45 dias') : '',
-      rel.aguardaFinal ? dashRegQtd_(rel.aguardaFinal, 'aguarda o final', 'aguardam o final') : ''], rel.vencidos > 0);
+      rel.aguardaFinal ? dashRegQtd_(rel.aguardaFinal, 'aguarda o final', 'aguardam o final') : '',
+      cal.prorrogados ? dashRegQtd_(cal.prorrogados, 'com ciclo prorrogado (+6 meses)', 'com ciclo prorrogado (+6 meses)') : ''], rel.vencidos > 0);
     dashRegKpi_('dashRegSubmissoes', String(sub.andamento), [
       sub.pendencia ? sub.pendencia + ' com pendência do CEP' : '',
       sub.atrasadas ? sub.atrasadas + ' com prazo vencido' : ''], sub.atrasadas > 0);
-    dashRegKpi_('dashRegTempo', dashRegDias_(tempos.inicial.mediana), !tempos.inicial.n ? ['Sem datas para calcular'] : [
-      tempos.inicial.recenteN ? 'Últimos 12 meses: ' + dashRegDias_(tempos.inicial.recenteMediana) : '',
-      tempos.emendas.n ? (tempos.emendas.origem === 'equipe' ? 'emendas no IPS: ' : 'emendas: ') + dashRegDias_(tempos.emendas.mediana) : '']);
-    var cartasLbl = document.getElementById('dashRegCartasLbl');
-    if (cartasLbl) cartasLbl.textContent = 'Cartas emitidas em ' + cartas.ano;
-    dashRegKpi_('dashRegCartas', String(cartas.emitidas), [cartas.ultima ? 'Última: ' + cartas.ultima : '', cartas.semEnvio ? cartas.semEnvio + ' sem envio' : '']);
+    setupDashRegPeriodControls();
+    renderDashboardRegPeriodo_(r);
     bindDashboardRegulatorioKpis_();
     dashRegGrafico_('chartRegRelatorios', [['Em dia', rel.emDia, '#2e7d32'], ['Próximos 45 dias', rel.proximos, '#f9a825'],
       ['Atrasados', rel.vencidos, '#c62828'], ['Aguardando relatório final', rel.aguardaFinal, '#6a1b9a'], ['Cadastro pendente', rel.fichaPendente, '#90a4ae']], 'Projetos');
     dashRegGrafico_('chartRegSubmissoes', [['A submeter / Equipe', sub.aSubmeter, '#e65100'], ['Submetidas em análise', sub.emAnalise, '#1266f1'],
       ['Com pendência do CEP', sub.pendencia, '#c62828']], 'Submissões');
-    // "Não informado" só aparece quando existe: o app não deduz papel nem CEP.
-    dashRegGrafico_('chartRegPerfil', [['Centro participante', perfil.participante, '#00796b'], ['Coordenador ou unicêntrico', perfil.coordenador, '#0d47a1'],
-      ['Papel não informado', perfil.papelNaoInformado, '#90a4ae'], ['CEP-UCS', perfil.cepUcs, '#1976d2'], ['Outro CEP', perfil.cepOutro, '#6a1b9a'],
-      ['CEP não informado', perfil.cepNaoInformado, '#b0bec5']].filter(function(l) { return l[1] > 0 || l[0].indexOf('não informado') < 0; }), 'Projetos');
+    // Atrasados só aparecem quando existem; os 6 meses, sempre, para mostrar os picos e os vazios.
+    dashRegGrafico_('chartRegCalendarioRelatorios', (cal.atrasados ? [['Atrasados', cal.atrasados, '#c62828']] : []).concat(cal.meses.map(function(m, idx) {
+      return [dashRegMesRotulo_(m.mes), m.n, idx === 0 ? '#f9a825' : '#1266f1'];
+    })), 'Relatórios', 'Nenhum relatório em aberto');
+    var calNota = document.getElementById('chartRegCalendarioRelatoriosNote');
+    if (calNota) calNota.textContent = 'Relatórios periódicos em aberto pelo mês do prazo, nos próximos 6 meses.' +
+      (cal.depois ? ' ' + dashRegQtd_(cal.depois, 'vence depois.', 'vencem depois.') : '') +
+      (cal.prorrogados ? ' ' + dashRegQtd_(cal.prorrogados, 'estudo com ciclo prorrogado (+6 meses sem atualização).', 'estudos com ciclo prorrogado (+6 meses sem atualização).') : '');
+    // "Não informado" só aparece quando existe: o app não deduz papel nem CEP. Cada gráfico soma o total de projetos uma vez.
+    dashRegGrafico_('chartRegPapel', [['Centro participante', perfil.participante, '#00796b'], ['Coordenador ou unicêntrico', perfil.coordenador, '#0d47a1'],
+      ['Não informado', perfil.papelNaoInformado, '#90a4ae']].filter(function(l) { return l[1] > 0 || l[0] !== 'Não informado'; }), 'Projetos');
+    dashRegGrafico_('chartRegCep', [['CEP-UCS', perfil.cepUcs, '#1976d2'], ['Outro CEP', perfil.cepOutro, '#6a1b9a'],
+      ['CEP não informado', perfil.cepNaoInformado, '#b0bec5']].filter(function(l) { return l[1] > 0 || l[0] !== 'CEP não informado'; }), 'Projetos');
     dashFinalizarSecao_('regulatorio', d);
     return true;
   }
@@ -1693,7 +1835,7 @@
   function dashboardPrintCorpo_(aba) {
     if (aba !== 'projetos' && !dashSecaoEstado_(aba).data) return '<div class="empty">Os dados desta aba ainda não foram carregados.</div>';
     if (aba === 'agenda') return dashboardPrintAgendaKpis();
-    if (aba === 'regulatorio') return dashboardPrintKpiSection('Indicadores do Regulatório', '#dashRegKpis > .dash-kpi');
+    if (aba === 'regulatorio') return dashboardPrintKpiSection('Indicadores do Regulatório · ' + (_dashRegResumoAtual ? 'Recorte: ' + dashRegPeriodoLabel() : 'Dados indisponíveis'), '#dashRegKpis > .dash-kpi');
     if (aba === 'estoque') return window.INDEX_ESTOQUE_CONGELADO === true ? '' : dashboardPrintKpiSection('Indicadores de Estoque', '#dashEstoqueBlock .dash-kpi');
     return dashboardPrintKpiSection('Resumo geral', '#dashKpis > .dash-kpi');
   }

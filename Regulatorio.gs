@@ -651,8 +651,146 @@ function regResumoDashboard_(d) {
     cartas: { ano: ano, emitidas: doAno.filter(function(c) { return c.situacao !== 'cancelada'; }).length, ultima: ultima ? regRotuloCarta_(ultima) : '',
       semEnvio: d.cartas.filter(function(c) { return c.situacao !== 'cancelada' && !c.enviadaEm && c.origem !== 'importada'; }).length },
     perfil: { total: comFicha.length, participante: papel('participante'), coordenador: papel('coordenador'), papelNaoInformado: comFicha.length - papel('participante') - papel('coordenador'),
-      cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro }
+      cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro },
+    calendario: regCalendarioRelatorios_(d.estudos, d.hoje),
+    periodos: regPeriodosDashboard_(d, daEquipe)
   };
+}
+
+// Mesma normalização de norm() no navegador: sem acento e em minúsculas, com a pontuação preservada para os \b das regras.
+function regNormTexto_(valor) {
+  return regTexto_(valor).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// Tipo da carta: a mesma regra de regTipoCarta (IndexRegulatorioScripts.html); tests/regulatorio.test.js compara os dois lados.
+// Pelo modelo ou pelo relatório vinculado; nas demais, pelo assunto escrito, com as abreviações da planilha.
+var REG_TIPOS_CARTA_ = ['relatorio', 'emenda', 'evento', 'submissao', 'notificacao', 'outro'];
+function regTipoCarta_(carta, cartasDeRelatorio) {
+  var texto = regNormTexto_(carta.assunto);
+  if (cartasDeRelatorio[carta.id]) return 'relatorio';
+  if (carta.modelo && carta.modelo !== 'submissao' || /desvio|violac|\beag\b|evento adverso/.test(texto)) return 'evento';
+  if (/emenda/.test(texto)) return 'emenda';
+  if (/\bnoti/.test(texto)) return 'notificacao';
+  if (carta.modelo || /submiss|pacote inicial/.test(texto)) return 'submissao';
+  return /^rel\b|relatorio/.test(texto) ? 'relatorio' : 'outro';
+}
+
+// Relatórios em aberto pelo mês do prazo: atrasados, os 6 meses a partir do mês de hoje e o que vence depois.
+// Fotografia de hoje: o recorte de período do Dashboard não muda este gráfico.
+function regCalendarioRelatorios_(estudos, hoje) {
+  var meses = [], idx = {};
+  for (var i = 0; i < 6; i++) {
+    var chave = regSomarMeses_(hoje.slice(0, 7) + '-01', i).slice(0, 7);
+    idx[chave] = i;
+    meses.push({ mes: chave, n: 0 });
+  }
+  var out = { atrasados: 0, meses: meses, depois: 0, prorrogados: 0 };
+  estudos.forEach(function(f) {
+    var p = f.prazoRelatorio;
+    if (['vencido', 'proximo', 'em_dia'].indexOf(p.situacao) < 0) return;
+    if (p.prorrogado === true) out.prorrogados++;
+    var chave = String(p.prazo || '').slice(0, 7);
+    if (p.situacao === 'vencido') out.atrasados++;
+    else if (Object.prototype.hasOwnProperty.call(idx, chave)) meses[idx[chave]].n++;
+    else out.depois++;
+  });
+  return out;
+}
+
+// Recorte por período do Dashboard: tudo já agregado por mês ('aaaa-mm'), ano ('aaaa') e global, para o navegador trocar
+// Global, Ano e Mês sem nova consulta. Só contagens, medianas e o rótulo da última carta: nenhuma lista de registros.
+// Campos zerados ficam de fora para o cache de sessão continuar pequeno.
+function regPeriodosDashboard_(d, daEquipe) {
+  var meses = {}, anos = {}, global = {}, anosVistos = {};
+  var temposDias = { meses: {}, anos: {}, global: { inicial: [], emendas: [] } };
+  anosVistos[d.hoje.slice(0, 4)] = true;
+  function mesDe(iso) { return regIsoValida_(iso) ? iso.slice(0, 7) : ''; }
+  function alvos(ano, mes) {
+    if (!ano) return [];
+    anosVistos[ano] = true;
+    var lista = [global, anos[ano] = anos[ano] || {}];
+    if (mes) lista.push(meses[mes] = meses[mes] || {});
+    return lista;
+  }
+  function somar(ano, mes, grupo, campo) {
+    alvos(ano, mes).forEach(function(b) {
+      b[grupo] = b[grupo] || {};
+      b[grupo][campo] = (b[grupo][campo] || 0) + 1;
+    });
+  }
+  function dias(fim, inicio, serie) {
+    var mes = mesDe(fim);
+    if (!mes || !regIsoValida_(inicio) || fim <= inicio) return;
+    var n = regDiasEntre_(inicio, fim), ano = mes.slice(0, 4);
+    anosVistos[ano] = true;
+    [temposDias.global, temposDias.anos[ano] = temposDias.anos[ano] || { inicial: [], emendas: [] },
+      temposDias.meses[mes] = temposDias.meses[mes] || { inicial: [], emendas: [] }].forEach(function(t) { t[serie].push(n); });
+  }
+
+  // Cartas: o ano da numeração; o mês, pela data da carta quando ela é do mesmo ano.
+  var cartasDeRelatorio = {};
+  d.relatorios.forEach(function(r) { if (r.cartaId) cartasDeRelatorio[r.cartaId] = true; });
+  var ultimas = [];
+  d.cartas.forEach(function(c) {
+    var ano = /^\d{4}$/.test(String(c.ano)) ? String(c.ano) : (mesDe(c.data) ? c.data.slice(0, 4) : '');
+    var mes = mesDe(c.data) && c.data.slice(0, 4) === ano ? c.data.slice(0, 7) : '';
+    if (!ano) return;
+    // A última carta segue a regra do cartão atual: a de maior número no recorte, mesmo cancelada.
+    alvos(ano, mes).forEach(function(b) {
+      var u = b.ultimaCarta;
+      if (!u || Number(ano) > u[0] || (Number(ano) === u[0] && Number(c.numero) > u[1])) b.ultimaCarta = [Number(ano), Number(c.numero), c];
+      if (ultimas.indexOf(b) < 0) ultimas.push(b);
+    });
+    if (c.situacao === 'cancelada') return;
+    somar(ano, mes, 'cartas', 'emitidas');
+    somar(ano, mes, 'cartasTipo', regTipoCarta_(c, cartasDeRelatorio));
+    if (!c.enviadaEm && c.origem !== 'importada') somar(ano, mes, 'cartas', 'semEnvio');
+  });
+  ultimas.forEach(function(b) {
+    b.cartas = b.cartas || {};
+    b.cartas.ultima = regRotuloCarta_(b.ultimaCarta[2]);
+    delete b.ultimaCarta;
+  });
+
+  // Entregas concluídas, pela data de conclusão.
+  d.relatorios.forEach(function(r) {
+    var mes = mesDe(r.enviadoEm);
+    if (r.situacao !== 'enviado' || !mes) return;
+    somar(mes.slice(0, 4), mes, 'entregas', r.tipo === 'final' ? 'final' : 'parcial');
+  });
+  d.estudos.forEach(function(f) {
+    var mes = mesDe(f.dataAprovacao);
+    // Aprovação igual à submissão marca análise em curso (regPrazoInicial_): não é entrega.
+    if (mes && f.dataAprovacao !== f.dataSubmissao) somar(mes.slice(0, 4), mes, 'entregas', 'inicial');
+    dias(f.dataAprovacao, f.dataSubmissao, 'inicial');
+  });
+  d.emendas.forEach(function(e) {
+    if (e.situacao === 'cancelada') return;
+    // Mesma série do cartão de tempo atual: a da equipe com 5 ou mais, senão a do CEP.
+    if (daEquipe) dias(e.submetidaEm, e.recebidaEm, 'emendas');
+    else if (e.manifestacaoTipo !== 'pendencia') dias(e.manifestacaoEm, e.submetidaEm, 'emendas');
+    if (e.manifestacaoTipo === 'nao_aprovada') return;
+    // Concluída: pela manifestação. Centro participante: vigente desde a submissão ao CEP-UCS.
+    var fim = e.etapa.etapa === 'concluida' ? e.manifestacaoEm
+      : (e.etapa.etapa === 'submetida' && e.papel !== 'coordenador' ? e.submetidaEm : '');
+    var mes = mesDe(fim);
+    if (mes) somar(mes.slice(0, 4), mes, 'entregas', 'emenda');
+  });
+
+  function tempos(b, t) {
+    if (!t) return;
+    ['inicial', 'emendas'].forEach(function(serie) {
+      if (!t[serie].length) return;
+      b.tempos = b.tempos || {};
+      b.tempos[serie] = { n: t[serie].length, mediana: regMediana_(t[serie]) };
+    });
+  }
+  tempos(global, temposDias.global);
+  Object.keys(temposDias.anos).forEach(function(ano) { tempos(anos[ano] = anos[ano] || {}, temposDias.anos[ano]); });
+  Object.keys(temposDias.meses).forEach(function(mes) { tempos(meses[mes] = meses[mes] || {}, temposDias.meses[mes]); });
+
+  return { version: 1, hoje: d.hoje, origemEmendas: daEquipe ? 'equipe' : 'cep', anosDisponiveis: Object.keys(anosVistos).sort().reverse(),
+    global: global, anos: anos, meses: meses };
 }
 
 // Contagem do cadastro só para conferência: o cadastro do app não cobre o histórico anterior a 2026.
