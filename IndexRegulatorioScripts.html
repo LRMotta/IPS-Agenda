@@ -1364,6 +1364,9 @@ function regAbrirCarta(id, projetoId) {
     corpo: (!cancelada && d.podeEditar && regCartaSemRelatorio(c) ? '<p class="reg-nota reg-carta-relatorio">Carta de relatório sem relatório ' +
         (c.enviadaEm ? 'enviado em ' + esc(regBr(c.enviadaEm)) : 'registrado') + ' no projeto. O envio preenchido só na carta não atualiza o prazo de relatórios do projeto. ' +
         regBotao('relatorio-carta', c.id, 'Registrar como relatório enviado', 'tc-acao tc-pilula') + '</p>' : '') +
+      (!cancelada && d.podeEditar && regCartaSemEmenda(c) ? '<p class="reg-nota reg-carta-emenda">Carta de emenda sem emenda registrada no projeto. ' +
+        'O envio preenchido só na carta não leva a emenda à aba Submissões nem acompanha o parecer do CEP. ' +
+        regBotao('emenda-carta', c.id, 'Registrar como emenda', 'tc-acao tc-pilula') + '</p>' : '') +
       '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
         opcoes: [['', 'Sem modelo']].concat(d.modelosCarta.map(function(m) { return [m.id, m.nome]; })), dica: 'Com modelo, o app gera o Word já numerado, e vocês completam o conteúdo nele. Violação é o desvio que pode comprometer os dados, a pesquisa ou os participantes.' })) + (c ? '' : regCampoNumero()) +
       regCampo('regData', 'Data da carta', v.data, { data: true, obrigatorio: true, fixo: deRelatorio, aoMudar: 'regMudarDataCarta()' }) +
@@ -1413,14 +1416,22 @@ function regSalvarCarta() {
   // Envio preenchido numa carta de relatório avulsa: em seguida abre o "Relatório já enviado" com a carta e a data, para o prazo do projeto acompanhar.
   var salva = f.deRelatorio ? null : Object.assign({}, anterior || { situacao: 'ativa', origem: 'app' }, { id: f.id, assunto: payload.assunto, modelo: payload.modelo,
     projetoId: payload.projetoId, data: payload.data, enviadaEm: payload.enviadaEm });
-  var seguir = salva && salva.enviadaEm && regCartaSemRelatorio(salva) ? function(res) {
+  // O mesmo na carta de emenda sem emenda: abre o registro da emenda já com a carta e a submissão.
+  var seguirEmenda = salva && salva.enviadaEm && regCartaSemEmenda(salva) ? function(res) {
+    snack(res.message);
+    carregarRegulatorio();
+    salva.numero = res.numero;
+    salva.ano = res.ano;
+    regAbrirEmenda('', salva.projetoId, { carta: salva, nota: 'Carta salva. Registre também a emenda: só assim ela aparece na aba Submissões.' });
+  } : null;
+  var seguir = seguirEmenda || (salva && salva.enviadaEm && regCartaSemRelatorio(salva) ? function(res) {
     snack(res.message);
     carregarRegulatorio();
     salva.numero = res.numero;
     salva.ano = res.ano;
     regAbrirAnterior(salva.projetoId, regTipoRelatorioDaCarta(salva), { carta: salva,
       nota: 'Carta salva. Registre também o relatório enviado: só assim o próximo prazo de relatório do projeto conta deste envio.' });
-  } : null;
+  } : null);
   regConferirNumero(payload.numero, payload.data, function() { regGravar({ method: 'salvarRegulatorioCarta', payload: payload }, seguir); });
 }
 
@@ -1435,11 +1446,14 @@ function regAbrirCancelamento(id) {
 
 // ── Emendas ──
 
-function regAbrirEmenda(id, projetoId) {
+// opts.carta: "Registrar como emenda" a partir da carta (pode ser mais nova que REG.dados, logo depois de salva); opts.nota: texto no topo.
+function regAbrirEmenda(id, projetoId, opts) {
+  opts = opts || {};
   var d = REG.dados, e = id ? regAchar(d.emendas, id) : null;
   if (id && !e) return;
-  var v = e || { projetoId: projetoId };
-  var coordenador = !!e && e.papel === 'coordenador', importada = !!e && e.origem === 'importada';
+  var deCarta = !e && opts.carta ? opts.carta : null, ficha = deCarta ? regAchar(d.estudos, deCarta.projetoId) : null;
+  var v = e || (deCarta ? { projetoId: deCarta.projetoId, submetidaEm: deCarta.enviadaEm, cartaId: deCarta.id } : { projetoId: projetoId });
+  var coordenador = e ? e.papel === 'coordenador' : !!ficha && ficha.papel === 'coordenador', importada = !!e && e.origem === 'importada';
   var estudos = d.estudos.map(function(f) { return [f.id, regProjetoNome(f.id)]; }).filter(function(o) { return o[1]; }).sort(regOrdenarNome);
   var tipos = (coordenador ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']).map(function(t) { return [t, REG_MANIFESTACAO[t]]; });
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
@@ -1450,10 +1464,19 @@ function regAbrirEmenda(id, projetoId) {
     regCampo('regManif', 'Recebida do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
     regCampo('regResposta', 'Pendência respondida em', v.respostaEm, { data: true, dica: 'Prazo de 10 dias úteis. O CEP pode prorrogar por até mais 10, com justificativa.' }) +
     regCampo('regSituacao', 'Situação', v.situacao, { opcoes: [['ativa', 'Ativa'], ['cancelada', 'Cancelada']] });
+  // Da carta: projeto e carta fixos; a submissão vem do envio da carta. A manifestação do CEP fica para depois, na emenda.
+  if (deCarta) {
+    andamento = (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', '', { data: true, dica: 'Necessária antes da submissão ao CEP-UCS.' })) +
+      regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: deCarta.enviadaEm ? 'Data do envio da carta.' : 'Carta ainda sem envio recebe esta data ao salvar.' }) +
+      regCampo('regCarta', 'Carta', deCarta.id, { fixo: true, opcoes: [[deCarta.id, regNumeroCarta(deCarta) + ' · ' + deCarta.assunto]] });
+  }
   regAbrirJanela({
-    titulo: e ? e.titulo : 'Nova emenda', sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : 'O projeto precisa ter cadastro preenchido',
-    form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e },
-    corpo: '<div class="form-grid">' + (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: [['', 'Selecione']].concat(estudos), obrigatorio: true, inteiro: true })) +
+    titulo: e ? e.titulo : (deCarta ? 'Emenda da carta ' + regNumeroCarta(deCarta) : 'Nova emenda'),
+    sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : (deCarta ? regProjetoNome(deCarta.projetoId) : 'O projeto precisa ter cadastro preenchido'),
+    form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e, carta: deCarta ? deCarta.id : '' },
+    corpo: (opts.nota ? '<p class="reg-nota">' + esc(opts.nota) + '</p>' : '') + '<div class="form-grid">' +
+      (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: deCarta ? [[deCarta.projetoId, regProjetoNome(deCarta.projetoId)]] : [['', 'Selecione']].concat(estudos),
+        fixo: !!deCarta, obrigatorio: true, inteiro: true })) +
       regCampo('regTitulo', 'Emenda', v.titulo, { max: 200, obrigatorio: true, exemplo: 'Emenda 2, protocolo v3.0' }) +
       regCampo('regTcle', 'Versão do TCLE', v.tcleVersao, { max: 120 }) +
       regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: !importada }) +
@@ -1470,7 +1493,8 @@ function regSalvarEmenda() {
     treinamentoEm: regValor('regTreinamento'), segurancaEm: regValor('regSeguranca'), observacoes: regValor('regObs') };
   if (regEl('regAprovadaCep')) payload.aprovadaCepEm = regValor('regAprovadaCep');
   if (f.nova) payload.projetoId = regValor('regProjeto');
-  else Object.assign(payload, { submetidaEm: regValor('regSubmetida'), cartaId: regValor('regCarta'), manifestacaoTipo: regValor('regManifTipo'),
+  if (f.carta) Object.assign(payload, { submetidaEm: regValor('regSubmetida'), cartaId: f.carta });
+  if (!f.nova) Object.assign(payload, { submetidaEm: regValor('regSubmetida'), cartaId: regValor('regCarta'), manifestacaoTipo: regValor('regManifTipo'),
     manifestacaoEm: regValor('regManif'), respostaEm: regValor('regResposta'), situacao: regValor('regSituacao') });
   regGravar({ method: 'salvarRegulatorioEmenda', payload: payload });
 }
@@ -1753,6 +1777,14 @@ function regCartaSemRelatorio(c) {
   if (!c || c.situacao === 'cancelada' || !c.projetoId || !regAchar(d.estudos, c.projetoId) || regTipoCarta(c) !== 'relatorio') return false;
   if (d.relatorios.some(function(r) { return r.cartaId === c.id || (c.enviadaEm && r.projetoId === c.projetoId && r.enviadoEm === c.enviadaEm); })) return false;
   return !d.emendas.some(function(e) { return e.cartaId === c.id && e.situacao !== 'cancelada'; });
+}
+
+// Carta de emenda, de projeto com cadastro, sem emenda ativa vinculada nem submetida no dia do envio dela: o envio só na carta não cria a emenda.
+function regCartaSemEmenda(c) {
+  var d = REG.dados;
+  if (!c || c.situacao === 'cancelada' || !c.projetoId || !regAchar(d.estudos, c.projetoId) || regTipoCarta(c) !== 'emenda') return false;
+  if (d.relatorios.some(function(r) { return r.cartaId === c.id; })) return false;
+  return !d.emendas.some(function(e) { return e.situacao !== 'cancelada' && (e.cartaId === c.id || (c.enviadaEm && e.projetoId === c.projetoId && e.submetidaEm === c.enviadaEm)); });
 }
 
 function regTipoRelatorioDaCarta(c) { return /\bfinal\b/.test(norm(c.assunto || '')) ? 'final' : 'parcial'; }
@@ -2143,7 +2175,8 @@ var REG_ABRIR = {
   errata: regAbrirErrata, 'carga-susars': regAbrirCargaSusars, susar: function(id) { regAbrirSusar(id); }, 'susar-config': regAbrirSusarConfig,
   'susar-novo': function(id) { var partes = id.split('|'); regAbrirSusar('', partes[0], partes[1]); }, 'final-estudo': function(id) { regAbrirRelatorioEstudo(id, 'final'); },
   anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); },
-  'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); }
+  'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); },
+  'emenda-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirEmenda('', c.projetoId, { carta: c }); }
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,

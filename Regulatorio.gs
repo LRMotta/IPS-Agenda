@@ -1159,14 +1159,16 @@ function salvarRegulatorioEmenda(payload) {
   payload = payload || {};
   var id = regId_(payload.id);
   return regEscrever_('salvarRegulatorioEmenda', function(ctx) {
-    var anterior = regAchar_(regLer_(ctx.ss, 'emendas'), id);
+    // Cada aba lida uma vez nesta gravação.
+    var lidas = {}, ler = function(tabela) { return lidas[tabela] || (lidas[tabela] = regLer_(ctx.ss, tabela)); };
+    var anterior = regAchar_(ler('emendas'), id);
     if (anterior && !regTexto_(payload.versao) && anterior.criadoPor === ctx.usuario) return { ok: true, id: id, message: 'Emenda já registrada.' };
     regConferirVersao_(anterior, payload.versao);
     var emenda = regMesclar_(anterior, regEmendaNova_(id));
     if (!anterior) {
       emenda.projetoId = regProjeto_(payload.projetoId).id;
       // O papel fica na emenda: mudar o cadastro depois não altera a vigência das emendas já registradas.
-      var ficha = regAchar_(regLer_(ctx.ss, 'estudos'), emenda.projetoId);
+      var ficha = regAchar_(ler('estudos'), emenda.projetoId);
       if (!ficha) throw new Error('Preencha o cadastro do projeto antes: a vigência da emenda depende do papel do IPS.');
       emenda.papel = ficha.papel;
     }
@@ -1185,15 +1187,20 @@ function salvarRegulatorioEmenda(payload) {
     if (regTem_(payload, 'situacao')) emenda.situacao = regOpcao_(payload.situacao, ['ativa', 'cancelada'], 'Situação da emenda inválida.');
     if (regTem_(payload, 'cartaId')) {
       emenda.cartaId = regTexto_(payload.cartaId);
-      var carta = emenda.cartaId ? regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId) : null;
+      var carta = emenda.cartaId ? regAchar_(ler('cartas'), emenda.cartaId) : null;
       if (emenda.cartaId && (!carta || carta.situacao === 'cancelada' || carta.projetoId !== emenda.projetoId)) throw new Error('Selecione uma carta ativa deste projeto.');
+      // Vínculo novo: uma carta é de uma emenda só, e a de relatório segue pelo relatório. Vínculo antigo já assim continua editável.
+      if (carta && (!anterior || anterior.cartaId !== emenda.cartaId)) {
+        if (ler('relatorios').some(function(r) { return r.cartaId === carta.id; })) throw new Error('A carta ' + regRotuloCarta_(carta) + ' é de um relatório.');
+        if (ler('emendas').some(function(e) { return e.id !== id && e.cartaId === carta.id && e.situacao !== 'cancelada'; })) throw new Error('A carta ' + regRotuloCarta_(carta) + ' já está vinculada a outra emenda.');
+      }
     }
     regValidarEmenda_(emenda, anterior);
     // Submissão com carta vinculada: a carta foi enviada nesse dia. Só preenche envio em branco; carta de relatório segue pelo relatório.
     var cartaEnvio = null, aviso = '';
     if (emenda.situacao !== 'cancelada' && emenda.cartaId && emenda.submetidaEm) {
-      cartaEnvio = regAchar_(regLer_(ctx.ss, 'cartas'), emenda.cartaId);
-      if (!cartaEnvio || cartaEnvio.situacao === 'cancelada' || cartaEnvio.enviadaEm || regLer_(ctx.ss, 'relatorios').some(function(r) { return r.cartaId === cartaEnvio.id; })) {
+      cartaEnvio = regAchar_(ler('cartas'), emenda.cartaId);
+      if (!cartaEnvio || cartaEnvio.situacao === 'cancelada' || cartaEnvio.enviadaEm || ler('relatorios').some(function(r) { return r.cartaId === cartaEnvio.id; })) {
         cartaEnvio = null;
       } else if (emenda.submetidaEm < cartaEnvio.data) {
         // Data ou vínculo novos bloqueiam; legado inconsistente não impede editar o resto, mas a carta não recebe data inválida.

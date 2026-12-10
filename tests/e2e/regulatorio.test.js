@@ -189,6 +189,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await semRolagemLateral('Envio');
       await botao('Registrar envio').click();
       assert.match(await page.locator('#confirmDelMsg').innerText(), /travados[^]*próximo relatório será em 6 meses/);
+      // A confirmação aberta de dentro da janela do Regulatório é pintada por cima dela. A janela de trás fica inert,
+      // então o clique atravessa mesmo pintado errado: a conferência é pela camada, não por elementFromPoint.
+      assert.ok(await page.evaluate(() => {
+        const z = (id) => Number(window.getComputedStyle(document.getElementById(id)).zIndex);
+        return z('confirmDel') > z('modalRegulatorio');
+      }), 'confirmação acima da janela ' + width);
       await page.locator('#btnConfirmDel').click();
       await responder(page, 'salvarRegulatorioRelatorio', { ok: true, versao: '4' });
       assert.deepEqual(await ultima(page, 'registrarRegulatorioEnvio'), { id: salvo.id, versao: '4', enviadoEm: '2026-12-07', comprovante: '' });
@@ -1205,12 +1211,73 @@ test('Regulatório: carta de relatório avulsa registra o relatório enviado com
   await responder(page, 'getRegulatorioPainel', dados);
   assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório já enviado', 'a recarga não fecha a janela');
 
-  // Carta de outro assunto: salva e fecha, como antes.
+  // Carta de emenda já submetida no projeto na data do envio: salva e fecha, como antes.
   await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0001'));
-  await page.locator('#regEnviada').fill('2026-12-05');
+  await page.locator('#regEnviada').fill('2026-12-04');
   await botao('Salvar').click();
   await responder(page, 'salvarRegulatorioCarta', { ok: true, id: 'carta-ficticia-0001', numero: '310', ano: '2026', message: 'Carta IPS/Reg. 310/2026 atualizada.' });
   assert.equal(await page.locator('#modalRegulatorio').evaluate((el) => el.classList.contains('open')), false);
+  assert.deepEqual(erros, []);
+  await page.close();
+});
+
+test('Regulatório: carta de emenda sem emenda registra a emenda com carta e submissão', async (t) => {
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const base = painel();
+  const carta = (id, numero, data, assunto, extra) => Object.assign({}, base.cartas[0], { id, numero, data, assunto }, extra);
+  const dados = painel({ cartas: base.cartas.concat([carta('carta-ficticia-0006', '325', '2026-12-01', 'Submissão de emenda (Celestial)', { enviadaEm: '2026-12-03' }),
+    carta('carta-ficticia-0007', '326', '2026-12-02', 'Carta Submissão Emenda 3'), carta('carta-ficticia-0008', '327', '2026-12-02', 'Emenda 2', { enviadaEm: '2026-12-04' })]) });
+  const { page, erros } = await abrir(browser, 1280);
+  const botao = (name) => page.locator('#modalRegulatorio').getByRole('button', { name, exact: true });
+  await page.evaluate(() => carregarRegulatorio());
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Carta de emenda sem emenda: aviso e atalho. Com emenda do projeto submetida no dia do envio, ou de relatório, nada.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0006'));
+  assert.match(await page.locator('#regModalCorpo .reg-carta-emenda').innerText(), /sem emenda registrada no projeto[^]*não leva a emenda à aba Submissões/);
+  assert.equal(await page.locator('#regModalCorpo .reg-carta-relatorio').count(), 0);
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0008'));
+  assert.equal(await page.locator('#regModalCorpo .reg-carta-emenda').count(), 0, 'Emenda 2 já submetida em 04/12');
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0006'));
+  await botao('Registrar como emenda').click();
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Emenda da carta IPS/Reg. 325/2026');
+  assert.deepEqual([await page.locator('#regProjeto').inputValue(), await page.locator('#regSubmetida').inputValue(), await page.locator('#regCarta').inputValue()],
+    ['P1', '2026-12-03', 'carta-ficticia-0006']);
+  assert.deepEqual([await page.locator('#regProjeto').isDisabled(), await page.locator('#regCarta').isDisabled()], [true, true]);
+  assert.equal(await page.locator('#regAprovadaCep').count(), 1, 'centro participante pede a aprovação do CEP responsável');
+  assert.equal(await page.locator('#regManifTipo').count(), 0);
+  await page.locator('#regTitulo').fill('Emenda 4, protocolo v5.0');
+  await page.locator('#regRecebida').fill('2026-11-01');
+  await page.locator('#regTreinamento').fill('2026-11-20');
+  await page.locator('#regAprovadaCep').fill('2026-11-15');
+  await botao('Registrar emenda').click();
+  const enviada = await ultima(page, 'salvarRegulatorioEmenda');
+  assert.deepEqual([enviada.projetoId, enviada.titulo, enviada.submetidaEm, enviada.cartaId, enviada.aprovadaCepEm, enviada.versao],
+    ['P1', 'Emenda 4, protocolo v5.0', '2026-12-03', 'carta-ficticia-0006', '2026-11-15', '']);
+  await responder(page, 'salvarRegulatorioEmenda', { ok: true, id: enviada.id, message: 'Emenda salva.' });
+  assert.equal(await page.locator('#modalRegulatorio').evaluate((el) => el.classList.contains('open')), false);
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Envio preenchido na própria carta: ao salvar, abre a emenda já com a carta e a data.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0007'));
+  await page.locator('#regEnviada').fill('2026-12-05');
+  await botao('Salvar').click();
+  await responder(page, 'salvarRegulatorioCarta', { ok: true, id: 'carta-ficticia-0007', numero: '326', ano: '2026', message: 'Carta IPS/Reg. 326/2026 atualizada.' });
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Emenda da carta IPS/Reg. 326/2026');
+  assert.match(await page.locator('#regModalCorpo').innerText(), /Carta salva\. Registre também a emenda/);
+  assert.equal(await page.locator('#regSubmetida').inputValue(), '2026-12-05');
+  await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-emenda-da-carta-1280.png') });
+  await responder(page, 'getRegulatorioPainel', dados);
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Emenda da carta IPS/Reg. 326/2026', 'a recarga não fecha a janela');
+
+  // Só consulta: sem o atalho.
+  await page.evaluate(() => window.fecharOverlay('modalRegulatorio'));
+  await page.evaluate(() => carregarRegulatorio());
+  await responder(page, 'getRegulatorioPainel', Object.assign({}, dados, { podeEditar: false }));
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0006'));
+  assert.equal(await page.locator('#regModalCorpo .reg-carta-emenda').count(), 0);
   assert.deepEqual(erros, []);
   await page.close();
 });

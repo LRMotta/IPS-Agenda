@@ -356,7 +356,8 @@
 
     /* MODAL */
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 200; opacity: 0; pointer-events: none; transition: opacity .2s; }
-    #confirmUnsaved { z-index: 340; }
+    /* Confirmações abrem de dentro de outras janelas (ex.: Regulatório, que vem depois no DOM): ficam acima de todas. */
+    #confirmDel, #confirmUnsaved { z-index: 340; }
     #modalAgendaConfirmarReagendamento { z-index: 330; }
     #modalAgendaConfirmarCancelamento { z-index: 330; }
     #modalAgendaCancelamentoMotivo { z-index: 340; }

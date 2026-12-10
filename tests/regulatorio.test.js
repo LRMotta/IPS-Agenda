@@ -753,6 +753,28 @@ test('emenda submetida preenche o envio em branco da carta vinculada, sem trocar
   assert.equal(carta(id(53)).enviadaEm, '');
 });
 
+test('emenda registrada a partir da carta já enviada: vínculo único, envio mantido e carta de relatório recusada', () => {
+  const { server, painel } = comFicha();
+  server.salvarRegulatorioCarta({ id: id(60), versao: '', numero: '325', data: '2026-12-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Submissão de emenda', enviadaEm: '2026-12-03' });
+  server.salvarRegulatorioCarta({ id: id(61), versao: '', data: '2026-06-01', para: 'CEP-UCS', projetoId: 'P1', assunto: 'Rel. Parcial' });
+  server.registrarRegulatorioRelatorioAnterior({ id: id(62), projetoId: 'P1', tipo: 'parcial', totais: {}, enviadoEm: '2026-06-05', cartaId: id(61) });
+  const nova = (n, extra) => server.salvarRegulatorioEmenda(Object.assign({ id: id(n), versao: '', projetoId: 'P1', titulo: 'Emenda ' + n, recebidaEm: '2026-11-01',
+    treinamentoEm: '2026-11-10', aprovadaCepEm: '2026-11-05', submetidaEm: '2026-12-03', cartaId: id(60) }, extra));
+  assert.throws(() => nova(1, { cartaId: id(61), submetidaEm: '2026-06-05', treinamentoEm: '2026-05-10', aprovadaCepEm: '2026-05-05', recebidaEm: '2026-05-01' }), /é de um relatório/);
+  assert.equal(painel().emendas.length, 0, 'recusa antes de gravar');
+  // Na criação, com submissão e carta: entra direto em Submissões, e o envio da carta não muda.
+  assert.equal(nova(1).message, 'Emenda salva.');
+  const dados = painel(), emenda = dados.emendas[0], carta = dados.cartas.find((c) => c.id === id(60));
+  assert.deepEqual([emenda.cartaId, emenda.submetidaEm, carta.enviadaEm, carta.versao], [id(60), '2026-12-03', '2026-12-03', '1']);
+  assert.equal(nova(1).message, 'Emenda já registrada.', 'repetir a chamada não duplica');
+  assert.throws(() => nova(2), /325\/2026 já está vinculada a outra emenda/);
+  // O vínculo antigo continua editável; cancelada, a carta fica livre.
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '1', cartaId: id(60), observacoes: 'Conferida' });
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '2', situacao: 'cancelada' });
+  nova(3);
+  assert.equal(painel().emendas.find((e) => e.id === id(3)).cartaId, id(60));
+});
+
 test('aba com cabeçalho trocado interrompe antes de qualquer gravação', () => {
   const { server, ss } = comFicha();
   const aba = ss.getSheetByName('Regulatorio_Estudos');
