@@ -8169,6 +8169,12 @@ function previsualizarDuplicidadesMonitores() {
 
 function getMonitores() {
   codexAssertCanRead_();
+  return getMonitoresDados_();
+}
+
+// Leitura sem autorizar: somente para quem já autorizou a requisição (bootstrap
+// da Agenda). Evita reler a aba Users (~1,5 s) em cada lista de referência.
+function getMonitoresDados_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Monitores');
   if (!sh) throw new Error('Aba "Monitores" não encontrada.');
   var rows = getCodexSheetDataFromSheet_(sh);
@@ -14172,7 +14178,8 @@ function getAgendaProcedimentoChips_() {
 function getAgendaLabDestinos_(strict) {
   var seen = {};
   try {
-    return getLabCentral().map(function(lab) {
+    // Chamado só pela montagem das referências da Agenda, que já autorizou a requisição.
+    return getLabCentralDados_().map(function(lab) {
       return String(lab.nomeAbreviado || '').trim();
     }).filter(function(nome) {
       var key = normText_(nome);
@@ -14321,7 +14328,8 @@ function agendaBuildDadosFormularioAgenda_(strict, measureStage, referenceParts)
     salasMonitoria: measureReference('salas_monitoria', function() { return getAgendaMonitoriaSalas_(); }),
     status: measureReference('status', function() { return getAgendaStatuses_(); }),
     procedimentoChips: measureReference('procedimento_chips', function() { return getAgendaProcedimentoChips_(); }),
-    monitores: measureReference('monitores', function() { return getMonitores(); }),
+    // Os chamadores autorizam antes (getDadosFormularioAgenda, bootstrap e revalidação).
+    monitores: measureReference('monitores', function() { return getMonitoresDados_(); }),
     emailLabAtivo: measureReference('email_enabled', function() { return agendaEmailEnabled_(); }),
     hojeIso: hojeIso
   };
@@ -22118,6 +22126,12 @@ function getLabCentralSheet_() {
 
 function getLabCentral() {
   codexAssertCanRead_();
+  return getLabCentralDados_();
+}
+
+// Leitura sem autorizar: somente para quem já autorizou a requisição (bootstrap
+// da Agenda). Evita reler a aba Users (~1,5 s) em cada lista de referência.
+function getLabCentralDados_() {
   if (CODEX_LAB_CENTRAL_CACHE_ && !CODEX_CACHE_BYPASS_READS_) return CODEX_LAB_CENTRAL_CACHE_;
   var sh = getLabCentralSheet_();
   var lastRow = sh ? sh.getLastRow() : 0;

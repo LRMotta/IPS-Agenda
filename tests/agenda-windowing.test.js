@@ -1230,16 +1230,23 @@ test('referencias do bootstrap preservam campos, aliases e ordem do formulario a
   server.getAgendaFeriadosOperacionais_ = () => [];
   server.getAgendaTemperaturas_ = () => [];
   server.getAgendaCourierStatuses_ = () => [];
-  server.getAgendaLabDestinos_ = () => [];
   server.getAgendaKitsEstoque_ = () => [];
   server.getAgendaEventTypes_ = () => [];
   server.getAgendaMonitoriaSalas_ = () => [];
   server.getAgendaStatuses_ = () => [];
   server.getAgendaProcedimentoChips_ = () => [];
-  server.getMonitores = () => [];
+  // 10/12: monitores e laboratórios custavam ~3 s cada por reautorizar (releitura de Users) dentro do bootstrap.
+  server.codexAssertCanRead_ = () => { throw new Error('referencias nao devem reautorizar'); };
+  server.getLabCentralDados_ = () => [{ nomeAbreviado: 'Q2' }, { nomeAbreviado: 'LabCorp' }, { nomeAbreviado: 'q2' }];
+  server.getMonitoresDados_ = () => [{ id: 'M1', nome: 'Monitor' }];
   server.agendaEmailEnabled_ = () => false;
 
   const result = server.agendaBuildDadosFormularioAgenda_(true);
+  assert.deepEqual(result.laboratoriosDestino, ['LabCorp', 'Q2']);
+  assert.deepEqual(result.monitores.map(m => m.id), ['M1']);
+  // As funções públicas continuam autorizando antes de ler.
+  assert.throws(() => server.getMonitores(), /reautorizar/);
+  assert.throws(() => server.getLabCentral(), /reautorizar/);
   assert.deepEqual(Object.keys(result), [
     'participantes', 'medicos', 'prestadores', 'projetos', 'laboratorios', 'couriers',
     'courierConfig', 'projectCourierMap', 'feriados', 'temperaturas', 'statusCourier', 'laboratoriosDestino', 'kitsColeta',

@@ -47,7 +47,7 @@ function fixture() {
     getAgendaCourierStatuses_: 'status_courier', getAgendaLabDestinos_: 'laboratorios_destino',
     getAgendaKitsEstoque_: 'kits_coleta', getAgendaEventTypes_: 'tipos_evento',
     getAgendaMonitoriaSalas_: 'salas_monitoria', getAgendaStatuses_: 'status',
-    getAgendaProcedimentoChips_: 'procedimento_chips', getMonitores: 'monitores'
+    getAgendaProcedimentoChips_: 'procedimento_chips', getMonitoresDados_: 'monitores'
   };
   Object.entries(helpers).forEach(([name, part]) => {
     server[name] = () => value(part, ['courier_config', 'project_courier_map'].includes(part));
