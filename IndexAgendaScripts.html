@@ -8,6 +8,9 @@
   var _agendaEditFilling = false;
   var _agendaBusinessDateFormatter = null;
   var _agendaBackupOrigemId = '';
+  var _agendaEstudosExtras = [];
+  var _agendaAdicionarEstudoMonitores = '';
+  var _agendaAdicionarEstudoOrigemProjeto = '';
   var _agendaBackupOrigemSlot = 'backup';
   var _agendaBackupFutureRequests = { backup: 0, backup2: 0 };
   var _agendaInitStarted = false;
@@ -2324,6 +2327,17 @@
       });
       if (anterior) setAgendaSelectValue(id, anterior);
     });
+    // "Adicionar estudo": repete os monitores da monitoria de origem quando vinculados ao estudo escolhido.
+    if (_agendaAdicionarEstudoMonitores && !_agendaEditId) {
+      var partes = _agendaAdicionarEstudoMonitores.split(';').map(function(x) { return x.trim(); }).filter(Boolean);
+      ['agMonitor1', 'agMonitor2'].forEach(function(id, idx) {
+        var el = document.getElementById(id);
+        var nome = partes[idx] || '';
+        if (!el || el.value || !nome) return;
+        var vinculado = lista.filter(function(m) { return m && normAgenda(m.nome) === normAgenda(nome); })[0];
+        if (vinculado) setAgendaSelectValue(id, vinculado.nome);
+      });
+    }
     atualizarAgendaMonitorNome();
   }
 
@@ -2337,6 +2351,7 @@
     });
     var hidden = document.getElementById('agMonitorNome');
     if (hidden) hidden.value = unique.join('; ');
+    atualizarAgendaEstudosExtras();
   }
 
   function preencherAgendaMonitoresEdicao(valor) {
@@ -2345,6 +2360,98 @@
     setAgendaSelectValue('agMonitor1', partes[0] || '');
     setAgendaSelectValue('agMonitor2', partes[1] || '');
     atualizarAgendaMonitorNome();
+  }
+
+  // Monitoria de vários estudos: só na criação. Cada estudo marcado vira um período
+  // próprio no servidor, com as mesmas datas, monitor e sala.
+  function agendaEstudosExtrasAplicaveis_() {
+    if (_agendaEditId) return false;
+    var tipo = (document.getElementById('agTipo') || {}).value || '';
+    return AgendaRules.formPolicy(tipo).isMonitoring === true;
+  }
+
+  function agendaEstudosExtrasDisponiveis_() {
+    var principal = normAgenda((document.getElementById('agProjeto') || {}).value || '');
+    if (!principal) return [];
+    var nomes = ['agMonitor1', 'agMonitor2'].map(function(id) {
+      return String((document.getElementById(id) || {}).value || '').trim();
+    }).filter(Boolean);
+    if (!nomes.length) return [];
+    var todos = (_agendaDados && _agendaDados.monitores) || [];
+    var listas = nomes.map(function(nome) {
+      var monitor = todos.filter(function(m) { return m && normAgenda(m.nome) === normAgenda(nome); })[0];
+      return monitor ? agendaMonitorProjetos(monitor) : [];
+    });
+    var opcoes = {};
+    Array.prototype.forEach.call(((document.getElementById('agProjeto') || {}).options) || [], function(opt) {
+      if (opt.value) opcoes[normAgenda(opt.value)] = { value: opt.value, label: opt.textContent || opt.value };
+    });
+    // Todos os monitores escolhidos precisam estar vinculados ao estudo, como no estudo principal.
+    var vistos = {};
+    var out = [];
+    listas[0].forEach(function(projeto) {
+      var chave = normAgenda(projeto);
+      if (!chave || chave === principal || vistos[chave] || !opcoes[chave]) return;
+      // No "Adicionar estudo", o estudo de origem já tem esta monitoria.
+      if (_agendaAdicionarEstudoOrigemProjeto && chave === normAgenda(_agendaAdicionarEstudoOrigemProjeto)) return;
+      var emTodos = listas.every(function(lista) {
+        return lista.some(function(p) { return normAgenda(p) === chave; });
+      });
+      if (!emTodos) return;
+      vistos[chave] = true;
+      out.push(opcoes[chave]);
+    });
+    return out.sort(function(a, b) { return a.value.localeCompare(b.value, 'pt-BR', { sensitivity: 'base', numeric: true }); });
+  }
+
+  function atualizarAgendaEstudosExtras() {
+    var wrap = document.getElementById('agEstudosExtrasWrap');
+    var lista = document.getElementById('agEstudosExtrasLista');
+    var hint = document.getElementById('agEstudosExtrasHint');
+    if (!wrap || !lista) return;
+    if (!agendaEstudosExtrasAplicaveis_()) {
+      _agendaEstudosExtras = [];
+      wrap.style.display = 'none';
+      lista.innerHTML = '';
+      return;
+    }
+    wrap.style.display = '';
+    var disponiveis = agendaEstudosExtrasDisponiveis_();
+    var chaves = {};
+    disponiveis.forEach(function(p) { chaves[normAgenda(p.value)] = true; });
+    _agendaEstudosExtras = _agendaEstudosExtras.filter(function(nome) { return chaves[normAgenda(nome)]; });
+    lista.innerHTML = disponiveis.map(function(p, idx) {
+      var marcado = _agendaEstudosExtras.some(function(nome) { return normAgenda(nome) === normAgenda(p.value); });
+      return '<label class="ag-estudo-extra' + (marcado ? ' active' : '') + '" for="agEstudoExtra' + idx + '">' +
+        '<input type="checkbox" id="agEstudoExtra' + idx + '" value="' + esc(p.value) + '"' + (marcado ? ' checked' : '') +
+        ' onchange="agendaToggleEstudoExtra(this.value, this.checked)"><span>' + esc(p.label) + '</span></label>';
+    }).join('');
+    var monitorEscolhido = !!String((document.getElementById('agProjeto') || {}).value || '').trim() &&
+      !!String((document.getElementById('agMonitor1') || {}).value || '').trim();
+    var texto = !monitorEscolhido
+      ? 'Escolha o protocolo e o monitor para ver os outros estudos que ele acompanha.'
+      : (disponiveis.length
+        ? 'Cada estudo marcado será salvo como uma monitoria própria, com as mesmas datas, monitor e sala.'
+        : 'O monitor escolhido não tem outros estudos vinculados no cadastro.');
+    if (monitorEscolhido) texto += ' Não achou o estudo? Vincule o monitor a ele no cadastro de monitores.';
+    if (hint) hint.textContent = texto;
+  }
+
+  function agendaToggleEstudoExtra(nome, marcado) {
+    var chave = normAgenda(nome);
+    _agendaEstudosExtras = _agendaEstudosExtras.filter(function(n) { return normAgenda(n) !== chave; });
+    if (marcado) _agendaEstudosExtras.push(String(nome || ''));
+    atualizarAgendaEstudosExtras();
+  }
+
+  function agendaProjetoRepeteOrigemAdicionarEstudo_() {
+    if (_agendaEditId || !_agendaAdicionarEstudoOrigemProjeto) return false;
+    var projeto = (document.getElementById('agProjeto') || {}).value || '';
+    return !!projeto && normAgenda(projeto) === normAgenda(_agendaAdicionarEstudoOrigemProjeto);
+  }
+
+  function agendaEstudosExtrasParaSalvar_() {
+    return agendaEstudosExtrasAplicaveis_() ? _agendaEstudosExtras.slice() : [];
   }
 
   function abrirNovoMonitorAgenda() {
@@ -2584,6 +2691,7 @@
     atualizarAgendaPrestadorObrigatorio();
     onAgendaLabCentralChange();
     atualizarAgendaProjetoLock();
+    atualizarAgendaEstudosExtras();
   }
 
   function agendaDateOnlyFromIso(value) {
@@ -3253,6 +3361,12 @@
       ok = validarAgendaCampo('agMonitor1', 'errAgMonitor1', !!document.getElementById('agMonitor1').value) && ok;
       ok = validarAgendaCampo('agSalaMonitoria', 'errAgSalaMonitoria', !!document.getElementById('agSalaMonitoria').value) && ok;
     }
+    var errProjeto = document.getElementById('errAgProjeto');
+    if (errProjeto) errProjeto.textContent = 'Selecione o projeto/protocolo.';
+    if (isMonitoria && agendaProjetoRepeteOrigemAdicionarEstudo_()) {
+      if (errProjeto) errProjeto.textContent = 'Escolha um estudo diferente de ' + _agendaAdicionarEstudoOrigemProjeto + ', que já tem esta monitoria.';
+      ok = validarAgendaCampo('agProjeto', 'errAgProjeto', false) && ok;
+    }
     var labEl = document.getElementById('agLabCentral');
     var tipoValor = (document.getElementById('agTipo') || {}).value || '';
     var labValor = labEl ? String(labEl.value || '').trim() : '';
@@ -3364,9 +3478,12 @@
           return;
         }
         var periodoLabel = res && res.tipo ? res.tipo : 'Evento';
-        var msgOk = res && res.count > 1
-          ? 'Salvo. ' + periodoLabel + ' salvo em ' + res.count + ' dias. Primeiro ID: ' + (res.id || '')
-          : 'Salvo. Evento salvo. ID: ' + (res && res.id ? res.id : '');
+        var estudosSalvos = res && Array.isArray(res.projetos) ? res.projetos.length : 0;
+        var msgOk = estudosSalvos > 1
+          ? 'Salvo. ' + periodoLabel + ' salva para ' + estudosSalvos + ' estudos (' + res.projetos.join(', ') + '), ' + (res.dias || 1) + (Number(res.dias) === 1 ? ' dia' : ' dias') + ' cada.'
+          : (res && res.count > 1
+            ? 'Salvo. ' + periodoLabel + ' salvo em ' + res.count + ' dias. Primeiro ID: ' + (res.id || '')
+            : 'Salvo. Evento salvo. ID: ' + (res && res.id ? res.id : ''));
         if (res && Array.isArray(res.operationalAlerts) && res.operationalAlerts.length) {
           msgOk += ' Atenção: há aviso de feriado ou orientação operacional para a data; o agendamento foi mantido.';
         }
@@ -3427,6 +3544,7 @@
       participanteId: String((_agendaParticipanteInfo && _agendaParticipanteInfo.numId) || '').trim(),
       nascimento: nascimento,
       projeto: proj,
+      projetosAdicionais: agendaEstudosExtrasParaSalvar_(),
       visita: v('agVisita'),
       medico: AgendaRules.formPolicy(v('agTipo')).doctorAllowed === false ? '' : v('agMedico'),
       monitorName: v('agMonitorNome'),
@@ -3835,26 +3953,60 @@
     var salaMonitoria = String(r.salaMonitoria || '');
     var tipo = AgendaRules.isSiv(r) ? 'SIV' : (AgendaRules.isCloseout(r) ? 'Close-Out' : 'Monitoria');
     var periodo = agendaPeriodoFromRow(r);
+    var dataInicio = String(r.dataInicio || periodo.inicio || dataIso || '');
+    var dataFim = String(r.dataFim || periodo.fim || dataIso || '');
+    var projetos = Array.isArray(r.projetos) && r.projetos.length
+      ? agendaProjetosUnicos_([projeto].concat(r.projetos))
+      : (tipo === 'Monitoria' && r.id ? agendaMonitoriaProjetosMesmaSala_(r, dataInicio, dataFim) : agendaProjetosUnicos_([projeto]));
     return {
       tipo: tipo,
       projeto: projeto,
+      projetos: projetos,
       monitorName: monitorName,
       salaMonitoria: salaMonitoria,
-      dataInicio: String(r.dataInicio || periodo.inicio || dataIso || ''),
-      dataFim: String(r.dataFim || periodo.fim || dataIso || '')
+      dataInicio: dataInicio,
+      dataFim: dataFim
     };
+  }
+
+  function agendaProjetosUnicos_(lista) {
+    var vistos = {};
+    return (lista || []).map(function(p) { return String(p || '').trim(); }).filter(function(p) {
+      var chave = normAgenda(p);
+      if (!p || vistos[chave]) return false;
+      vistos[chave] = true;
+      return true;
+    });
+  }
+
+  // Display da sala: um monitor que veio para vários estudos tem uma monitoria por estudo.
+  // Junta os protocolos não cancelados com o mesmo monitor e sala dentro do período.
+  function agendaMonitoriaProjetosMesmaSala_(r, inicio, fim) {
+    var outros = (_agendaEventos || []).filter(function(x) {
+      var iso = x && (x.dataIso || agendaIsoFromBr(x.data || ''));
+      return x && agendaIsMonitoria(x) && !AgendaRules.isCancelled(x) && iso &&
+        (!inicio || iso >= inicio) && (!fim || iso <= fim) &&
+        normAgenda(x.monitorName) === normAgenda(r.monitorName) &&
+        normAgenda(x.salaMonitoria) === normAgenda(r.salaMonitoria);
+    }).map(function(x) { return String(x.projeto || '').trim(); }).sort(function(a, b) {
+      return a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true });
+    });
+    return agendaProjetosUnicos_([String(r.projeto || '')].concat(outros));
   }
 
   function abrirDisplayMonitoriaFromAgendaForm() {
     var r = agendaEventoAtualEditado_();
     var payload = agendaMonitoriaDisplayPayload({
+      id: _agendaEditId || '',
       projeto: (document.getElementById('agProjeto') || {}).value || (r && r.projeto) || '',
       monitorName: (document.getElementById('agMonitorNome') || {}).value || (r && r.monitorName) || '',
       salaMonitoria: (document.getElementById('agSalaMonitoria') || {}).value || (r && r.salaMonitoria) || '',
       tipo: (document.getElementById('agTipo') || {}).value || (r && r.tipo) || '',
       dataIso: (document.getElementById('agData') || {}).value || (r && (r.dataIso || agendaIsoFromBr(r.data))) || '',
       dataInicio: (document.getElementById('agData') || {}).value || '',
-      dataFim: (document.getElementById('agDataFim') || {}).value || (document.getElementById('agData') || {}).value || ''
+      dataFim: (document.getElementById('agDataFim') || {}).value || (document.getElementById('agData') || {}).value || '',
+      // Na criação, os estudos marcados também entram; na edição, o card reúne os da mesma sala.
+      projetos: agendaEstudosExtrasParaSalvar_()
     });
     abrirDisplayMonitoria(payload);
   }
@@ -3953,6 +4105,50 @@
     else agendaFetchEventoPorId_(id, rowIndex, abrirComRegistro, function(error) { snackErro(appErrorMessage(error)); });
   }
 
+  // "Adicionar estudo" numa monitoria já agendada: abre uma nova monitoria com as
+  // mesmas datas, horário, sala e monitores; falta só escolher o estudo.
+  function abrirAgendaAdicionarEstudo(id, rowIndex) {
+    function abrirComRegistro(r) {
+      if (!r || !agendaIsMonitoria(r)) {
+        snackErro('Monitoria da Agenda não encontrada.');
+        return;
+      }
+      agendaLoadPeriodoOperacional_(r, function(periodo) {
+        agendaStorePeriodoOperacional_(r, periodo);
+        agendaAbrirAdicionarEstudoComRegistro_(r);
+      }, function() {
+        agendaAbrirAdicionarEstudoComRegistro_(r);
+      });
+    }
+    var r = agendaFindEventoLocal_(id, rowIndex);
+    if (r) abrirComRegistro(r);
+    else agendaFetchEventoPorId_(id, rowIndex, abrirComRegistro, function(error) { snackErro(appErrorMessage(error)); });
+  }
+
+  function agendaAbrirAdicionarEstudoComRegistro_(r) {
+    agendaComFormularioPronto_(function() {
+      if (agendaCreatePanelJaAberto_()) {
+        snackErro('Feche o formulário aberto antes de adicionar um estudo à monitoria.');
+        return;
+      }
+      agendaAbrirCreatePanelNovoPronto_();
+      var periodo = agendaPeriodoFromRow(r);
+      var inicio = periodo.inicio || r.dataIso || agendaIsoFromBr(r.data);
+      setAgendaSelectValue('agTipo', r.tipo);
+      onAgendaTipoChange();
+      setAgendaFieldValue('agData', inicio);
+      setAgendaFieldValue('agDataFim', periodo.fim || inicio);
+      setAgendaFieldValue('agHora', r.hora || '');
+      setAgendaSelectValue('agSalaMonitoria', r.salaMonitoria);
+      _agendaAdicionarEstudoMonitores = String(r.monitorName || '');
+      _agendaAdicionarEstudoOrigemProjeto = String(r.projeto || '');
+      preencherAgendaMonitoresSelects(true);
+      setAgendaStatus('Nova monitoria com as mesmas datas, sala e monitor de ' + (r.projeto || 'outro estudo') + '. Escolha o protocolo.', '');
+      var projeto = document.getElementById('agProjeto');
+      if (projeto && typeof projeto.focus === 'function') projeto.focus();
+    });
+  }
+
   function abrirDisplayPaciente(payload) {
     if (typeof payload === 'string') {
       try { payload = JSON.parse(decodeURIComponent(payload)); }
@@ -4022,6 +4218,12 @@
     var inicio = formatDateBr(payload.dataInicio || '');
     var fim = formatDateBr(payload.dataFim || payload.dataInicio || '');
     var periodo = inicio && fim && inicio !== fim ? inicio + ' a ' + fim : (inicio || fim || '---');
+    var projetos = Array.isArray(payload.projetos) && payload.projetos.length ? payload.projetos : [payload.projeto];
+    // Vários estudos na mesma sala: um protocolo por linha, com fonte menor conforme a quantidade.
+    var protocoloFonte = projetos.length <= 1 ? 48 : (projetos.length === 2 ? 40 : (projetos.length === 3 ? 34 : (projetos.length <= 5 ? 26 : 20)));
+    var protocolosHtml = projetos.map(function(p) {
+      return '<div class="protocol" style="font-size:' + protocoloFonte + 'pt">' + esc(p || '---') + '</div>';
+    }).join('');
     var html = '<!doctype html><html><head><meta charset="utf-8"><title>Display de ' + esc(tipoLabel) + '</title>' +
       '<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;900&display=swap" rel="stylesheet">' +
       '<style>' +
@@ -4032,6 +4234,7 @@
       '.header img{max-height:120px;max-width:78%;object-fit:contain}.brand-text{font-size:24pt;font-weight:900;color:#0d47a1}' +
       '.main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10mm 4mm;gap:7mm}' +
       '.label-main{font-size:20pt;line-height:1;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#6b7280}' +
+      '.protocols{width:100%;display:flex;flex-direction:column;align-items:center;gap:3mm}' +
       '.protocol{max-width:92%;font-size:48pt;line-height:1.05;font-weight:900;color:#000;word-break:break-word}' +
       '.room{max-width:88%;font-size:28pt;line-height:1.1;font-weight:700;color:#1266f1;word-break:break-word}' +
       '.footer{border-top:1px solid #d8e2f0;min-height:30mm;display:flex;align-items:center;justify-content:center;text-align:center;font-size:26pt;line-height:1.15;font-weight:700;color:#111827}' +
@@ -4043,7 +4246,7 @@
         '<header class="header">' + logoHtml + '</header>' +
         '<section class="main">' +
           '<div class="label-main">' + esc(tipoLabel) + '</div>' +
-          '<div class="protocol">' + esc(payload.projeto || '---') + '</div>' +
+          '<div class="protocols">' + protocolosHtml + '</div>' +
           '<div class="room">' + esc(payload.salaMonitoria || '---') + '</div>' +
         '</section>' +
         '<footer class="footer">' + esc(periodo) + '</footer>' +
@@ -4320,6 +4523,11 @@
 
   function limparAgendaForm() {
     _agendaConflictDraftActive = '';
+    _agendaEstudosExtras = [];
+    _agendaAdicionarEstudoMonitores = '';
+    _agendaAdicionarEstudoOrigemProjeto = '';
+    var estudosExtrasWrap = document.getElementById('agEstudosExtrasWrap');
+    if (estudosExtrasWrap) estudosExtrasWrap.style.display = 'none';
     _agendaBackupOrigemId = '';
     _agendaBackupOrigemSlot = 'backup';
     agendaFecharOpcoesBackup_();
@@ -6964,6 +7172,9 @@
         label: 'Adicionar ao Google Agenda',
         action: 'abrirEventoNoGoogleCalendar(this.dataset.agendaId)'
       });
+    }
+    if (!past && AgendaRules.isMonitoring(r) && !AgendaRules.isCancelled(r) && String(r.id || '').trim()) {
+      items.push({ icon: 'library_add', label: 'Adicionar estudo', action: 'abrirAgendaAdicionarEstudo(this.dataset.agendaId,Number(this.dataset.rowIndex))' });
     }
     if (String(r.id || '').trim()) items.push({ icon: 'history', label: 'Histórico do agendamento', action: 'abrirAgendaHistorico(this.dataset.agendaId)' });
     if (!past && !options.hideCancel) {
