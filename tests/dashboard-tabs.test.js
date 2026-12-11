@@ -219,7 +219,7 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
     tempos: { inicial: { n: 2, mediana: 37.5, recenteN: 1, recenteMediana: 35 }, emendas: { n: 1, mediana: 27, origem: 'cep' } },
     cartas: { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 },
     perfil: { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 0, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 },
-    susars: { abertos: 3, assinatura: 1, pendentesCep: 1, pendentesVencidos: 0, projetos: 4, situacao: { emDia: 1, assinatura: 1, fazer: 1, aguardando: 1, dispensado: 1 } },
+    susars: { abertos: 3, assinatura: 1, projetos: 4, situacao: { emDia: 1, assinatura: 1, fazer: 1, aguardando: 1, dispensado: 1 } },
     calendario: { atrasados: 1, meses: [['2026-12', 1], ['2027-01', 0], ['2027-02', 2], ['2027-03', 0], ['2027-04', 0], ['2027-05', 0]].map(([mes, n]) => ({ mes, n })), depois: 1, prorrogados: 1 },
     periodos: { version: 1, hoje: '2026-12-07', origemEmendas: 'cep', anosDisponiveis: ['2026', '2025'],
       global: { cartas: { emitidas: 3, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2, emenda: 1 }, entregas: { inicial: 2, emenda: 1, susar: 2 },
@@ -258,10 +258,10 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   assert.equal(charts.chartRegProducao.stacked, true);
   assert.deepEqual(charts.chartRegProducao.series, ['Relatórios parciais', 'Relatórios finais', 'Submissões iniciais', 'Emendas', 'Atas SUSAR concluídas']);
   assert.deepEqual(charts.chartRegProducao.totais, [0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 3, 0]);
-  // Atas de SUSAR: ciclos em aberto, apoio e destaque quando há pendência para o relatório CEP.
+  // Atas de SUSAR: ciclos em aberto e apoio, sem destaque pelo relatório CEP (independentes desde 11/12/2026).
   assert.equal(node('dashRegSusars').textContent, '3');
-  assert.equal(node('dashRegSusarsApoio').textContent, '1 em assinatura · 1 pendente p/ relatório CEP · 4 projetos acompanhados');
-  assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], true);
+  assert.equal(node('dashRegSusarsApoio').textContent, '1 em assinatura · 4 projetos acompanhados');
+  assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], false, 'a ata não herda o prazo do relatório');
   assert.deepEqual(charts.chartRegSusars.labels, ['Em dia', 'Em assinatura', 'A fazer / Conferir', 'Aguardando 1º SUSAR', 'Dispensados — Note to File']);
   assert.deepEqual(charts.chartRegSusars.data, [1, 1, 1, 1, 1]);
   // Fotografia de hoje.

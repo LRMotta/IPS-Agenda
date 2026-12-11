@@ -471,40 +471,21 @@ function regSusarConta_(ficha) { return !ficha || ['dispensado', 'encerrado'].in
 
 function regSusarMeses_(ficha) { return Number(ficha && ficha.susarPeriodicidade || REG_SUSAR_PADRAO_MESES_); }
 
-// Ata periódica com relatório parcial vencido ou a até 45 dias: falta ata de SUSAR para o relatório quando há ciclo aberto até o mês
-// do prazo ou, passado um período completo desde a base do relatório, nenhum ciclo concluído (ou sem novos SUSARs) desde ela.
-// As datas do relatório vêm só de prazoRelatorio (regPrazoRelatorio_).
-function regSusarPendenteCep_(ficha, susars, hoje) {
-  var p = ficha.prazoRelatorio || {};
-  if (ficha.susarRegime !== 'ata' || (p.situacao !== 'vencido' && p.situacao !== 'proximo')) return false;
-  var limite = p.prazo.slice(0, 7), desde = p.base.slice(0, 7);
-  var ciclos = susars.filter(function(c) { return c.projetoId === ficha.id; });
-  if (ciclos.some(function(c) { return c.competencia <= limite && regSusarAberto_(c, hoje); })) return true;
-  return !ciclos.some(function(c) { return regSusarConcluido_(c) && c.competencia >= desde; }) && regSomarMeses_(p.base, regSusarMeses_(ficha)) <= hoje;
-}
-
 var REG_SUSAR_TAREFAS_ = { previsto: 'Preparar a ata de SUSAR', fazer: 'Preparar a ata de SUSAR', assinatura: 'Concluir a ata de SUSAR em assinatura', conferir: 'Conferir a ata de SUSAR' };
 
 function regMesAbrev_(competencia) {
   return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(competencia.slice(5, 7)) - 1] + '/' + competencia.slice(0, 4);
 }
 
-// Ciclo aberto vira tarefa; com o relatório CEP vencido ou próximo, herda o prazo dele. Pendência sem ciclo aberto pede o registro da ata.
+// Ciclo aberto vira tarefa, sem prazo. A ata (FG-170) e o relatório parcial ao CEP são independentes (11/12/2026):
+// o relatório não depende da ata, e a ata não herda o prazo do relatório.
 function regTarefasSusar_(dados, hoje) {
   var tarefas = [];
-  var susars = dados.susars || [];
-  susars.forEach(function(c) {
+  (dados.susars || []).forEach(function(c) {
     var ficha = regAchar_(dados.estudos, c.projetoId);
     if (!regSusarAberto_(c, hoje) || !regSusarConta_(ficha) || !regAchar_(dados.projetos, c.projetoId)) return;
-    var p = ficha ? ficha.prazoRelatorio : {};
-    var urgente = !!ficha && ficha.susarRegime === 'ata' && (p.situacao === 'vencido' || p.situacao === 'proximo') && c.competencia <= p.prazo.slice(0, 7);
     tarefas.push({ tipo: 'susar', id: c.id, projetoId: c.projetoId, titulo: REG_SUSAR_TAREFAS_[c.situacao], detalhe: 'Referência ' + regMesAbrev_(c.competencia) + (c.observacoes ? ' · ' + c.observacoes : ''),
-      prazo: urgente ? p.prazo : '', dias: urgente ? p.dias : null, desde: c.competencia + '-01' });
-  });
-  dados.estudos.forEach(function(ficha) {
-    if (!ficha.susarPendenteCep || !regAchar_(dados.projetos, ficha.id) || susars.some(function(c) { return c.projetoId === ficha.id && regSusarAberto_(c, hoje); })) return;
-    var p = ficha.prazoRelatorio;
-    tarefas.push({ tipo: 'susar', id: '', projetoId: ficha.id, titulo: 'Registrar a ata de SUSAR do período', detalhe: 'Para o relatório parcial ao CEP', prazo: p.prazo, dias: p.dias, desde: p.base });
+      prazo: '', dias: null, desde: c.competencia + '-01' });
   });
   return tarefas;
 }
@@ -581,7 +562,6 @@ function regCalcular_(dados, hoje) {
       out.apelidos = regJson_(e.apelidos, []);
       out.prazoRelatorio = regPrazoRelatorio_(e, dados.relatorios, hoje);
       out.prazoInicial = regPrazoInicial_(out, projetos, dados.relatorios, feriados);
-      out.susarPendenteCep = regSusarPendenteCep_(out, dados.susars || [], hoje);
       return out;
     }),
     emendas: dados.emendas.map(function(e) {
@@ -748,9 +728,7 @@ function regSusarResumo_(d) {
     situacao[f.susarRegime === 'dispensado' ? 'dispensado' : meus.some(function(c) { return c.situacao === 'assinatura'; }) ? 'assinatura'
       : meus.length ? 'fazer' : f.susarRegime === 'aguardando' ? 'aguardando' : 'emDia']++;
   });
-  var pendentes = d.estudos.filter(function(f) { return f.susarPendenteCep && doCadastro(f.id); });
-  return { abertos: abertos.length, assinatura: abertos.filter(function(c) { return c.situacao === 'assinatura'; }).length, pendentesCep: pendentes.length,
-    pendentesVencidos: pendentes.filter(function(f) { return f.prazoRelatorio.situacao === 'vencido'; }).length,
+  return { abertos: abertos.length, assinatura: abertos.filter(function(c) { return c.situacao === 'assinatura'; }).length,
     projetos: d.estudos.filter(function(f) { return (f.susarRegime === 'ata' || f.susarRegime === 'aguardando') && doCadastro(f.id); }).length, situacao: situacao };
 }
 
