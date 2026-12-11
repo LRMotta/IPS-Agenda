@@ -130,7 +130,13 @@ test('display da sala reúne os protocolos do mesmo monitor e sala no período',
     assert.ok(html);
     assert.deepEqual(errors, []);
     // Fonte externa bloqueada pela fixture; a conferência do layout dispensa a rede.
-    await page.setContent(html.replace(/<script>[\s\S]*?<\/script>/g, '').replace(/<link [^>]*>/g, ''));
+    // DOMParser não executa scripts; removê-los pelo DOM evita filtrar HTML por expressão regular.
+    const semRede = await page.evaluate((fonte) => {
+      const doc = new window.DOMParser().parseFromString(fonte, 'text/html');
+      doc.querySelectorAll('script, link').forEach((no) => no.remove());
+      return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
+    }, html);
+    await page.setContent(semRede);
     assert.deepEqual(await page.locator('.protocol').allTextContents(), ['Estudo A', 'Estudo B', 'Estudo C']);
     assert.equal(await page.locator('.room').textContent(), 'Sala 2');
     assert.equal(await page.locator('.footer').textContent(), '12/10/2026 a 13/10/2026');
