@@ -43,6 +43,18 @@ function painel(extra) {
   }, extra);
 }
 
+// O campo de projeto é o autocomplete da Farmácia/Agenda: o select fica oculto.
+async function escolherProjeto(page, id, busca, nome) {
+  const campo = page.locator('#' + id + 'AutocompleteInput');
+  await campo.fill(busca);
+  if (!nome) {
+    await campo.blur();
+    await page.waitForFunction((alvo) => document.getElementById(alvo).value === '', id);
+    return;
+  }
+  await page.locator('#' + id + 'AutocompleteList .ac-item', { hasText: nome }).first().click();
+}
+
 async function abrir(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const erros = [];
@@ -67,7 +79,10 @@ async function abrir(browser, width) {
     var google={script:{run:runner()}};
     ${contentAccessibilitySource(['esc', 'appErrorRawText', 'appErrorMessage', 'appServerRun', 'abrirConfirmacaoDestrutiva', 'appDialogFocusable', 'appFocusDialog', 'appSyncContentFieldAccessibility',
       'appSyncAccessibleDialogs', 'appAccessibleDialogKeydown', 'appInitContentAccessibility', 'appHasUnsavedChanges', 'appMarkUnsavedChanges', 'appClearUnsavedChanges', 'appEditableDirtyScope',
-      'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons'])}
+      'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons',
+      'codexNormText', 'normSelectValue', 'ativarAutocompleteProjeto', 'limparAutocompleteProjetoVazio', 'opcoesAutocompleteProjeto', 'renderAutocompleteProjeto',
+      'selecionarAutocompleteProjeto', 'sincronizarAutocompleteProjeto', 'navegarAutocompleteProjeto'])}
+    var _autocompleteProjetoAtivo = {};
     ${readProjectFile('IndexCoreScripts.html').match(/var SEARCH_CLEAR_HANDLERS = \{[^}]*\};/)[0]}
     var CADASTROS_BOOTSTRAP_CACHE_TTL_MS = 300000, PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0, PROJ_SIV_ESPERA = null;
     ${readProjectFile('IndexCoreScripts.html').match(/var FASE_AUTO_COLORS = \[[^\]]*\];/)[0]}
@@ -433,7 +448,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regData').fill('2026-12-07');
       // Modelo: sugere assunto e quem assina, sem trocar o que foi digitado.
       await page.locator('#regModelo').selectOption('eag');
-      await page.locator('#regProjeto').selectOption('P1');
+      // Projeto com nome e código, como na Farmácia; a busca aceita o código.
+      await page.locator('#regProjetoAutocompleteInput').fill('BET');
+      assert.deepEqual(await page.locator('#regProjetoAutocompleteList .ac-item').allInnerTexts(), ['BETA <b>\nBET-002', 'BETA <b> · SUB001\nBET-002', 'BETA <b> · SUB002\nBET-002'],
+        'subestudo leva o código do principal');
+      await escolherProjeto(page, 'regProjeto', 'ALF-001', 'ALFA');
+      assert.equal(await page.locator('#regProjetoAutocompleteInput').inputValue(), 'ALFA');
       assert.deepEqual([await page.locator('#regAssunto').inputValue(), await page.locator('#regDe').inputValue()], ['Notificação de evento adverso grave', 'Dra. Fictícia']);
       await page.locator('#regDe').fill('Dr. Digitado');
       await page.locator('#regModelo').selectOption('desvio');
@@ -1126,18 +1146,18 @@ test('Regulatório: carga inicial de SUSARs com prévia, vínculo e confirmaçã
     assert.match(await page.locator('#regCargaSituacao_51').innerText(), /Preenche as regras[^]*7 ciclos novos[^]*1 ciclo já registrado: mantido/);
     assert.match(await page.locator('#regCargaSituacao_5').innerText(), /Cria o cadastro[^]*8 ciclos novos/);
     // Vínculo manual: ARGX-117-2402 no ALFA, que já tem regras: mantidas, salvo a opção marcada.
-    await page.locator('#regCarga_4').selectOption('P1');
+    await escolherProjeto(page, 'regCarga_4', 'ALFA', 'ALFA');
     assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Regras já configuradas: mantidas[^]*5 ciclos novos/);
     await page.locator('#regCargaSobrescrever').check();
     assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Substitui as regras atuais/);
     await page.locator('#regCargaSobrescrever').uncheck();
     assert.equal(await page.locator('#regCargaTotal').innerText(), '3 de 54 estudos vinculados · 20 ciclos novos');
     // Mesmo projeto em dois estudos: recusado antes de enviar.
-    await page.locator('#regCarga_0').selectOption('P1');
+    await escolherProjeto(page, 'regCarga_0', 'ALFA', 'ALFA');
     assert.match(await page.locator('#regCargaTotal').innerText(), /1 projeto escolhido para mais de um estudo/);
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
     assert.match(await page.locator('#regModalStatus').innerText(), /ARGX-117-2402|ABX464-107 Manutenção/);
-    await page.locator('#regCarga_0').selectOption('');
+    await escolherProjeto(page, 'regCarga_0', '', '');
     await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-carga-susars-' + width + '.png') });
 
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
@@ -1245,7 +1265,8 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   assert.equal(await page.locator('#regModalTitulo').innerText(), 'Emenda da carta IPS/Reg. 325/2026');
   assert.deepEqual([await page.locator('#regProjeto').inputValue(), await page.locator('#regSubmetida').inputValue(), await page.locator('#regCarta').inputValue()],
     ['P1', '2026-12-03', 'carta-ficticia-0006']);
-  assert.deepEqual([await page.locator('#regProjeto').isDisabled(), await page.locator('#regCarta').isDisabled()], [true, true]);
+  assert.deepEqual([await page.locator('#regProjetoAutocompleteInput').isDisabled(), await page.locator('#regCarta').isDisabled()], [true, true]);
+  assert.equal(await page.locator('#regProjetoAutocompleteInput').inputValue(), 'ALFA');
   assert.equal(await page.locator('#regAprovadaCep').count(), 1, 'centro participante pede a aprovação do CEP responsável');
   assert.equal(await page.locator('#regManifTipo').count(), 0);
   await page.locator('#regTitulo').fill('Emenda 4, protocolo v5.0');

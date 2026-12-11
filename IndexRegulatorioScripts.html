@@ -1036,6 +1036,7 @@ function regAbrirJanela(opts) {
   if (!REG.dados.podeEditar || opts.leitura) {
     regEl('regModalCorpo').querySelectorAll('input,select,textarea').forEach(function(el) { el.disabled = true; });
   }
+  regAtivarAutocompletesProjeto(regEl('regModalCorpo'));
   appClearUnsavedChanges('modalRegulatorio');
   abrirOverlay('modalRegulatorio');
   caixa.scrollTop = 0;
@@ -1047,7 +1048,8 @@ function regCampo(id, rotulo, valor, opts) {
   valor = regNum(valor);
   var attrs = ' id="' + id + '" class="f-input' + (opts.opcoes ? ' f-select' : '') + '"' + (opts.dica ? ' aria-describedby="' + id + 'Dica"' : '') +
     (opts.max ? ' maxlength="' + opts.max + '"' : '') + (opts.obrigatorio ? ' aria-required="true"' : '') + (opts.fixo ? ' disabled' : '') +
-    (opts.aoMudar ? ' onchange="' + opts.aoMudar + '"' : '') + (opts.exemplo ? ' placeholder="' + esc(opts.exemplo) + '"' : '');
+    (opts.aoMudar ? ' onchange="' + opts.aoMudar + '"' : '') + (opts.exemplo ? ' placeholder="' + esc(opts.exemplo) + '"' : '') +
+    (opts.projeto ? ' data-reg-projeto="1"' + (opts.projeto === 'vazio' ? ' data-ac-permite-vazio' : '') : '');
   var campo;
   if (opts.opcoes) {
     campo = '<select' + attrs + '>' + opts.opcoes.map(function(o) {
@@ -1068,8 +1070,20 @@ function regCampoTotal(campo, valor) {
 
 function regSecao(titulo) { return '<div class="section-label reg-secao">' + esc(titulo) + '</div>'; }
 
+// "Nome — código": o autocomplete de projeto mostra o código abaixo do nome e busca pelos dois.
+function regOpcaoProjeto(id) {
+  var p = regAchar(REG.dados.projetos, id), codigo = p ? regCodigo(p) : '';
+  return [id, p ? (codigo ? p.nome + ' — ' + codigo : p.nome) : ''];
+}
+
 function regOpcoesEstudo(vazio) {
-  return [['', vazio]].concat(REG.dados.projetos.map(function(p) { return [p.id, p.nome]; }).sort(regOrdenarNome));
+  return [['', vazio]].concat(REG.dados.projetos.map(function(p) { return regOpcaoProjeto(p.id); }).sort(regOrdenarNome));
+}
+
+// Campos de projeto usam o autocomplete da Farmácia/Agenda (nome e código).
+function regAtivarAutocompletesProjeto(raiz) {
+  if (typeof ativarAutocompleteProjeto !== 'function') return;
+  raiz.querySelectorAll('select[data-reg-projeto]').forEach(function(select) { ativarAutocompleteProjeto(select.id); });
 }
 
 // Bloqueia a janela durante a gravação. "seguir" mantém a janela aberta e encadeia o próximo passo.
@@ -1370,7 +1384,7 @@ function regAbrirCarta(id, projetoId) {
       '<div class="form-grid">' + (deRelatorio ? '' : regCampo('regModelo', 'Modelo do documento', v.modelo, { inteiro: true, aoMudar: 'regMudarModelo()',
         opcoes: [['', 'Sem modelo']].concat(d.modelosCarta.map(function(m) { return [m.id, m.nome]; })), dica: 'Com modelo, o app gera o Word já numerado, e vocês completam o conteúdo nele. Violação é o desvio que pode comprometer os dados, a pesquisa ou os participantes.' })) + (c ? '' : regCampoNumero()) +
       regCampo('regData', 'Data da carta', v.data, { data: true, obrigatorio: true, fixo: deRelatorio, aoMudar: 'regMudarDataCarta()' }) +
-      regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo('Sem projeto do cadastro'), fixo: deRelatorio, aoMudar: 'regMudarModelo()' }) +
+      regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo('Sem projeto do cadastro'), fixo: deRelatorio, aoMudar: 'regMudarModelo()', projeto: 'vazio' }) +
       regCampo('regEstudoTexto', 'Projeto como está na carta', v.estudoTexto, { max: 160 }) +
       regCampo('regDe', 'De', v.de, { max: 160 }) +
       regCampo('regPara', 'Para', paraUcs ? REG_CEP_UCS : 'outro', { obrigatorio: true, aoMudar: 'regMostrarPara()', opcoes: [[REG_CEP_UCS, 'CEP-UCS'], ['outro', 'Outro']] }) +
@@ -1454,7 +1468,7 @@ function regAbrirEmenda(id, projetoId, opts) {
   var deCarta = !e && opts.carta ? opts.carta : null, ficha = deCarta ? regAchar(d.estudos, deCarta.projetoId) : null;
   var v = e || (deCarta ? { projetoId: deCarta.projetoId, submetidaEm: deCarta.enviadaEm, cartaId: deCarta.id } : { projetoId: projetoId });
   var coordenador = e ? e.papel === 'coordenador' : !!ficha && ficha.papel === 'coordenador', importada = !!e && e.origem === 'importada';
-  var estudos = d.estudos.map(function(f) { return [f.id, regProjetoNome(f.id)]; }).filter(function(o) { return o[1]; }).sort(regOrdenarNome);
+  var estudos = d.estudos.map(function(f) { return regOpcaoProjeto(f.id); }).filter(function(o) { return o[1]; }).sort(regOrdenarNome);
   var tipos = (coordenador ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']).map(function(t) { return [t, REG_MANIFESTACAO[t]]; });
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
   var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP-UCS.' })) +
@@ -1475,8 +1489,8 @@ function regAbrirEmenda(id, projetoId, opts) {
     sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : (deCarta ? regProjetoNome(deCarta.projetoId) : 'O projeto precisa ter cadastro preenchido'),
     form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e, carta: deCarta ? deCarta.id : '' },
     corpo: (opts.nota ? '<p class="reg-nota">' + esc(opts.nota) + '</p>' : '') + '<div class="form-grid">' +
-      (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: deCarta ? [[deCarta.projetoId, regProjetoNome(deCarta.projetoId)]] : [['', 'Selecione']].concat(estudos),
-        fixo: !!deCarta, obrigatorio: true, inteiro: true })) +
+      (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: deCarta ? [regOpcaoProjeto(deCarta.projetoId)] : [['', 'Selecione']].concat(estudos),
+        fixo: !!deCarta, obrigatorio: true, inteiro: true, projeto: true })) +
       regCampo('regTitulo', 'Emenda', v.titulo, { max: 200, obrigatorio: true, exemplo: 'Emenda 2, protocolo v3.0' }) +
       regCampo('regTcle', 'Versão do TCLE', v.tcleVersao, { max: 120 }) +
       regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: !importada }) +
@@ -2108,10 +2122,10 @@ function regAbrirCargaSusars() {
   var d = REG.dados, itens = regCargaItens();
   // Os sem vínculo primeiro, para resolver à mão; depois, na ordem da planilha.
   var ordem = itens.slice().sort(function(a, b) { return (a.projetoId ? 1 : 0) - (b.projetoId ? 1 : 0) || a.i - b.i; });
-  var opcoes = [['', '— Não importar (vincular depois) —']].concat(d.projetos.map(function(p) { return [p.id, p.nome]; }).sort(regOrdenarNome));
+  var opcoes = [['', '— Não importar (vincular depois) —']].concat(d.projetos.map(function(p) { return regOpcaoProjeto(p.id); }).sort(regOrdenarNome));
   var linhas = ordem.map(function(item) {
     return '<tr id="regCargaLinha_' + item.i + '"' + (item.projetoId ? '' : ' class="reg-carga-pendente"') + '><td data-rotulo="Na planilha"><strong>' + esc(item.nome) + '</strong>' + regSub(regCargaResumo(item)) + '</td>' +
-      '<td data-rotulo="Projeto no app"><select class="f-input f-select" id="regCarga_' + item.i + '" aria-label="Projeto para ' + esc(item.nome) + '" onchange="regCargaAtualizar()">' + opcoes.map(function(o) {
+      '<td data-rotulo="Projeto no app"><select class="f-input f-select" id="regCarga_' + item.i + '" aria-label="Projeto para ' + esc(item.nome) + '" onchange="regCargaAtualizar()" data-reg-projeto="1" data-ac-permite-vazio>' + opcoes.map(function(o) {
         return '<option value="' + esc(o[0]) + '"' + (o[0] === item.projetoId ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></td><td data-rotulo="O que acontece" id="regCargaSituacao_' + item.i + '"></td></tr>';
   });

@@ -8373,10 +8373,20 @@ function ativarAutocompleteProjeto(selectId) {
     select.style.display = 'none';
     input.addEventListener('focus', function() { renderAutocompleteProjeto(selectId); });
     input.addEventListener('input', function() { renderAutocompleteProjeto(selectId); });
-    input.addEventListener('blur', function() { setTimeout(function() { sincronizarAutocompleteProjeto(selectId); }, 160); });
+    var rotulo = select.getAttribute('aria-label') || ((document.querySelector('label[for="' + selectId + '"]') || {}).textContent || '').replace(/\*/g, '').trim();
+    if (rotulo) input.setAttribute('aria-label', rotulo);
+    input.addEventListener('blur', function() { setTimeout(function() { limparAutocompleteProjetoVazio(selectId); sincronizarAutocompleteProjeto(selectId); }, 160); });
     input.addEventListener('keydown', function(event) { navegarAutocompleteProjeto(event, selectId); });
   }
   sincronizarAutocompleteProjeto(selectId);
+}
+
+// Opt-in (data-ac-permite-vazio): apagar o texto volta o select para a opção vazia, como "Sem projeto".
+function limparAutocompleteProjetoVazio(selectId) {
+  var select = document.getElementById(selectId), input = document.getElementById(selectId + 'AutocompleteInput');
+  if (!select || !input || !select.hasAttribute('data-ac-permite-vazio') || !select.value || String(input.value || '').trim()) return;
+  select.value = '';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function opcoesAutocompleteProjeto(select) {
