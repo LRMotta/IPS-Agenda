@@ -256,7 +256,7 @@ function regItens(aba, q, todosStatus) {
   });
   if (aba === 'cartas') return d.cartas.filter(function(c) {
     return (!REG.ano || String(c.ano) === REG.ano) && (!REG.tipo || regTipoCarta(c) === REG.tipo) &&
-      achou([c.numero + '/' + c.ano, regNumeroCarta(c), regProjetoNome(c.projetoId), c.estudoTexto, c.assunto, c.para, c.comprovante]);
+      achou([c.numero + '/' + c.ano, regNumeroCarta(c), regProjetoNome(c.projetoId), regCodigo(regAchar(d.projetos, c.projetoId) || {}), c.estudoTexto, c.assunto, c.para, c.comprovante]);
   });
   return regIniciais().concat(d.emendas).filter(function(e) {
     if (REG.tipo && REG.tipo !== (e.inicial ? 'inicial' : 'emenda')) return false;
@@ -955,7 +955,7 @@ function regHtmlCartas(itens, filtrada) {
     // Quase todas vão ao CEP: o destinatário só aparece quando é outro.
     var outro = c.para && !regParaUcs(c.para);
     return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><strong class="reg-numero">' + esc(regNumeroCarta(c)) + '</strong></td>' + regTd('Data', regBr(c.data)) +
-      regTd('Projeto', regProjetoCelula(c.projetoId, regProjetoNome(c.projetoId) || c.estudoTexto)) +
+      regTd('Projeto', regProjetoCelula(c.projetoId, regProjetoNome(c.projetoId) || c.estudoTexto) + regSub(regCodigo(regAchar(REG.dados.projetos, c.projetoId) || {}))) +
       regTd('Assunto', '<span class="reg-assunto reg-a-' + codigo + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[2] + '</span><span>' + esc(c.assunto) + (c.modelo && !cancelada ? ' ' + regChip('Word', 'blue') : '') +
         (outro ? '<span class="reg-sub">Para ' + esc(c.para) + '</span>' : '') + '</span></span>') +
       regTd('Envio', envio + (c.comprovante ? '<span class="reg-sub">' + esc(c.comprovante) + '</span>' : '')) +

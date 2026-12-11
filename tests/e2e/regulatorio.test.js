@@ -432,6 +432,11 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.match(await page.locator('#regLista').innerText(), /Nenhuma carta/);
       await limpar.click();
       assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      // Projeto com o código embaixo, como nas outras abas; a busca acha pelo código.
+      assert.match(await page.locator('#regLista tbody tr td').nth(2).innerText(), /ALFA\s+ALF-001/);
+      await page.locator('#regBusca').fill('alf-001');
+      assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      await limpar.click();
       // Trocar de aba limpa a busca e esconde o botão.
       await page.locator('#regBusca').fill('nada');
       await page.locator('#regTabEmendas').click();
