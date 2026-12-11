@@ -1141,7 +1141,6 @@ function regValidarEmenda_(emenda, anterior) {
   var semAprovacao = !!anterior && !!anterior.submetidaEm && !anterior.aprovadaCepEm;
   if (!emenda.titulo) throw new Error('Informe a emenda (ex.: Emenda 2, protocolo v3.0).');
   if (!emenda.recebidaEm && !importada) throw new Error('Informe quando a emenda foi recebida.');
-  if (emenda.treinamentoEm && emenda.treinamentoEm < emenda.recebidaEm) throw new Error('O treinamento não pode ser anterior ao recebimento.');
   if (emenda.submetidaEm && !emenda.treinamentoEm && !importada) throw new Error('Registre o treinamento da equipe antes da submissão: a emenda passa a valer com ela.');
   if (emenda.submetidaEm && emenda.submetidaEm < emenda.treinamentoEm) throw new Error('A submissão não pode ser anterior ao treinamento da equipe.');
   if (coordenador && emenda.aprovadaCepEm) throw new Error('Com o IPS como coordenador ou unicêntrico, registre a aprovação no parecer do CEP.');

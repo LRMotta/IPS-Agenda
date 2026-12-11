@@ -296,6 +296,9 @@ test('emenda: treinamento antes da submissão e vigência conforme o papel', () 
   server.salvarRegulatorioEmenda({ id: id(2), versao: '4', manifestacaoEm: '2026-12-05', manifestacaoTipo: 'aprovada', respostaEm: '2026-12-07' });
   assert.equal(painel().emendas[1].etapa.vigenteDesde, '2026-12-05');
   assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(3), projetoId: 'P2' })), /cadastro do projeto antes/);
+  // A equipe pode ter sido treinada antes de a emenda chegar oficialmente ao IPS.
+  server.salvarRegulatorioEmenda(Object.assign({}, nova, { id: id(4), treinamentoEm: '2026-10-15' }));
+  assert.equal(painel().emendas.find((e) => e.id === id(4)).treinamentoEm, '2026-10-15');
 });
 
 test('emenda: segunda pendência depois da resposta reabre o prazo', () => {
