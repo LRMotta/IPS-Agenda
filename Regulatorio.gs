@@ -52,13 +52,15 @@ var REG_TABELAS_ = {
     ['situacaoEstudo', 'Situacao_Estudo'], ['investigador', 'Investigador'], ['referencia', 'Referencia'],
     ['origem', 'Origem'], ['erratas', 'Erratas_JSON']
   ].concat(REG_RASTRO_, [['consolidado', 'Consolidado_JSON'], ['termos', 'Termos']]) },
-  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 2, campos: [
+  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 3, campos: [
     ['id', 'Emenda_ID'], ['projetoId', 'Projeto_ID'], ['titulo', 'Titulo'], ['papel', 'Papel_IPS'], ['recebidaEm', 'Recebida_Em'],
     ['treinamentoEm', 'Treinamento_Em'], ['submetidaEm', 'Submetida_Em'], ['cartaId', 'Carta_ID'],
     ['manifestacaoEm', 'Manifestacao_Em'], ['manifestacaoTipo', 'Manifestacao_Tipo'], ['respostaEm', 'Resposta_Pendencia_Em'],
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em']]) }
+  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) }
 };
+
+var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
 
 // Atas de ciência de SUSARs. Regime vazio = não configurado. Periodicidade em meses: trimestral é o padrão do centro.
 var REG_SUSAR_REGIMES_ = ['', 'ata', 'aguardando', 'dispensado', 'encerrado'];
@@ -408,14 +410,16 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
 // Centro participante: aprovada pelo CEP responsável, a emenda vale desde a submissão ao CEP-UCS. Coordenador/unicêntrico: só com a aprovação.
 // Exceção do art. 16, § 1º, da Lei 14.874/2024: por segurança do participante, vale desde a implementação, e os passos seguintes continuam pendentes.
 // Importada sem treinamento: a planilha não diz desde quando a emenda vale no centro, e o app não presume.
+// ANVISA pendente ou que não aprovou: a emenda não vale ainda (só a implementação por segurança, com a ANVISA pendente).
 function regEmendaEtapa_(emenda, feriados) {
   var coordenador = emenda.papel === 'coordenador';
   var soPlanilha = emenda.origem === 'importada' && !!emenda.submetidaEm && !emenda.treinamentoEm;
+  var semAnvisa = emenda.anvisa === 'pendente' || emenda.anvisa === 'nao';
   var out = { vigenteDesde: '', prazo: '' };
-  if (soPlanilha) out.vigenteDesde = '';
+  if (soPlanilha || semAnvisa) out.vigenteDesde = '';
   else if (!coordenador) out.vigenteDesde = emenda.submetidaEm;
   else if (emenda.manifestacaoTipo === 'aprovada') out.vigenteDesde = emenda.manifestacaoEm;
-  if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada') out.vigenteDesde = emenda.segurancaEm;
+  if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada' && emenda.anvisa !== 'nao') out.vigenteDesde = emenda.segurancaEm;
   if (emenda.situacao === 'cancelada') return { etapa: 'cancelada', rotulo: 'Cancelada', proximo: '', vigenteDesde: '', prazo: '' };
   if (!emenda.treinamentoEm && !soPlanilha) { out.etapa = 'recebida'; out.rotulo = 'Recebida'; out.proximo = 'Registrar o treinamento da equipe'; return out; }
   if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = 'Equipe treinada'; out.proximo = coordenador || emenda.aprovadaCepEm ? 'Submeter ao CEP-UCS' : 'Registrar a aprovação do CEP responsável'; return out; }
@@ -431,7 +435,7 @@ function regEmendaEtapa_(emenda, feriados) {
     return out;
   }
   out.etapa = 'submetida';
-  out.rotulo = coordenador ? 'Submetida, aguarda parecer' : (soPlanilha ? 'Submetida' : 'Submetida e vigente');
+  out.rotulo = coordenador ? 'Submetida, aguarda parecer' : (out.vigenteDesde ? 'Submetida e vigente' : 'Submetida');
   out.proximo = coordenador ? 'Arquivar o parecer do CEP' : 'Arquivar a manifestação do CEP-UCS';
   if (coordenador) {
     out.prazo = regSomarDiasUteis_(emenda.submetidaEm, REG_DIAS_UTEIS_PARECER_, feriados || {});
@@ -1131,7 +1135,7 @@ function cancelarRegulatorioCarta(payload) {
 
 function regEmendaNova_(id) {
   return { id: id, projetoId: '', titulo: '', papel: '', recebidaEm: '', treinamentoEm: '', submetidaEm: '', cartaId: '', manifestacaoEm: '', manifestacaoTipo: '',
-    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '' };
+    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '', anvisa: '' };
 }
 
 // Recebimento, treinamento e aprovação do CEP responsável não existem na planilha: só a emenda importada pode ficar sem eles.
@@ -1184,6 +1188,8 @@ function salvarRegulatorioEmenda(payload) {
     if (regTem_(payload, 'tcleVersao')) emenda.tcleVersao = regTexto_(payload.tcleVersao, 120, 'A versão do TCLE');
     if (regTem_(payload, 'observacoes')) emenda.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'situacao')) emenda.situacao = regOpcao_(payload.situacao, ['ativa', 'cancelada'], 'Situação da emenda inválida.');
+    // Aprovação da ANVISA sem data (o centro nem sempre a recebe); vazio = não informado. Pendente ou Não suspende a vigência.
+    if (regTem_(payload, 'anvisa')) emenda.anvisa = regOpcao_(payload.anvisa, REG_ANVISA_OPCOES_, 'Selecione se a ANVISA aprovou a emenda.');
     if (regTem_(payload, 'cartaId')) {
       emenda.cartaId = regTexto_(payload.cartaId);
       var carta = emenda.cartaId ? regAchar_(ler('cartas'), emenda.cartaId) : null;

@@ -43,6 +43,18 @@ function painel(extra) {
   }, extra);
 }
 
+// O campo de projeto é o autocomplete da Farmácia/Agenda: o select fica oculto.
+async function escolherProjeto(page, id, busca, nome) {
+  const campo = page.locator('#' + id + 'AutocompleteInput');
+  await campo.fill(busca);
+  if (!nome) {
+    await campo.blur();
+    await page.waitForFunction((alvo) => document.getElementById(alvo).value === '', id);
+    return;
+  }
+  await page.locator('#' + id + 'AutocompleteList .ac-item', { hasText: nome }).first().click();
+}
+
 async function abrir(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const erros = [];
@@ -67,7 +79,10 @@ async function abrir(browser, width) {
     var google={script:{run:runner()}};
     ${contentAccessibilitySource(['esc', 'appErrorRawText', 'appErrorMessage', 'appServerRun', 'abrirConfirmacaoDestrutiva', 'appDialogFocusable', 'appFocusDialog', 'appSyncContentFieldAccessibility',
       'appSyncAccessibleDialogs', 'appAccessibleDialogKeydown', 'appInitContentAccessibility', 'appHasUnsavedChanges', 'appMarkUnsavedChanges', 'appClearUnsavedChanges', 'appEditableDirtyScope',
-      'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons'])}
+      'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage', 'setupSearchClearButtons',
+      'codexNormText', 'normSelectValue', 'ativarAutocompleteProjeto', 'limparAutocompleteProjetoVazio', 'opcoesAutocompleteProjeto', 'renderAutocompleteProjeto',
+      'selecionarAutocompleteProjeto', 'sincronizarAutocompleteProjeto', 'navegarAutocompleteProjeto'])}
+    var _autocompleteProjetoAtivo = {};
     ${readProjectFile('IndexCoreScripts.html').match(/var SEARCH_CLEAR_HANDLERS = \{[^}]*\};/)[0]}
     var CADASTROS_BOOTSTRAP_CACHE_TTL_MS = 300000, PROJ_SIV_CACHE = null, PROJ_SIV_REQUEST = 0, PROJ_SIV_ESPERA = null;
     ${readProjectFile('IndexCoreScripts.html').match(/var FASE_AUTO_COLORS = \[[^\]]*\];/)[0]}
@@ -433,7 +448,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regData').fill('2026-12-07');
       // Modelo: sugere assunto e quem assina, sem trocar o que foi digitado.
       await page.locator('#regModelo').selectOption('eag');
-      await page.locator('#regProjeto').selectOption('P1');
+      // Projeto com nome e código, como na Farmácia; a busca aceita o código.
+      await page.locator('#regProjetoAutocompleteInput').fill('BET');
+      assert.deepEqual(await page.locator('#regProjetoAutocompleteList .ac-item').allInnerTexts(), ['BETA <b>\nBET-002', 'BETA <b> · SUB001\nBET-002', 'BETA <b> · SUB002\nBET-002'],
+        'subestudo leva o código do principal');
+      await escolherProjeto(page, 'regProjeto', 'ALF-001', 'ALFA');
+      assert.equal(await page.locator('#regProjetoAutocompleteInput').inputValue(), 'ALFA');
       assert.deepEqual([await page.locator('#regAssunto').inputValue(), await page.locator('#regDe').inputValue()], ['Notificação de evento adverso grave', 'Dra. Fictícia']);
       await page.locator('#regDe').fill('Dr. Digitado');
       await page.locator('#regModelo').selectOption('desvio');
@@ -469,12 +489,20 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await foto('emendas');
       await semRolagemLateral('Emendas');
       await botao('Abrir').first().click();
+      // Carta em linha própria (o assunto não cabe em meia coluna); manifestação e sua data lado a lado, sem "CEP-UCS" nos rótulos.
+      assert.equal(await page.locator('#regCarta').evaluate((el) => el.closest('.field').classList.contains('full')), true);
+      assert.deepEqual(await page.locator('#regModalCorpo .field-label').evaluateAll((els) => els.map((el) => el.textContent.trim()).filter((t) => /CEP/.test(t))),
+        ['Aprovada pelo CEP responsável em', 'Submetida ao CEP em', 'Manifestação do CEP', 'Manifestação do CEP em']);
+      const topoCampo = (id) => page.locator(id).evaluate((el) => el.closest('.field').getBoundingClientRect().top);
+      if (width > 600) assert.equal(await topoCampo('#regManifTipo'), await topoCampo('#regManif'), 'tipo e data da manifestação na mesma linha');
       await page.locator('#regAprovadaCep').fill('2026-12-02');
+      assert.deepEqual(await page.locator('#regAnvisa option').allTextContents(), ['Não informado', 'Sim', 'Não', 'Pendente']);
+      await page.locator('#regAnvisa').selectOption('pendente');
       await page.locator('#regSeguranca').fill('2026-12-01');
       await foto('emenda');
       await botao('Salvar').click();
       const emenda = await ultima(page, 'salvarRegulatorioEmenda');
-      assert.deepEqual([emenda.aprovadaCepEm, emenda.segurancaEm, emenda.submetidaEm], ['2026-12-02', '2026-12-01', '2026-12-04']);
+      assert.deepEqual([emenda.aprovadaCepEm, emenda.segurancaEm, emenda.submetidaEm, emenda.anvisa], ['2026-12-02', '2026-12-01', '2026-12-04', 'pendente']);
       await responder(page, 'salvarRegulatorioEmenda', { ok: true, message: 'Emenda salva.' });
 
       // Sem importação: inserções são manuais; nenhuma aba oferece Importar.
@@ -813,12 +841,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await carregar({
       cartas: [carta(320, 'Submissão de emenda'), carta(321, 'Cancelada', { situacao: 'cancelada' })],
       emendas: [
-        nova(1, 'A', { recebidaEm: '2026-11-20', treinamentoEm: '2026-11-25', aprovadaCepEm: '2026-11-28', etapa: passo('treinada', 'Equipe treinada', 'Submeter ao CEP-UCS') }),
-        nova(2, 'Z', { papel: 'coordenador', submetidaEm: '2026-11-01', treinamentoEm: '2026-10-30', cartaId: 'carta-320', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2027-01-04') }),
-        nova(3, 'Z', { papel: 'coordenador', submetidaEm: '2026-10-01', treinamentoEm: '2026-09-30', manifestacaoEm: '2026-11-25', manifestacaoTipo: 'pendencia', etapa: passo('pendencia', 'Com pendência do CEP', 'Responder a pendência', '2026-12-10') }),
+        nova(1, 'A', { anvisa: 'pendente', recebidaEm: '2026-11-20', treinamentoEm: '2026-11-25', aprovadaCepEm: '2026-11-28', etapa: passo('treinada', 'Equipe treinada', 'Submeter ao CEP-UCS') }),
+        nova(2, 'Z', { anvisa: 'nao', papel: 'coordenador', submetidaEm: '2026-11-01', treinamentoEm: '2026-10-30', cartaId: 'carta-320', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2027-01-04') }),
+        nova(3, 'Z', { anvisa: 'sim', papel: 'coordenador', submetidaEm: '2026-10-01', treinamentoEm: '2026-09-30', manifestacaoEm: '2026-11-25', manifestacaoTipo: 'pendencia', etapa: passo('pendencia', 'Com pendência do CEP', 'Responder a pendência', '2026-12-10') }),
         nova(4, 'S1', { papel: 'coordenador', submetidaEm: '2026-09-01', treinamentoEm: '2026-08-30', manifestacaoEm: '2026-10-01', manifestacaoTipo: 'pendencia', respostaEm: '2026-10-05', segurancaEm: '2026-08-20', cartaId: 'carta-321', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2026-12-04', '2026-08-20') }),
         nova(5, 'A', { origem: 'importada', submetidaEm: '2026-03-01', manifestacaoEm: '2026-03-31', manifestacaoTipo: 'ciencia', etapa: passo('concluida', 'Manifestação arquivada', '') }),
-        nova(6, 'A', { situacao: 'cancelada', recebidaEm: '2026-04-01', etapa: passo('cancelada', 'Cancelada', '') })
+        nova(6, 'A', { anvisa: 'pendente', situacao: 'cancelada', recebidaEm: '2026-04-01', etapa: passo('cancelada', 'Cancelada', '') })
       ]
     });
     await page.locator('#regTabEmendas').click();
@@ -826,6 +854,15 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Submissão"] strong').textContent.slice(-1)).join(''));
     assert.equal(await titulos(), '4321', 'prazo mais urgente no topo; sem prazo depois');
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
+    // ANVISA: só "Não" (vermelho) e "Pendente" (aviso) viram status; "Sim" e não informado, nada.
+    assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => Array.from(el.querySelectorAll('td[data-rotulo="Etapa"] .chip')).slice(1).map((c) => c.className + ':' + c.textContent).join())),
+      ['', '', 'chip chip-red:Não aprovado pela ANVISA', 'chip chip-yellow:ANVISA pendente']);
+    // Sem submissão, o passo do CEP vem antes; submetida (participante), só a ANVISA pendente segura a vigência.
+    assert.deepEqual(await page.evaluate(() => {
+      const e = window.REG.dados.emendas.find((x) => x.id === 'emenda-1');
+      const submetida = Object.assign({}, e, { submetidaEm: '2026-12-01', etapa: Object.assign({}, e.etapa, { etapa: 'submetida', rotulo: 'Submetida', vigenteDesde: '' }) });
+      return [window.regResumoEmenda(e).vigencia, window.regResumoEmenda(submetida).vigencia, window.regResumoEmenda(Object.assign({}, submetida, { anvisa: 'nao' })).vigencia];
+    }), ['aguarda submissão', 'aguarda ANVISA', '']);
     // O cartão conta pendência e atraso, sem o filtro de tipo da aba.
     const submissoes = page.locator('#regIndicadores .stat-card').nth(2);
     assert.match(await submissoes.locator('.proj-stat-sub').textContent(), /^1 com pendência do CEP · 1 atrasada$/);
@@ -1126,18 +1163,18 @@ test('Regulatório: carga inicial de SUSARs com prévia, vínculo e confirmaçã
     assert.match(await page.locator('#regCargaSituacao_51').innerText(), /Preenche as regras[^]*7 ciclos novos[^]*1 ciclo já registrado: mantido/);
     assert.match(await page.locator('#regCargaSituacao_5').innerText(), /Cria o cadastro[^]*8 ciclos novos/);
     // Vínculo manual: ARGX-117-2402 no ALFA, que já tem regras: mantidas, salvo a opção marcada.
-    await page.locator('#regCarga_4').selectOption('P1');
+    await escolherProjeto(page, 'regCarga_4', 'ALFA', 'ALFA');
     assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Regras já configuradas: mantidas[^]*5 ciclos novos/);
     await page.locator('#regCargaSobrescrever').check();
     assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Substitui as regras atuais/);
     await page.locator('#regCargaSobrescrever').uncheck();
     assert.equal(await page.locator('#regCargaTotal').innerText(), '3 de 54 estudos vinculados · 20 ciclos novos');
     // Mesmo projeto em dois estudos: recusado antes de enviar.
-    await page.locator('#regCarga_0').selectOption('P1');
+    await escolherProjeto(page, 'regCarga_0', 'ALFA', 'ALFA');
     assert.match(await page.locator('#regCargaTotal').innerText(), /1 projeto escolhido para mais de um estudo/);
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
     assert.match(await page.locator('#regModalStatus').innerText(), /ARGX-117-2402|ABX464-107 Manutenção/);
-    await page.locator('#regCarga_0').selectOption('');
+    await escolherProjeto(page, 'regCarga_0', '', '');
     await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-carga-susars-' + width + '.png') });
 
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
@@ -1245,7 +1282,8 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   assert.equal(await page.locator('#regModalTitulo').innerText(), 'Emenda da carta IPS/Reg. 325/2026');
   assert.deepEqual([await page.locator('#regProjeto').inputValue(), await page.locator('#regSubmetida').inputValue(), await page.locator('#regCarta').inputValue()],
     ['P1', '2026-12-03', 'carta-ficticia-0006']);
-  assert.deepEqual([await page.locator('#regProjeto').isDisabled(), await page.locator('#regCarta').isDisabled()], [true, true]);
+  assert.deepEqual([await page.locator('#regProjetoAutocompleteInput').isDisabled(), await page.locator('#regCarta').isDisabled()], [true, true]);
+  assert.equal(await page.locator('#regProjetoAutocompleteInput').inputValue(), 'ALFA');
   assert.equal(await page.locator('#regAprovadaCep').count(), 1, 'centro participante pede a aprovação do CEP responsável');
   assert.equal(await page.locator('#regManifTipo').count(), 0);
   await page.locator('#regTitulo').fill('Emenda 4, protocolo v5.0');
