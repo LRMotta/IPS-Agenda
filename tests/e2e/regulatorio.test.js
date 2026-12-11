@@ -1048,12 +1048,12 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
   const base = painel();
   const ciclo = (id, competencia, situacao, extra) => Object.assign({ id, versao: '1', projetoId: 'P1', competencia, situacao, concluidoEm: '', observacoes: '' }, extra);
   const dados = painel({
-    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '', susarPendenteCep: true }),
+    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '' }),
       { id: 'P2', versao: '1', papel: 'participante', apelidos: [], acompanhar: 'Sim', susarRegime: 'dispensado', susarPeriodicidade: '', susarCanal: '', susarObservacoes: 'Note to File do patrocinador',
-        susarPendenteCep: false, prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 144, origem: 'submissao', base: '2026-10-10' } }],
+        prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 144, origem: 'submissao', base: '2026-10-10' } }],
     susars: [ciclo('susar-ficticio-0001', '2026-08', 'concluido', { concluidoEm: '2026-09-03' }), ciclo('susar-ficticio-0002', '2026-11', 'assinatura', { observacoes: 'Na pasta para assinar' })],
     tarefas: base.tarefas.concat([{ tipo: 'susar', id: 'susar-ficticio-0002', projetoId: 'P1', titulo: 'Concluir a ata de SUSAR em assinatura', detalhe: 'Referência nov/2026 · Na pasta para assinar',
-      prazo: '2026-11-30', dias: -7, desde: '2026-11-01' }])
+      prazo: '', dias: null, desde: '2026-11-01' }])
   });
   for (const width of [1280, 390]) {
     const { page, erros } = await abrir(browser, width);
@@ -1061,11 +1061,11 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     const modal = page.locator('#modalRegulatorio');
     await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', dados);
-    // Cartão do módulo: o ciclo em assinatura, em vermelho porque o relatório CEP está atrasado.
+    // Cartão do módulo: o ciclo em assinatura. Relatório CEP atrasado (fixture) não muda a cor: a ata é independente dele.
     const cartao = page.locator('#regIndicadores .stat-card').nth(5);
     assert.deepEqual(await cartao.evaluate((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)),
-      ['1', 'Atas SUSAR em aberto', '1 em assinatura · 1 p/ relatório CEP']);
-    assert.match(await cartao.getAttribute('class'), /stat-accent-red/);
+      ['1', 'Atas SUSAR em aberto', '1 em assinatura']);
+    assert.match(await cartao.getAttribute('class'), /stat-accent-teal/);
     // Para fazer: filtro SUSARs com a tarefa do ciclo.
     await page.locator('#regFiltros').getByRole('button', { name: /SUSARs/ }).click();
     assert.match(await page.locator('#regLista tbody tr').first().innerText(), /Concluir a ata de SUSAR em assinatura/);
@@ -1079,8 +1079,11 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
     const linha = page.locator('#regLista tbody tr').first();
     assert.match(await linha.innerText(), /ALFA[^]*Investigator Space[^]*ago\/2026[^]*Concluído[^]*nov\/2026[^]*Em assinatura[^]*Na pasta para assinar/);
-    assert.match(await linha.innerText(), /Ata de SUSAR pendente para o relatório/);
-    assert.match(await linha.getAttribute('class'), /reg-linha-vencida/);
+    // Sem cruzamento com o relatório parcial: sem coluna, aviso, destaque nem filtro dele.
+    assert.doesNotMatch(await linha.innerText(), /relatório/i);
+    assert.equal(await linha.getAttribute('class'), null);
+    assert.doesNotMatch(await page.locator('#regLista thead').innerText(), /relatório/i);
+    assert.doesNotMatch(await page.locator('#regFiltros').innerText(), /relatório CEP/);
     await page.locator('#regFiltros').getByRole('button', { name: /Dispensados/ }).click();
     assert.match(await page.locator('#regLista').innerText(), /BETA <b>[^]*Dispensado de ata \(Note to File\)[^]*Note to File do patrocinador/);
     await page.locator('#regFiltros').getByRole('button', { name: /Em andamento/ }).click();
@@ -1092,6 +1095,7 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     assert.match(impresso, /Regulatório · SUSARs 2026/);
     assert.match(impresso, /Em andamento/);
     assert.match(impresso, /nov\/2026: Em assinatura/);
+    assert.doesNotMatch(impresso, /Próximo relatório CEP|pendente para o relatório/);
 
     // Em assinatura → Concluído: hoje sugerido e o próximo ciclo previsto (trimestral).
     await linha.getByRole('button', { name: /nov\/2026/ }).click();
@@ -1111,7 +1115,7 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     await responder(page, 'salvarRegulatorioSusar', { ok: true, message: 'Ciclo de nov/2026 atualizado. Próximo ciclo previsto em fev/2027.' });
     assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
     assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Ciclo de nov/2026 atualizado. Próximo ciclo previsto em fev/2027.');
-    const concluido = painel(Object.assign({}, dados, { tarefas: base.tarefas, estudos: [Object.assign({}, dados.estudos[0], { susarPendenteCep: false })].concat(dados.estudos.slice(1)),
+    const concluido = painel(Object.assign({}, dados, { tarefas: base.tarefas,
       susars: [dados.susars[0], Object.assign({}, dados.susars[1], { versao: '2', situacao: 'concluido', concluidoEm: '2026-12-07', observacoes: 'Assinado, falta digitalizar' }),
         ciclo('susar-ficticio-0003', '2027-02', 'previsto')] }));
     await responder(page, 'getRegulatorioPainel', concluido);
@@ -1124,10 +1128,10 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     assert.equal(await page.evaluate(() => regAbrirIndicadorDashboard('susars')), true);
     assert.equal(await page.locator('#regTabSusars').getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
-    // Com pendência para o relatório CEP, o atalho abre nesse filtro.
+    // Com ciclo em aberto e o relatório atrasado, o atalho também abre em andamento: não há mais filtro de pendência do relatório.
     await page.evaluate((d) => { REG.dados = d; }, dados);
     await page.evaluate(() => regAbrirIndicadorDashboard('susars'));
-    assert.match(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), /Pendentes p\/ relatório CEP 1/);
+    assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
     assert.deepEqual(erros, []);
     await page.close();
   }
