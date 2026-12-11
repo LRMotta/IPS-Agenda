@@ -48,6 +48,8 @@ async function abrir(browser, width, extraRegistro) {
     window.snackErro = (m) => window.__msgs.push(String((m && m.message) || m));
     window.appClearUnsavedChanges = () => {};
     window.abrirPendenciaAgendaRegistro = (id) => { window.__aberto = id; };
+    window.__confirmacoes = [];
+    window.abrirConfirmacaoDestrutiva = (opts) => { window.__confirmacoes.push(opts); };
     window.__rpc = [];
     window.google = { script: { run: new Proxy({}, { get: (_t, nome) => (nome === 'withSuccessHandler'
       ? (ok) => ({ withFailureHandler: (falha) => new Proxy({}, { get: (_x, rpc) => (...args) => { window.__rpc.push({ rpc, args, ok, falha }); } }) }) : undefined) }) } };
@@ -150,7 +152,15 @@ test('número digitado: sem a guia no e-mail só segue com a confirmação, e tr
   await page.getByRole('button', { name: 'Continuar sem conferir a guia' }).click();
   assert.deepEqual((await pedidos(page, 'usarGuiaOcasaTransporteEnvio'))[0][3], { awb: 'PK2AAA000001' }, 'número novo: confere antes');
   await responder(page, 'usarGuiaOcasaTransporteEnvio', Object.assign({}, semGuia, { awb: 'PK2AAA000001' }));
+  assert.match(await texto(page), /pode levar alguns minutos para chegar/);
   await page.getByRole('button', { name: 'Continuar sem conferir a guia' }).click();
+  // Pede confirmação dizendo o que se perde; nada é gravado antes do sim.
+  assert.equal((await pedidos(page, 'usarGuiaOcasaTransporteEnvio')).length, 0);
+  const confirmacao = await page.evaluate(() => ({ titulo: window.__confirmacoes[0].titulo, mensagem: window.__confirmacoes[0].mensagem, acao: window.__confirmacoes[0].acao }));
+  assert.equal(confirmacao.titulo, 'Tem certeza que deseja continuar sem conferir a guia?');
+  assert.match(confirmacao.mensagem, /estudo, data, destino e temperatura[\s\S]*peticionamento sai sem a guia[\s\S]*alguns minutos/);
+  assert.equal(confirmacao.acao, 'Continuar sem conferir');
+  await page.evaluate(() => window.__confirmacoes[0].onConfirm());
   assert.deepEqual((await pedidos(page, 'usarGuiaOcasaTransporteEnvio'))[0][3], { awb: 'PK2AAA000001', semConferencia: true });
   // Erro do servidor: a tela volta a aceitar e guarda o número.
   await page.evaluate(() => { const i = window.__rpc.findIndex((p) => p.rpc === 'usarGuiaOcasaTransporteEnvio'); window.__rpc.splice(i, 1)[0].falha(new Error('indisponível')); });

@@ -319,6 +319,7 @@
         'Se esta guia foi gerada por engano, avise a OCASA: no e-mail da guia, use “Responder a todos”.</p>' : '') + '</div>' : '';
     var digitar = estado.digitar
       ? '<div class="tc-campos">' + transpCentralCampo('tcCampo_awb', 'AWB', estado.awb || registro.awb, 'autocomplete="off" maxlength="20" placeholder="PK2…"') + '</div>' +
+        '<p class="tc-dica">O e-mail da OCASA com a guia pode levar alguns minutos para chegar depois de “Gerar pedido”. Se acabou de gerar, espere um pouco e clique em “Conferir este número” de novo.</p>' +
         '<div class="tc-guia-botoes"><button type="button" class="tc-acao" data-tc-act="guia-digitada">Conferir este número</button>' +
         (recusa && recusa.semGuia ? '<button type="button" class="tc-acao vermelho" data-tc-act="guia-sem-conferir">Continuar sem conferir a guia</button>' : '') + '</div>'
       : '<button type="button" class="tc-link" data-tc-act="guia-digitar">Não tenho o PDF: digitar o número</button>';
@@ -438,7 +439,16 @@
       if (!CodexCourierRules.isValidAwb(awb, 'OCASA', true)) { snackErro(CodexCourierRules.validationMessage('OCASA')); return; }
       // "Sem conferir" só vale para o número que o servidor acabou de não encontrar.
       var mesma = estado.recusa && estado.recusa.semGuia && estado.recusa.awb === CodexCourierRules.normalizeAwb(awb, 'OCASA');
-      transpCentralUsarGuia(acao === 'guia-sem-conferir' && mesma ? { awb: awb, semConferencia: true } : { awb: awb }, acao);
+      if (acao !== 'guia-sem-conferir' || !mesma) { transpCentralUsarGuia({ awb: awb }, acao); return; }
+      // Não bloqueia (a OCASA pode falhar), mas diz o que se perde sem a guia.
+      abrirConfirmacaoDestrutiva({
+        titulo: 'Tem certeza que deseja continuar sem conferir a guia?',
+        mensagem: 'Com a guia, o app confere se estudo, data, destino e temperatura batem com este envio e anexa o PDF ao rascunho do e-mail da OCASA e ao e-mail de peticionamento. ' +
+          'Sem conferir, nada disso é feito: um erro na guia só aparece na coleta ou na ANVISA, você terá de anexar a guia ao rascunho da OCASA, e o peticionamento sai sem a guia. ' +
+          'O e-mail da OCASA pode levar alguns minutos para chegar: se acabou de gerar a guia, cancele, espere um pouco e confira de novo.',
+        acao: 'Continuar sem conferir',
+        onConfirm: function() { transpCentralUsarGuia({ awb: awb, semConferencia: true }, acao); }
+      });
     }
   }
 
