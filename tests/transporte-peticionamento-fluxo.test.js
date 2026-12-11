@@ -97,6 +97,39 @@ test('PINEX: aguardando os números não tem ANVISA; com o PINEX COL. Nº o envi
   assert.deepEqual(plano(s.transporteEnvioPassos_(comNumeros)), ['conferir', 'gerar', 'anvisa']);
 });
 
+test('OCASA sem a guia conferida: o peticionamento a procura de novo, anexa e grava no registro; a que não confere vira aviso', () => {
+  const s = servidor();
+  s.configRows = [linhaConfig('Autorizado a peticionar', LEO)];
+  s.transporteEnvioInternacional_ = () => true;
+  s.transportePeticaoGerar_ = () => ({ ok: true, html: '<p>formulário</p>', avisos: [] });
+  s.transportePeticaoPdfBlob_ = () => ({ nome: 'Peticao_Fiscalizacao_PK2AAA000001.pdf' });
+  s.transportePeticionamentoInvoiceBlob_ = () => ({ nome: 'Proforma_Invoice_assinada_PK2AAA000001.pdf' });
+  s.transportePeticionamentoSexo_ = () => 'Feminino';
+  s.transporteGuiaConferir_ = () => ({ itens: [], bloqueia: false });
+  s.transporteGuiaAbrirMensagem_ = () => ({ guia: { awb: 'PK2AAA000001' }, lida: true, anexo: { getBytes: () => [37, 80, 68, 70] } });
+  let mensagens = [];
+  s.transporteGuiaBuscarMensagens_ = () => mensagens;
+  s.transporteEnvioReivindicar_('ag72d761', '1', PREPARA, { agora: new Date() });
+  const base = { paciente: 'Fatima Lemos', identificacaoParticipante: '182001', protocolo: 'CLEOPATTRA (NN6019-4958)', temperatura: 'AMBIENTE',
+    dataEnvio: '2026-11-30', dataColeta: '2026-11-30', courier: 'OCASA', destino: 'ICON (FARMINGDALE)', awb: 'PK2AAA000001',
+    idAgenda: 'ag72d761', agendaSlot: '1', guiaConferida: 'nao', materiais: [] };
+  base.guiaChave = s.transporteGuiaChave_(base);
+  const versao = s.transporteRegistroGravar_('ag72d761', '1', base, { versaoEsperada: 0, usuario: PREPARA, passo: 'anvisa' }).versao;
+  // O e-mail da OCASA chegou depois do passo AWB.
+  mensagens = [{ assunto: { awb: 'PK2AAA000001' } }];
+  assert.equal(plano(s.concluirAnvisaTransporteEnvio('ag72d761', '1', versao)).ok, true);
+  const email = s.enviados[0];
+  assert.deepEqual(plano(email.attachments.map((a) => a.nome)), ['Peticao_Fiscalizacao_PK2AAA000001.pdf', 'Proforma_Invoice_assinada_PK2AAA000001.pdf', 'Guia_OCASA_PK2AAA000001.pdf']);
+  assert.match(email.htmlBody, /e a guia \(AWB\) da OCASA\./);
+  assert.doesNotMatch(email.htmlBody, /não está anexada/);
+  const gravado = s.transporteRegistroLer_('ag72d761', '1').registro;
+  assert.deepEqual([gravado.guiaConferida, gravado.guiaArquivoNome, !!gravado.peticionamentoEnviadoEm], ['sim', 'Guia_OCASA_PK2AAA000001.pdf', true]);
+  assert.equal(s.arquivosDrive[gravado.guiaArquivoId].nome, 'Guia_OCASA_PK2AAA000001.pdf');
+  // Guia achada que não é deste envio: não vai, e o e-mail diz o motivo.
+  const html = s.transportePeticionamentoHtml_(base, null, { guia: false, guiaAviso: 'A guia PK2AAA000001 achada no e-mail não confere com este envio (temperatura) e não foi anexada.' });
+  assert.match(html, /não está anexada\.<\/b> A guia PK2AAA000001 achada no e-mail não confere com este envio \(temperatura\) e não foi anexada\. Confira o número da AWB/);
+});
+
 test('fluxo completo: bloqueios do cadastro, e-mail aos autorizados de Config_App, GRU pronta e envio à courier', () => {
   const s = servidor();
   let versao = prepararNoAnvisa(s);

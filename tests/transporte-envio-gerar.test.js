@@ -277,6 +277,27 @@ test('OCASA: a guia guardada no passo AWB vai no rascunho; sem ela, o registro d
   assert.equal(s.transporteEnvioCriarRascunho_(registro({ courier: 'MARKEN' }), {}).guiaAnexada, '');
 });
 
+test('OCASA sem a guia conferida: o Gerar a procura de novo no e-mail e a anexa ao rascunho', () => {
+  const { s, anexos } = servidorInternacional();
+  s.transporteEnvioInternacional_ = () => false;
+  const base = { courier: 'OCASA', awb: 'PK2AAA000001' };
+  const semGuia = { guiaChave: s.transporteGuiaChave_(registro(base)), guiaConferida: 'nao' };
+  const buscas = [];
+  s.transporteGuiaBuscarMensagens_ = (awb) => { buscas.push(awb); return [{ assunto: { awb: 'PK2AAA000001' } }]; };
+  s.transporteGuiaAbrirMensagem_ = () => ({ guia: { awb: 'PK2AAA000001' }, lida: true, anexo: { getBytes: () => [1] } });
+  s.transporteGuiaConferir_ = () => ({ itens: [], bloqueia: false });
+  s.transporteGuiaGuardar_ = () => ({ id: 'GUIA-9', nome: 'Guia_OCASA_PK2AAA000001.pdf' });
+  const newBlob = s.Utilities.newBlob;
+  s.Utilities.newBlob = (b, t, nome) => Object.assign(newBlob(b, t, nome), { getName: () => nome });
+  const r = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', abrir(s, Object.assign({}, base, semGuia)).versao, TOKEN));
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(buscas, ['PK2AAA000001']);
+  assert.deepEqual(anexos, [['Estudo X_CE.pdf', 'Guia_OCASA_PK2AAA000001.pdf']]);
+  assert.equal(r.draftGuia, 'sim');
+  const gravado = plano(s.transporteRegistroLer_('ab12cd34', '1')).registro;
+  assert.deepEqual([gravado.rascunhoGuia, gravado.guiaConferida, gravado.guiaArquivoId], ['sim', 'sim', 'GUIA-9']);
+});
+
 test('envio nacional não gera petição', () => {
   const { s, criados, anexos } = servidorInternacional();
   s.transporteEnvioInternacional_ = () => false;
