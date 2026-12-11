@@ -857,6 +857,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     // ANVISA: só "Não" (vermelho) e "Pendente" (aviso) viram status; "Sim" e não informado, nada.
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => Array.from(el.querySelectorAll('td[data-rotulo="Etapa"] .chip')).slice(1).map((c) => c.className + ':' + c.textContent).join())),
       ['', '', 'chip chip-red:Não aprovado pela ANVISA', 'chip chip-yellow:ANVISA pendente']);
+    // Sem submissão, o passo do CEP vem antes; submetida (participante), só a ANVISA pendente segura a vigência.
+    assert.deepEqual(await page.evaluate(() => {
+      const e = window.REG.dados.emendas.find((x) => x.id === 'emenda-1');
+      const submetida = Object.assign({}, e, { submetidaEm: '2026-12-01', etapa: Object.assign({}, e.etapa, { etapa: 'submetida', rotulo: 'Submetida', vigenteDesde: '' }) });
+      return [window.regResumoEmenda(e).vigencia, window.regResumoEmenda(submetida).vigencia, window.regResumoEmenda(Object.assign({}, submetida, { anvisa: 'nao' })).vigencia];
+    }), ['aguarda submissão', 'aguarda ANVISA', '']);
     // O cartão conta pendência e atraso, sem o filtro de tipo da aba.
     const submissoes = page.locator('#regIndicadores .stat-card').nth(2);
     assert.match(await submissoes.locator('.proj-stat-sub').textContent(), /^1 com pendência do CEP · 1 atrasada$/);

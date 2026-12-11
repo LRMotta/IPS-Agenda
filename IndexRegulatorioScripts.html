@@ -32,7 +32,7 @@ var REG_CEP_UCS = 'CEP-UCS';
 var REG_ETAPA_CORES = { recebida: 'orange', treinada: 'orange', submetida: 'blue', pendencia: 'red', concluida: 'green', cancelada: 'gray', sem_data: 'gray' };
 var REG_PAPEL = { participante: 'Centro participante', coordenador: 'Coordenador ou unicêntrico' };
 var REG_MANIFESTACAO = { ciencia: 'Ciência', aprovada: 'Aprovada', pendencia: 'Pendência', nao_aprovada: 'Não aprovada' };
-// Aprovação da ANVISA na emenda: só "Não" e "Pendente" viram status; "Sim" e não informado ficam sem chip.
+// Aprovação da ANVISA na emenda: só "Não" e "Pendente" viram status e suspendem a vigência; "Sim" e não informado ficam sem chip.
 var REG_ANVISA = [['', 'Não informado'], ['sim', 'Sim'], ['nao', 'Não'], ['pendente', 'Pendente']];
 var REG_ANVISA_STATUS = { pendente: ['ANVISA pendente', 'yellow'], nao: ['Não aprovado pela ANVISA', 'red'] };
 
@@ -995,8 +995,11 @@ function regResumoEmenda(e) {
     if (e.treinamentoInconsistente) { aviso = true; vigencia = 'Treinamento antes da aprovação: confira'; }
     else if (e.aguardaSiv) vigencia = e.sivAgendada ? 'SIV agendada para ' + regBr(e.sivAgendada) : 'aguarda SIV';
   } else if (e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
+    // Falta o passo do CEP: ele vem antes. Feito o do CEP, só a ANVISA pendente segura a vigência ("Não" já aparece no chip).
+    var cepFeito = e.papel === 'coordenador' ? e.manifestacaoTipo === 'aprovada' : !!e.submetidaEm;
     if (e.origem === 'importada' && e.submetidaEm && !e.treinamentoEm) semTreino = true;
-    else if (e.etapa.proximo) vigencia = e.papel === 'coordenador' ? 'aguarda aprovação' : 'aguarda submissão';
+    else if (e.etapa.proximo && !cepFeito) vigencia = e.papel === 'coordenador' ? 'aguarda aprovação' : 'aguarda submissão';
+    else if (e.anvisa === 'pendente') vigencia = 'aguarda ANVISA';
   }
   return {
     noCadastro: !!p, estudo: p ? p.nome : 'Sem projeto', contexto: p ? [regCodigo(p), p.investigador].filter(Boolean).join(' · ') : '', coordenador: e.papel === 'coordenador',
@@ -1503,7 +1506,7 @@ function regAbrirEmenda(id, projetoId, opts) {
       regCampo('regTcle', 'Versão do TCLE', v.tcleVersao, { max: 120 }) +
       regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: !importada }) +
       regCampo('regTreinamento', 'Equipe treinada em', v.treinamentoEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessário antes da submissão.' }) + andamento +
-      regCampo('regAnvisa', 'Aprovado pela ANVISA', v.anvisa, { opcoes: REG_ANVISA }) +
+      regCampo('regAnvisa', 'Aprovado pela ANVISA', v.anvisa, { opcoes: REG_ANVISA, dica: 'Pendente ou Não: a emenda ainda não vale no centro.' }) +
       regCampo('regSeguranca', 'Implementada antes, por segurança, em', v.segurancaEm, { data: true, inteiro: true, dica: 'Só quando a segurança do participante exigiu implementação imediata (art. 16, § 1º, da Lei 14.874/2024). A emenda vale desta data, e a aprovação e a submissão continuam necessárias.' }) +
       regCampo('regObs', 'Observações', v.observacoes, { area: true, max: 2000, inteiro: true }) + '</div>',
     acoes: d.podeEditar ? regBotao('salvar-emenda', '', e ? 'Salvar' : 'Registrar emenda', 'btn-save') : ''

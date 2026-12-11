@@ -344,7 +344,7 @@ test('emenda submetida antes do campo da aprovação continua editável, e a aba
   assert.deepEqual(plain(aba.rows[0].slice(20)), ['Aprovada_CEP_Responsavel_Em', 'Implementada_Seguranca_Em', 'Aprovada_ANVISA']);
 });
 
-test('emenda: aprovação da ANVISA é informativa, aceita Sim/Não/Pendente e não muda a vigência', () => {
+test('emenda: ANVISA pendente ou que não aprovou suspende a vigência; Sim devolve', () => {
   const { server, ss, painel } = comFicha();
   server.salvarRegulatorioEmenda({ id: id(1), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-11-01', treinamentoEm: '2026-11-10', aprovadaCepEm: '2026-11-12', submetidaEm: '2026-11-20' });
   assert.equal(painel().emendas[0].anvisa, '');
@@ -352,13 +352,19 @@ test('emenda: aprovação da ANVISA é informativa, aceita Sim/Não/Pendente e n
   ss.getSheetByName('Regulatorio_Emendas').rows.forEach((linha) => { linha.length = 22; });
   assert.equal(painel().emendas[0].anvisa, '');
   server.salvarRegulatorioEmenda({ id: id(1), versao: '1', anvisa: 'pendente' });
-  assert.deepEqual([painel().emendas[0].anvisa, painel().emendas[0].etapa.vigenteDesde], ['pendente', '2026-11-20']);
+  const etapa = () => { const e = painel().emendas[0]; return [e.anvisa, e.etapa.etapa, e.etapa.rotulo, e.etapa.vigenteDesde]; };
+  assert.deepEqual(etapa(), ['pendente', 'submetida', 'Submetida', '']);
   server.salvarRegulatorioEmenda({ id: id(1), versao: '2', observacoes: 'Sem mexer na ANVISA' });
   assert.equal(painel().emendas[0].anvisa, 'pendente', 'campo omitido preserva o valor');
-  server.salvarRegulatorioEmenda({ id: id(1), versao: '3', anvisa: 'nao' });
-  assert.equal(painel().emendas[0].anvisa, 'nao');
-  assert.throws(() => server.salvarRegulatorioEmenda({ id: id(1), versao: '4', anvisa: 'talvez' }), /ANVISA/);
-  server.salvarRegulatorioEmenda({ id: id(1), versao: '4', anvisa: '' });
+  // Implementada por segurança: vale com a ANVISA pendente, não com a ANVISA negando.
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '3', segurancaEm: '2026-11-15' });
+  assert.deepEqual(etapa(), ['pendente', 'submetida', 'Submetida e vigente', '2026-11-15']);
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '4', anvisa: 'nao' });
+  assert.deepEqual(etapa(), ['nao', 'submetida', 'Submetida', '']);
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '5', anvisa: 'sim', segurancaEm: '' });
+  assert.deepEqual(etapa(), ['sim', 'submetida', 'Submetida e vigente', '2026-11-20']);
+  assert.throws(() => server.salvarRegulatorioEmenda({ id: id(1), versao: '6', anvisa: 'talvez' }), /ANVISA/);
+  server.salvarRegulatorioEmenda({ id: id(1), versao: '6', anvisa: '' });
   assert.equal(painel().emendas[0].anvisa, '');
 });
 

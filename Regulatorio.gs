@@ -410,14 +410,16 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
 // Centro participante: aprovada pelo CEP responsável, a emenda vale desde a submissão ao CEP-UCS. Coordenador/unicêntrico: só com a aprovação.
 // Exceção do art. 16, § 1º, da Lei 14.874/2024: por segurança do participante, vale desde a implementação, e os passos seguintes continuam pendentes.
 // Importada sem treinamento: a planilha não diz desde quando a emenda vale no centro, e o app não presume.
+// ANVISA pendente ou que não aprovou: a emenda não vale ainda (só a implementação por segurança, com a ANVISA pendente).
 function regEmendaEtapa_(emenda, feriados) {
   var coordenador = emenda.papel === 'coordenador';
   var soPlanilha = emenda.origem === 'importada' && !!emenda.submetidaEm && !emenda.treinamentoEm;
+  var semAnvisa = emenda.anvisa === 'pendente' || emenda.anvisa === 'nao';
   var out = { vigenteDesde: '', prazo: '' };
-  if (soPlanilha) out.vigenteDesde = '';
+  if (soPlanilha || semAnvisa) out.vigenteDesde = '';
   else if (!coordenador) out.vigenteDesde = emenda.submetidaEm;
   else if (emenda.manifestacaoTipo === 'aprovada') out.vigenteDesde = emenda.manifestacaoEm;
-  if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada') out.vigenteDesde = emenda.segurancaEm;
+  if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada' && emenda.anvisa !== 'nao') out.vigenteDesde = emenda.segurancaEm;
   if (emenda.situacao === 'cancelada') return { etapa: 'cancelada', rotulo: 'Cancelada', proximo: '', vigenteDesde: '', prazo: '' };
   if (!emenda.treinamentoEm && !soPlanilha) { out.etapa = 'recebida'; out.rotulo = 'Recebida'; out.proximo = 'Registrar o treinamento da equipe'; return out; }
   if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = 'Equipe treinada'; out.proximo = coordenador || emenda.aprovadaCepEm ? 'Submeter ao CEP-UCS' : 'Registrar a aprovação do CEP responsável'; return out; }
@@ -433,7 +435,7 @@ function regEmendaEtapa_(emenda, feriados) {
     return out;
   }
   out.etapa = 'submetida';
-  out.rotulo = coordenador ? 'Submetida, aguarda parecer' : (soPlanilha ? 'Submetida' : 'Submetida e vigente');
+  out.rotulo = coordenador ? 'Submetida, aguarda parecer' : (out.vigenteDesde ? 'Submetida e vigente' : 'Submetida');
   out.proximo = coordenador ? 'Arquivar o parecer do CEP' : 'Arquivar a manifestação do CEP-UCS';
   if (coordenador) {
     out.prazo = regSomarDiasUteis_(emenda.submetidaEm, REG_DIAS_UTEIS_PARECER_, feriados || {});
@@ -1186,7 +1188,7 @@ function salvarRegulatorioEmenda(payload) {
     if (regTem_(payload, 'tcleVersao')) emenda.tcleVersao = regTexto_(payload.tcleVersao, 120, 'A versão do TCLE');
     if (regTem_(payload, 'observacoes')) emenda.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'situacao')) emenda.situacao = regOpcao_(payload.situacao, ['ativa', 'cancelada'], 'Situação da emenda inválida.');
-    // Aprovação da ANVISA: só informativa (o centro nem sempre recebe a data); vazio = não informado. Não muda a vigência.
+    // Aprovação da ANVISA sem data (o centro nem sempre a recebe); vazio = não informado. Pendente ou Não suspende a vigência.
     if (regTem_(payload, 'anvisa')) emenda.anvisa = regOpcao_(payload.anvisa, REG_ANVISA_OPCOES_, 'Selecione se a ANVISA aprovou a emenda.');
     if (regTem_(payload, 'cartaId')) {
       emenda.cartaId = regTexto_(payload.cartaId);
