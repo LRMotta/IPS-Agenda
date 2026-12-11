@@ -69,9 +69,10 @@ function transporteEnvioCriarRascunho_(registro, opcoes) {
     }
     // OCASA: a guia (AWB) conferida e guardada no passo AWB vai junto; ninguem precisa digitaliza-la.
     // 'sim'/'nao' no registro, como a CE: sem a guia guardada, o passo Enviar pede para anexa-la.
+    // Sem a guia guardada (seguiu sem conferir), procura de novo no e-mail: achada, os campos dela vao para o registro.
     var guiaAnexada = '';
     if (transporteNormalizeCourierFromCodex_(courier) === 'OCASA') {
-      var guia = transporteGuiaBlob_(registro);
+      var guia = (transporteGuiaRecuperar_(registro) || {}).blob || null;
       if (guia) anexos.push(guia);
       guiaAnexada = guia ? 'sim' : 'nao';
     }

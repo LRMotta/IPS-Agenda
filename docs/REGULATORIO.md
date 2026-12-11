@@ -213,7 +213,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 ## Atas de ciência de SUSARs
 
 Controle operacional das atas periódicas em que o investigador registra ciência dos SUSARs recebidos do patrocinador.
-O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé está cada ciclo e cruza com o relatório parcial ao CEP.
+O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé está cada ciclo.
 
 - **Regras do projeto** (fim de `Regulatorio_Estudos`, `acrescentadas`): `SUSAR_Regime` (em branco = não configurado;
   `ata` = ata periódica; `aguardando` = aguardando modelo ou 1º SUSAR; `dispensado` = Note to File do patrocinador;
@@ -230,14 +230,16 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   `competencia + periodicidade` (`regSomarMeses_`), como `previsto`, com ID do navegador; se já existir, nada é criado.
 - **Em aberto:** a fazer, em assinatura, a conferir, ou previsto cujo mês já chegou. Previsto futuro não cobra. Ciclos de projeto
   dispensado ou encerrado ficam na grade, mas não contam nem viram tarefa.
-- **Cruzamento com o relatório parcial ao CEP** (`susarPendenteCep`, datas só de `prazoRelatorio`): ata periódica, relatório
-  atrasado ou a até 45 dias e (a) ciclo em aberto com mês até o mês do prazo ou (b) nenhum ciclo concluído ou sem novos SUSARs
-  desde o mês da base do relatório, passado um período completo dela.
+- **Independente do relatório parcial ao CEP (11/12/2026):** o relatório parcial não leva informação do FG-170, e a ata segue a
+  própria periodicidade (em geral trimestral), enquanto o relatório segue o ciclo de 6 meses (+6). O cruzamento `susarPendenteCep`
+  da versão 441, que marcava a ata como pendente para o relatório, foi removido a pedido da equipe: saíram o filtro "Pendentes
+  p/ relatório CEP", o aviso e o destaque nas linhas, a coluna "Próximo relatório CEP" da grade e da impressão, a cor do cartão
+  e o destaque no Dashboard.
 - **Para fazer** (tipo `susar`, filtro SUSARs): uma tarefa por ciclo em aberto ("Preparar", "Concluir … em assinatura", "Conferir"),
-  com o prazo do relatório quando a ata pesa nele; pendência sem ciclo em aberto vira "Registrar a ata de SUSAR do período".
+  sem prazo; o prazo do relatório não passa para a ata.
 - **Aba SUSARs:** grade anual por projeto (subestudos abaixo do principal): trimestres; semestral em dois blocos de duas colunas;
   bimestral com os seis ciclos; aguardando, dispensado e encerrado em faixa com a observação. Filtros: Em andamento (padrão),
-  Pendentes p/ relatório CEP, Em assinatura, Aguardando 1º SUSAR, Dispensados / Encerrados e Todos; seletor de ano (anos com
+  Em assinatura, Aguardando 1º SUSAR, Dispensados / Encerrados e Todos; seletor de ano (anos com
   ciclos, o atual e o próximo); busca por projeto, código, apelido, investigador, canal e observações; impressão A4 paisagem com
   o ano, o filtro e a busca. A janela do ciclo tem atalhos de observação; a do projeto mostra um resumo e as atas concluídas na linha do tempo.
 - **Carga inicial (uso único):** botão "Carga inicial" na aba SUSARs, só para quem edita. Abre a prévia dos 54 estudos da planilha
@@ -249,8 +251,7 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   só bloco, sem data de conclusão (a planilha não trazia o dia); os de 2027 como previstos. Ciclo com o mesmo ID, ou com projeto e mês
   já ativos, é ignorado: repetir a carga não duplica nem desfaz edições. Depois da carga em produção, o botão, a lista e a RPC
   podem sair, como a importação da v435.
-- **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura e os projetos pendentes para o relatório no apoio;
-  vermelho com relatório atrasado, âmbar com pendência. Abre a aba SUSARs em Pendentes (se houver) ou Em andamento.
+- **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura no apoio. Abre a aba SUSARs em Em andamento.
 
 ## Documento
 
@@ -286,7 +287,7 @@ e o servidor devolve só números já agregados, sem listas de registros.
     vigentes desde a submissão; atas de SUSAR concluídas ou sem novos SUSARs por `Concluido_Em` ou, sem ela, pelo mês de
     referência. Canceladas, não aprovadas e ciclos excluídos não contam.
 - **Atas de SUSAR (fotografia de hoje):** cartão "Atas SUSAR em aberto" com os mesmos números do cartão do módulo
-  (`regSusarResumo_` × `regSusarNumeros`), destaque quando há pendência para o relatório CEP e atalho para a aba SUSARs; gráfico
+  (`regSusarResumo_` × `regSusarNumeros`), sem destaque, e atalho para a aba SUSARs; gráfico
   "Situação das atas de SUSAR" por projeto configurado (encerrado fora), na situação mais urgente: Em dia, Em assinatura,
   A fazer / Conferir, Aguardando 1º SUSAR e Dispensados — Note to File. Resumo antigo, sem esses números, mostra zero.
 - A impressão da aba leva o recorte no título dos indicadores e dos gráficos que dependem dele.

@@ -15765,18 +15765,26 @@ function salvarNovoEventoCompleto(dados) {
     return agendaOperationalRiskAlerts_(dados, datasPeriodo);
   });
   if (isPeriodo) {
+    // Monitoria com vários estudos: um período por estudo, com as mesmas datas, monitor e sala.
+    var projetosPeriodo = agendaMonitoriaProjetosDoLote_(dados, isMonitoria);
+    if (projetosPeriodo.erro) return projetosPeriodo;
+    delete dados.projetosAdicionais;
     var ids = [];
-    var deferMonitoriaFinalize = isMonitoria && datasPeriodo.length > 1;
-    for (var k = 0; k < datasPeriodo.length; k++) {
-      var dadosDia = agendaCloneDados_(dados);
-      var resDia = _gravarLinhaEvento(agenda, agendaDateWithHora_(datasPeriodo[k], dados.hora), dadosDia, ss, operation, {
-        deferFinalize: deferMonitoriaFinalize
-      });
-      if (resDia && resDia.erro) return resDia;
-      if (resDia && resDia.id) ids.push(resDia.id);
+    var totalLinhasPeriodo = datasPeriodo.length * projetosPeriodo.length;
+    var deferMonitoriaFinalize = isMonitoria && totalLinhasPeriodo > 1;
+    for (var p = 0; p < projetosPeriodo.length; p++) {
+      for (var k = 0; k < datasPeriodo.length; k++) {
+        var dadosDia = agendaCloneDados_(dados);
+        dadosDia.projeto = projetosPeriodo[p];
+        var resDia = _gravarLinhaEvento(agenda, agendaDateWithHora_(datasPeriodo[k], dados.hora), dadosDia, ss, operation, {
+          deferFinalize: deferMonitoriaFinalize
+        });
+        if (resDia && resDia.erro) return resDia;
+        if (resDia && resDia.id) ids.push(resDia.id);
+      }
     }
-    if (deferMonitoriaFinalize) agendaFinalizarLoteMonitoria_(agenda, operation, datasPeriodo.length);
-    var resultadoPeriodo = { ok: true, id: ids[0] || '', ids: ids, count: ids.length, tipo: agendaTipoPeriodoLabel_(dados.tipo), emailLabAtivo: agendaEmailEnabled_(), operationalAlerts: operationalAlerts };
+    if (deferMonitoriaFinalize) agendaFinalizarLoteMonitoria_(agenda, operation, totalLinhasPeriodo);
+    var resultadoPeriodo = { ok: true, id: ids[0] || '', ids: ids, count: ids.length, dias: datasPeriodo.length, projetos: projetosPeriodo.slice(), tipo: agendaTipoPeriodoLabel_(dados.tipo), emailLabAtivo: agendaEmailEnabled_(), operationalAlerts: operationalAlerts };
     codexMeasurePerformance_(operation, 'backup_link', { rowCount: 1 }, function() {
       return agendaVincularBackupAoAgendamento_(agenda, backupOrigemId, resultadoPeriodo.id, datasPeriodo[0], dados.origemBackupSlot);
     });
@@ -15825,13 +15833,20 @@ function salvarNovoEventoComFeriado(dados) {
     var datas = agendaDatasPeriodo_(dados.data, dados.dataFim, agendaTipoPeriodoLabel_(dados.tipo));
     var erroRealizadoFuturo = agendaRealizadoFuturoErro_(dados.status, datas);
     if (erroRealizadoFuturo) return { erro: erroRealizadoFuturo };
+    var projetosPeriodo = agendaMonitoriaProjetosDoLote_(dados, policy.isMonitoring);
+    if (projetosPeriodo.erro) return projetosPeriodo;
+    delete dados.projetosAdicionais;
     var ids = [];
-    for (var i = 0; i < datas.length; i++) {
-      var resDia = _gravarLinhaEvento(agenda, agendaDateWithHora_(datas[i], dados.hora), agendaCloneDados_(dados), ss);
-      if (resDia && resDia.erro) return resDia;
-      if (resDia && resDia.id) ids.push(resDia.id);
+    for (var p = 0; p < projetosPeriodo.length; p++) {
+      for (var i = 0; i < datas.length; i++) {
+        var dadosDia = agendaCloneDados_(dados);
+        dadosDia.projeto = projetosPeriodo[p];
+        var resDia = _gravarLinhaEvento(agenda, agendaDateWithHora_(datas[i], dados.hora), dadosDia, ss);
+        if (resDia && resDia.erro) return resDia;
+        if (resDia && resDia.id) ids.push(resDia.id);
+      }
     }
-    var resultadoPeriodo = { ok: true, id: ids[0] || '', ids: ids, count: ids.length, tipo: agendaTipoPeriodoLabel_(dados.tipo), emailLabAtivo: agendaEmailEnabled_() };
+    var resultadoPeriodo = { ok: true, id: ids[0] || '', ids: ids, count: ids.length, dias: datas.length, projetos: projetosPeriodo.slice(), tipo: agendaTipoPeriodoLabel_(dados.tipo), emailLabAtivo: agendaEmailEnabled_() };
     agendaVincularBackupAoAgendamento_(agenda, backupOrigemId, resultadoPeriodo.id, datas[0], dados.origemBackupSlot);
     return resultadoPeriodo;
   }
@@ -15849,6 +15864,40 @@ function salvarNovoEventoComFeriado(dados) {
   });
   return resultado;
   });
+}
+
+var AGENDA_MONITORIA_ESTUDOS_MAX_ = 10;
+
+// Estudos de uma nova monitoria: o principal seguido dos adicionais, sem repetição.
+// Validada antes da primeira escrita para não deixar o lote pela metade.
+function agendaMonitoriaProjetosDoLote_(dados, isMonitoria) {
+  var principal = String((dados && dados.projeto) || '').trim();
+  var extras = dados && dados.projetosAdicionais;
+  if (!isMonitoria || extras == null || (Array.isArray(extras) && !extras.length)) return [principal];
+  if (!Array.isArray(extras)) return { erro: 'Lista de estudos adicionais inválida.' };
+  if (!principal) return { erro: 'Informe o projeto/protocolo da monitoria.' };
+  var vistos = {};
+  vistos[normText_(principal)] = true;
+  var adicionais = [];
+  for (var i = 0; i < extras.length; i++) {
+    var nome = typeof extras[i] === 'string' ? extras[i].trim() : '';
+    var chave = normText_(nome);
+    if (!nome || vistos[chave]) continue;
+    vistos[chave] = true;
+    adicionais.push(nome);
+  }
+  if (adicionais.length + 1 > AGENDA_MONITORIA_ESTUDOS_MAX_) {
+    return { erro: 'Selecione no máximo ' + AGENDA_MONITORIA_ESTUDOS_MAX_ + ' estudos na mesma monitoria.' };
+  }
+  if (!adicionais.length) return [principal];
+  var cadastrados = {};
+  getProjetoOptions_().forEach(function(p) { cadastrados[normText_(p.nome)] = p.nome; });
+  for (var j = 0; j < adicionais.length; j++) {
+    var cadastrado = cadastrados[normText_(adicionais[j])];
+    if (!cadastrado) return { erro: 'Estudo adicional não encontrado no cadastro de projetos: ' + adicionais[j] + '.' };
+    adicionais[j] = cadastrado;
+  }
+  return [principal].concat(adicionais);
 }
 
 function agendaDatasPeriodoMonitoria_(dataInicio, dataFim) {

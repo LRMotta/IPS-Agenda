@@ -942,7 +942,7 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
     [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
     [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
     [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')],
-    [String(r.susars.abertos), apoio(r.susars.assinatura && r.susars.assinatura + ' em assinatura', r.susars.pendentesCep && r.susars.pendentesCep + ' p/ relatório CEP')]
+    [String(r.susars.abertos), apoio(r.susars.assinatura && r.susars.assinatura + ' em assinatura')]
   ]);
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
   assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
@@ -1216,9 +1216,9 @@ test('SUSARs: cadastro antigo sem as colunas é lido, a leitura não cria a aba 
   const painel = f.painel();
   assert.deepEqual(painel.susars, []);
   assert.deepEqual(['susarRegime', 'susarPeriodicidade', 'susarCanal', 'susarObservacoes'].map((c) => painel.estudos[0][c]), ['', '', '', '']);
-  assert.equal(painel.estudos[0].susarPendenteCep, false);
+  assert.equal('susarPendenteCep' in painel.estudos[0], false);
   assert.deepEqual(plain(f.server.getRegulatorioDashboardResumo_()).susars,
-    { abertos: 0, assinatura: 0, pendentesCep: 0, pendentesVencidos: 0, projetos: 0, situacao: { emDia: 0, assinatura: 0, fazer: 0, aguardando: 0, dispensado: 0 } });
+    { abertos: 0, assinatura: 0, projetos: 0, situacao: { emDia: 0, assinatura: 0, fazer: 0, aguardando: 0, dispensado: 0 } });
   assert.equal(Object.keys(f.ss.sheets).length, abas);
   assert.equal(f.ss.getSheetByName('Regulatorio_Susars'), null);
   assert.equal(f.estado.lock.acquired, 1);
@@ -1298,45 +1298,38 @@ test('SUSARs: periodicidade 3, 6 e 2 meses define o próximo ciclo; só ata peri
   assert.equal(sem.painel().susars.length, 1);
 });
 
-test('SUSARs: pendência para o relatório parcial ao CEP e tarefas em Para fazer', () => {
-  // P1: relatório parcial a até 45 dias, contado da submissão (15/06/2026). Ata trimestral sem nenhum ciclo desde então: pendente.
+// 11/12/2026: a ata (FG-170) e o relatório parcial ao CEP são independentes. A ata tem o próprio ciclo; o relatório, o próprio prazo.
+test('SUSARs: tarefas pelo próprio ciclo, sem prazo nem pendência do relatório parcial ao CEP', () => {
+  // P1: relatório parcial a até 45 dias, contado da submissão (15/06/2026). Ata trimestral sem nenhum ciclo: nada a cobrar da ata.
   const f = comFicha({ susarRegime: 'ata' });
-  let painel = f.painel(), p = painel.estudos[0].prazoRelatorio;
-  assert.equal(p.situacao, 'proximo');
-  assert.equal(painel.estudos[0].susarPendenteCep, true);
+  let painel = f.painel();
+  assert.equal(painel.estudos[0].prazoRelatorio.situacao, 'proximo');
+  assert.equal('susarPendenteCep' in painel.estudos[0], false);
   const susar = () => f.painel().tarefas.filter((t) => t.tipo === 'susar');
-  assert.deepEqual(susar(), [{ tipo: 'susar', id: '', projetoId: 'P1', titulo: 'Registrar a ata de SUSAR do período', detalhe: 'Para o relatório parcial ao CEP', prazo: p.prazo, dias: p.dias, desde: p.base }]);
+  assert.deepEqual(susar(), [], 'sem ciclo aberto, sem tarefa de ata, mesmo com o relatório próximo');
+  assert.equal(f.painel().tarefas.filter((t) => t.tipo === 'relatorio').length, 1, 'o relatório segue com a própria tarefa');
 
-  // Ciclo aberto até o mês do prazo: a tarefa é dele, com o prazo do relatório.
+  // Ciclo aberto até o mês do prazo do relatório: a tarefa é do ciclo, sem herdar o prazo.
   f.server.salvarRegulatorioSusar({ id: id(90), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura', observacoes: 'Falta anterior' });
-  assert.deepEqual(susar(), [{ tipo: 'susar', id: id(90), projetoId: 'P1', titulo: 'Concluir a ata de SUSAR em assinatura', detalhe: 'Referência nov/2026 · Falta anterior', prazo: p.prazo, dias: p.dias, desde: '2026-11-01' }]);
-  assert.equal(f.painel().estudos[0].susarPendenteCep, true);
-  // Concluído: sem pendência e sem tarefa. Previsto futuro não cobra; previsto do mês corrente vira "Preparar", sem o prazo do relatório se for depois dele.
+  assert.deepEqual(susar(), [{ tipo: 'susar', id: id(90), projetoId: 'P1', titulo: 'Concluir a ata de SUSAR em assinatura', detalhe: 'Referência nov/2026 · Falta anterior', prazo: '', dias: null, desde: '2026-11-01' }]);
+  // Concluído: sem tarefa. Previsto futuro não cobra; previsto do mês corrente vira "Preparar", sem prazo.
   const v = f.painel().susars[0].versao;
   f.server.salvarRegulatorioSusar({ id: id(90), versao: v, situacao: 'concluido', concluidoEm: '2026-12-02', proximoId: id(91) });
-  painel = f.painel();
-  assert.equal(painel.estudos[0].susarPendenteCep, false);
   assert.deepEqual(susar(), []);
   f.server.salvarRegulatorioSusar({ id: id(92), projetoId: 'P1', competencia: '2026-12', situacao: 'previsto' });
-  assert.deepEqual(susar().map((t) => [t.id, t.titulo, t.prazo]), [[id(92), 'Preparar a ata de SUSAR', p.prazo]]);
-  assert.equal(f.painel().estudos[0].susarPendenteCep, true);
+  assert.deepEqual(susar().map((t) => [t.id, t.titulo, t.prazo, t.dias]), [[id(92), 'Preparar a ata de SUSAR', '', null]]);
+  // A ata em aberto não muda o relatório: o prazo e a tarefa dele são os mesmos de antes.
+  painel = f.painel();
+  assert.equal(painel.estudos[0].prazoRelatorio.situacao, 'proximo');
+  assert.deepEqual(painel.tarefas.filter((t) => t.tipo === 'relatorio').map((t) => t.titulo), ['Preparar o relatório parcial']);
 
-  // Dispensado (Note to File) e aguardando: sem pendência; ciclo aberto de dispensado não vira tarefa.
+  // Dispensado (Note to File) e encerrado: ciclo aberto não vira tarefa; aguardando, sim, sem prazo.
   for (const regime of ['dispensado', 'aguardando', 'encerrado']) {
     const g = comFicha({ susarRegime: regime });
     g.server.salvarRegulatorioSusar({ id: id(93), projetoId: 'P1', competencia: '2026-11', situacao: 'fazer' });
-    const painelG = g.painel();
-    assert.equal(painelG.estudos[0].susarPendenteCep, false, regime);
-    assert.equal(painelG.tarefas.filter((t) => t.tipo === 'susar').length, regime === 'aguardando' ? 1 : 0, regime);
-    if (regime === 'aguardando') assert.equal(painelG.tarefas.find((t) => t.tipo === 'susar').prazo, '');
+    const tarefas = g.painel().tarefas.filter((t) => t.tipo === 'susar');
+    assert.deepEqual(tarefas.map((t) => [t.prazo, t.dias]), regime === 'aguardando' ? [['', null]] : [], regime);
   }
-  // Relatório em dia (longe do prazo): ciclo aberto vira tarefa sem prazo, sem pendência.
-  const longe = comFicha({ susarRegime: 'ata', dataSubmissao: '2026-10-01', dataAprovacao: '2026-10-20' });
-  longe.server.salvarRegulatorioSusar({ id: id(94), projetoId: 'P1', competencia: '2026-11', situacao: 'fazer' });
-  const painelL = longe.painel();
-  assert.equal(painelL.estudos[0].prazoRelatorio.situacao, 'em_dia');
-  assert.equal(painelL.estudos[0].susarPendenteCep, false);
-  assert.deepEqual(painelL.tarefas.filter((t) => t.tipo === 'susar').map((t) => [t.titulo, t.prazo, t.dias]), [['Preparar a ata de SUSAR', '', null]]);
 });
 
 function cenarioSusars() {
@@ -1362,10 +1355,10 @@ test('SUSARs: Dashboard repete os números do cartão do módulo e soma as atas 
   const f = cenarioSusars();
   const r = plain(f.server.getRegulatorioDashboardResumo_());
   // Abertos: assinatura de nov e o previsto do mês corrente (P1). Previsto futuro, excluído e ciclo de dispensado não contam.
-  assert.deepEqual(r.susars, { abertos: 2, assinatura: 1, pendentesCep: 1, pendentesVencidos: 0, projetos: 2,
+  assert.deepEqual(r.susars, { abertos: 2, assinatura: 1, projetos: 2,
     situacao: { emDia: 0, assinatura: 1, fazer: 0, aguardando: 1, dispensado: 1 } });
   const modulo = cartoesDoModulo(f.painel());
-  assert.deepEqual(modulo.cartoes[5], [String(r.susars.abertos), r.susars.assinatura + ' em assinatura · ' + r.susars.pendentesCep + ' p/ relatório CEP']);
+  assert.deepEqual(modulo.cartoes[5], [String(r.susars.abertos), r.susars.assinatura + ' em assinatura']);
   assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
   // As tarefas do módulo são os mesmos ciclos em aberto.
   assert.deepEqual(f.painel().tarefas.filter((t) => t.tipo === 'susar').map((t) => t.id).sort(), [id(102), id(103)]);
@@ -1391,7 +1384,7 @@ test('SUSARs: grade do módulo agrupa ciclos por trimestre, semestre ou bimestre
   const itens = context.regItens('susars', '');
   const item = (pid) => itens.find((i) => i.p.id === pid);
   const contar = (filtro) => context.regContar('susars', filtro, itens);
-  assert.equal(contar('cep'), 1);
+  assert.equal(Array.from(context.REG_FILTROS.susars, (f) => f[0]).includes('cep'), false, 'sem o filtro de pendência do relatório');
   assert.equal(contar('assinatura'), 1);
   assert.equal(contar('aguardando'), 1);
   assert.equal(contar('dispensados'), 2);

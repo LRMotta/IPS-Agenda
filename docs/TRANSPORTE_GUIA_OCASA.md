@@ -14,7 +14,14 @@ trocadas) e `IndexTransporteCentralEnvio.html` (tela). Só OCASA; as outras cour
 3. A tela mostra a conferência item a item. "Usar esta guia e continuar" confere de novo no servidor, guarda o PDF na pasta
    dos documentos (`Guia_OCASA_<AWB>.pdf`), grava a AWB da guia e segue para o Gerar.
 4. Sem o e-mail: anexar o PDF original (até 10 MB). Sem o PDF: digitar o número; se a guia não está no e-mail, só segue
-   com "Continuar sem conferir a guia" (`guiaConferida: nao`).
+   com "Continuar sem conferir a guia" (`guiaConferida: nao`). O botão abre uma confirmação que diz o que se perde (conferência
+   e guia no rascunho e no peticionamento) e lembra que o e-mail da OCASA pode levar alguns minutos; não bloqueia, para o
+   caso de falha da OCASA. Abaixo do campo, o mesmo lembrete pede para esperar e conferir de novo.
+5. Guia que faltou (seguiu sem conferir, ou o PDF não foi guardado no Drive): o Gerar e o peticionamento procuram de novo
+   a guia da AWB no e-mail de quem executa (`transporteGuiaRecuperar_`). Achada e conferida, ela é guardada, vai no rascunho
+   da OCASA ou no e-mail de peticionamento, e os campos da guia (`guiaConferida` sim/parcial, `guiaArquivoId`) são gravados.
+   Guia achada que não confere (estudo, destino ou temperatura) não entra; no peticionamento, o e-mail diz o motivo.
+   Falha nessa busca nunca impede o Gerar nem o peticionamento.
 
 ## O que bloqueia e o que avisa
 

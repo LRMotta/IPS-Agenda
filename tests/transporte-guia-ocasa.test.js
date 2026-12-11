@@ -188,6 +188,37 @@ test('número digitado: sem a guia no e-mail só segue com confirmação; com el
   assert.equal(plano(s.usarGuiaOcasaTransporteEnvio('ab12cd34', '1', v, { awb: 'PK2AAA000002', semConferencia: true })).guia.bloqueia, true);
 });
 
+test('guia que faltou no passo AWB: procurada de novo, guardada e marcada no registro; a que não confere não entra', () => {
+  const s = servidor();
+  const reg = registro({ awb: 'PK2AAA000001', guiaConferida: 'nao' });
+  reg.guiaChave = s.transporteGuiaChave_(reg);
+  // O e-mail da OCASA ainda não chegou: nada muda.
+  assert.equal(s.transporteGuiaRecuperar_(reg), null);
+  assert.equal(reg.guiaArquivoId, undefined);
+  // Chegou depois: a guia é guardada e os campos dela vão para o registro.
+  s.mensagens = [mensagem('m1', { awb: 'PK2AAA000001' })];
+  const r = s.transporteGuiaRecuperar_(reg);
+  assert.deepEqual([r.recuperada, r.blob.nome], [true, 'Guia_OCASA_PK2AAA000001.pdf']);
+  assert.deepEqual([reg.guiaArquivoId, reg.guiaArquivoNome, reg.guiaConferida, reg.guiaChave], ['g1', 'Guia_OCASA_PK2AAA000001.pdf', 'sim', s.transporteGuiaChave_(reg)]);
+  assert.equal(s.arquivos.length, 1);
+  // Copiados para o registro relido no lock do peticionamento.
+  assert.deepEqual(plano(s.transporteGuiaCopiarCampos_({ awb: 'PK2AAA000001', guiaConferida: 'nao' }, reg)),
+    { awb: 'PK2AAA000001', guiaConferida: 'sim', guiaChave: reg.guiaChave, guiaArquivoId: 'g1', guiaArquivoNome: 'Guia_OCASA_PK2AAA000001.pdf' });
+  // Guia de outra temperatura: não é guardada nem anexada; o motivo vai ao e-mail de peticionamento.
+  const outro = registro({ awb: 'PK2AAA000002', guiaConferida: 'nao' });
+  s.mensagens = [mensagem('m2', { awb: 'PK2AAA000002', servico: 'Frozen Sample Weekday' })];
+  const recusa = s.transporteGuiaRecuperar_(outro);
+  assert.equal(recusa.blob, undefined);
+  assert.equal(recusa.mensagem, 'A guia PK2AAA000002 achada no e-mail não confere com este envio (temperatura) e não foi anexada.');
+  assert.deepEqual([outro.guiaArquivoId, s.arquivos.length], [undefined, 1]);
+  // Gmail indisponível não derruba quem chama; outra courier e AWB inválida nem procuram.
+  s.transporteGuiaBuscarMensagens_ = () => { throw new Error('Gmail indisponível'); };
+  assert.equal(s.transporteGuiaRecuperar_(registro({ awb: 'PK2AAA000003' })), null);
+  s.transporteGuiaBuscarMensagens_ = () => { throw new Error('não deveria procurar'); };
+  assert.equal(s.transporteGuiaRecuperar_(registro({ courier: 'MARKEN', awb: 'PK2AAA000001' })), null);
+  assert.equal(s.transporteGuiaRecuperar_(registro({ awb: '' })), null);
+});
+
 test('AWB trocada: guarda a guia anterior até "Já resolvi"; falha no Drive não impede o preparo', () => {
   const s = servidor();
   const v = preparar(s, { awb: 'PK2AAA000007' });

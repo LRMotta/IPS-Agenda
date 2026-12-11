@@ -1495,11 +1495,11 @@
       sub.pendencia ? sub.pendencia + ' com pendência do CEP' : '',
       sub.atrasadas ? sub.atrasadas + ' com prazo vencido' : ''], sub.atrasadas > 0);
     // Atas de SUSAR: os mesmos números do cartão do módulo (regSusarNumeros). Resumo antigo, sem susars: zeros.
-    var susar = r.susars || { abertos: 0, assinatura: 0, pendentesCep: 0, projetos: 0, situacao: {} }, sit = susar.situacao || {};
+    // A ata não depende do relatório ao CEP (11/12/2026): sem destaque por prazo do relatório.
+    var susar = r.susars || { abertos: 0, assinatura: 0, projetos: 0, situacao: {} }, sit = susar.situacao || {};
     dashRegKpi_('dashRegSusars', String(susar.abertos), [
       susar.assinatura ? susar.assinatura + ' em assinatura' : '',
-      susar.pendentesCep ? dashRegQtd_(susar.pendentesCep, 'pendente p/ relatório CEP', 'pendentes p/ relatório CEP') : '',
-      susar.projetos ? dashRegQtd_(susar.projetos, 'projeto acompanhado', 'projetos acompanhados') : ''], susar.pendentesCep > 0);
+      susar.projetos ? dashRegQtd_(susar.projetos, 'projeto acompanhado', 'projetos acompanhados') : ''], false);
     setupDashRegPeriodControls();
     renderDashboardRegPeriodo_(r);
     bindDashboardRegulatorioKpis_();

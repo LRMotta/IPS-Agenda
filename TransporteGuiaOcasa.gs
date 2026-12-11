@@ -531,3 +531,45 @@ function transporteGuiaBlob_(registro) {
     return null;
   }
 }
+
+// Guia que faltou no passo AWB ("Continuar sem conferir" antes de o e-mail da OCASA chegar, ou falha no Drive): o Gerar e o
+// peticionamento a procuram de novo no e-mail de quem esta preparando. Achada e conferida, e guardada no Drive e os campos da
+// guia vao para o registro (quem chama grava). Guia que nao confere com o envio nao entra. Falha aqui nunca impede o Gerar
+// nem o peticionamento. Devolve { blob, recuperada? } com a guia, { mensagem } se a achada nao e deste envio, ou null.
+function transporteGuiaRecuperar_(registro) {
+  if (!registro || transporteNormalizeCourierFromCodex_(registro.courier) !== 'OCASA') return null;
+  var awb = codexCourierNormalizeAwb_(registro.awb, 'OCASA');
+  if (!TRANSPORTE_GUIA_AWB_RE_.test(awb)) return null;
+  var guardada = transporteGuiaBlob_(registro);
+  if (guardada) return { blob: guardada };
+  function procurar() {
+    var achado = transporteGuiaBuscarMensagens_(awb).filter(function(i) { return i.assunto.awb === awb; })[0];
+    if (!achado) return null;
+    var aberta = transporteGuiaAbrirMensagem_(achado);
+    var conferencia = transporteGuiaConferir_(aberta.guia, registro);
+    if (conferencia.bloqueia) {
+      var diferentes = conferencia.itens.filter(function(i) { return i.estado === 'erro'; }).map(function(i) { return i.rotulo.toLowerCase(); });
+      return { mensagem: 'A guia ' + awb + ' achada no e-mail não confere com este envio (' + diferentes.join(', ') + ') e não foi anexada.' };
+    }
+    var arquivo = transporteGuiaGuardar_(registro, aberta);
+    if (!arquivo) return null;
+    registro.guiaArquivoId = arquivo.id;
+    registro.guiaArquivoNome = arquivo.nome;
+    registro.guiaConferida = aberta.lida ? 'sim' : 'parcial';
+    registro.guiaChave = transporteGuiaChave_(registro);
+    return { blob: Utilities.newBlob(aberta.anexo.getBytes(), 'application/pdf', arquivo.nome), recuperada: true };
+  }
+  try {
+    // No Gerar a execucao ja tem o memo das leituras; no peticionamento, um proprio.
+    return TRANSPORTE_ABERTURA_MEMO_ ? procurar() : transporteGuiaComMemo_(procurar);
+  } catch (erro) {
+    Logger.log('Guia da OCASA nao procurada de novo: ' + String(erro && erro.message || erro));
+    return null;
+  }
+}
+
+// Campos da guia recuperada, levados para outro registro (o relido dentro do lock do peticionamento).
+function transporteGuiaCopiarCampos_(destino, origem) {
+  TRANSPORTE_ENVIO_CAMPOS_GUIA_.forEach(function(campo) { if (origem[campo] !== undefined) destino[campo] = origem[campo]; });
+  return destino;
+}
