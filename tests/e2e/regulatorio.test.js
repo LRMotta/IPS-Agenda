@@ -489,6 +489,12 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await foto('emendas');
       await semRolagemLateral('Emendas');
       await botao('Abrir').first().click();
+      // Carta em linha própria (o assunto não cabe em meia coluna); manifestação e sua data lado a lado, sem "CEP-UCS" nos rótulos.
+      assert.equal(await page.locator('#regCarta').evaluate((el) => el.closest('.field').classList.contains('full')), true);
+      assert.deepEqual(await page.locator('#regModalCorpo .field-label').evaluateAll((els) => els.map((el) => el.textContent.trim()).filter((t) => /CEP/.test(t))),
+        ['Aprovada pelo CEP responsável em', 'Submetida ao CEP em', 'Manifestação do CEP', 'Manifestação do CEP em']);
+      const topoCampo = (id) => page.locator(id).evaluate((el) => el.closest('.field').getBoundingClientRect().top);
+      if (width > 600) assert.equal(await topoCampo('#regManifTipo'), await topoCampo('#regManif'), 'tipo e data da manifestação na mesma linha');
       await page.locator('#regAprovadaCep').fill('2026-12-02');
       await page.locator('#regSeguranca').fill('2026-12-01');
       await foto('emenda');

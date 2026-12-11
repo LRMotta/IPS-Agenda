@@ -1471,18 +1471,18 @@ function regAbrirEmenda(id, projetoId, opts) {
   var estudos = d.estudos.map(function(f) { return regOpcaoProjeto(f.id); }).filter(function(o) { return o[1]; }).sort(regOrdenarNome);
   var tipos = (coordenador ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']).map(function(t) { return [t, REG_MANIFESTACAO[t]]; });
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
-  var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP-UCS.' })) +
-    regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
-    regCampo('regCarta', 'Carta', v.cartaId, { opcoes: [['', 'Sem carta vinculada']].concat(cartas), dica: 'Carta ainda sem envio recebe a data da submissão ao salvar.' }) +
-    regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP-UCS', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
-    regCampo('regManif', 'Recebida do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
+  var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP.' })) +
+    regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
+    regCampo('regCarta', 'Carta', v.cartaId, { inteiro: true, opcoes: [['', 'Sem carta vinculada']].concat(cartas), dica: 'Carta ainda sem envio recebe a data da submissão ao salvar.' }) +
+    regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
+    regCampo('regManif', coordenador ? 'Parecer do CEP em' : 'Manifestação do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
     regCampo('regResposta', 'Pendência respondida em', v.respostaEm, { data: true, dica: 'Prazo de 10 dias úteis. O CEP pode prorrogar por até mais 10, com justificativa.' }) +
     regCampo('regSituacao', 'Situação', v.situacao, { opcoes: [['ativa', 'Ativa'], ['cancelada', 'Cancelada']] });
   // Da carta: projeto e carta fixos; a submissão vem do envio da carta. A manifestação do CEP fica para depois, na emenda.
   if (deCarta) {
-    andamento = (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', '', { data: true, dica: 'Necessária antes da submissão ao CEP-UCS.' })) +
-      regCampo('regSubmetida', 'Submetida ao CEP-UCS em', v.submetidaEm, { data: true, dica: deCarta.enviadaEm ? 'Data do envio da carta.' : 'Carta ainda sem envio recebe esta data ao salvar.' }) +
-      regCampo('regCarta', 'Carta', deCarta.id, { fixo: true, opcoes: [[deCarta.id, regNumeroCarta(deCarta) + ' · ' + deCarta.assunto]] });
+    andamento = (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', '', { data: true, dica: 'Necessária antes da submissão ao CEP.' })) +
+      regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, dica: deCarta.enviadaEm ? 'Data do envio da carta.' : 'Carta ainda sem envio recebe esta data ao salvar.' }) +
+      regCampo('regCarta', 'Carta', deCarta.id, { fixo: true, inteiro: true, opcoes: [[deCarta.id, regNumeroCarta(deCarta) + ' · ' + deCarta.assunto]] });
   }
   regAbrirJanela({
     titulo: e ? e.titulo : (deCarta ? 'Emenda da carta ' + regNumeroCarta(deCarta) : 'Nova emenda'),
