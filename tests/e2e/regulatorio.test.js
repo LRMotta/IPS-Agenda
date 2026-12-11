@@ -496,11 +496,13 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       const topoCampo = (id) => page.locator(id).evaluate((el) => el.closest('.field').getBoundingClientRect().top);
       if (width > 600) assert.equal(await topoCampo('#regManifTipo'), await topoCampo('#regManif'), 'tipo e data da manifestação na mesma linha');
       await page.locator('#regAprovadaCep').fill('2026-12-02');
+      assert.deepEqual(await page.locator('#regAnvisa option').allTextContents(), ['Não informado', 'Sim', 'Não', 'Pendente']);
+      await page.locator('#regAnvisa').selectOption('pendente');
       await page.locator('#regSeguranca').fill('2026-12-01');
       await foto('emenda');
       await botao('Salvar').click();
       const emenda = await ultima(page, 'salvarRegulatorioEmenda');
-      assert.deepEqual([emenda.aprovadaCepEm, emenda.segurancaEm, emenda.submetidaEm], ['2026-12-02', '2026-12-01', '2026-12-04']);
+      assert.deepEqual([emenda.aprovadaCepEm, emenda.segurancaEm, emenda.submetidaEm, emenda.anvisa], ['2026-12-02', '2026-12-01', '2026-12-04', 'pendente']);
       await responder(page, 'salvarRegulatorioEmenda', { ok: true, message: 'Emenda salva.' });
 
       // Sem importação: inserções são manuais; nenhuma aba oferece Importar.
@@ -839,12 +841,12 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     await carregar({
       cartas: [carta(320, 'Submissão de emenda'), carta(321, 'Cancelada', { situacao: 'cancelada' })],
       emendas: [
-        nova(1, 'A', { recebidaEm: '2026-11-20', treinamentoEm: '2026-11-25', aprovadaCepEm: '2026-11-28', etapa: passo('treinada', 'Equipe treinada', 'Submeter ao CEP-UCS') }),
-        nova(2, 'Z', { papel: 'coordenador', submetidaEm: '2026-11-01', treinamentoEm: '2026-10-30', cartaId: 'carta-320', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2027-01-04') }),
-        nova(3, 'Z', { papel: 'coordenador', submetidaEm: '2026-10-01', treinamentoEm: '2026-09-30', manifestacaoEm: '2026-11-25', manifestacaoTipo: 'pendencia', etapa: passo('pendencia', 'Com pendência do CEP', 'Responder a pendência', '2026-12-10') }),
+        nova(1, 'A', { anvisa: 'pendente', recebidaEm: '2026-11-20', treinamentoEm: '2026-11-25', aprovadaCepEm: '2026-11-28', etapa: passo('treinada', 'Equipe treinada', 'Submeter ao CEP-UCS') }),
+        nova(2, 'Z', { anvisa: 'nao', papel: 'coordenador', submetidaEm: '2026-11-01', treinamentoEm: '2026-10-30', cartaId: 'carta-320', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2027-01-04') }),
+        nova(3, 'Z', { anvisa: 'sim', papel: 'coordenador', submetidaEm: '2026-10-01', treinamentoEm: '2026-09-30', manifestacaoEm: '2026-11-25', manifestacaoTipo: 'pendencia', etapa: passo('pendencia', 'Com pendência do CEP', 'Responder a pendência', '2026-12-10') }),
         nova(4, 'S1', { papel: 'coordenador', submetidaEm: '2026-09-01', treinamentoEm: '2026-08-30', manifestacaoEm: '2026-10-01', manifestacaoTipo: 'pendencia', respostaEm: '2026-10-05', segurancaEm: '2026-08-20', cartaId: 'carta-321', etapa: passo('submetida', 'Submetida, aguarda parecer', 'Arquivar o parecer do CEP', '2026-12-04', '2026-08-20') }),
         nova(5, 'A', { origem: 'importada', submetidaEm: '2026-03-01', manifestacaoEm: '2026-03-31', manifestacaoTipo: 'ciencia', etapa: passo('concluida', 'Manifestação arquivada', '') }),
-        nova(6, 'A', { situacao: 'cancelada', recebidaEm: '2026-04-01', etapa: passo('cancelada', 'Cancelada', '') })
+        nova(6, 'A', { anvisa: 'pendente', situacao: 'cancelada', recebidaEm: '2026-04-01', etapa: passo('cancelada', 'Cancelada', '') })
       ]
     });
     await page.locator('#regTabEmendas').click();
@@ -852,6 +854,9 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const titulos = () => linhas.evaluateAll((els) => els.map((el) => el.querySelector('td[data-rotulo="Submissão"] strong').textContent.slice(-1)).join(''));
     assert.equal(await titulos(), '4321', 'prazo mais urgente no topo; sem prazo depois');
     assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => el.className)), ['reg-linha-vencida', 'reg-linha-semana', '', '']);
+    // ANVISA: só "Não" (vermelho) e "Pendente" (aviso) viram status; "Sim" e não informado, nada.
+    assert.deepEqual(await linhas.evaluateAll((els) => els.map((el) => Array.from(el.querySelectorAll('td[data-rotulo="Etapa"] .chip')).slice(1).map((c) => c.className + ':' + c.textContent).join())),
+      ['', '', 'chip chip-red:Não aprovado pela ANVISA', 'chip chip-yellow:ANVISA pendente']);
     // O cartão conta pendência e atraso, sem o filtro de tipo da aba.
     const submissoes = page.locator('#regIndicadores .stat-card').nth(2);
     assert.match(await submissoes.locator('.proj-stat-sub').textContent(), /^1 com pendência do CEP · 1 atrasada$/);

@@ -52,13 +52,15 @@ var REG_TABELAS_ = {
     ['situacaoEstudo', 'Situacao_Estudo'], ['investigador', 'Investigador'], ['referencia', 'Referencia'],
     ['origem', 'Origem'], ['erratas', 'Erratas_JSON']
   ].concat(REG_RASTRO_, [['consolidado', 'Consolidado_JSON'], ['termos', 'Termos']]) },
-  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 2, campos: [
+  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 3, campos: [
     ['id', 'Emenda_ID'], ['projetoId', 'Projeto_ID'], ['titulo', 'Titulo'], ['papel', 'Papel_IPS'], ['recebidaEm', 'Recebida_Em'],
     ['treinamentoEm', 'Treinamento_Em'], ['submetidaEm', 'Submetida_Em'], ['cartaId', 'Carta_ID'],
     ['manifestacaoEm', 'Manifestacao_Em'], ['manifestacaoTipo', 'Manifestacao_Tipo'], ['respostaEm', 'Resposta_Pendencia_Em'],
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em']]) }
+  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) }
 };
+
+var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
 
 // Atas de ciência de SUSARs. Regime vazio = não configurado. Periodicidade em meses: trimestral é o padrão do centro.
 var REG_SUSAR_REGIMES_ = ['', 'ata', 'aguardando', 'dispensado', 'encerrado'];
@@ -1131,7 +1133,7 @@ function cancelarRegulatorioCarta(payload) {
 
 function regEmendaNova_(id) {
   return { id: id, projetoId: '', titulo: '', papel: '', recebidaEm: '', treinamentoEm: '', submetidaEm: '', cartaId: '', manifestacaoEm: '', manifestacaoTipo: '',
-    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '' };
+    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '', anvisa: '' };
 }
 
 // Recebimento, treinamento e aprovação do CEP responsável não existem na planilha: só a emenda importada pode ficar sem eles.
@@ -1184,6 +1186,8 @@ function salvarRegulatorioEmenda(payload) {
     if (regTem_(payload, 'tcleVersao')) emenda.tcleVersao = regTexto_(payload.tcleVersao, 120, 'A versão do TCLE');
     if (regTem_(payload, 'observacoes')) emenda.observacoes = regTexto_(payload.observacoes, 2000, 'As observações');
     if (regTem_(payload, 'situacao')) emenda.situacao = regOpcao_(payload.situacao, ['ativa', 'cancelada'], 'Situação da emenda inválida.');
+    // Aprovação da ANVISA: só informativa (o centro nem sempre recebe a data); vazio = não informado. Não muda a vigência.
+    if (regTem_(payload, 'anvisa')) emenda.anvisa = regOpcao_(payload.anvisa, REG_ANVISA_OPCOES_, 'Selecione se a ANVISA aprovou a emenda.');
     if (regTem_(payload, 'cartaId')) {
       emenda.cartaId = regTexto_(payload.cartaId);
       var carta = emenda.cartaId ? regAchar_(ler('cartas'), emenda.cartaId) : null;
