@@ -444,6 +444,16 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regTabCartas').click();
       await page.locator('#regBusca').fill('reg. 310/2026');
       assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      // Signatário embaixo do assunto e na busca; número em etiqueta; nada de filete de prazo.
+      assert.equal(await page.locator('#regBusca').getAttribute('placeholder'), 'Buscar número, projeto, assunto ou signatário');
+      await page.evaluate(() => { window.REG.dados.cartas[0].de = 'Dra. Fictícia'; });
+      await page.locator('#regBusca').fill('ficticia');
+      assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      assert.match(await page.locator('#regLista td[data-rotulo="Assunto"]').innerText(), /Emenda 2\s+Assina: Dra\. Fictícia/);
+      assert.equal(await page.locator('#regLista .reg-carta-num').innerText(), 'IPS/Reg. 310/2026');
+      assert.equal(await page.locator('#regLista .reg-linha-semana, #regLista .reg-linha-vencida').count(), 0);
+      await semRolagemLateral('Cartas');
+      await page.locator('#regBusca').fill('reg. 310/2026');
       await foto('cartas');
       await botao('Nova carta').click();
       assert.equal(await page.locator('#regNumero').getAttribute('placeholder'), 'Automático: IPS/Reg. 311/2026');
@@ -656,6 +666,10 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(texto, /Para Centro Coordenador/);
     assert.match(texto, /ProDoc 123/);
     assert.match(texto, /— em Envio: carta importada da planilha/);
+    // Envio confirmado com o ícone; etiqueta em todos os números; sem filete de prazo em Cartas.
+    assert.deepEqual(await page.locator('#regLista .reg-carta-enviada').evaluateAll((els) => els.map((el) => el.textContent)), ['check_circle20/11/2026', 'check_circle19/11/2026']);
+    assert.equal(await page.locator('#regLista .reg-carta-num').count(), 8);
+    assert.equal(await page.locator('#regLista .reg-linha-semana, #regLista .reg-linha-vencida').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em ' + width);
     await filtro(/Sem envio 1/).click();
     assert.match(await linhas.innerText(), /310\/2026/);

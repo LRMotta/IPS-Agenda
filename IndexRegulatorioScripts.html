@@ -183,7 +183,7 @@ function regAba(aba, filtro) {
   }).join('');
   regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelectStatus() + regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
     (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : (aba === 'susars' ? regSelectsSusars() : '')));
-  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto ou assunto', emendas: 'Buscar projeto, submissão, TCLE ou carta',
+  var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto, assunto ou signatário', emendas: 'Buscar projeto, submissão, TCLE ou carta',
     susars: 'Buscar projeto, investigador, plataforma ou observação' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
@@ -254,7 +254,7 @@ function regItens(aba, q, todosStatus) {
   });
   if (aba === 'cartas') return d.cartas.filter(function(c) {
     return (!REG.ano || String(c.ano) === REG.ano) && (!REG.tipo || regTipoCarta(c) === REG.tipo) &&
-      achou([c.numero + '/' + c.ano, regNumeroCarta(c), regProjetoNome(c.projetoId), regCodigo(regAchar(d.projetos, c.projetoId) || {}), c.estudoTexto, c.assunto, c.para, c.comprovante]);
+      achou([c.numero + '/' + c.ano, regNumeroCarta(c), regProjetoNome(c.projetoId), regCodigo(regAchar(d.projetos, c.projetoId) || {}), c.estudoTexto, c.assunto, c.de, c.para, c.comprovante]);
   });
   return regIniciais().concat(d.emendas).filter(function(e) {
     if (REG.tipo && REG.tipo !== (e.inicial ? 'inicial' : 'emenda')) return false;
@@ -952,17 +952,19 @@ function regHtmlCartas(itens, filtrada) {
   var cartas = itens.sort(function(a, b) { return Number(b.ano) - Number(a.ano) || Number(b.numero) - Number(a.numero); });
   var linhas = cartas.slice(0, max).map(function(c) {
     var cancelada = c.situacao === 'cancelada', codigo = regTipoCarta(c), tipo = REG_TIPOS_CARTA.find(function(t) { return t[0] === codigo; });
-    var envio = cancelada ? regChip('Cancelada', 'gray') : (c.enviadaEm ? regBr(c.enviadaEm) : (regSemEnvio(c) ? regChip('Sem envio', 'orange') : ''));
+    var envio = cancelada ? regChip('Cancelada', 'gray') : (c.enviadaEm ? '<span class="reg-carta-enviada"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>' + regBr(c.enviadaEm) + '</span>' :
+      (regSemEnvio(c) ? regChip('Sem envio', 'orange') : ''));
     if (!envio) {
       semData = true;
       envio = '<span class="reg-sem-data"><span aria-hidden="true">—</span><span class="sr-only">Não informado</span></span>';
     }
     // Quase todas vão ao CEP: o destinatário só aparece quando é outro.
-    var outro = c.para && !regParaUcs(c.para);
-    return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><strong class="reg-numero">' + esc(regNumeroCarta(c)) + '</strong></td>' + regTd('Data', regBr(c.data)) +
+    var outro = c.para && !regParaUcs(c.para), meta = [c.de ? 'Assina: ' + c.de : '', outro ? 'Para ' + c.para : ''].filter(Boolean).join(' · ');
+    // Sem filete lateral: carta não tem prazo, e o filete é só de prazo (regClasseUrgencia).
+    return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><span class="reg-carta-num reg-numero">' + esc(regNumeroCarta(c)) + '</span></td>' + regTd('Data', regBr(c.data)) +
       regTd('Projeto', regProjetoCelula(c.projetoId, regProjetoNome(c.projetoId) || c.estudoTexto) + regSub(regCodigo(regAchar(REG.dados.projetos, c.projetoId) || {}))) +
-      regTd('Assunto', '<span class="reg-assunto reg-a-' + codigo + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[2] + '</span><span>' + esc(c.assunto) + (c.modelo && !cancelada ? ' ' + regChip('Word', 'blue') : '') +
-        (outro ? '<span class="reg-sub">Para ' + esc(c.para) + '</span>' : '') + '</span></span>') +
+      regTd('Assunto', '<span class="reg-assunto reg-a-' + codigo + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[2] + '</span><span><strong class="reg-carta-titulo">' + esc(c.assunto) + '</strong>' +
+        (c.modelo && !cancelada ? ' ' + regChip('Word', 'blue') : '') + regSub(meta) + '</span></span>') +
       regTd('Envio', envio + (c.comprovante ? '<span class="reg-sub">' + esc(c.comprovante) + '</span>' : '')) +
       '<td class="reg-col-acao">' + regBotao('carta', c.id, 'Abrir') + '</td></tr>';
   });

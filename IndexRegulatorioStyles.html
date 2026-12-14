@@ -23,6 +23,20 @@
     .reg-a-evento > .material-symbols-outlined { color: #b3261e; }
     .reg-a-submissao > .material-symbols-outlined { color: #137333; }
     .reg-assunto .chip { padding: 1px 8px; line-height: 16px; }
+    /* Cartas: etiqueta de protocolo e medalhão do tipo, só nesta aba (Para fazer e Submissões seguem com o ícone simples). */
+    .reg-tabela-cartas td { vertical-align: middle; }
+    .reg-carta-num { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid #d8e2f3; border-radius: 6px; background: #f4f7fc; color: #1b3a6b; font-size: 12px; font-weight: 600; }
+    .reg-cancelada .reg-carta-num { background: #f1f3f4; border-color: #e0e4ea; color: var(--text-faint); text-decoration: line-through; }
+    .reg-tabela-cartas .reg-assunto { align-items: center; gap: 10px; }
+    .reg-tabela-cartas .reg-carta-titulo { font-weight: 500; }
+    .reg-tabela-cartas .reg-assunto > .material-symbols-outlined { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
+    .reg-tabela-cartas .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
+    .reg-tabela-cartas .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
+    .reg-tabela-cartas .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
+    .reg-tabela-cartas .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
+    .reg-tabela-cartas .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
+    .reg-carta-enviada { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; font-weight: 500; }
+    .reg-carta-enviada .material-symbols-outlined { font-size: 15px; color: #137333; }
     .reg-estudo-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
     .reg-estudo-link:hover { color: var(--primary); text-decoration: underline; }
     .reg-estudo-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -162,6 +176,13 @@
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
       /* Projetos tem dois selects (status e ordem): a barra segue em uma linha a partir de 1280px. */
       .reg-barra-selects .f-select { max-width: 160px; text-overflow: ellipsis; }
+    }
+    /* Cartas em tela larga: etiqueta e envio confirmado com folga. Abaixo de 1200px valem as larguras acima, para o assunto não estreitar. */
+    @media (min-width: 1200px) {
+      .reg-tabela-cartas th:nth-child(1) { width: 160px; }
+      .reg-tabela-cartas th:nth-child(2) { width: 112px; }
+      .reg-tabela-cartas th:nth-child(3) { width: 25%; }
+      .reg-tabela-cartas th:nth-child(5) { width: 155px; }
     }
     .reg-barra .search-wrap { flex: 1 1 150px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }

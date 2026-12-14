@@ -1510,3 +1510,39 @@ test('aba Projetos: status do Cadastro de Projetos em coluna, busca, select que 
   assert.doesNotMatch(folha.subtitle, /Status:/);
   assert.match(folha.body, /<td>Concluído<\/td>/);
 });
+
+test('aba Cartas: busca pelo signatário, etiqueta do número, assina/para no assunto e envio confirmado, sem filete', () => {
+  const f = setup();
+  const d = f.painel();
+  const base = { versao: '1', ano: '2026', data: '2026-12-04', de: '', para: 'CEP-UCS', projetoId: 'P1', estudoTexto: '', assunto: '', enviadaEm: '', comprovante: '', observacoes: '', situacao: 'ativa', modelo: '', origem: '' };
+  d.cartas = [
+    Object.assign({}, base, { id: id(201), numero: '310', de: 'Dra. Fictícia', assunto: 'Emenda 2', enviadaEm: '2026-12-05', comprovante: 'ProDoc 77' }),
+    Object.assign({}, base, { id: id(202), numero: '311', de: 'Dr. Exemplo', para: 'Centro Coordenador', assunto: 'Notificação de desvio' }),
+    Object.assign({}, base, { id: id(203), numero: '312', assunto: 'Relatório parcial', situacao: 'cancelada', enviadaEm: '2026-12-06' }),
+    Object.assign({}, base, { id: id(204), numero: '313', assunto: 'Carta antiga', origem: 'importada' })
+  ];
+  const ctx = moduloComSiv(d, {});
+  ctx.REG.aba = 'cartas';
+  const numeros = (q) => Array.from(ctx.regItens('cartas', q), (c) => c.numero).sort();
+  assert.deepEqual(numeros('ficticia'), ['310']);
+  assert.deepEqual(numeros('exemplo'), ['311']);
+  assert.match(readProjectFile('IndexRegulatorioScripts.html'), /cartas: 'Buscar número, projeto, assunto ou signatário'/);
+
+  const html = ctx.regHtmlCartas(ctx.regItens('cartas', ''), false);
+  const linha = (numero) => html.split('<tr').find((l) => l.includes('Reg. ' + numero + '/'));
+  // Colunas e linhas sem filete de prazo.
+  assert.match(html, /<th scope="col">Nº<\/th><th scope="col">Data<\/th><th scope="col">Projeto<\/th><th scope="col">Assunto<\/th><th scope="col">Envio<\/th><th scope="col"><span class="sr-only">Ações<\/span><\/th>/);
+  assert.doesNotMatch(html, /reg-linha-(semana|vencida)/);
+  // Número como etiqueta de protocolo.
+  assert.match(linha('310'), /<td><span class="reg-carta-num reg-numero">IPS\/Reg\. 310\/2026<\/span><\/td>/);
+  // Assunto em destaque; signatário e destinatário (só quando não é o CEP-UCS) na linha de baixo.
+  assert.match(linha('310'), /<strong class="reg-carta-titulo">Emenda 2<\/strong><span class="reg-sub">Assina: Dra\. Fictícia<\/span>/);
+  assert.match(linha('311'), /<span class="reg-sub">Assina: Dr\. Exemplo · Para Centro Coordenador<\/span>/);
+  assert.doesNotMatch(linha('313'), /reg-sub">(Assina|Para)/);
+  // Envio confirmado com ícone e comprovante embaixo; pendente com o chip; importada com o texto acessível.
+  assert.match(linha('310'), /<td data-rotulo="Envio"><span class="reg-carta-enviada"><span class="material-symbols-outlined" aria-hidden="true">check_circle<\/span>05\/12\/2026<\/span><span class="reg-sub">ProDoc 77<\/span><\/td>/);
+  assert.match(linha('311'), /<td data-rotulo="Envio"><span class="chip chip-orange">Sem envio<\/span><\/td>/);
+  assert.match(linha('312'), /^ class="reg-cancelada"[^]*chip-gray">Cancelada<\/span>/);
+  assert.doesNotMatch(linha('312'), /reg-carta-enviada/);
+  assert.match(linha('313'), /<span class="sr-only">Não informado<\/span>/);
+});
