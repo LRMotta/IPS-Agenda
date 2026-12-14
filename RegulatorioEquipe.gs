@@ -5,7 +5,9 @@
 
 // CV assinado e GCP E6(R3) valem 12 meses da data, no mesmo dia (sem esticar até o fim do mês, como no relatório ao CEP).
 var REG_GCP_MESES_ = 12;
-var REG_GCP_CATEGORIAS_ = ['equipe', 'medico'];
+// equipe: equipe fixa (vínculo opcional com Users); medico: "🩺 Médicos"; outros: só aqui, sem cadastro em outra seção.
+var REG_GCP_CATEGORIAS_ = ['equipe', 'medico', 'outros'];
+var REG_GCP_CATEGORIA_ERRO_ = 'Selecione a categoria: Equipe IPS, Médico / Investigador ou Outros profissionais.';
 // CV: data (vale pela data), assinatura (atualizado, aguardando assinatura e digitalização), pendente (ainda sem o 1º CV assinado).
 var REG_CV_SITUACOES_ = ['data', 'assinatura', 'pendente'];
 // GCP: data (vale pela data), pendente (aguardando o certificado), nao_aplicavel (função dispensada de GCP).
@@ -26,19 +28,29 @@ function regGcpDoc_(situacao, data, hoje) {
   return { estado: dias < 0 ? 'vencido' : (dias <= REG_AVISO_RELATORIO_DIAS_ ? 'proximo' : 'em_dia'), data: data, vencimento: vencimento, dias: dias };
 }
 
-// Inativo (Acompanhar = Nao) guarda o histórico, mas não conta nos indicadores nem gera tarefa.
-function regProfissionalEstado_(r, hoje) {
+// Equipe vinculada a um usuário desativado em Users (Ativo = Não): sai do monitoramento enquanto a conta estiver desativada.
+// Usuário apagado de Users não conta: o vínculo antigo fica como histórico.
+function regDesativadoNoApp_(r, usuarios) {
+  if (r.categoria !== 'equipe' || !r.userEmail || !usuarios) return false;
+  var u = usuarios[codexNormalizeEmail_(r.userEmail)];
+  return !!u && u.active === false;
+}
+
+// Inativo (Acompanhar = Nao, ou equipe desativada em Users) guarda o histórico, mas não conta nos indicadores nem gera tarefa.
+function regProfissionalEstado_(r, hoje, usuarios) {
   var cv = regGcpDoc_(r.cvSituacao, r.cvData, hoje), gcp = regGcpDoc_(r.gcpSituacao, r.gcpData, hoje);
-  var ativo = r.acompanhar !== 'Nao';
+  var desativadoNoApp = regDesativadoNoApp_(r, usuarios);
+  var ativo = r.acompanhar !== 'Nao' && !desativadoNoApp;
   var prazos = [cv, gcp].filter(function(doc) { return doc.estado === 'vencido' || doc.estado === 'proximo'; }).map(function(doc) { return doc.dias; });
-  return { cv: cv, gcp: gcp, ativo: ativo, pendencia: ativo && [cv, gcp].some(function(doc) { return REG_GCP_ABERTOS_.indexOf(doc.estado) >= 0; }),
+  return { cv: cv, gcp: gcp, ativo: ativo, desativadoNoApp: desativadoNoApp, pendencia: ativo && [cv, gcp].some(function(doc) { return REG_GCP_ABERTOS_.indexOf(doc.estado) >= 0; }),
     dias: prazos.length ? Math.min.apply(null, prazos) : null };
 }
 
 // Registros com o estado de hoje e, no médico, os dados vivos de "🩺 Médicos" (medicos = null: só o estado, como no Dashboard).
-function regEquipeCalculada_(equipe, medicos, hoje) {
+// usuarios: o mapa de Users da mesma leitura que autorizou (equipe desativada no app fica inativa).
+function regEquipeCalculada_(equipe, medicos, hoje, usuarios) {
   return (equipe || []).map(function(r) {
-    var out = regSemLinha_(r), estado = regProfissionalEstado_(r, hoje);
+    var out = regSemLinha_(r), estado = regProfissionalEstado_(r, hoje, usuarios);
     Object.keys(estado).forEach(function(chave) { out[chave] = estado[chave]; });
     out.especialidade = '';
     out.cremers = '';
@@ -91,7 +103,7 @@ function regGcpResumo_(equipe) {
   function com(estado) { return ativos.filter(function(r) { return r.cv.estado === estado || r.gcp.estado === estado; }).length; }
   var comPendencia = ativos.filter(function(r) { return r.pendencia; }).length;
   return { ativos: ativos.length, equipe: ativos.filter(function(r) { return r.categoria === 'equipe'; }).length,
-    medicos: ativos.filter(function(r) { return r.categoria === 'medico'; }).length, emDia: ativos.length - comPendencia, comPendencia: comPendencia,
+    medicos: ativos.filter(function(r) { return r.categoria === 'medico'; }).length, outros: ativos.filter(function(r) { return r.categoria === 'outros'; }).length, emDia: ativos.length - comPendencia, comPendencia: comPendencia,
     vencidos: com('vencido'), proximos: com('proximo'), assinatura: com('assinatura'), pendentes: com('pendente') };
 }
 
@@ -161,8 +173,8 @@ function regProfissionalNovo_(id) {
 
 // ref: { medicos, usuarios }. Campo omitido não apaga. Médico: nome e e-mail sempre do cadastro vivo.
 function regAplicarProfissional_(r, payload, hoje, ref, anterior) {
-  if (regTem_(payload, 'categoria')) r.categoria = regOpcao_(payload.categoria, REG_GCP_CATEGORIAS_, 'Selecione a categoria: Equipe IPS ou Médico / Investigador.');
-  if (REG_GCP_CATEGORIAS_.indexOf(r.categoria) < 0) throw new Error('Selecione a categoria: Equipe IPS ou Médico / Investigador.');
+  if (regTem_(payload, 'categoria')) r.categoria = regOpcao_(payload.categoria, REG_GCP_CATEGORIAS_, REG_GCP_CATEGORIA_ERRO_);
+  if (REG_GCP_CATEGORIAS_.indexOf(r.categoria) < 0) throw new Error(REG_GCP_CATEGORIA_ERRO_);
   if (r.categoria === 'medico') {
     if (regTem_(payload, 'medicoId')) r.medicoId = regTexto_(payload.medicoId);
     var medico = regAchar_(ref.medicos, r.medicoId);
@@ -173,6 +185,8 @@ function regAplicarProfissional_(r, payload, hoje, ref, anterior) {
   } else {
     r.medicoId = '';
     if (regTem_(payload, 'userEmail')) r.userEmail = codexNormalizeEmail_(payload.userEmail);
+    // Outros profissionais não têm cadastro em outra seção do app: nem login.
+    if (r.categoria === 'outros') r.userEmail = '';
     // Vínculo novo exige usuário em Users; o antigo continua válido mesmo que a conta saia de lá (histórico).
     if (r.userEmail && r.userEmail !== (anterior && anterior.userEmail) && !(ref.usuarios || {})[r.userEmail]) throw new Error('Selecione um usuário de Users ou deixe sem login no app.');
     if (regTem_(payload, 'nome')) r.nome = regTexto_(payload.nome, 120, 'O nome');
@@ -202,14 +216,14 @@ function regChavesEquipe_(r) {
   return [r.userEmail, r.email].map(codexNormalizeEmail_).filter(function(e, i, lista) { return e && lista.indexOf(e) === i; });
 }
 
-// Médico: um registro por MED-... (inativo inclusive: reativa-se o existente). Equipe: o mesmo e-mail não identifica dois registros.
+// Médico: um registro por MED-... (inativo inclusive: reativa-se o existente). Equipe e outros: o mesmo e-mail não identifica dois registros.
 function regConferirProfissionalUnico_(registros, r) {
   registros.forEach(function(o) {
     if (o.id === r.id || o.categoria !== r.categoria) return;
     if (r.categoria === 'medico' && o.medicoId === r.medicoId) {
       throw new Error(r.nome + ' já tem controle de CV e GCP no Regulatório' + (o.acompanhar === 'Nao' ? ' (inativo): reative o registro existente.' : '.'));
     }
-    if (r.categoria === 'equipe') {
+    if (r.categoria !== 'medico') {
       var chaves = regChavesEquipe_(o);
       if (regChavesEquipe_(r).some(function(c) { return chaves.indexOf(c) >= 0; })) throw new Error('O e-mail de ' + r.nome + ' já identifica ' + o.nome + ' em Currículos e GCP.');
     }
@@ -292,7 +306,7 @@ function salvarRegulatorioProfissional(payload) {
 
 // ── Carga inicial (planilha do setor, 12/2026) ───────────────
 // Uso único, como a carga de SUSARs: depois da carga em produção, o botão e esta RPC podem sair.
-// itens: [{ id, acao: 'vincular' | 'criar_medico' | 'equipe', categoria, medicoId, especialidade, userEmail, nome, email, emailGcp,
+// itens: [{ id, acao: 'vincular' | 'criar_medico' | 'equipe' | 'outros', categoria, medicoId, especialidade, userEmail, nome, email, emailGcp,
 //   emailsPlanilha, acompanhar, cvSituacao, cvData, gcpSituacao, gcpData, observacoes }].
 // Tudo é validado antes da primeira escrita. Profissional já registrado (mesmo médico ou mesmo e-mail) fica como está, salvo atualizar.
 function importarCargaInicialRegulatorioEquipe(payload) {
@@ -312,7 +326,7 @@ function importarCargaInicialRegulatorioEquipe(payload) {
       bruto = bruto || {};
       var nome = regTexto_(bruto.nome).slice(0, 120) || 'Item ' + (i + 1);
       try {
-        var dados = { categoria: bruto.acao === 'equipe' ? 'equipe' : regTexto_(bruto.categoria), medicoId: regTexto_(bruto.medicoId), userEmail: bruto.userEmail,
+        var dados = { categoria: bruto.acao === 'equipe' || bruto.acao === 'outros' ? bruto.acao : regTexto_(bruto.categoria), medicoId: regTexto_(bruto.medicoId), userEmail: bruto.userEmail,
           nome: bruto.nome, email: bruto.email, emailGcp: bruto.emailGcp, acompanhar: bruto.acompanhar, cvSituacao: bruto.cvSituacao, cvData: bruto.cvData,
           gcpSituacao: bruto.gcpSituacao, gcpData: bruto.gcpData, observacoes: bruto.observacoes };
         if (dados.categoria === 'medico') {

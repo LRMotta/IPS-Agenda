@@ -121,6 +121,11 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   projeto não ativo. Subestudos ficam sob o principal; na ordem por prazo, o grupo entra pela data mais urgente dele. "Imprimir" segue
   filtro, busca e ordem. "Próximos/atrasados" abre pelo prazo mais urgente; "Aguardando final" só aparece quando há algum. Sem emenda em
   andamento, a coluna mostra quantas foram concluídas e a data da última, sem as não aprovadas.
+  - **Filete de prazo (14/12/2026):** como em Para fazer e Submissões, a linha do projeto com relatório atrasado leva o filete
+    vermelho (`reg-linha-vencida`) e a que vence em até 7 dias, o laranja (`reg-linha-semana`), pelo mesmo `regClasseUrgencia`.
+    Vale também para o subestudo, cujo filete fica por cima da guia lateral; "em dia", cadastro incompleto e "aguardando final"
+    não levam filete. A data do próximo relatório sai em seminegrito tabular, o CAAE e o botão de cópia formam uma cápsula, o TCLE
+    vigente ganha etiqueta própria e "Preencher cadastro" se distingue do "Abrir" neutro. A impressão não muda.
   - **Status do Cadastro de Projetos (10/12/2026):** coluna própria "Status", entre Projeto e CAAE, com o chip colorido padrão do app
     (`projetoStatusChip`; vazio mostra "—"). O texto vem da mesma leitura da aba `Projetos` em `regProjetos_` (`status`, coluna N, e
     `classificacaoStatus`, de `classificarProjetoStatus_`), sem chamada extra ao Sheets; o subestudo herda os dois do principal
@@ -263,10 +268,10 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
 
 ## Currículos e GCP E6(R3)
 
-Controle do currículo assinado (CV) e do certificado de Boas Práticas Clínicas ICH E6(R3) da equipe fixa do IPS e dos médicos
-investigadores. Código em `RegulatorioEquipe.gs`; tabela `equipe` de `REG_TABELAS_` (aba `Regulatorio_Equipe`).
+Controle do currículo assinado (CV) e do certificado de Boas Práticas Clínicas ICH E6(R3) da equipe fixa do IPS, dos médicos
+investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tabela `equipe` de `REG_TABELAS_` (aba `Regulatorio_Equipe`).
 
-- **Registro** (um por pessoa): `Categoria` (`equipe` ou `medico`, fixa depois de gravada), `Medico_ID`, `User_Email`, `Nome`,
+- **Registro** (um por pessoa): `Categoria` (`equipe`, `medico` ou `outros`, fixa depois de gravada), `Medico_ID`, `User_Email`, `Nome`,
   `Email`, `Email_GCP` (opcional: conta em que o certificado foi emitido, ex.: Global Health Training), `Acompanhar` (`Sim`/`Nao`;
   `Nao` = inativo, guarda o histórico), `CV_Situacao` (`data`, `assinatura`, `pendente`), `CV_Data`, `GCP_Situacao`
   (`data`, `pendente`, `nao_aplicavel`), `GCP_Data`, `Observacoes` (até 300), `Origem` (`app` ou `carga`) e o rastro.
@@ -274,6 +279,15 @@ investigadores. Código em `RegulatorioEquipe.gs`; tabela `equipe` de `REG_TABEL
   `data` limpa a data.
 - **Equipe IPS:** nome obrigatório; vínculo opcional com `Users` (o e-mail precisa existir lá ao vincular; vínculo antigo de
   usuário removido é mantido). Ao escolher o usuário, a janela completa nome e e-mail em branco.
+- **Equipe desativada no app (14/12/2026):** membro da equipe vinculado a um usuário com Ativo = Não em `Users` sai do
+  monitoramento: conta como inativo ("Desativado no app" na lista e aviso na janela), sem tarefa nem indicador, no módulo e no
+  Dashboard. A planilha não muda (`Acompanhar` continua como está): reativado o usuário, o controle volta sozinho. Usuário apagado
+  de `Users` não desativa (o vínculo fica como histórico); sem login vinculado, vale só `Acompanhar`. O Dashboard usa a leitura de
+  `Users` da própria autorização (`dashboardSecaoRpc_` repassa o snapshot), sem reler a aba.
+- **Outros profissionais (14/12/2026):** categoria `outros` só do Regulatório, sem cadastro em outra seção do app (nem `Users`
+  nem `🩺 Médicos`): nome obrigatório e e-mail opcional; login e médico, se enviados, são descartados. O e-mail não identifica
+  dois registros da categoria. Pílula "Outros profissionais" e filtro próprio; na carga inicial, qualquer linha pode ser
+  importada como Outros profissionais.
 - **Médico / Investigador:** vínculo obrigatório com `🩺 Médicos` por `Medico_ID`. Nome, especialidade, CREMERS e e-mail
   aparecem sempre como estão no cadastro (o registro guarda só uma cópia de nome e e-mail). Um médico tem um só registro.
   A janela pode criar o médico junto ("+ Cadastrar novo médico"): nome e especialidade obrigatórios (a especialidade vem da
@@ -287,14 +301,17 @@ investigadores. Código em `RegulatorioEquipe.gs`; tabela `equipe` de `REG_TABEL
   profissional" e "Aguardando certificado E6(R3)".
 - **Aba Currículos e GCP:** filtros Ativos (padrão), Com pendência, Em assinatura, Inativos e Todos; categoria; busca por nome,
   e-mail, conta GCP, especialidade e CREMERS. Cartões por documento com a cor do estado (verde em dia, laranja próximo,
-  vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável). Ações: Imprimir (o recorte exibido),
-  Carga inicial e Novo profissional.
+  vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável), em duas linhas (situação e chip; embaixo,
+  a data de origem); o cartão é botão e abre o profissional, como o ciclo na grade de SUSARs. A observação aparece na grade,
+  embaixo do profissional. Ações: Imprimir (o recorte exibido),
+  Carga inicial e Novo profissional. Categorias no filtro: Equipe IPS, Médicos / Investigadores e Outros profissionais.
 - **Para fazer** (tipo `gcp`, filtro Currículos e GCP): uma tarefa consolidada por profissional ativo com pendência (ex.:
   "Colher assinatura do CV e renovar GCP E6(R3)"), com prazo no vencimento mais urgente; só em assinatura ou pendente fica sem
   prazo. A coluna passa a "Projeto / Profissional" na tela e na impressão.
 - **Cartão "Currículos e GCP"** (7º do módulo): ativos com pendência; apoio com vencidos, próximos, em assinatura e pendentes;
   vermelho com vencido, laranja com próximo, verde sem pendência. Abre a aba em Com pendência.
-- **Cadastro | Médicos:** 3º cartão (médicos em dia de N controlados), filtro (Todos, CV/GCP em dia, Com pendência, Sem controle
+- **Cadastro | Médicos:** 3º cartão (médicos em dia de N controlados; clicável, liga Com pendência, ou CV/GCP em dia se não
+  houver pendência, e volta a Todos no 2º clique), filtro (Todos, CV/GCP em dia, Com pendência, Sem controle
   no Regulatório), coluna Regulatório com a situação do CV e do GCP, e, para quem edita o Regulatório, o botão que abre o
   controle do médico (ou inicia um novo, já vinculado). O resumo vem no bootstrap da tela (`regMedicosBootstrap_`), fora de
   `getMedicosDados_`; se falhar, a tela segue sem ele.

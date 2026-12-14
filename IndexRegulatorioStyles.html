@@ -89,38 +89,57 @@
       .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; }
     }
-    @media (max-width: 700px) { .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    /* Currículos e GCP: profissional com medalhão por categoria; CV e GCP em cartões que dizem a situação pelo fundo. */
+    /* 4 + 3: divisória sob a 1ª linha e sem borda à direita na borda externa. */
+    @media (min-width: 701px) and (max-width: 1279px) {
+      .reg-indicadores.content-stats-cols-7 > .stat-card:nth-child(-n+4) { border-bottom: 1px solid #e8edf8; }
+      .reg-indicadores.content-stats-cols-7 > .stat-card:nth-child(4), .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { border-right: 0; }
+    }
+    @media (max-width: 700px) {
+      .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; border-right: 0; }
+    }
+    /* Currículos e GCP: profissional com medalhão por categoria (como o tipo em Cartas); CV e GCP em cartões que dizem a situação pelo fundo. */
     .reg-a-gcp > .material-symbols-outlined { color: #00796b; }
-    .reg-tabela-gcp td { vertical-align: top; }
+    .reg-tabela-gcp td { vertical-align: middle; }
     .reg-prof { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-    .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #e8f0fe; color: var(--primary); }
-    .reg-prof-avatar .material-symbols-outlined { font-size: 18px; }
+    .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: #e8f0fe; color: var(--primary); }
+    .reg-prof-avatar .material-symbols-outlined { font-size: 17px; }
     .reg-prof-avatar.reg-prof-medico { background: #f3e8fd; color: #6a1b9a; }
+    .reg-prof-avatar.reg-prof-outros { background: #e0f2f1; color: #00695c; }
+    #page-regulatorio .chip.chip-teal, #modalRegulatorio .chip.chip-teal { background: #e0f2f1; color: #00695c; }
     .reg-prof-texto { min-width: 0; }
     .reg-prof-texto .chip { padding: 1px 8px; line-height: 16px; vertical-align: 1px; }
-    .reg-doc { display: flex; align-items: flex-start; gap: 8px; min-height: 48px; padding: 7px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-    .reg-doc > .material-symbols-outlined { flex: none; font-size: 18px; margin-top: 1px; }
-    .reg-doc-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-    .reg-doc-texto strong { font-weight: 600; }
-    .reg-doc .chip { padding: 1px 8px; line-height: 16px; }
+    /* Cartão do documento é botão, como .reg-susar-ciclo: situação e chip na 1ª linha, data de origem embaixo. */
+    .reg-doc { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; width: 100%; min-height: 48px; padding: 6px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+    .reg-doc:hover { border-color: #c5d5fb; box-shadow: 0 1px 2px rgba(26, 54, 107, .06); }
+    .reg-doc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: #c5d5fb; }
+    .reg-doc-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; min-width: 0; }
+    .reg-doc-principal { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .reg-doc-principal strong { font-weight: 600; white-space: nowrap; }
+    .reg-doc-icone { flex: none; font-size: 17px; }
+    .reg-doc .chip { flex: none; margin-left: auto; padding: 1px 8px; line-height: 16px; }
+    .reg-doc > .reg-sub { padding-left: 23px; }
     .reg-doc-em_dia { background: #f2faf5; border-color: #bfe3c8; }
-    .reg-doc-em_dia > .material-symbols-outlined { color: #1e8e3e; }
+    .reg-doc-em_dia .reg-doc-icone { color: #1e8e3e; }
     .reg-doc-proximo { background: #fff9eb; border-color: #f3cf8a; }
-    .reg-doc-proximo > .material-symbols-outlined { color: #b06000; }
+    .reg-doc-proximo .reg-doc-icone { color: #b06000; }
     .reg-doc-vencido { background: #fff5f4; border-color: #f3c2bc; }
-    .reg-doc-vencido > .material-symbols-outlined { color: #b3261e; }
+    .reg-doc-vencido .reg-doc-icone { color: #b3261e; }
     .reg-doc-assinatura { background: #f2f6ff; border-color: #c5d5fb; }
-    .reg-doc-assinatura > .material-symbols-outlined { color: var(--primary); }
+    .reg-doc-assinatura .reg-doc-icone { color: var(--primary); }
     .reg-doc-pendente { background: #fffaf2; border: 1px dashed #e8a87c; }
-    .reg-doc-pendente > .material-symbols-outlined { color: #b3541e; }
+    .reg-doc-pendente .reg-doc-icone { color: #b3541e; }
     .reg-doc-nao_aplicavel { background: #f8f9fc; color: var(--text-muted); }
-    .reg-doc-nao_aplicavel > .material-symbols-outlined { color: var(--text-faint); }
+    .reg-doc-nao_aplicavel .reg-doc-icone { color: var(--text-faint); }
+    .reg-gcp-obs { margin-top: 2px; font-style: italic; overflow-wrap: anywhere; }
+    /* Respiro entre o "Vence em …" do GCP e o rótulo Observações. */
+    .reg-gcp-obs-bloco { margin-top: 14px; }
     /* Inativo: histórico esmaecido, sem riscar o nome. */
     .reg-tabela .reg-gcp-inativo td { background: #fbfbfc; }
     .reg-tabela .reg-gcp-inativo .reg-prof, .reg-tabela .reg-gcp-inativo .reg-doc { opacity: .62; }
     .reg-gcp-novo { margin: 2px 0 6px; padding: 12px 14px; border: 1px dashed #c5d5fb; border-radius: var(--r-sm); background: #f8faff; }
-    .reg-gcp-novo[hidden], #regGcpBlocoMedico[hidden], #regGcpBlocoEquipe[hidden] { display: none; }
+    .reg-gcp-novo[hidden], #regGcpBlocoMedico[hidden], #regGcpBlocoEquipe[hidden], #regGcpBlocoUsuario[hidden] { display: none; }
+    #regGcpBlocoMedico, #regGcpBlocoEquipe, #regGcpBlocoEquipe + .form-grid { margin-top: 10px; }
     .reg-aviso { padding: 9px 12px; border-radius: var(--r-sm); background: #fff5f4; color: #8c1d18; }
     .reg-carga .reg-carga-especialidade { margin-top: 6px; }
     .reg-carga .reg-carga-especialidade[hidden] { display: none; }
@@ -194,6 +213,11 @@
       .reg-tabela-estudos .reg-filho td { background: #fbfcff; }
       .reg-tabela-estudos .reg-filho:hover td { background: #f6f9ff; }
       .reg-tabela-estudos .reg-filho td:first-child { padding-left: 40px; box-shadow: inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
+      /* Subestudo com prazo: o filete de 3px fica por cima da guia, sem que a indentação o apague. */
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida td { background: #fffafa; }
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida:hover td { background: #fff2f1; }
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida td:first-child { box-shadow: inset 3px 0 0 #b3261e, inset 22px 0 0 #fffafa, inset 24px 0 0 #c5d5fb; }
+      .reg-tabela-estudos .reg-filho.reg-linha-semana td:first-child { box-shadow: inset 3px 0 0 #e08a00, inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
       .reg-tabela-cartas th:nth-child(1) { width: 140px; }
       .reg-tabela-cartas th:nth-child(2) { width: 110px; }
       .reg-tabela-cartas td:nth-child(2) { white-space: nowrap; }
@@ -218,16 +242,21 @@
     }
     /* Cartas em tela larga: etiqueta e envio confirmado com folga. Abaixo de 1200px valem as larguras acima, para o assunto não estreitar. */
     @media (min-width: 1200px) {
+      /* CAAE de 20 caracteres e o botão de cópia na mesma cápsula, sem quebra. */
+      .reg-tabela-estudos th:nth-child(3) { width: 218px; }
       .reg-tabela-cartas th:nth-child(1) { width: 160px; }
       .reg-tabela-cartas th:nth-child(2) { width: 112px; }
       .reg-tabela-cartas th:nth-child(3) { width: 25%; }
       .reg-tabela-cartas th:nth-child(5) { width: 155px; }
     }
-    .reg-barra .search-wrap { flex: 1 1 150px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+    /* Base menor: a busca cede espaço antes de a barra quebrar linha em desktop (ex.: 1440px com o menu lateral). */
+    .reg-barra .search-wrap { flex: 1 1 72px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
     /* A troca de aba limpa a busca sem evento de digitação. */
     #regBusca:placeholder-shown ~ .search-clear-btn { display: none; }
     .reg-barra-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    /* Desktop: os botões de ação ficam juntos; se faltar espaço, o grupo inteiro desce, sem partir no meio. */
+    @media (min-width: 761px) { .reg-barra-acoes { flex: none; flex-wrap: nowrap; } }
     .reg-tabela td { overflow-wrap: anywhere; }
     .reg-tabela td strong { font-weight: 600; }
     .reg-tabela .reg-col-acao { text-align: right; white-space: nowrap; width: 1%; }
@@ -297,6 +326,15 @@
     .reg-caae .reg-copiar:hover { background: var(--primary-light); border-color: #c5d5fb; }
     .reg-caae .reg-copiar .material-symbols-outlined { font-size: 15px; }
     .reg-tabela .reg-copiar { margin-left: 2px; vertical-align: middle; }
+    /* Projetos: CAAE e cópia numa cápsula só. */
+    .reg-tabela-estudos td { vertical-align: middle; }
+    .reg-caae-pilula { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border: 1px solid #dce5f4; border-radius: 6px; background: #f5f8fd; color: #1b3a6b; font-size: 12px; font-weight: 500; }
+    .reg-caae-pilula .reg-copiar { width: 24px; height: 24px; margin-left: 0; }
+    .reg-prazo-dia { font-weight: 600; }
+    .reg-emendas-hist { font-weight: 500; color: var(--text); }
+    .reg-tcle-vigente { display: inline-block; margin-top: 4px; padding: 2px 8px; border: 1px solid #d3e3fd; border-radius: 5px; background: #f2f7ff; color: #184999; font-size: 11.5px; font-weight: 500; line-height: 1.35; }
+    .tc-acao.reg-acao-primaria { border-color: #b9cdf7; background: #f4f8ff; color: var(--primary); font-weight: 500; }
+    .tc-acao.reg-acao-primaria:hover { background: var(--primary-light); border-color: #9ab8f7; }
     @media (hover: hover) {
       .reg-tabela .reg-copiar { opacity: .35; }
       .reg-tabela tr:hover .reg-copiar, .reg-tabela .reg-copiar:focus-visible { opacity: 1; }

@@ -955,7 +955,7 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
   assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
   assert.equal(modulo.rotulos[6], 'Currículos e GCP');
-  assert.deepEqual(r.equipeGcp, { ativos: 0, equipe: 0, medicos: 0, emDia: 0, comPendencia: 0, vencidos: 0, proximos: 0, assinatura: 0, pendentes: 0 });
+  assert.deepEqual(r.equipeGcp, { ativos: 0, equipe: 0, medicos: 0, outros: 0, emDia: 0, comPendencia: 0, vencidos: 0, proximos: 0, assinatura: 0, pendentes: 0 });
 });
 
 // Script do módulo sobre o painel, com o mapa de SIV de getProjetosSivDatas (null = ainda não chegou).
@@ -1521,6 +1521,53 @@ test('aba Projetos: status do Cadastro de Projetos em coluna, busca, select que 
   assert.match(folha.body, /<td>Concluído<\/td>/);
 });
 
+test('aba Projetos: filete de prazo como em Para fazer, cápsula do CAAE, TCLE vigente e Preencher cadastro em destaque', () => {
+  const f = setup();
+  comRegistros(f, {
+    estudos: [
+      { id: 'P1', papel: 'participante', acompanhar: 'Sim' },
+      { id: 'P2', papel: 'participante', acompanhar: 'Sim' },
+      { id: id(21), principalId: 'P1', subestudo: 'SUB-A', papel: 'participante', acompanhar: 'Sim' },
+      { id: id(22), principalId: 'P1', subestudo: 'SUB-B', papel: 'participante', acompanhar: 'Sim' }
+    ]
+  });
+  const d = f.painel();
+  const prazo = (dias, situacao) => ({ situacao, prazo: '2026-12-31', dias, origem: 'aprovacao', base: '2026-06-30' });
+  const fichas = { P1: prazo(40, 'em_dia'), P2: prazo(-3, 'vencido'), [id(21)]: prazo(5, 'proximo'), [id(22)]: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } };
+  d.estudos.forEach((e) => { if (fichas[e.id]) e.prazoRelatorio = fichas[e.id]; });
+  d.estudos.find((e) => e.id === 'P1').caae = '12345678.9.0000.1234';
+  d.emendas = [{ id: id(31), projetoId: 'P1', titulo: 'Emenda 1', situacao: 'ativa', origem: '', manifestacaoTipo: 'aprovada', tcleVersao: 'v2.0', submetidaEm: '2026-04-01', manifestacaoEm: '2026-05-01',
+    etapa: { etapa: 'concluida', rotulo: 'Manifestação arquivada', proximo: '', vigenteDesde: '2026-05-01', prazo: '' } }];
+  d.podeEditar = true;
+  const ctx = moduloComSiv(d, {});
+  ctx.projetoStatusChip = () => '';
+  const itens = ['P1', 'P2', 'P3', id(21), id(22)].map((pid) => ({ p: d.projetos.find((p) => p.id === pid), f: d.estudos.find((e) => e.id === pid) || null }));
+  const html = ctx.regHtmlEstudos(itens, false);
+  // Classe de cada linha, pelo primeiro data-reg-id dela.
+  const classes = {};
+  html.replace(/<tr(?: class="([^"]*)")?><td>([^]*?)<\/tr>/g, (m, classe, corpo) => { classes[(corpo.match(/data-reg-id="([^"]+)"/) || [])[1]] = classe || ''; });
+  assert.deepEqual(classes, { P1: '', [id(21)]: 'reg-filho reg-linha-semana', [id(22)]: 'reg-filho', P2: 'reg-linha-vencida', P3: '' },
+    'atrasado e até 7 dias levam o filete, também no subestudo; em dia, incompleto e sem cadastro não');
+  assert.equal(ctx.regClasseUrgencia(7), 'reg-linha-semana');
+  assert.equal(ctx.regClasseUrgencia(8), '');
+  // Data em seminegrito tabular ao lado do chip de dias.
+  assert.match(html, /<strong class="reg-prazo-dia reg-numero">31\/12\/2026<\/strong> <span class="chip chip-red">Atrasado 3 dias<\/span>/);
+  // CAAE e botão de cópia na mesma cápsula.
+  assert.match(html, /<td data-rotulo="CAAE"><span class="reg-caae-pilula"><span class="reg-numero">12345678\.9\.0000\.1234<\/span><button type="button" class="reg-copiar" data-reg-acao="copiar-caae"[^>]*aria-label="Copiar CAAE de ALFA"[^]*?<\/button><\/span><\/td>/);
+  // Histórico em destaque discreto e TCLE com etiqueta própria, sem um terceiro .reg-sub.
+  assert.match(html, /<td data-rotulo="Emendas e TCLE"><span class="reg-emendas-hist">1 emenda concluída<\/span><span class="reg-sub">em 01\/05\/2026<\/span><span class="reg-tcle-vigente">TCLE v2\.0 vigente desde 01\/05\/2026<\/span><\/td>/);
+  assert.doesNotMatch(html, /class="reg-sub">TCLE/);
+  // Cadastro pendente: botão em destaque; os demais seguem com o Abrir neutro.
+  assert.match(html, /<button type="button" class="tc-acao reg-acao-primaria" data-reg-acao="ficha" data-reg-id="P3">Preencher cadastro<\/button>/);
+  assert.match(html, /<button type="button" class="tc-acao" data-reg-acao="estudo" data-reg-id="P2">Abrir<\/button>/);
+  // Estilos: o subestudo com prazo mantém o filete por cima da guia.
+  const css = readProjectFile('IndexRegulatorioStyles.html');
+  assert.match(css, /\.reg-tabela-estudos \.reg-filho\.reg-linha-vencida td:first-child \{ box-shadow: inset 3px 0 0 #b3261e, inset 22px 0 0 #fffafa, inset 24px 0 0 #c5d5fb; \}/);
+  assert.match(css, /\.reg-tabela-estudos \.reg-filho\.reg-linha-semana td:first-child \{ box-shadow: inset 3px 0 0 #e08a00,/);
+  assert.match(css, /\.reg-caae-pilula \{ display: inline-flex;/);
+  assert.match(css, /\.tc-acao\.reg-acao-primaria \{/);
+});
+
 test('aba Cartas: busca pelo signatário, etiqueta do número, assina/para no assunto e envio confirmado, sem filete', () => {
   const f = setup();
   const d = f.painel();
@@ -1685,7 +1732,7 @@ test('Para fazer: uma tarefa por profissional ativo, com o prazo mais urgente; i
 test('Currículos e GCP: cartão do módulo, Dashboard e Cadastro | Médicos contam igual', () => {
   const f = cenarioGcp();
   const r = plain(f.server.getRegulatorioDashboardResumo_());
-  assert.deepEqual(r.equipeGcp, { ativos: 6, equipe: 5, medicos: 1, emDia: 1, comPendencia: 5, vencidos: 2, proximos: 1, assinatura: 2, pendentes: 1 });
+  assert.deepEqual(r.equipeGcp, { ativos: 6, equipe: 5, medicos: 1, outros: 0, emDia: 1, comPendencia: 5, vencidos: 2, proximos: 1, assinatura: 2, pendentes: 1 });
   const m = moduloComSiv(f.painel(), {});
   assert.deepEqual(plain(m.regGcpNumeros(m.REG.dados.equipe)), { ativos: 6, emDia: 1, comPendencia: 5, vencidos: 2, proximos: 1, assinatura: 2, pendentes: 1 });
   const modulo = cartoesDoModulo(f.painel());
@@ -1724,6 +1771,9 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   assert.match(html, /reg-doc reg-doc-vencido[^]*Atrasado 36 dias[^]*Venceu em 01\/11\/2026[^]*Assinado em 01\/11\/2025/);
   assert.match(html, /reg-doc-assinatura[^]*Em assinatura[^]*Último assinado em 01\/10\/2025/);
   assert.match(html, /reg-doc-nao_aplicavel[^]*Não aplicável/);
+  // Cartão do documento é botão que abre o profissional: situação e chip na 1ª linha, a data de origem embaixo.
+  assert.match(html, /<button type="button" class="reg-doc reg-doc-vencido" data-reg-acao="profissional" data-reg-id="[^"]+" aria-label="CV assinado de [^"]+: Atrasado 36 dias, Venceu em 01\/11\/2026, Assinado em 01\/11\/2025\. Abrir o profissional"><span class="reg-doc-topo"><span class="reg-doc-principal"><span class="material-symbols-outlined reg-doc-icone" aria-hidden="true">[a-z_]+<\/span><strong>Venceu em 01\/11\/2026<\/strong><\/span><span class="chip chip-red">Atrasado 36 dias<\/span><\/span><span class="reg-sub">Assinado em 01\/11\/2025<\/span><\/button>/);
+  assert.equal((html.match(/<div class="reg-doc/g) || []).length, 0);
   assert.match(html, /class="reg-gcp-inativo"[^]*Inativo/);
   assert.match(html, /stethoscope[^]*Cardiologia[^]*CREMERS 12345/);
   // Ordem: vencidos e próximos pelo prazo, depois os sem data por nome (o médico pelo nome do cadastro); inativo no fim.
@@ -1827,4 +1877,59 @@ test('carga inicial no servidor: valida o lote, cria médicos em bloco antes e n
   // Sem acesso de edição, nada.
   estado.email = 'consulta@example.invalid';
   assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: lote() }), /não tem permissão/);
+});
+
+test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; outros profissionais ficam só no Regulatório', () => {
+  const f = setup();
+  const { server, ss, estado } = f;
+  // Users: Ativo (coluna D) = Não desativa a conta no app.
+  ss.sheets.Users.rows.push(['desligada@example.invalid', 'Pessoa Desligada', 'user', 'Não', '', '', '', 'Sim', '', '', '', '', ''],
+    ['ativa@example.invalid', 'Pessoa Ativa', 'user', 'Sim', '', '', '', 'Sim', '', '', '', '', '']);
+  comRegistros(f, { equipe: [
+    PROF(1, { userEmail: 'desligada@example.invalid', email: 'desligada@example.invalid', cvData: '2025-11-01' }), // vencida, mas desativada no app
+    PROF(2, { userEmail: 'apagada@example.invalid', email: 'apagada@example.invalid', cvData: '2025-11-01' }), // fora de Users: segue monitorada
+    PROF(3, { userEmail: 'ativa@example.invalid', email: 'ativa@example.invalid' }),
+    PROF(4, { categoria: 'outros', nome: 'Pessoa Externa', email: 'externa@example.invalid', gcpSituacao: 'pendente', gcpData: '' })
+  ] });
+  const p = f.painel();
+  const linha = (n) => p.equipe.find((r) => r.id === id(800 + n));
+  assert.deepEqual([linha(1).ativo, linha(1).desativadoNoApp, linha(1).pendencia, linha(1).acompanhar], [false, true, false, 'Sim'], 'a planilha não muda: só o estado');
+  assert.deepEqual([linha(2).ativo, linha(2).desativadoNoApp], [true, false]);
+  assert.deepEqual([linha(4).ativo, linha(4).pendencia], [true, true]);
+  assert.deepEqual(p.tarefas.filter((t) => t.tipo === 'gcp').map((t) => t.id).sort(), [id(802), id(804)]);
+  // Dashboard pela RPC: a leitura de Users da autorização é a mesma; sem reler a aba.
+  const dash = plain(server.getDashboardRegulatorioData({}));
+  assert.deepEqual(dash.regulatorioResumo.equipeGcp, { ativos: 3, equipe: 2, medicos: 0, outros: 1, emDia: 1, comPendencia: 2, vencidos: 1, proximos: 0, assinatura: 0, pendentes: 1 });
+  const m = moduloComSiv(p, {});
+  assert.deepEqual(plain(m.regGcpNumeros(m.REG.dados.equipe)), { ativos: 3, emDia: 1, comPendencia: 2, vencidos: 1, proximos: 0, assinatura: 0, pendentes: 1 });
+  // Tela: motivo do inativo, filtro Inativos, categoria Outros profissionais e o aviso na janela.
+  m.REG.aba = 'gcp';
+  const conta = (filtro) => m.regContar('gcp', filtro, m.regItens('gcp', ''));
+  assert.deepEqual(['ativos', 'pendencia', 'inativos', ''].map(conta), [3, 2, 1, 4]);
+  const html = m.regHtmlGcp(m.regItens('gcp', ''), false);
+  assert.match(html, /class="reg-gcp-inativo"[^]*Pessoa 1[^]*chip-gray">Desativado no app/);
+  assert.match(html, /reg-prof-outros[^]*person[^]*Pessoa Externa[^]*chip-teal">Outros profissionais/);
+  m.REG.tipo = 'outros';
+  assert.deepEqual(m.regItens('gcp', '').map((r) => r.id), [id(804)], 'filtro de categoria');
+  assert.equal(m.regGcpCategoriaRotulo(linha(4)), 'Outros profissionais');
+
+  // Outros profissionais: nome obrigatório, sem login nem médico, e o e-mail não identifica dois registros.
+  estado.email = 'edita@example.invalid';
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-12-01', gcpSituacao: 'pendente', gcpData: '' };
+  const medicosAntes = ss.sheets['🩺 Médicos'].rows.length, usersAntes = ss.sheets.Users.rows.length;
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(901), categoria: 'outros', nome: 'Consultora Externa', email: 'consultora@example.invalid',
+    userEmail: 'edita@example.invalid', medicoId: 'MED-1' }, base));
+  const salvo = f.painel().equipe.find((r) => r.id === id(901));
+  assert.deepEqual([salvo.categoria, salvo.userEmail, salvo.medicoId, salvo.nome, salvo.ativo], ['outros', '', '', 'Consultora Externa', true]);
+  assert.deepEqual([ss.sheets['🩺 Médicos'].rows.length, ss.sheets.Users.rows.length], [medicosAntes, usersAntes], 'nenhum cadastro em outra seção');
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'outros', email: 'x@example.invalid' }, base)), /nome do profissional/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(903), categoria: 'outros', nome: 'Outra', email: 'CONSULTORA@example.invalid' }, base)), /já identifica Consultora Externa/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(904), categoria: 'externo', nome: 'X' }, base)), /Outros profissionais/);
+  // Carga: linha importada como Outros profissionais.
+  const carga = server.importarCargaInicialRegulatorioEquipe({ itens: [{ id: id(905), acao: 'outros', categoria: 'medico', nome: 'Pessoa da Planilha', email: 'planilha@example.invalid',
+    acompanhar: 'Sim', cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '' }] });
+  assert.equal(carga.criados, 1);
+  const importado = f.painel().equipe.find((r) => r.id === id(905));
+  assert.deepEqual([importado.categoria, importado.medicoId, importado.origem], ['outros', '', 'carga']);
+  assert.equal(ss.sheets['🩺 Médicos'].rows.length, medicosAntes);
 });
