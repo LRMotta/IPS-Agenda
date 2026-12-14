@@ -57,7 +57,14 @@ var REG_TABELAS_ = {
     ['treinamentoEm', 'Treinamento_Em'], ['submetidaEm', 'Submetida_Em'], ['cartaId', 'Carta_ID'],
     ['manifestacaoEm', 'Manifestacao_Em'], ['manifestacaoTipo', 'Manifestacao_Tipo'], ['respostaEm', 'Resposta_Pendencia_Em'],
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) }
+  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) },
+  // Currículos assinados (CV) e GCP E6(R3) da equipe do IPS e dos médicos investigadores (RegulatorioEquipe.gs).
+  // Médico: Medico_ID é o ID de "🩺 Médicos" (MED-...), e Nome/Email são só espelho do cadastro. Acompanhar = Nao é inativo.
+  equipe: { aba: 'Regulatorio_Equipe', acrescentadas: 0, campos: [
+    ['id', 'Profissional_ID'], ['categoria', 'Categoria'], ['medicoId', 'Medico_ID'], ['userEmail', 'User_Email'], ['nome', 'Nome'], ['email', 'Email'],
+    ['emailGcp', 'Email_GCP'], ['acompanhar', 'Acompanhar'], ['cvSituacao', 'CV_Situacao'], ['cvData', 'CV_Data'], ['gcpSituacao', 'GCP_Situacao'],
+    ['gcpData', 'GCP_Data'], ['observacoes', 'Observacoes'], ['origem', 'Origem']
+  ].concat(REG_RASTRO_) }
 };
 
 var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
@@ -212,6 +219,8 @@ function regAcesso_() {
   access.regulatorioEdita = (access.role === 'admin' || access.role === 'user') &&
     codexReadRegulatorioEdita_(usuario.regulatorioValor) &&
     codexUsersHasRegulatorioColumn_(getCodexSpreadsheet_().getSheetByName(CODEX_ACL_SHEET_NAME_));
+  // A mesma leitura de Users serve ao vínculo da equipe em Currículos e GCP, sem reler a aba.
+  access.usuarios = leitura.users || {};
   return access;
 }
 
@@ -226,7 +235,7 @@ function regEscrever_(acao, fn) {
   regAcessoEdicao_();
   return codexWithDocumentLock_(acao, function() {
     var access = regAcessoEdicao_();
-    return fn({ ss: getCodexSpreadsheet_(), usuario: access.userEmail, hoje: regHoje_(), acao: acao });
+    return fn({ ss: getCodexSpreadsheet_(), usuario: access.userEmail, hoje: regHoje_(), acao: acao, usuarios: access.usuarios });
   });
 }
 
@@ -521,6 +530,8 @@ function regTarefas_(dados, hoje) {
     tarefas.push({ tipo: 'carta', id: carta.id, projetoId: carta.projetoId, titulo: 'Registrar o envio da carta ' + regRotuloCarta_(carta),
       detalhe: carta.assunto, prazo: '', dias: null, desde: carta.data });
   });
+  // Currículos e GCP: no máximo uma tarefa por profissional ativo (RegulatorioEquipe.gs).
+  tarefas = tarefas.concat(regTarefasGcp_(dados.equipe || []));
   // Com prazo primeiro, do mais atrasado ao mais distante; depois, o que espera há mais tempo.
   return tarefas.sort(function(a, b) {
     if ((a.dias === null) !== (b.dias === null)) return a.dias === null ? 1 : -1;
@@ -534,7 +545,7 @@ function regTarefas_(dados, hoje) {
 function regLerTudo_(ss) {
   // Ciclo de SUSAR excluído fica só na aba (rastro), fora das telas e das contas.
   return { estudos: regLer_(ss, 'estudos'), cartas: regLer_(ss, 'cartas'), relatorios: regLer_(ss, 'relatorios'), emendas: regLer_(ss, 'emendas'),
-    susars: regLer_(ss, 'susars').filter(function(c) { return c.situacao !== 'excluido'; }) };
+    susars: regLer_(ss, 'susars').filter(function(c) { return c.situacao !== 'excluido'; }), equipe: regLer_(ss, 'equipe') };
 }
 
 // Totais com as erratas aplicadas: é o número que vale para o próximo relatório.
@@ -592,6 +603,14 @@ function getRegulatorioPainel() {
     emendas: calculo.emendas,
     susars: dados.susars.map(regSemLinha_)
   };
+  // Currículos e GCP: nome, especialidade e CREMERS do médico vêm vivos de "🩺 Médicos"; as listas de escolha, só para quem edita.
+  var medicos = regLerMedicos_(getCodexSpreadsheet_());
+  painel.equipe = regEquipeCalculada_(dados.equipe, medicos, hoje);
+  if (access.regulatorioEdita) {
+    painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email }; });
+    painel.usuarios = regUsuariosEquipe_(access.usuarios);
+    painel.especialidades = getConfigValues_('Médicos', 'Especialidade', []);
+  }
   painel.tarefas = regTarefas_(painel, hoje);
   return painel;
 }
@@ -607,7 +626,7 @@ function getRegulatorioDashboardResumo_() {
   var dados = regLerTudo_(getCodexSpreadsheet_());
   var calculo = regCalcular_(dados, hoje);
   return regResumoDashboard_({ hoje: hoje, projetos: calculo.projetos, estudos: calculo.estudos, emendas: calculo.emendas,
-    cartas: dados.cartas, relatorios: dados.relatorios, susars: dados.susars });
+    cartas: dados.cartas, relatorios: dados.relatorios, susars: dados.susars, equipe: regEquipeCalculada_(dados.equipe, null, hoje) });
 }
 
 function regSubestudosDe_(projetos, id) {
@@ -711,6 +730,8 @@ function regResumoDashboard_(d) {
       cepUcs: cepUcs, cepOutro: cepOutro, cepNaoInformado: comFicha.length - cepUcs - cepOutro },
     calendario: regCalendarioRelatorios_(d.estudos, d.hoje),
     susars: regSusarResumo_(d),
+    // Só contagens de profissionais ativos: nenhum nome nem e-mail.
+    equipeGcp: regGcpResumo_(d.equipe || []),
     periodos: regPeriodosDashboard_(d, daEquipe)
   };
 }

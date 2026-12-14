@@ -15,7 +15,8 @@ test('shell identifica navegação, conteúdo, busca e ícones sem depender do m
   assert.ok(html.includes('<h1 class="page-title">'));
   assert.ok(html.includes('id="searchMedicos" aria-label="Buscar médicos"'));
   for (const icon of html.match(/<span class="material-symbols-outlined[^>]*>/g)) assert.ok(icon.includes('aria-hidden="true"'));
-  assert.ok(html.includes('stats-row content-stats-row content-stats-cols-2'));
+  assert.ok(html.includes('stats-row content-stats-row content-stats-cols-3'));
+  assert.ok(html.includes('id="medGcp"'), 'cartão de CV e GCP do Regulatório');
 });
 
 test('rotas do menu têm vínculo explícito e perfil usa botão nativo', () => {
@@ -28,7 +29,7 @@ test('rotas do menu têm vínculo explícito e perfil usa botão nativo', () => 
   assert.doesNotMatch(html, /onkeydown="userProfileChipKeydown/);
   assert.match(readProjectFile('Index.html'), /<html lang="pt-BR">/);
   assert.match(html, /<table[^>]*aria-label="Médicos cadastrados"/);
-  assert.equal((html.match(/<th scope="col"/g) || []).length, 6);
+  assert.equal((html.match(/<th scope="col"/g) || []).length, 7);
 });
 
 test('falha de médicos encerra loading e permite nova consulta forçada', () => {
@@ -41,7 +42,9 @@ test('falha de médicos encerra loading e permite nova consulta forçada', () =>
     sortCadastroByField(list) { return list; },
     filtrarMedicos() {},
   });
-  vm.runInContext(contentAccessibilitySource(['carregarMedicos', 'renderMedicos']), context);
+  const core = readProjectFile('IndexCoreScripts.html');
+  vm.runInContext(contentAccessibilitySource(['carregarMedicos', 'renderMedicos']) + '\n' +
+    core.slice(core.indexOf('// ── CV e GCP E6(R3) do Regulatório na lista de médicos'), core.indexOf('function filtrarMedicos(')), context);
   context.carregarMedicos(false);
   assert.equal(elements.tableMedicos['aria-busy'], 'true');
   calls[0][2](new Error('offline'));

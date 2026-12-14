@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { runFile } = require('./helpers/load-app-script');
+const { runFiles } = require('./helpers/load-app-script');
 const { FakeSheet, FakeSpreadsheet } = require('./helpers/fake-spreadsheet');
 const { fakeDocumentLock } = require('./helpers/fake-document-lock');
 
@@ -12,7 +12,8 @@ const RECORD = ['MED-1', 'Médico anterior', 'Cardiologia', '00123456789', '0123
 function fixture(rows = [HEADERS, RECORD], context = {}) {
   const sheet = rows === null ? null : new FakeSheet('🩺 Médicos', rows);
   const lock = fakeDocumentLock();
-  const server = runFile('WebApp.gs', { LockService: lock.LockService, ...context });
+  // Regulatório junto: a exclusão confere se o médico tem controle de CV e GCP.
+  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs'], { LockService: lock.LockService, ...context });
   const ss = new FakeSpreadsheet(sheet ? { '🩺 Médicos': sheet } : {});
   server.getCodexSpreadsheet_ = () => {
     assert.equal(lock.state.held, true, 'fonte lida dentro do lock');

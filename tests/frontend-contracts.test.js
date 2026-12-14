@@ -183,6 +183,19 @@ test('Regulatório: RPCs das atas de SUSAR são públicas e chamadas pelo módul
   }
 });
 
+test('Regulatório: RPCs de Currículos e GCP são públicas, chamadas pelo módulo e privadas as auxiliares', () => {
+  const publicFunctions = publicServerFunctionNames();
+  const rpcNames = referencedRpcNames([{ fileName: 'IndexRegulatorioScripts.html', source: readProjectFile('IndexRegulatorioScripts.html') }]);
+  for (const name of ['salvarRegulatorioProfissional', 'importarCargaInicialRegulatorioEquipe']) {
+    assert.ok(publicFunctions.has(name), name + ' não é pública');
+    assert.ok(rpcNames.has(name), name + ' não é chamada pelo módulo');
+  }
+  for (const name of ['regResumoMedicos_', 'regMedicosBootstrap_', 'regGravarMedicos_']) assert.equal(publicFunctions.has(name), false, name);
+  // Cadastro | Médicos abre o controle pelo Regulatório, que fica no mesmo app.
+  assert.match(readProjectFile('IndexCoreScripts.html'), /regAbrirMedicoNoRegulatorio\(item\.id\)/);
+  assert.match(readProjectFile('IndexRegulatorioScripts.html'), /function regAbrirMedicoNoRegulatorio\(medicoId\)/);
+});
+
 test('Dashboard: cada aba tem RPC pública própria, autorizada e medida no servidor', () => {
   const rpcNames = referencedRpcNames([{ fileName: 'IndexDashboard.html', source: readProjectFile('IndexDashboard.html') }]);
   const publicFunctions = publicServerFunctionNames();

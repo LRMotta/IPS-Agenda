@@ -1,8 +1,8 @@
 # Regulatório (ético)
 
-Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.), emendas e o controle das atas
-periódicas de ciência de SUSARs.
-Código: `Regulatorio.gs`, `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
+Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.), emendas, o controle das atas
+periódicas de ciência de SUSARs e os currículos assinados e certificados GCP E6(R3) da equipe e dos médicos investigadores.
+Código: `Regulatorio.gs`, `RegulatorioEquipe.gs` (Currículos e GCP), `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Acesso
@@ -14,7 +14,7 @@ Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Dados
 
-Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas` e `Regulatorio_Susars`, criadas
+Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas`, `Regulatorio_Susars` e `Regulatorio_Equipe`, criadas
 somente na primeira gravação. Células em formato texto; datas em `aaaa-mm-dd`. Cada registro tem versão: salvar
 sobre uma versão antiga é recusado. O ID dos registros novos nasce no navegador, para que repetir a chamada
 depois de uma resposta perdida não duplique. Colunas fora do esperado interrompem leitura e gravação.
@@ -261,6 +261,50 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   (14/12/2026): a partir daí, regras e ciclos são registrados manualmente no app.
 - **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura no apoio. Abre a aba SUSARs em Em andamento.
 
+## Currículos e GCP E6(R3)
+
+Controle do currículo assinado (CV) e do certificado de Boas Práticas Clínicas ICH E6(R3) da equipe fixa do IPS e dos médicos
+investigadores. Código em `RegulatorioEquipe.gs`; tabela `equipe` de `REG_TABELAS_` (aba `Regulatorio_Equipe`).
+
+- **Registro** (um por pessoa): `Categoria` (`equipe` ou `medico`, fixa depois de gravada), `Medico_ID`, `User_Email`, `Nome`,
+  `Email`, `Email_GCP` (opcional: conta em que o certificado foi emitido, ex.: Global Health Training), `Acompanhar` (`Sim`/`Nao`;
+  `Nao` = inativo, guarda o histórico), `CV_Situacao` (`data`, `assinatura`, `pendente`), `CV_Data`, `GCP_Situacao`
+  (`data`, `pendente`, `nao_aplicavel`), `GCP_Data`, `Observacoes` (até 300), `Origem` (`app` ou `carga`) e o rastro.
+  Datas não futuras. CV pendente limpa a data; em assinatura guarda a última assinada (apoio "Último assinado em"); GCP sem
+  `data` limpa a data.
+- **Equipe IPS:** nome obrigatório; vínculo opcional com `Users` (o e-mail precisa existir lá ao vincular; vínculo antigo de
+  usuário removido é mantido). Ao escolher o usuário, a janela completa nome e e-mail em branco.
+- **Médico / Investigador:** vínculo obrigatório com `🩺 Médicos` por `Medico_ID`. Nome, especialidade, CREMERS e e-mail
+  aparecem sempre como estão no cadastro (o registro guarda só uma cópia de nome e e-mail). Um médico tem um só registro.
+  A janela pode criar o médico junto ("+ Cadastrar novo médico"): nome e especialidade obrigatórios (a especialidade vem da
+  configuração, padrão "Pesquisa Clínica"), CREMERS e e-mail opcionais; nome ou e-mail iguais a um médico existente são
+  recusados com a indicação de selecioná-lo na lista. CPF e telefone se completam depois em Cadastro | Médicos.
+  Excluir um médico com controle no Regulatório é recusado: inativa-se o controle.
+- **Validade:** CV assinado e GCP E6(R3) valem 12 meses, até a mesma data do ano seguinte (`regSomarMeses_`). Estados:
+  `em_dia`, `proximo` (45 dias antes do vencimento), `vencido`, `assinatura`, `pendente` e `nao_aplicavel`. Pendência =
+  ativo com algum documento vencido, próximo, em assinatura ou pendente.
+- **Observações frequentes** (atalhos da janela): "Na pasta para assinar", "Assinado, falta digitalizar", "Solicitado ao
+  profissional" e "Aguardando certificado E6(R3)".
+- **Aba Currículos e GCP:** filtros Ativos (padrão), Com pendência, Em assinatura, Inativos e Todos; categoria; busca por nome,
+  e-mail, conta GCP, especialidade e CREMERS. Cartões por documento com a cor do estado (verde em dia, laranja próximo,
+  vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável). Ações: Imprimir (o recorte exibido),
+  Carga inicial e Novo profissional.
+- **Para fazer** (tipo `gcp`, filtro Currículos e GCP): uma tarefa consolidada por profissional ativo com pendência (ex.:
+  "Colher assinatura do CV e renovar GCP E6(R3)"), com prazo no vencimento mais urgente; só em assinatura ou pendente fica sem
+  prazo. A coluna passa a "Projeto / Profissional" na tela e na impressão.
+- **Cartão "Currículos e GCP"** (7º do módulo): ativos com pendência; apoio com vencidos, próximos, em assinatura e pendentes;
+  vermelho com vencido, laranja com próximo, verde sem pendência. Abre a aba em Com pendência.
+- **Cadastro | Médicos:** 3º cartão (médicos em dia de N controlados), filtro (Todos, CV/GCP em dia, Com pendência, Sem controle
+  no Regulatório), coluna Regulatório com a situação do CV e do GCP, e, para quem edita o Regulatório, o botão que abre o
+  controle do médico (ou inicia um novo, já vinculado). O resumo vem no bootstrap da tela (`regMedicosBootstrap_`), fora de
+  `getMedicosDados_`; se falhar, a tela segue sem ele.
+- **Carga inicial** (uso único, planilha do setor de 12/2026, 79 linhas em `REG_CARGA_INICIAL_GCP_`): a prévia vincula cada linha
+  por qualquer e-mail dela (inclusive o riscado, nas observações) ou pelo nome; médicos sem correspondência ficam no topo para
+  criar em Cadastro | Médicos, escolher o cadastro, importar como Equipe IPS ou deixar de fora. Riscados entram inativos; e-mail
+  inválido vai às observações. O servidor (`importarCargaInicialRegulatorioEquipe`) valida tudo antes de gravar, cria os médicos
+  num bloco antes de `Regulatorio_Equipe` e limpa o cache de médicos. Repetir não duplica: registros existentes são mantidos ou,
+  com "Atualizar registros já gravados", atualizados. Depois da carga em produção, o botão, a lista e a RPC podem sair.
+
 ## Documento
 
 Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; protocolo à direita, no tamanho do texto, e a data
@@ -298,6 +342,9 @@ e o servidor devolve só números já agregados, sem listas de registros.
   (`regSusarResumo_` × `regSusarNumeros`), sem destaque, e atalho para a aba SUSARs; gráfico
   "Situação das atas de SUSAR" por projeto configurado (encerrado fora), na situação mais urgente: Em dia, Em assinatura,
   A fazer / Conferir, Aguardando 1º SUSAR e Dispensados — Note to File. Resumo antigo, sem esses números, mostra zero.
+- **Currículos e GCP (fotografia de hoje):** KPI "Currículos e GCP" com os números agregados de `equipeGcp` (`regGcpResumo_`),
+  iguais ao cartão do módulo e ao de Cadastro | Médicos, alerta com vencidos ou pendentes e atalho para a aba em Com pendência.
+  Resumo antigo, sem `equipeGcp`, mostra zero.
 - A impressão da aba leva o recorte no título dos indicadores e dos gráficos que dependem dele.
 
 ## Dados importados da planilha antiga

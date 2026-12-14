@@ -29,11 +29,12 @@ function fixture() {
     return range;
   };
   const lock = fakeDocumentLock();
-  const server = runFiles(['AgendaServerRules.gs', 'WebApp.gs'], {
+  const server = runFiles(['AgendaServerRules.gs', 'WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs'], {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
     Session: { getActiveUser: () => ({ getEmail: () => 'reader@example.invalid' }) },
     UrlFetchApp: { fetch: () => { counts.http++; throw new Error('HTTP proibido no teste'); } },
-    LockService: lock.LockService
+    LockService: lock.LockService,
+    Utilities: { formatDate: () => '2026-12-07' }
   });
   server.getConfigValues_ = () => { counts.config++; return ['Opção simulada']; };
   server.getConfigAppValuesByKeys_ = () => ['AMBIENTE'];
@@ -132,6 +133,8 @@ test('bootstrap de Médicos e Solicitantes não repete a leitura da ACL', () => 
   assert.equal(medicos.counts.users, 1);
   assert.equal(medicosResult.data[0].cpf, '0123');
   assert.deepEqual(medicosResult.config.especialidades, ['Opção simulada']);
+  // Resumo de CV e GCP do Regulatório sem nova leitura de Users; sem acesso de edição, sem atalho.
+  assert.deepEqual([medicosResult.regulatorioPorMedicoId, medicosResult.regulatorioEdita], [{}, false]);
 
   const solicitantes = fixture();
   const solicitantesResult = plain(solicitantes.server.getCadastrosBootstrapData('solicitantes'));

@@ -17,7 +17,7 @@ const id = (n) => 'teste-registro-' + String(n).padStart(4, '0');
 function setup(opts = {}) {
   const lock = fakeDocumentLock();
   const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], uuid: 0, lock: lock.state };
-  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioWord.gs'], {
+  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs', 'RegulatorioWord.gs'], {
     LockService: lock.LockService, Logger: { log() {} }, MimeType: { PDF: 'application/pdf' },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getScriptTimeZone: () => 'America/Sao_Paulo' },
     Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0'),
@@ -29,7 +29,10 @@ function setup(opts = {}) {
     Users: new FakeSheet('Users', [opts.usersHeader || USERS, usuario('edita@example.invalid', 'user', 'edita'), usuario('consulta@example.invalid', 'user', ''),
       usuario('leitura@example.invalid', 'readonly', 'edita'), usuario('admin@example.invalid', 'admin', '')]),
     Projetos: new FakeSheet('Projetos', [Array(17).fill('h'), projeto('P1', 'ALFA', 'ALF-001'), projeto('P2', 'BETA', 'BET-002'), projeto('P3', 'GAMA', 'GAM-003', 'Concluído')]),
-    Participantes: new FakeSheet('Participantes', [Array(9).fill('h'), ['', '', '', '', '', 'ALFA', '', '', 'Ativo'], ['', '', '', '', '', 'ALFA', '', '', 'Falha de triagem']])
+    Participantes: new FakeSheet('Participantes', [Array(9).fill('h'), ['', '', '', '', '', 'ALFA', '', '', 'Ativo'], ['', '', '', '', '', 'ALFA', '', '', 'Falha de triagem']]),
+    // Cadastro | Médicos: A=id, B=nome, C=especialidade, D=CPF, E=CREMERS, F=telefone, G=email.
+    '🩺 Médicos': new FakeSheet('🩺 Médicos', [['ID', 'Nome', 'Especialidade', 'CPF', 'CREMERS', 'Telefone', 'Email'],
+      ['MED-1', 'Dra. Ana Fictícia', 'Cardiologia', '', '12345', '', 'ana@example.invalid'], ['MED-2', 'Dr. Bruno Fictício', 'Oncologia', '', '', '', 'bruno@example.invalid']])
   });
   ss.getSheets().forEach((sheet, i) => { sheet.getSheetId = () => i + 1; });
   server.getCodexSpreadsheet_ = () => ss;
@@ -37,6 +40,10 @@ function setup(opts = {}) {
   server.codexWriteAuditChangesBatch_ = (itens) => estado.mudancas.push(...itens);
   server.getAgendaFeriadosPendenciasMap_ = () => ({ '2026-12-08': true, '--12-25': true });
   server.reqExamesLogoSrc_ = () => '';
+  // ConfigApp: especialidades ativas de Médicos; caches das referências da Agenda só registrados.
+  server.getConfigValues_ = (grupo, chave, padrao) => (grupo === 'Médicos' && chave === 'Especialidade' ? ['Cardiologia', 'Oncologia', 'Pesquisa Clínica'] : padrao);
+  estado.caches = [];
+  server.clearCodexRuntimeCaches_ = (...args) => estado.caches.push(args);
   return { server, ss, estado, painel: () => plain(server.getRegulatorioPainel()) };
 }
 
@@ -60,7 +67,7 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
     const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir)Regulatorio/.test(n));
-    assert.equal(escritas.length, 12);
+    assert.equal(escritas.length, 13);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
@@ -942,10 +949,13 @@ test('resumo do Dashboard repete os números dos indicadores do módulo, sem lis
     [String(r.submissoes.andamento), apoio(r.submissoes.pendencia + ' com pendência do CEP', qtd(r.submissoes.atrasadas, 'atrasada', 'atrasadas'))],
     [modulo.emDias(t.inicial.mediana), apoio('Últimos 12 meses: ' + modulo.emDias(t.inicial.recenteMediana), 'emendas: ' + modulo.emDias(t.emendas.mediana))],
     [String(r.cartas.emitidas), apoio('Última: ' + r.cartas.ultima, r.cartas.semEnvio + ' sem envio')],
-    [String(r.susars.abertos), apoio(r.susars.assinatura && r.susars.assinatura + ' em assinatura')]
+    [String(r.susars.abertos), apoio(r.susars.assinatura && r.susars.assinatura + ' em assinatura')],
+    [String(r.equipeGcp.comPendencia), 'Nenhum profissional controlado']
   ]);
   assert.equal(modulo.rotulos[4], 'Cartas em ' + r.cartas.ano);
   assert.equal(modulo.rotulos[5], 'Atas SUSAR em aberto');
+  assert.equal(modulo.rotulos[6], 'Currículos e GCP');
+  assert.deepEqual(r.equipeGcp, { ativos: 0, equipe: 0, medicos: 0, emDia: 0, comPendencia: 0, vencidos: 0, proximos: 0, assinatura: 0, pendentes: 0 });
 });
 
 // Script do módulo sobre o painel, com o mapa de SIV de getProjetosSivDatas (null = ainda não chegou).
@@ -1551,4 +1561,270 @@ test('aba Cartas: busca pelo signatário, etiqueta do número, assina/para no as
   assert.match(linha('312'), /^ class="reg-cancelada"[^]*chip-gray">Cancelada<\/span>/);
   assert.doesNotMatch(linha('312'), /reg-carta-enviada/);
   assert.match(linha('313'), /<span class="sr-only">Não informado<\/span>/);
+});
+
+// ── Currículos e GCP E6(R3) ──
+
+const PROF = (n, extra) => Object.assign({ id: id(800 + n), categoria: 'equipe', medicoId: '', userEmail: '', nome: 'Pessoa ' + n, email: 'pessoa' + n + '@example.invalid',
+  emailGcp: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-10-01', gcpSituacao: 'data', gcpData: '2026-10-01', observacoes: '', origem: 'app' }, extra);
+
+test('CV e GCP E6(R3): 12 meses no mesmo dia, janela de 45 dias e estados sem data', () => {
+  const { server } = setup();
+  const doc = (situacao, data) => plain(server.regGcpDoc_(situacao, data, HOJE));
+  assert.deepEqual(doc('data', '2025-12-07'), { estado: 'proximo', data: '2025-12-07', vencimento: '2026-12-07', dias: 0 }, 'vence hoje');
+  assert.equal(doc('data', '2025-12-06').estado, 'vencido');
+  assert.equal(doc('data', '2025-12-06').dias, -1);
+  assert.deepEqual([doc('data', '2026-01-21').estado, doc('data', '2026-01-21').dias], ['proximo', 45]);
+  assert.deepEqual([doc('data', '2026-01-22').estado, doc('data', '2026-01-22').dias], ['em_dia', 46]);
+  // Aniversário exato, sem esticar até o fim do mês (diferente do relatório ao CEP); 29/02 vira 28/02.
+  assert.equal(doc('data', '2026-05-15').vencimento, '2027-05-15');
+  assert.equal(doc('data', '2024-02-29').vencimento, '2025-02-28');
+  assert.deepEqual(doc('assinatura', '2025-06-01'), { estado: 'assinatura', data: '2025-06-01' }, 'em assinatura guarda a última data, sem prazo');
+  assert.deepEqual(doc('pendente', '2025-06-01'), { estado: 'pendente', data: '' });
+  assert.deepEqual(doc('nao_aplicavel', ''), { estado: 'nao_aplicavel', data: '' });
+  assert.equal(doc('data', '').estado, 'pendente', 'data inválida na planilha vira pendente');
+  // O navegador calcula a prévia da janela com a mesma regra.
+  const m = moduloComSiv(setup().painel(), {});
+  ['2025-12-07', '2024-02-29', '2026-01-31', '2026-08-31'].forEach((d) => assert.equal(m.regGcpVencimento(d), server.regSomarMeses_(d, 12), d));
+});
+
+test('Currículos e GCP: equipe sem login, médico pelo cadastro vivo, unicidade e validações', () => {
+  const { server, ss, painel, estado } = setup();
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-10-01', gcpSituacao: 'nao_aplicavel', gcpData: '2026-10-01' };
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(901), categoria: 'equipe', nome: 'Ex-colaboradora', email: 'ex@example.invalid' }, base));
+  let p = painel();
+  assert.equal(ss.getSheetByName('Regulatorio_Equipe').rows[0][0], 'Profissional_ID');
+  assert.deepEqual([p.equipe[0].nome, p.equipe[0].userEmail, p.equipe[0].gcpData, p.equipe[0].gcp.estado], ['Ex-colaboradora', '', '', 'nao_aplicavel'], 'N/A limpa a data');
+  assert.ok(estado.auditoria.some((a) => a[0] === 'salvarRegulatorioProfissional' && a[2] === id(901)));
+  // Usuário do app: vínculo só com quem está em Users; o e-mail não identifica dois registros.
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'equipe', userEmail: 'fora@example.invalid' }, base)), /usuário de Users/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'equipe', nome: 'Outra', email: 'EX@example.invalid' }, base)), /já identifica Ex-colaboradora/);
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'equipe', userEmail: 'consulta@example.invalid' }, base));
+  assert.deepEqual([painel().equipe[1].nome, painel().equipe[1].email], ['Pessoa', 'consulta@example.invalid'], 'nome e e-mail vêm de Users quando em branco');
+
+  // Médico: só de Cadastro | Médicos; nome e e-mail do cadastro, mesmo que o payload traga outros.
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(903), categoria: 'medico', medicoId: 'MED-9' }, base)), /Cadastro \| Médicos/);
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(903), categoria: 'medico', medicoId: 'MED-1', nome: 'Outro nome', emailGcp: 'ana.gcp@example.invalid' }, base));
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(904), categoria: 'medico', medicoId: 'MED-1' }, base)), /já tem controle de CV e GCP/);
+  ss.sheets['🩺 Médicos'].rows[1][1] = 'Dra. Ana Renomeada';
+  p = painel();
+  const ana = p.equipe.find((r) => r.medicoId === 'MED-1');
+  assert.deepEqual([ana.nome, ana.especialidade, ana.cremers, ana.email, ana.emailGcp], ['Dra. Ana Renomeada', 'Cardiologia', '12345', 'ana@example.invalid', 'ana.gcp@example.invalid']);
+  assert.equal(ss.getSheetByName('Regulatorio_Equipe').rows[3][4], 'Dra. Ana Fictícia', 'a linha guarda só o espelho de quando foi gravada');
+  // Listas da janela só para quem edita.
+  assert.deepEqual(p.medicos.map((m) => m.id), ['MED-1', 'MED-2']);
+  assert.ok(p.usuarios.some((u) => u.email === 'consulta@example.invalid'));
+  assert.deepEqual(p.especialidades, ['Cardiologia', 'Oncologia', 'Pesquisa Clínica']);
+  estado.email = 'consulta@example.invalid';
+  assert.deepEqual([painel().medicos, painel().usuarios, painel().equipe.length], [undefined, undefined, 3]);
+  estado.email = 'edita@example.invalid';
+
+  // Datas e versão.
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, { id: id(905), categoria: 'equipe', nome: 'X', cvData: '' })), /quando o CV foi assinado/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, { id: id(905), categoria: 'equipe', nome: 'X', cvData: '2026-12-08' })), /não pode ser futura/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, { id: id(905), categoria: 'equipe', nome: 'X', gcpSituacao: 'data', gcpData: '' })), /emissão do certificado/);
+  assert.throws(() => server.salvarRegulatorioProfissional({ id: id(901), versao: '7', observacoes: 'x' }), /alterado por outro usuário/);
+  // Em assinatura mantém a última data assinada; pendente limpa.
+  server.salvarRegulatorioProfissional({ id: id(901), versao: '1', cvSituacao: 'assinatura', observacoes: 'Na pasta para assinar' });
+  assert.deepEqual([painel().equipe[0].cvData, painel().equipe[0].cv.estado], ['2026-10-01', 'assinatura']);
+  server.salvarRegulatorioProfissional({ id: id(901), versao: '2', cvSituacao: 'pendente' });
+  assert.equal(painel().equipe[0].cvData, '');
+  // Repetição da criação depois de resposta perdida: não duplica nem pede versão.
+  assert.match(server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'equipe', userEmail: 'consulta@example.invalid' }, base)).message, /já registrado/);
+});
+
+test('Currículos e GCP: médico criado junto em Cadastro | Médicos, sem duplicar, e exclusão bloqueada', () => {
+  const { server, ss, painel, estado } = setup();
+  const base = { versao: '', categoria: 'medico', cvSituacao: 'pendente', gcpSituacao: 'pendente' };
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Inventada' } }, base)), /especialidade ativa/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'dr bruno ficticio', especialidade: 'Oncologia' } }, base)), /Dr\. Bruno Fictício já está em Cadastro \| Médicos/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Outro', especialidade: 'Oncologia', email: 'BRUNO@example.invalid' } }, base)), /já está em Cadastro/);
+  assert.equal(ss.sheets['🩺 Médicos'].rows.length, 3, 'nada gravado nas recusas');
+  const res = server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Pesquisa Clínica', cremers: '999', email: 'novo@example.invalid' } }, base));
+  assert.equal(res.medicoCriado, true);
+  const linha = ss.sheets['🩺 Médicos'].rows[3];
+  assert.match(linha[0], /^MED-\d+$/);
+  assert.deepEqual(linha.slice(1), ['Dr. Novo', 'Pesquisa Clínica', '', '999', '', 'novo@example.invalid']);
+  assert.deepEqual(plain(estado.caches.at(-1)), [['medicos'], 'references']);
+  assert.equal(painel().equipe[0].medicoId, linha[0]);
+  assert.ok(estado.mudancas.some((m) => m.recordId === linha[0] && /Médico criado pelo Regulatório/.test(m.note)));
+  // O cadastro de Médicos não exclui médico com controle no Regulatório.
+  assert.throws(() => server.excluirMedico(linha[0]), /Inative-o lá/);
+  assert.equal(server.excluirMedico('MED-2'), 'ok');
+});
+
+function cenarioGcp() {
+  const f = setup();
+  comRegistros(f, { equipe: [
+    PROF(1, { cvData: '2025-11-01', gcpData: '2025-11-01' }), // ambos vencidos: uma tarefa
+    PROF(2, { cvSituacao: 'assinatura', cvData: '2025-10-01', gcpData: '2026-10-01' }), // só assinatura
+    PROF(3, { categoria: 'medico', medicoId: 'MED-1', cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '' }),
+    PROF(4, { cvData: '2026-01-10', gcpData: '2026-10-01' }), // CV próximo
+    PROF(5, { cvSituacao: 'assinatura', cvData: '', gcpData: '2025-12-01' }), // GCP vencido + CV em assinatura
+    PROF(6, { acompanhar: 'Nao', cvData: '2024-01-01', gcpData: '2024-01-01' }), // inativo vencido: fora
+    PROF(7, { gcpSituacao: 'nao_aplicavel', gcpData: '' }) // em dia
+  ] });
+  return f;
+}
+
+test('Para fazer: uma tarefa por profissional ativo, com o prazo mais urgente; inativo fica de fora', () => {
+  const p = cenarioGcp().painel();
+  const gcp = p.tarefas.filter((t) => t.tipo === 'gcp').map((t) => [t.id, t.titulo, t.prazo, t.dias, t.projetoId]);
+  assert.deepEqual(gcp, [
+    [id(801), 'Renovar CV e GCP E6(R3)', '2026-11-01', -36, ''],
+    [id(805), 'Colher assinatura do CV e renovar GCP E6(R3)', '2026-12-01', -6, ''],
+    [id(804), 'Renovar CV assinado', '2027-01-10', 34, ''],
+    [id(802), 'Colher assinatura do CV', '', null, ''],
+    [id(803), 'Coletar CV e GCP E6(R3) iniciais', '', null, '']
+  ]);
+  assert.match(p.tarefas.find((t) => t.id === id(801)).detalhe, /CV venceu em 01\/11\/2026 · GCP E6\(R3\) venceu em 01\/11\/2026/);
+  const inativo = p.equipe.find((r) => r.id === id(806));
+  assert.deepEqual([inativo.ativo, inativo.pendencia, inativo.cv.estado], [false, false, 'vencido']);
+});
+
+test('Currículos e GCP: cartão do módulo, Dashboard e Cadastro | Médicos contam igual', () => {
+  const f = cenarioGcp();
+  const r = plain(f.server.getRegulatorioDashboardResumo_());
+  assert.deepEqual(r.equipeGcp, { ativos: 6, equipe: 5, medicos: 1, emDia: 1, comPendencia: 5, vencidos: 2, proximos: 1, assinatura: 2, pendentes: 1 });
+  const m = moduloComSiv(f.painel(), {});
+  assert.deepEqual(plain(m.regGcpNumeros(m.REG.dados.equipe)), { ativos: 6, emDia: 1, comPendencia: 5, vencidos: 2, proximos: 1, assinatura: 2, pendentes: 1 });
+  const modulo = cartoesDoModulo(f.painel());
+  assert.deepEqual(modulo.cartoes[6], ['5', '2 vencidos · 1 próximo · 2 em assinatura · 1 pendente']);
+  assert.match(m.regIndicadoresHtml(m.REG.dados), /stat-accent-red proj-stat-link" data-reg-acao="indicador" data-reg-id="gcp"/);
+  // Cadastro | Médicos: resumo leve por MED-, sem nomes nem e-mails.
+  const mapa = plain(f.server.regResumoMedicos_());
+  assert.deepEqual(Object.keys(mapa), ['MED-1']);
+  assert.deepEqual(mapa['MED-1'], { id: id(803), ativo: true, pendencia: true, cv: { estado: 'pendente', vencimento: '', dias: null }, gcp: { estado: 'pendente', vencimento: '', dias: null } });
+  const out = {};
+  f.server.regMedicosBootstrap_(out, { userEmail: 'edita@example.invalid', role: 'user' }, {});
+  assert.equal(out.regulatorioEdita, false, 'sem a linha de Users, não edita');
+  const leitura = {};
+  f.server.codexAssertCanRead_(leitura);
+  f.server.regMedicosBootstrap_(out, { userEmail: 'edita@example.invalid', role: 'user' }, leitura.users);
+  assert.deepEqual([out.regulatorioEdita, Object.keys(out.regulatorioPorMedicoId)], [true, ['MED-1']]);
+  f.server.regMedicosBootstrap_(out, { userEmail: 'consulta@example.invalid', role: 'user' }, leitura.users);
+  assert.equal(out.regulatorioEdita, false);
+});
+
+test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para fazer e impressão', () => {
+  const f = cenarioGcp();
+  f.ss.sheets['🩺 Médicos'].rows[1][6] = 'ana@example.invalid';
+  const m = moduloComSiv(f.painel(), {});
+  m.REG.aba = 'gcp';
+  const d = m.REG.dados;
+  const conta = (filtro) => m.regContar('gcp', filtro, m.regItens('gcp', ''));
+  assert.deepEqual(['ativos', 'pendencia', 'assinatura', 'inativos', ''].map(conta), [6, 5, 2, 1, 7]);
+  m.REG.tipo = 'medico';
+  assert.deepEqual(['ativos', 'pendencia', ''].map(conta), [1, 1, 1], 'o recorte de categoria vale para os contadores');
+  m.REG.tipo = '';
+  assert.deepEqual(m.regItens('gcp', 'cardiologia').map((r) => r.id), [id(803)], 'busca pela especialidade do cadastro');
+  assert.deepEqual(m.regItens('gcp', 'em assinatura').map((r) => r.id).sort(), [id(802), id(805)]);
+  const html = m.regHtmlGcp(m.regItens('gcp', ''), false);
+  assert.match(html, /reg-tabela-gcp/);
+  assert.match(html, /reg-doc reg-doc-vencido[^]*Atrasado 36 dias[^]*Venceu em 01\/11\/2026[^]*Assinado em 01\/11\/2025/);
+  assert.match(html, /reg-doc-assinatura[^]*Em assinatura[^]*Último assinado em 01\/10\/2025/);
+  assert.match(html, /reg-doc-nao_aplicavel[^]*Não aplicável/);
+  assert.match(html, /class="reg-gcp-inativo"[^]*Inativo/);
+  assert.match(html, /stethoscope[^]*Cardiologia[^]*CREMERS 12345/);
+  // Ordem: vencidos e próximos pelo prazo, depois os sem data por nome (o médico pelo nome do cadastro); inativo no fim.
+  const ordem = [...html.matchAll(/data-reg-acao="profissional" data-reg-id="([^"]+)" title/g)].map((x) => x[1]);
+  assert.deepEqual(ordem, [id(801), id(805), id(804), id(803), id(802), id(807), id(806)]);
+  assert.match(html, /<tr class="reg-linha-vencida">[^]*Pessoa 1/);
+  // Conta GCP só quando é outra.
+  const comConta = m.regGcpApoioLinhas(Object.assign({}, d.equipe[0], { emailGcp: 'outra@example.invalid' }));
+  assert.deepEqual(plain(comConta.filter(Boolean)), ['pessoa1@example.invalid', 'Conta GCP: outra@example.invalid']);
+  assert.deepEqual(plain(m.regGcpApoioLinhas(Object.assign({}, d.equipe[0], { emailGcp: 'PESSOA1@example.invalid' })).filter(Boolean)), ['pessoa1@example.invalid']);
+
+  // Para fazer: coluna Projeto / Profissional, contexto da categoria e botão do profissional.
+  m.REG.aba = 'fazer';
+  const tarefas = d.tarefas.filter((t) => t.tipo === 'gcp');
+  assert.equal(m.regContar('fazer', 'gcp', d.tarefas), 5);
+  const fazer = m.regHtmlFazer(tarefas, true);
+  assert.match(fazer, /<th scope="col">Projeto \/ Profissional<\/th>/);
+  assert.match(fazer, /data-reg-acao="profissional" data-reg-id="teste-registro-0803"[^]*Dra\. Ana Fictícia[^]*Médico · Cardiologia/);
+  assert.match(fazer, /reg-a-gcp[^]*Renovar CV e GCP E6\(R3\)/);
+  assert.match(fazer, />Atualizar<\/button>/);
+  d.podeEditar = false;
+  assert.match(m.regHtmlFazer(tarefas, true), /data-reg-acao="profissional"[^>]*>Abrir<\/button>/);
+  assert.deepEqual(plain(m.regItens('fazer', 'equipe ips').map((t) => t.id)).length, 4, 'busca pelo contexto da categoria');
+
+  // Impressão: folha da aba e Para fazer sem projeto.
+  const impressoes = [];
+  m.agendaPrintShell = (o) => o;
+  m.agendaAbrirJanelaImpressao = (titulo, conteudo) => impressoes.push(conteudo);
+  m.snack = () => {};
+  m.REG.filtro = 'pendencia';
+  m.regImprimirGcp('', ['pendencia', 'Com pendência']);
+  assert.match(impressoes[0].subtitle, /Com pendência · 5 profissionais/);
+  assert.match(impressoes[0].body, /GCP E6\(R3\)[^]*Pessoa 1[^]*Atrasado 36 dias · Venceu em 01\/11\/2026/);
+  assert.doesNotMatch(impressoes[0].body, /Pessoa 7|Pessoa 6/, 'em dia e inativo ficam fora do filtro de pendências');
+  m.REG.filtro = 'gcp';
+  m.regImprimirFazer('', ['gcp', 'Currículos e GCP']);
+  assert.match(impressoes[1].body, /Projeto \/ Profissional[^]*Pessoa 1[^]*Equipe IPS[^]*Renovar CV e GCP E6\(R3\)/);
+});
+
+test('carga inicial: 79 linhas, vínculo por qualquer e-mail da linha e prévia com os sem correspondência', () => {
+  const f = setup();
+  f.ss.sheets['🩺 Médicos'].rows.push(['MED-3', 'Márcia I. Boff', 'Oncologia', '', '', '', 'mibrizzotto@ucs.br'], ['MED-4', 'Roberta Castilhos da Silva Laghetto', 'Oncologia', '', '', '', '']);
+  const m = moduloComSiv(f.painel(), {});
+  m.regEl = () => null;
+  const itens = m.regCargaGcpItens();
+  assert.equal(itens.length, 79);
+  assert.deepEqual([itens.filter((i) => i.categoria === 'equipe').length, itens.filter((i) => i.categoria === 'medico').length], [22, 57]);
+  assert.deepEqual(plain(itens.slice(0, 22).map((i) => i.ord)), Array.from({ length: 22 }, (_, i) => i + 1));
+  const marcia = itens.find((i) => i.ord === 64), roberta = itens.find((i) => i.ord === 68), gustavo = itens.find((i) => i.ord === 48);
+  assert.deepEqual([marcia.sugestao, marcia.achado], ['MED-3', true], 'e-mail riscado na observação');
+  assert.deepEqual([roberta.sugestao, roberta.achado], ['MED-4', true], 'nome normalizado');
+  assert.deepEqual([gustavo.sugestao, gustavo.achado], ['__novo', false]);
+  const mona = itens.find((i) => i.ord === 65);
+  assert.equal(mona.emailValido, '', 'e-mail sem @ não vai como e-mail');
+  assert.equal(m.regCargaGcpDestino(gustavo).acao, 'criar_medico');
+  assert.deepEqual(plain(m.regCargaGcpDestino(itens[0])), { acao: 'equipe', categoria: 'equipe', medicoId: '', userEmail: '' });
+});
+
+test('carga inicial no servidor: valida o lote, cria médicos em bloco antes e não duplica ao repetir', () => {
+  const { server, ss, estado, painel } = setup();
+  const item = (n, extra) => Object.assign({ id: id(950 + n), acao: 'equipe', categoria: 'equipe', nome: 'Planilha ' + n, email: 'planilha' + n + '@example.invalid', emailGcp: '',
+    acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-09-09', gcpSituacao: 'data', gcpData: '2026-09-09', observacoes: '' }, extra);
+  const lote = () => [
+    item(1, { userEmail: 'consulta@example.invalid' }),
+    item(2, { acompanhar: 'Nao', gcpSituacao: 'nao_aplicavel', gcpData: '' }),
+    item(3, { acao: 'vincular', categoria: 'medico', medicoId: 'MED-2' }),
+    item(4, { acao: 'criar_medico', categoria: 'medico', nome: 'Dra. Nova da Planilha', email: 'nova@example.invalid', especialidade: 'Pesquisa Clínica' }),
+    // Grafia diferente, mas o e-mail riscado na planilha é o do cadastro: vincula, sem criar.
+    item(5, { acao: 'criar_medico', categoria: 'medico', nome: 'Ana F.', email: 'ana.nova@example.invalid', emailsPlanilha: ['ana@example.invalid'], especialidade: 'Pesquisa Clínica' })
+  ];
+  // Um item inválido recusa o lote inteiro, sem escrita.
+  const ruim = lote();
+  ruim[1].cvData = '';
+  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: ruim }), /^Error: Planilha 2: Informe quando o CV foi assinado/);
+  assert.deepEqual([ss.getSheetByName('Regulatorio_Equipe'), ss.sheets['🩺 Médicos'].rows.length], [null, 3]);
+  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: [lote()[2], item(6, { acao: 'vincular', categoria: 'medico', medicoId: 'MED-2' })] }), /também está na linha/);
+
+  const res = server.importarCargaInicialRegulatorioEquipe({ itens: lote() });
+  assert.deepEqual([res.criados, res.atualizados, res.mantidos, res.medicosCriados], [5, 0, 0, 1]);
+  assert.match(res.message, /5 profissionais registrados, 0 atualizados, 1 médico criado em Cadastro \| Médicos/);
+  const medicos = ss.sheets['🩺 Médicos'].rows;
+  assert.deepEqual(medicos.slice(3).map((r) => [r[1], r[2], r[6]]), [['Dra. Nova da Planilha', 'Pesquisa Clínica', 'nova@example.invalid']]);
+  assert.deepEqual(plain(estado.caches), [[['medicos'], 'references']]);
+  const p = painel();
+  assert.deepEqual(p.equipe.map((r) => [r.nome, r.categoria, r.medicoId || r.userEmail, r.origem, r.ativo]), [
+    ['Planilha 1', 'equipe', 'consulta@example.invalid', 'carga', true], ['Planilha 2', 'equipe', '', 'carga', false],
+    ['Dr. Bruno Fictício', 'medico', 'MED-2', 'carga', true], ['Dra. Nova da Planilha', 'medico', medicos[3][0], 'carga', true], ['Dra. Ana Fictícia', 'medico', 'MED-1', 'carga', true]]);
+  assert.ok(estado.auditoria.some((a) => a[0] === 'importarCargaInicialRegulatorioEquipe' && a[2] === 'carga-equipe'));
+  assert.equal(estado.mudancas.filter((x) => x.note === 'Carga inicial de Currículos e GCP').length, 5);
+
+  // Repetir (novos IDs, como uma nova abertura da prévia): nada duplica, nenhum médico novo.
+  const novaPrevia = () => lote().map((i) => Object.assign(i, { id: i.id.replace('teste-registro-09', 'teste-registro-19') }));
+  const repetida = server.importarCargaInicialRegulatorioEquipe({ itens: novaPrevia() });
+  assert.deepEqual([repetida.criados, repetida.atualizados, repetida.mantidos, repetida.medicosCriados, painel().equipe.length, medicos.length], [0, 0, 5, 0, 5, 4]);
+  // Atualizar: só o que mudou vai para a planilha e para a trilha.
+  const alterada = novaPrevia();
+  alterada[0].cvData = '2026-11-30';
+  const atualizada = server.importarCargaInicialRegulatorioEquipe({ atualizar: true, itens: alterada });
+  assert.deepEqual([atualizada.criados, atualizada.atualizados, atualizada.mantidos], [0, 1, 4]);
+  assert.deepEqual([painel().equipe[0].cvData, painel().equipe[0].versao, painel().equipe[1].versao], ['2026-11-30', '2', '1']);
+  // Sem acesso de edição, nada.
+  estado.email = 'consulta@example.invalid';
+  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: lote() }), /não tem permissão/);
 });

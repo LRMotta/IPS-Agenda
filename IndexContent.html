@@ -175,23 +175,31 @@
 
     <!-- ═══ MÉDICOS ═══ -->
     <div class="page" id="page-medicos">
-      <div class="stats-row content-stats-row content-stats-cols-2">
+      <div class="stats-row content-stats-row content-stats-cols-3">
         <div class="stat-card stat-accent-blue stat-corner-left">
           <div class="stat-value" id="medTotal">—</div>
           <div class="stat-label">Total cadastrados</div>
           <div class="stat-icon"><span class="material-symbols-outlined" aria-hidden="true">group</span></div>
         </div>
-        <div class="stat-card stat-accent-purple stat-corner-right">
+        <div class="stat-card stat-accent-purple">
           <div class="stat-value" id="medEspec">—</div>
           <div class="stat-label">Especialidades</div>
           <div class="stat-icon"><span class="material-symbols-outlined" aria-hidden="true">stethoscope</span></div>
+        </div>
+        <!-- CV e GCP E6(R3): resumo do Regulatório (regResumoMedicos_), só leitura aqui. -->
+        <div class="stat-card stat-accent-green stat-corner-right" id="medGcpCard">
+          <div class="stat-value" id="medGcp">—</div>
+          <div class="stat-label">CV e GCP em dia</div>
+          <div class="proj-stat-sub" id="medGcpSub"></div>
+          <div class="stat-icon"><span class="material-symbols-outlined" aria-hidden="true">badge</span></div>
         </div>
       </div>
       <div class="toolbar-card">
         <div class="search-wrap">
           <span class="material-symbols-outlined" aria-hidden="true">search</span>
-          <input type="text" id="searchMedicos" aria-label="Buscar médicos" placeholder="Buscar por nome, especialidade, CPF, CREMERS, telefone ou e-mail…" oninput="filtrarMedicos()">
+          <input type="text" id="searchMedicos" aria-label="Buscar médicos" placeholder="Buscar por nome, especialidade, CPF, CREMERS, telefone, e-mail ou situação do CV/GCP…" oninput="filtrarMedicos()">
         </div>
+        <div class="proj-seg med-reg-filtros" id="medRegFiltros" role="group" aria-label="Filtrar pelo CV e GCP no Regulatório" hidden></div>
         <button type="button" class="btn-new" onclick="abrirFormMedico(null)">
           <span class="material-symbols-outlined" aria-hidden="true">add</span> Novo Médico
         </button>
@@ -206,11 +214,12 @@
               <th scope="col">Documentos</th>
               <th scope="col">Telefone</th>
               <th scope="col">E-mail</th>
+              <th scope="col">Regulatório</th>
               <th scope="col" style="text-align:right; padding-right:20px;">Ações</th>
             </tr>
           </thead>
           <tbody id="bodyMedicos">
-            <tr class="loading-row"><td colspan="6"><div class="spinner"></div>Carregando…</td></tr>
+            <tr class="loading-row"><td colspan="7"><div class="spinner"></div>Carregando…</td></tr>
           </tbody>
         </table>
       </div>
