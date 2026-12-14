@@ -220,6 +220,7 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
     cartas: { ano: '2026', emitidas: 2, ultima: 'IPS/Reg. 009/2026', semEnvio: 1 },
     perfil: { total: 4, participante: 2, coordenador: 1, papelNaoInformado: 0, cepUcs: 2, cepOutro: 1, cepNaoInformado: 1 },
     susars: { abertos: 3, assinatura: 1, projetos: 4, situacao: { emDia: 1, assinatura: 1, fazer: 1, aguardando: 1, dispensado: 1 } },
+    equipeGcp: { ativos: 10, equipe: 6, medicos: 4, emDia: 6, comPendencia: 4, vencidos: 1, proximos: 2, assinatura: 1, pendentes: 1 },
     calendario: { atrasados: 1, meses: [['2026-12', 1], ['2027-01', 0], ['2027-02', 2], ['2027-03', 0], ['2027-04', 0], ['2027-05', 0]].map(([mes, n]) => ({ mes, n })), depois: 1, prorrogados: 1 },
     periodos: { version: 1, hoje: '2026-12-07', origemEmendas: 'cep', anosDisponiveis: ['2026', '2025'],
       global: { cartas: { emitidas: 3, semEnvio: 1, ultima: 'IPS/Reg. 009/2026' }, cartasTipo: { outro: 2, emenda: 1 }, entregas: { inicial: 2, emenda: 1, susar: 2 },
@@ -264,6 +265,10 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], false, 'a ata não herda o prazo do relatório');
   assert.deepEqual(charts.chartRegSusars.labels, ['Em dia', 'Em assinatura', 'A fazer / Conferir', 'Aguardando 1º SUSAR', 'Dispensados — Note to File']);
   assert.deepEqual(charts.chartRegSusars.data, [1, 1, 1, 1, 1]);
+  // Currículos e GCP: profissionais ativos com pendência; destaque com vencido ou pendente sem data.
+  assert.equal(node('dashRegGcp').textContent, '4');
+  assert.equal(node('dashRegGcpApoio').textContent, '1 vencido · 2 próximos · 1 em assinatura · 1 pendente');
+  assert.equal(node('dashRegGcp:card').classes['dash-kpi-alerta'], true);
   // Fotografia de hoje.
   assert.deepEqual(charts.chartRegRelatorios.data, [0, 1, 1, 1, 2]);
   assert.deepEqual(charts.chartRegSubmissoes.labels, ['A submeter / Equipe', 'Submetidas em análise', 'Com pendência do CEP']);
@@ -309,9 +314,16 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { relatorios: Object.assign({}, resumo.relatorios, { vencidos: 0, comPrazo: 1, noPrazoPct: 100 }) }) });
   assert.equal(node('dashRegRelatorios:card').classes['dash-kpi-alerta'], false);
   // Resumo em cache de antes das atas de SUSAR: zero, sem destaque e sem erro.
-  context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { susars: undefined }) });
+  context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { susars: undefined, equipeGcp: undefined }) });
   assert.equal(node('dashRegSusars').textContent, '0');
   assert.equal(node('dashRegSusars:card').classes['dash-kpi-alerta'], false);
+  // Antes de Currículos e GCP: zero e sem destaque. Todos em dia: o apoio diz isso.
+  assert.equal(node('dashRegGcp').textContent, '0');
+  assert.equal(node('dashRegGcpApoio').textContent, 'Nenhum profissional controlado');
+  assert.equal(node('dashRegGcp:card').classes['dash-kpi-alerta'], false);
+  context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { equipeGcp: { ativos: 9, emDia: 9, comPendencia: 0 } }) });
+  assert.equal(node('dashRegGcpApoio').textContent, 'Todos os 9 ativos em dia');
+  context.renderDashboardRegulatorio_({ regulatorioResumo: Object.assign({}, resumo, { susars: undefined }) });
   assert.ok(vazios.some(([canvasId, msg]) => canvasId === 'chartRegSusars' && msg === 'Nenhum projeto com SUSARs configurado'));
   // Indisponível: não mostra zero.
   context.renderDashboardRegulatorio_({ secoes: { regulatorio: false }, regulatorioResumo: null });
@@ -332,6 +344,9 @@ test('aba Regulatório: KPIs com apoio, destaque de atraso, gráficos e atalhos 
   indicadores.length = 0;
   context.dashOpenKpi('reg-susars');
   assert.deepEqual(indicadores, ['susars']);
+  indicadores.length = 0;
+  context.dashOpenKpi('reg-gcp');
+  assert.deepEqual(indicadores, ['gcp']);
 });
 
 test('app principal aplica o filtro do cartão do Regulatório vindo do Dashboard uma única vez', () => {
@@ -348,5 +363,5 @@ test('app principal aplica o filtro do cartão do Regulatório vindo do Dashboar
   assert.deepEqual(abertos, ['emendas']);
   const regulatorio = readProjectFile('IndexRegulatorioScripts.html');
   assert.match(regulatorio, /applyDashboardPendingFilter_\('regulatorio'\)/);
-  assert.match(regulatorio, /REG_INDICADORES_DASHBOARD = \['estudos', 'relatorios', 'emendas', 'tempos', 'cartas', 'susars'\]/);
+  assert.match(regulatorio, /REG_INDICADORES_DASHBOARD = \['estudos', 'relatorios', 'emendas', 'tempos', 'cartas', 'susars', 'gcp'\]/);
 });

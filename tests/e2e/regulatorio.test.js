@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, carregarRegulatorio, regAvisosTotais, regAbrirIndicadorDashboard, REG */
+/* global window, document, carregarRegulatorio, regAvisosTotais, regAbrirIndicadorDashboard, regAbrirMedicoNoRegulatorio, REG */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -444,6 +444,19 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       await page.locator('#regTabCartas').click();
       await page.locator('#regBusca').fill('reg. 310/2026');
       assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      // Signatário embaixo do assunto e na busca; número em etiqueta; nada de filete de prazo.
+      assert.equal(await page.locator('#regBusca').getAttribute('placeholder'), 'Buscar número, projeto, assunto ou signatário');
+      // "IPS" genérico em De não aparece, como o CEP no destinatário.
+      assert.equal(await page.evaluate(() => window.REG.dados.cartas[0].de), 'IPS');
+      assert.doesNotMatch(await page.locator('#regLista td[data-rotulo="Assunto"]').innerText(), /Assina/);
+      await page.evaluate(() => { window.REG.dados.cartas[0].de = 'Dra. Fictícia'; });
+      await page.locator('#regBusca').fill('ficticia');
+      assert.equal(await page.locator('#regLista tbody tr').count(), 1);
+      assert.match(await page.locator('#regLista td[data-rotulo="Assunto"]').innerText(), /Emenda 2\s+Assina: Dra\. Fictícia/);
+      assert.equal(await page.locator('#regLista .reg-carta-num').innerText(), 'IPS/Reg. 310/2026');
+      assert.equal(await page.locator('#regLista .reg-linha-semana, #regLista .reg-linha-vencida').count(), 0);
+      await semRolagemLateral('Cartas');
+      await page.locator('#regBusca').fill('reg. 310/2026');
       await foto('cartas');
       await botao('Nova carta').click();
       assert.equal(await page.locator('#regNumero').getAttribute('placeholder'), 'Automático: IPS/Reg. 311/2026');
@@ -573,7 +586,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     const filtro = (nome) => page.locator('#regFiltros').getByRole('button', { name: nome });
     const linhas = page.locator('#regLista tbody tr');
     await page.evaluate(() => carregarRegulatorio());
-    assert.equal(await page.locator('#regIndicadores .stat-card:disabled').count(), 6, 'sem dados, os cartões não respondem');
+    assert.equal(await page.locator('#regIndicadores .stat-card:disabled').count(), 7, 'sem dados, os cartões não respondem');
     await responder(page, 'getRegulatorioPainel', dados);
     const textos = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((s) => el.querySelector(s).textContent)));
     assert.deepEqual(textos, [
@@ -582,7 +595,8 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
       ['1', 'Submissões em andamento', ''],
       ['20 dias', 'CEP: pacote inicial', 'Últimos 12 meses: 15 dias · emendas: 25 dias'],
       ['7', 'Cartas em 2026', 'Última: IPS/Reg. 310/2026 · 1 sem envio'],
-      ['0', 'Atas SUSAR em aberto', '']
+      ['0', 'Atas SUSAR em aberto', ''],
+      ['0', 'Currículos e GCP', 'Nenhum profissional controlado']
     ]);
     assert.match(await cartao(1).getAttribute('class'), /stat-accent-red/);
     await foto('principal-fazer');
@@ -653,9 +667,14 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.ok(await page.locator('#regLista td[data-rotulo="Assunto"]').first().evaluate((el) => el.offsetWidth >= 180), 'assunto estreito em ' + width);
     assert.ok(await page.locator('#regLista td[data-rotulo="Data"]').evaluateAll((els) => els.every((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects().length === 1; })), 'data quebrada em ' + width);
     assert.doesNotMatch(texto, /Para CEP/);
+    assert.doesNotMatch(texto, /Assina: IPS/);
     assert.match(texto, /Para Centro Coordenador/);
     assert.match(texto, /ProDoc 123/);
     assert.match(texto, /— em Envio: carta importada da planilha/);
+    // Envio confirmado com o ícone; etiqueta em todos os números; sem filete de prazo em Cartas.
+    assert.deepEqual(await page.locator('#regLista .reg-carta-enviada').evaluateAll((els) => els.map((el) => el.textContent)), ['check_circle20/11/2026', 'check_circle19/11/2026']);
+    assert.equal(await page.locator('#regLista .reg-carta-num').count(), 8);
+    assert.equal(await page.locator('#regLista .reg-linha-semana, #regLista .reg-linha-vencida').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em ' + width);
     await filtro(/Sem envio 1/).click();
     assert.match(await linhas.innerText(), /310\/2026/);
@@ -1288,6 +1307,32 @@ test('Regulatório: carta de relatório avulsa registra o relatório enviado com
   await page.close();
 });
 
+test('Regulatório: carta de relatório abre o relatório enviado pelo botão Ver relatório', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const base = painel();
+  const dados = painel({ cartas: base.cartas.concat([Object.assign({}, base.cartas[0], { id: 'carta-ficticia-0009', numero: '321', data: '2026-12-07', assunto: 'Rel. Parcial', enviadaEm: '2026-12-14' })]),
+    relatorios: base.relatorios.concat([Object.assign({}, base.relatorios[0], { id: 'rel-ficticio-0002', enviadoEm: '2026-12-14', cartaId: 'carta-ficticia-0009' })]) });
+  const { page, erros } = await abrir(browser, 1280);
+  const botao = (name) => page.locator('#modalRegulatorio').getByRole('button', { name, exact: true });
+  await page.evaluate(() => carregarRegulatorio());
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Carta avulsa não tem o botão; a de relatório trava data e envio e leva ao relatório.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0001'));
+  assert.equal(await botao('Ver relatório').count(), 0);
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0009'));
+  assert.deepEqual([await page.locator('#regData').isDisabled(), await page.locator('#regEnviada').isDisabled()], [true, true]);
+  assert.match(await page.locator('#regModalCorpo').innerText(), /Os números estão em "Ver relatório"/);
+  await botao('Ver relatório').click();
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório parcial');
+  assert.match(await page.locator('#regModalSub').innerText(), /carta IPS\/Reg\. 321\/2026 · enviado em 14\/12\/2026/);
+  assert.equal(await page.locator('#regModalCorpo table.reg-totais').count(), 1, 'mostra os números enviados');
+  assert.equal(await botao('Registrar errata').count(), 1);
+  assert.deepEqual(erros, []);
+  await page.close();
+});
+
 test('Regulatório: carta de emenda sem emenda registra a emenda com carta e submissão', async (t) => {
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
   const browser = await loadPlaywright().chromium.launch({ headless: true });
@@ -1348,4 +1393,171 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   assert.equal(await page.locator('#regModalCorpo .reg-carta-emenda').count(), 0);
   assert.deepEqual(erros, []);
   await page.close();
+});
+
+test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, impressão, atalho de Médicos e carga inicial', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const doc = (estado, data, vencimento, dias) => Object.assign({ estado, data: data || '' }, vencimento ? { vencimento, dias } : {});
+  const prof = (id, extra) => Object.assign({ id, versao: '1', categoria: 'equipe', medicoId: '', userEmail: '', nome: '', email: '', emailGcp: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '',
+    gcpSituacao: 'data', gcpData: '', observacoes: '', origem: 'app', especialidade: '', cremers: '', ativo: true, pendencia: false, dias: null }, extra);
+  const dados = painel({
+    medicos: [{ id: 'MED-1', nome: 'Dra. Ana Fictícia', especialidade: 'Cardiologia', cremers: '12345', email: 'ana@example.invalid' },
+      { id: 'MED-2', nome: 'Dr. Bruno Fictício', especialidade: 'Oncologia', cremers: '', email: 'bruno@example.invalid' }],
+    usuarios: [{ email: 'beta@example.invalid', nome: 'Pessoa Beta', ativo: true }, { email: 'nova@example.invalid', nome: 'Pessoa Nova', ativo: true }],
+    especialidades: ['Cardiologia', 'Oncologia', 'Pesquisa Clínica'],
+    equipe: [
+      prof('gcp-ficticio-01', { nome: 'Pessoa Alfa', email: 'alfa@example.invalid', cvData: '2025-11-01', gcpData: '2026-09-09', pendencia: true, dias: -36,
+        cv: doc('vencido', '2025-11-01', '2026-11-01', -36), gcp: doc('em_dia', '2026-09-09', '2027-09-09', 276) }),
+      prof('gcp-ficticio-02', { categoria: 'medico', medicoId: 'MED-1', nome: 'Dra. Ana Fictícia', email: 'ana@example.invalid', especialidade: 'Cardiologia', cremers: '12345',
+        cvSituacao: 'assinatura', cvData: '2025-12-20', gcpData: '2026-01-07', observacoes: 'Na pasta para assinar', pendencia: true, dias: 31,
+        cv: doc('assinatura', '2025-12-20'), gcp: doc('proximo', '2026-01-07', '2027-01-07', 31) }),
+      prof('gcp-ficticio-03', { nome: 'Pessoa Beta', userEmail: 'beta@example.invalid', email: 'beta@example.invalid', emailGcp: 'conta-gcp@example.invalid', cvData: '2026-09-09', gcpData: '2026-09-09',
+        cv: doc('em_dia', '2026-09-09', '2027-09-09', 276), gcp: doc('em_dia', '2026-09-09', '2027-09-09', 276) }),
+      prof('gcp-ficticio-04', { nome: 'Pessoa Gama <i>', acompanhar: 'Nao', ativo: false, cvSituacao: 'pendente', gcpSituacao: 'nao_aplicavel',
+        cv: doc('pendente'), gcp: doc('nao_aplicavel') })
+    ],
+    tarefas: painel().tarefas.concat([
+      { tipo: 'gcp', id: 'gcp-ficticio-01', projetoId: '', titulo: 'Renovar CV assinado', detalhe: 'CV venceu em 01/11/2026', prazo: '2026-11-01', dias: -36, desde: '' },
+      { tipo: 'gcp', id: 'gcp-ficticio-02', projetoId: '', titulo: 'Colher assinatura do CV e renovar GCP E6(R3)', detalhe: 'Na pasta para assinar', prazo: '2027-01-07', dias: 31, desde: '' }])
+  });
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const foto = (nome) => page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-' + nome + '-' + width + '.png') });
+    const semRolagemLateral = async (onde) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em ' + onde + ' ' + width);
+    const botao = (name) => page.locator('#page-regulatorio, #modalRegulatorio').getByRole('button', { name, exact: true });
+    const filtro = (nome) => page.locator('#regFiltros').getByRole('button', { name: nome });
+    const linhas = page.locator('#regLista tbody tr');
+    const modal = page.locator('#modalRegulatorio');
+    await page.evaluate(() => { window.getCurrentPage = () => 'regulatorio'; carregarRegulatorio(); });
+    await responder(page, 'getRegulatorioPainel', dados);
+
+    // 7º cartão: ativos com pendência, vermelho com vencido; abre a aba já em "Com pendência".
+    const cartao = page.locator('#regIndicadores .stat-card').nth(6);
+    assert.deepEqual(await cartao.evaluate((el) => ['.stat-value', '.stat-label', '.proj-stat-sub'].map((sel) => el.querySelector(sel).textContent)),
+      ['2', 'Currículos e GCP', '1 vencido · 1 próximo · 1 em assinatura']);
+    assert.match(await cartao.getAttribute('class'), /stat-accent-red/);
+    const caixas = await page.locator('#regIndicadores .stat-card').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => [Math.round(r.top), Math.round(r.width)]));
+    const ultimaLinha = caixas.filter((c) => c[0] === caixas[6][0]);
+    if (ultimaLinha.length === 1 && width > 700) assert.fail('cartão órfão na última linha em ' + width);
+    await semRolagemLateral('cartões');
+
+    // Para fazer: filtro próprio, uma tarefa por profissional e coluna Projeto / Profissional.
+    await filtro(/Currículos e GCP/).click();
+    assert.equal(await linhas.count(), 2);
+    assert.match(await page.locator('#regLista thead').innerText(), /Projeto \/ Profissional/i);
+    assert.match(await linhas.first().innerText(), /Atrasado 36 dias[^]*Pessoa Alfa[^]*Equipe IPS[^]*Renovar CV assinado/);
+    assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Colher assinatura do CV/);
+    await foto('gcp-fazer');
+
+    await cartao.click();
+    assert.equal(await page.locator('#regTabGcp').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Com pendência 2');
+    assert.equal(await linhas.count(), 2);
+    assert.match(await linhas.first().innerText(), /Pessoa Alfa[^]*Equipe IPS[^]*Vencido|Pessoa Alfa[^]*Atrasado 36 dias[^]*Venceu em 01\/11\/2026/);
+    assert.match(await linhas.first().getAttribute('class'), /reg-linha-vencida/);
+    assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Cardiologia[^]*Em assinatura[^]*Último assinado em 20\/12\/2025[^]*Vence 07\/01\/2027/);
+
+    // Filtros com contagem, categoria e busca (inclusive pela conta GCP).
+    assert.deepEqual(await page.locator('#regFiltros button').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+      ['Ativos 3', 'Com pendência 2', 'Em assinatura 1', 'Inativos 1', 'Todos 4']);
+    await filtro(/^Inativos/).click();
+    assert.match(await linhas.first().innerText(), /Pessoa Gama <i>[^]*Inativo[^]*Sem CV assinado[^]*Não aplicável/);
+    assert.match(await linhas.first().getAttribute('class'), /reg-gcp-inativo/);
+    await filtro(/^Todos/).click();
+    await page.locator('#regFiltroTipo').selectOption('medico');
+    assert.equal(await linhas.count(), 1);
+    await page.locator('#regFiltroTipo').selectOption('');
+    await page.locator('#regBusca').fill('conta-gcp');
+    await page.waitForFunction(() => document.querySelectorAll('#regLista tbody tr').length === 1);
+    assert.match(await linhas.first().innerText(), /Pessoa Beta[^]*Conta GCP: conta-gcp@example\.invalid/);
+    await page.locator('#regBusca').fill('');
+    await page.waitForFunction(() => document.querySelectorAll('#regLista tbody tr').length === 4);
+    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Carga inicial', 'Novo profissional']);
+    await foto('gcp');
+    await semRolagemLateral('Currículos e GCP');
+
+    // Impressão do recorte exibido.
+    await botao('Imprimir').click();
+    const impresso = await page.evaluate(() => window.impressos.at(-1));
+    assert.match(impresso, /Currículos e GCP E6\(R3\)[^]*Todos · 4 profissionais/);
+    assert.match(impresso, /Pessoa Gama &lt;i&gt; \(inativo\)/);
+
+    // Novo profissional: médico criado junto em Cadastro | Médicos.
+    await botao('Novo profissional').click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Novo profissional');
+    assert.equal(await page.locator('#regGcpBlocoMedico').isHidden(), true);
+    await botao('Registrar').click();
+    assert.match(await page.locator('#modalRegulatorio').innerText(), /Selecione a categoria/);
+    await page.locator('#regGcpCategoria').selectOption('medico');
+    assert.equal(await page.locator('#regGcpBlocoEquipe').isHidden(), true);
+    assert.equal((await page.locator('#regModalStatus').innerText()).trim(), '', 'aviso da categoria sai ao escolhê-la');
+    assert.deepEqual(await page.locator('#regGcpMedico option').evaluateAll((els) => els.map((el) => el.value)), ['', '__novo', 'MED-2'], 'médico já controlado fica fora da lista');
+    await page.locator('#regGcpMedico').selectOption('__novo');
+    await page.locator('#regGcpNovoNome').fill('Dra. Nova Fictícia');
+    assert.equal(await page.locator('#regGcpNovoEspecialidade').inputValue(), 'Pesquisa Clínica');
+    await page.locator('#regGcpNovoEmail').fill('nova.medica@example.invalid');
+    await page.locator('#regGcpCvSituacao').selectOption('data');
+    await page.locator('#regGcpCvData').fill('2026-12-01');
+    await page.locator('#regGcpCvData').dispatchEvent('change');
+    assert.match(await page.locator('#regGcpCvVence').innerText(), /Vence em 01\/12\/2027/);
+    assert.equal(await page.locator('#regGcpGcpData').isVisible(), false, 'GCP pendente não pede data');
+    await page.locator('#modalRegulatorio').getByRole('button', { name: 'Aguardando certificado E6(R3)' }).click();
+    await foto('gcp-novo');
+    await semRolagemLateral('Novo profissional');
+    await botao('Registrar').click();
+    const novo = await ultima(page, 'salvarRegulatorioProfissional');
+    assert.deepEqual([novo.categoria, novo.medicoId, novo.novoMedico, novo.cvSituacao, novo.cvData, novo.gcpSituacao, novo.gcpData, novo.observacoes],
+      ['medico', undefined, { nome: 'Dra. Nova Fictícia', especialidade: 'Pesquisa Clínica', cremers: '', email: 'nova.medica@example.invalid' }, 'data', '2026-12-01', 'pendente', '', 'Aguardando certificado E6(R3)']);
+    await falhar(page, 'salvarRegulatorioProfissional', 'Dra. Nova Fictícia já está em Cadastro | Médicos: selecione-a na lista.');
+    assert.equal(await modal.evaluate((el) => el.classList.contains('open')), true, 'erro mantém a janela aberta');
+    await page.locator('#modalRegulatorio .modal-close').click();
+    await page.locator('#btnConfirmUnsaved').click();
+
+    // Atualizar: o CV volta assinado com data; equipe com usuário do app.
+    await page.locator('#regLista').getByRole('button', { name: 'Atualizar' }).nth(1).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Dra. Ana Fictícia');
+    assert.equal(await page.locator('#regGcpCategoria').isDisabled(), true);
+    assert.match(await page.locator('#regGcpCvData').evaluate((el) => el.closest('.field').querySelector('.field-label').textContent), /Último CV assinado em/);
+    await page.locator('#regGcpCvSituacao').selectOption('data');
+    await page.locator('#regGcpCvData').fill('2026-12-05');
+    await botao('Salvar').click();
+    const atualizado = await ultima(page, 'salvarRegulatorioProfissional');
+    assert.deepEqual([atualizado.id, atualizado.versao, atualizado.medicoId, atualizado.cvSituacao, atualizado.cvData], ['gcp-ficticio-02', '1', 'MED-1', 'data', '2026-12-05']);
+    await responder(page, 'salvarRegulatorioProfissional', { ok: true, message: 'Profissional salvo.' });
+    await responder(page, 'getRegulatorioPainel', dados);
+
+    // Cadastro | Médicos → Regulatório: médico sem controle abre o novo já vinculado.
+    await page.evaluate(() => regAbrirMedicoNoRegulatorio('MED-2'));
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Novo profissional');
+    assert.deepEqual([await page.locator('#regGcpCategoria').inputValue(), await page.locator('#regGcpMedico').inputValue()], ['medico', 'MED-2']);
+    await page.locator('#modalRegulatorio .modal-close').click();
+
+    // Carga inicial: prévia das 79 linhas, médicos sem correspondência no topo, confirmação e envio.
+    await botao('Carga inicial').click();
+    assert.match(await page.locator('#regModalTitulo').innerText(), /Carga inicial de Currículos e GCP/);
+    assert.equal(await page.locator('#modalRegulatorio tbody tr').count(), 79);
+    assert.match(await page.locator('#regCargaGcpTotal').innerText(), /^79 de 79 para importar · \d+ médicos novos em Cadastro \| Médicos$/);
+    assert.match(await page.locator('#modalRegulatorio tbody tr').first().getAttribute('class'), /reg-carga-pendente/);
+    await foto('gcp-carga');
+    await semRolagemLateral('Carga inicial');
+    await botao('Carregar').click();
+    await page.locator('#btnConfirmDel').click();
+    const carga = await ultima(page, 'importarCargaInicialRegulatorioEquipe');
+    assert.equal(carga.atualizar, false);
+    assert.equal(carga.itens.length, 79);
+    await responder(page, 'importarCargaInicialRegulatorioEquipe', { ok: true, message: 'Carga concluída: 79 criados.' });
+    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Carga concluída: 79 criados.');
+
+    // Somente consulta: sem ações e a janela travada.
+    await responder(page, 'getRegulatorioPainel', painel({ podeEditar: false, equipe: dados.equipe }));
+    assert.equal(await page.locator('#regBarraAcoes button').count(), 1, 'só Imprimir');
+    await page.locator('#regLista').getByRole('button', { name: 'Abrir' }).first().click();
+    assert.equal(await page.locator('#regGcpCvSituacao').isDisabled(), true);
+    assert.equal(await page.locator('#regModalAcoes button').count(), 0);
+    assert.deepEqual(erros, []);
+    await page.close();
+  }
 });

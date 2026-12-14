@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window */
+/* global document, window, carregarMedicos */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -88,9 +88,12 @@ for (const width of [1280, 390]) test('menu acessível por teclado em ' + width 
   } finally { await browser.close(); }
 });
 
+const coreScripts = readProjectFile('IndexCoreScripts.html');
+// CV e GCP do Regulatório: estado e funções da lista de médicos (entre renderMedicos e filtrarMedicos).
+const medicosRegSource = coreScripts.slice(coreScripts.indexOf('// ── CV e GCP E6(R3) do Regulatório na lista de médicos'), coreScripts.indexOf('function filtrarMedicos('));
 const medicosSource = contentAccessibilitySource(['carregarMedicos', 'renderMedicos', 'filtrarMedicos',
-  'renderTabela', 'esc', 'bindTableRecordActions', 'codexRunSearchFilter']) + '\n' +
-  readProjectFile('IndexCoreScripts.html').match(/^function norm\([^\n]+/m)[0];
+  'renderTabela', 'esc', 'bindTableRecordActions', 'codexRunSearchFilter']) + '\n' + medicosRegSource + '\n' +
+  coreScripts.match(/^function norm\([^\n]+/m)[0];
 for (const width of [1280, 390]) test('médicos recupera erro, filtra e mantém ações acessíveis em ' + width + 'px', async () => {
   // Browser plugin not available. Fixture local sem RPCs nem rede real.
   const browser = await loadPlaywright().chromium.launch({ headless: true });
@@ -163,6 +166,77 @@ for (const width of [1280, 390]) test('médicos recupera erro, filtra e mantém 
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     assert.equal(await page.evaluate(() => window.profileOpens), 2);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+for (const width of [1280, 390]) test('médicos mostra CV e GCP do Regulatório, filtra e abre o controle em ' + width + 'px', async () => {
+  // Fixture local sem RPCs nem rede real: o resumo do Regulatório chega no bootstrap da tela.
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.text()); });
+    await page.route('**/*', route => route.abort());
+    await page.setContent('<!doctype html><html lang="pt-BR"><head><title>IPS — médicos e Regulatório</title>' +
+      readProjectFile('IndexStyles.html') + readProjectFile('IndexStylesAfterDashboard.html') +
+      '</head><body>' + readProjectFile('IndexContent.html') + '</div></div></body></html>');
+    await page.addScriptTag({ content: medicosSource + `
+      var _medicos = [], ESPS = [], CODEX_SEARCH_FILTER_TIMERS = {}, CODEX_SEARCH_FILTER_DELAY_MS = 0;
+      window.requests = []; window.abertos = [];
+      function getCadastrosBootstrapCached(type, success, failure, force) { window.requests.push({success, failure, force}); }
+      function snackErro() {} function sortCadastroByField(list) { return list; }
+      function abrirFormMedico() {} function confirmarExcluir() {}
+      function regAbrirMedicoNoRegulatorio(id) { window.abertos.push(id); }
+      document.getElementById('page-medicos').classList.add('active');
+      carregarMedicos(false);
+    ` });
+    const doc = (estado, extra) => Object.assign({ estado, vencimento: '', dias: null }, extra);
+    const resposta = (edita) => ({ config: {}, regulatorioEdita: edita, data: [
+      { id: 'MED-1', nome: 'Dra. Em Dia', especialidade: 'Cardiologia' }, { id: 'MED-2', nome: 'Dr. Pendente', especialidade: 'Oncologia' },
+      { id: 'MED-3', nome: 'Dr. Sem Controle', especialidade: 'Oncologia' }, { id: 'MED-4', nome: 'Dra. Inativa', especialidade: 'Pesquisa Clínica' }],
+      regulatorioPorMedicoId: {
+        'MED-1': { id: 'r1', ativo: true, pendencia: false, cv: doc('em_dia', { vencimento: '2027-08-04', dias: 240 }), gcp: doc('em_dia', { vencimento: '2027-08-04', dias: 240 }) },
+        'MED-2': { id: 'r2', ativo: true, pendencia: true, cv: doc('assinatura'), gcp: doc('proximo', { vencimento: '2027-01-07', dias: 31 }) },
+        'MED-4': { id: 'r4', ativo: false, pendencia: false, cv: doc('vencido', { vencimento: '2024-01-01', dias: -700 }), gcp: doc('vencido') } } });
+    await page.evaluate((r) => window.requests[0].success(r), resposta(true));
+    assert.equal(await page.locator('#medGcp').innerText(), '1');
+    assert.equal(await page.locator('#medGcpSub').innerText(), 'de 2 controlados · 1 com pendência');
+    assert.match(await page.locator('#medGcpCard').getAttribute('class'), /stat-accent-amber/);
+    assert.equal(await page.locator('#tableMedicos thead th').count(), 7);
+    const linha = (nome) => page.locator('#bodyMedicos tr', { hasText: nome });
+    assert.match(await linha('Dra. Em Dia').innerText(), /CV: Em dia \(08\/2027\)\s*GCP: Em dia \(08\/2027\)/);
+    assert.match(await linha('Dr. Pendente').innerText(), /CV: Em assinatura\s*GCP: Vence em 31d/);
+    assert.match(await linha('Dr. Sem Controle').innerText(), /Sem controle ativo/);
+    assert.match(await linha('Dra. Inativa').innerText(), /Inativo no Regulatório/);
+    // Filtros com contadores; a busca também acha pela situação.
+    const filtro = (nome) => page.locator('#medRegFiltros').getByRole('button', { name: nome });
+    assert.deepEqual(await page.locator('#medRegFiltros button').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+      ['Todos 4', 'CV/GCP em dia 1', 'Com pendência 1', 'Sem controle no Regulatório 2']);
+    await filtro(/Com pendência/).click();
+    assert.equal(await page.locator('#bodyMedicos tr').count(), 1);
+    assert.equal(await filtro(/Com pendência/).getAttribute('aria-pressed'), 'true');
+    await filtro(/Todos/).click();
+    await page.getByRole('textbox', { name: 'Buscar médicos' }).fill('em assinatura');
+    await page.waitForFunction(() => document.getElementById('medicosStatus').textContent === '1 médico encontrado.');
+    await page.getByRole('textbox', { name: 'Buscar médicos' }).fill('');
+    await page.waitForFunction(() => document.getElementById('medicosStatus').textContent === '4 médicos encontrados.');
+    // Quem edita o Regulatório abre (ou inicia) o controle dali.
+    await page.getByRole('button', { name: 'Iniciar controle de CV e GCP de Dr. Sem Controle no Regulatório' }).click();
+    await page.getByRole('button', { name: 'Abrir CV e GCP de Dra. Em Dia no Regulatório' }).click();
+    assert.deepEqual(await page.evaluate(() => window.abertos), ['MED-3', 'MED-1']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    const dir = path.join(os.tmpdir(), 'ips-index-content-qa'); fs.mkdirSync(dir, { recursive: true });
+    await page.locator('#page-medicos').screenshot({ path: path.join(dir, 'medicos-regulatorio-' + width + '.png'), animations: 'disabled' });
+    // Sem acesso de edição ao Regulatório: só a leitura. Resumo indisponível: a tela segue sem filtro.
+    await page.evaluate(() => carregarMedicos(true));
+    await page.evaluate((r) => window.requests[1].success(r), resposta(false));
+    assert.equal(await page.locator('#bodyMedicos [aria-label*="no Regulatório"]').count(), 0);
+    await page.evaluate(() => carregarMedicos(true));
+    await page.evaluate((r) => window.requests[2].success(Object.assign(r, { regulatorioPorMedicoId: null })), resposta(true));
+    assert.equal(await page.locator('#medRegFiltros').isHidden(), true);
+    assert.equal(await page.locator('#medGcpSub').innerText(), 'Resumo do Regulatório indisponível');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

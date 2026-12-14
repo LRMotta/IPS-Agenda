@@ -578,6 +578,8 @@ function getCadastrosBootstrapData(page) {
     out.config = getMedicoFormConfigDados_();
     // Composição já autorizada acima; a RPC pública mantém sua própria guarda.
     out.data = getMedicosDados_();
+    // CV e GCP do Regulatório: resumo leve só nesta tela, fora de getMedicosDados_ (cache das referências da Agenda).
+    regMedicosBootstrap_(out, authorizedAccess, readSnapshot.users);
   } else if (page === 'solicitantes') {
     out.data = codexGetExamRequesterUsers_(readSnapshot.users);
   } else if (page === 'prestadores') {
@@ -3083,6 +3085,8 @@ function excluirMedico(id) {
     var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
     var targetId = String(id === null || id === undefined ? '' : id);
     if (!targetId) throw new Error('Registro não encontrado.');
+    // Médico com CV e GCP no Regulatório não sai do cadastro: o histórico do controle depende dele.
+    if (regMedicoNoRegulatorio_(targetId)) throw new Error('Este médico tem controle de CV e GCP no Regulatório. Inative-o lá em vez de excluir o cadastro.');
     for (var i = 0; i < ids.length; i++) {
       if (String(ids[i][0]) === targetId) {
         sh.deleteRow(i + 2);

@@ -1346,6 +1346,7 @@
     _dashBindKpi('dashRegTempo', 'reg-tempos', 'Tempos do Regulatório');
     _dashBindKpi('dashRegCartas', 'reg-cartas', 'Cartas do Regulatório');
     _dashBindKpi('dashRegSusars', 'reg-susars', 'Atas de SUSAR do Regulatório');
+    _dashBindKpi('dashRegGcp', 'reg-gcp', 'Currículos e GCP com pendência no Regulatório');
   }
 
   function dashRegMesRotulo_(chave) {
@@ -1467,7 +1468,7 @@
     var r = d.regulatorioResumo;
     var block = document.getElementById('dashRegBlock');
     if (block) block.style.display = '';
-    var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas', 'dashRegSusars'];
+    var ids = ['dashRegProjetos', 'dashRegRelatorios', 'dashRegSubmissoes', 'dashRegTempo', 'dashRegCartas', 'dashRegSusars', 'dashRegGcp'];
     var tipoEl = document.getElementById('dashRegPeriodTipo');
     var controles = tipoEl && tipoEl.closest ? tipoEl.closest('.dash-period-controls') : null;
     if ((d.secoes && d.secoes.regulatorio === false) || !r) {
@@ -1500,6 +1501,14 @@
     dashRegKpi_('dashRegSusars', String(susar.abertos), [
       susar.assinatura ? susar.assinatura + ' em assinatura' : '',
       susar.projetos ? dashRegQtd_(susar.projetos, 'projeto acompanhado', 'projetos acompanhados') : ''], false);
+    // Currículos e GCP: os mesmos números do cartão do módulo (regGcpNumeros). Resumo antigo, sem equipeGcp: zeros.
+    // Número = profissionais ativos com pendência; destaque com documento vencido ou pendente sem data.
+    var gcp = Object.assign({ ativos: 0, emDia: 0, comPendencia: 0, vencidos: 0, proximos: 0, assinatura: 0, pendentes: 0 }, r.equipeGcp || {});
+    dashRegKpi_('dashRegGcp', String(gcp.comPendencia), !gcp.ativos ? ['Nenhum profissional controlado'] : (!gcp.comPendencia ? ['Todos os ' + gcp.ativos + ' ativos em dia'] : [
+      gcp.vencidos ? dashRegQtd_(gcp.vencidos, 'vencido', 'vencidos') : '',
+      gcp.proximos ? dashRegQtd_(gcp.proximos, 'próximo', 'próximos') : '',
+      gcp.assinatura ? gcp.assinatura + ' em assinatura' : '',
+      gcp.pendentes ? dashRegQtd_(gcp.pendentes, 'pendente', 'pendentes') : '']), gcp.vencidos + gcp.pendentes > 0);
     setupDashRegPeriodControls();
     renderDashboardRegPeriodo_(r);
     bindDashboardRegulatorioKpis_();

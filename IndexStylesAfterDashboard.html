@@ -136,6 +136,13 @@
     /* Rolagem restrita à tabela de médicos, inclusive por teclado. */
     .medicos-table-scroll { max-width:100%; overflow-x:auto; }
     .medicos-table-scroll:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+    /* Médicos: CV e GCP E6(R3) do Regulatório (filtro na barra e chips na coluna Regulatório). */
+    .med-reg-filtros[hidden] { display:none; }
+    .med-reg-filtros { flex-wrap:wrap; }
+    .med-reg-chips { display:flex; flex-wrap:wrap; gap:4px; min-width:150px; }
+    .med-reg-chips .chip { padding:1px 8px; line-height:16px; white-space:nowrap; }
+    #page-medicos .proj-stat-sub { font-size:11.5px; line-height:1.4; color:var(--text-muted); }
+    @media(max-width:700px){ #page-medicos .content-stats-cols-3 > .stat-card:last-child { grid-column: span 2; } }
     #tableMedicos { min-width:820px; }
     #tableMedicos th:first-child, #tableMedicos td:first-child { min-width:240px; }
     #tableMedicos .row-name { overflow-wrap:anywhere; }

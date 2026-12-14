@@ -23,6 +23,20 @@
     .reg-a-evento > .material-symbols-outlined { color: #b3261e; }
     .reg-a-submissao > .material-symbols-outlined { color: #137333; }
     .reg-assunto .chip { padding: 1px 8px; line-height: 16px; }
+    /* Cartas: etiqueta de protocolo e medalhão do tipo, só nesta aba (Para fazer e Submissões seguem com o ícone simples). */
+    .reg-tabela-cartas td { vertical-align: middle; }
+    .reg-carta-num { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid #d8e2f3; border-radius: 6px; background: #f4f7fc; color: #1b3a6b; font-size: 12px; font-weight: 600; }
+    .reg-cancelada .reg-carta-num { background: #f1f3f4; border-color: #e0e4ea; color: var(--text-faint); text-decoration: line-through; }
+    .reg-tabela-cartas .reg-assunto { align-items: center; gap: 10px; }
+    .reg-tabela-cartas .reg-carta-titulo { font-weight: 500; }
+    .reg-tabela-cartas .reg-assunto > .material-symbols-outlined { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
+    .reg-tabela-cartas .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
+    .reg-tabela-cartas .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
+    .reg-tabela-cartas .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
+    .reg-tabela-cartas .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
+    .reg-tabela-cartas .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
+    .reg-carta-enviada { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; font-weight: 500; }
+    .reg-carta-enviada .material-symbols-outlined { font-size: 15px; color: #137333; }
     .reg-estudo-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
     .reg-estudo-link:hover { color: var(--primary); text-decoration: underline; }
     .reg-estudo-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -69,10 +83,47 @@
     .reg-como ul { margin: 0; padding: 0 14px 10px 36px; }
     .reg-como li + li { margin-top: 4px; }
     /* Larguras: o espaço de telas largas vai para as colunas de texto. */
-    /* Seis indicadores: 6 por linha; 3 em telas médias e 2 no celular, sem cartão sobrando. */
-    .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    @media (max-width: 1100px) { .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    @media (max-width: 700px) { .reg-indicadores.content-stats-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* Sete indicadores: 7 por linha; 4 em telas médias e 2 no celular, com o último ocupando duas colunas (sem vão no fim). */
+    .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    @media (max-width: 1279px) {
+      .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; }
+    }
+    @media (max-width: 700px) { .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* Currículos e GCP: profissional com medalhão por categoria; CV e GCP em cartões que dizem a situação pelo fundo. */
+    .reg-a-gcp > .material-symbols-outlined { color: #00796b; }
+    .reg-tabela-gcp td { vertical-align: top; }
+    .reg-prof { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+    .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #e8f0fe; color: var(--primary); }
+    .reg-prof-avatar .material-symbols-outlined { font-size: 18px; }
+    .reg-prof-avatar.reg-prof-medico { background: #f3e8fd; color: #6a1b9a; }
+    .reg-prof-texto { min-width: 0; }
+    .reg-prof-texto .chip { padding: 1px 8px; line-height: 16px; vertical-align: 1px; }
+    .reg-doc { display: flex; align-items: flex-start; gap: 8px; min-height: 48px; padding: 7px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .reg-doc > .material-symbols-outlined { flex: none; font-size: 18px; margin-top: 1px; }
+    .reg-doc-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+    .reg-doc-texto strong { font-weight: 600; }
+    .reg-doc .chip { padding: 1px 8px; line-height: 16px; }
+    .reg-doc-em_dia { background: #f2faf5; border-color: #bfe3c8; }
+    .reg-doc-em_dia > .material-symbols-outlined { color: #1e8e3e; }
+    .reg-doc-proximo { background: #fff9eb; border-color: #f3cf8a; }
+    .reg-doc-proximo > .material-symbols-outlined { color: #b06000; }
+    .reg-doc-vencido { background: #fff5f4; border-color: #f3c2bc; }
+    .reg-doc-vencido > .material-symbols-outlined { color: #b3261e; }
+    .reg-doc-assinatura { background: #f2f6ff; border-color: #c5d5fb; }
+    .reg-doc-assinatura > .material-symbols-outlined { color: var(--primary); }
+    .reg-doc-pendente { background: #fffaf2; border: 1px dashed #e8a87c; }
+    .reg-doc-pendente > .material-symbols-outlined { color: #b3541e; }
+    .reg-doc-nao_aplicavel { background: #f8f9fc; color: var(--text-muted); }
+    .reg-doc-nao_aplicavel > .material-symbols-outlined { color: var(--text-faint); }
+    /* Inativo: histórico esmaecido, sem riscar o nome. */
+    .reg-tabela .reg-gcp-inativo td { background: #fbfbfc; }
+    .reg-tabela .reg-gcp-inativo .reg-prof, .reg-tabela .reg-gcp-inativo .reg-doc { opacity: .62; }
+    .reg-gcp-novo { margin: 2px 0 6px; padding: 12px 14px; border: 1px dashed #c5d5fb; border-radius: var(--r-sm); background: #f8faff; }
+    .reg-gcp-novo[hidden], #regGcpBlocoMedico[hidden], #regGcpBlocoEquipe[hidden] { display: none; }
+    .reg-aviso { padding: 9px 12px; border-radius: var(--r-sm); background: #fff5f4; color: #8c1d18; }
+    .reg-carga .reg-carga-especialidade { margin-top: 6px; }
+    .reg-carga .reg-carga-especialidade[hidden] { display: none; }
     /* SUSARs: grade anual por projeto. */
     .reg-a-susar > .material-symbols-outlined { color: #00695c; }
     .reg-trilha .reg-t-susar .reg-trilha-icone { background: #e0f2f1; color: #00695c; }
@@ -160,8 +211,17 @@
       .reg-tabela-emendas th:nth-child(3) { width: 22%; }
       .reg-tabela-emendas th:nth-child(4) { width: 120px; }
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
+      .reg-tabela-gcp th:nth-child(1) { width: 34%; }
+      .reg-tabela-gcp th:nth-child(2), .reg-tabela-gcp th:nth-child(3) { width: 26%; }
       /* Projetos tem dois selects (status e ordem): a barra segue em uma linha a partir de 1280px. */
       .reg-barra-selects .f-select { max-width: 160px; text-overflow: ellipsis; }
+    }
+    /* Cartas em tela larga: etiqueta e envio confirmado com folga. Abaixo de 1200px valem as larguras acima, para o assunto não estreitar. */
+    @media (min-width: 1200px) {
+      .reg-tabela-cartas th:nth-child(1) { width: 160px; }
+      .reg-tabela-cartas th:nth-child(2) { width: 112px; }
+      .reg-tabela-cartas th:nth-child(3) { width: 25%; }
+      .reg-tabela-cartas th:nth-child(5) { width: 155px; }
     }
     .reg-barra .search-wrap { flex: 1 1 150px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
@@ -292,6 +352,8 @@
       .reg-tabela .reg-linha-vencida td, .reg-tabela .reg-linha-vencida:hover td { background: none; }
       .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
+      .reg-tabela-gcp td[data-rotulo="CV assinado"], .reg-tabela-gcp td[data-rotulo="GCP E6(R3)"] { padding-top: 6px; }
+      .reg-tabela-gcp td[data-rotulo="Profissional"]::before { display: none; }
       .reg-susar-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .reg-susar-novo, .reg-susar-ciclo { min-height: 44px; }
       .reg-susar-faixa-box .reg-susar-novo { min-height: 36px; }
