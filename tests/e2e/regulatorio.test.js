@@ -1405,7 +1405,7 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   await page.close();
 });
 
-test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, impressão, atalho de Médicos e carga inicial', async (t) => {
+test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, impressão, e atalho de Médicos', async (t) => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   t.after(() => browser.close());
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
@@ -1486,7 +1486,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.match(await linhas.first().innerText(), /Pessoa Beta[^]*Conta GCP: conta-gcp@example\.invalid/);
     await page.locator('#regBusca').fill('');
     await page.waitForFunction(() => document.querySelectorAll('#regLista tbody tr').length === 4);
-    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Carga inicial', 'Novo profissional']);
+    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Novo profissional']);
     await foto('gcp');
     await semRolagemLateral('Currículos e GCP');
     // Medalhão como o tipo em Cartas; botão de ação centrado na linha; observação na grade.
@@ -1582,22 +1582,6 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'Novo profissional');
     assert.deepEqual([await page.locator('#regGcpCategoria').inputValue(), await page.locator('#regGcpMedico').inputValue()], ['medico', 'MED-2']);
     await page.locator('#modalRegulatorio .modal-close').click();
-
-    // Carga inicial: prévia das 79 linhas, médicos sem correspondência no topo, confirmação e envio.
-    await botao('Carga inicial').click();
-    assert.match(await page.locator('#regModalTitulo').innerText(), /Carga inicial de Currículos e GCP/);
-    assert.equal(await page.locator('#modalRegulatorio tbody tr').count(), 79);
-    assert.match(await page.locator('#regCargaGcpTotal').innerText(), /^79 de 79 para importar · \d+ médicos novos em Cadastro \| Médicos$/);
-    assert.match(await page.locator('#modalRegulatorio tbody tr').first().getAttribute('class'), /reg-carga-pendente/);
-    await foto('gcp-carga');
-    await semRolagemLateral('Carga inicial');
-    await botao('Carregar').click();
-    await page.locator('#btnConfirmDel').click();
-    const carga = await ultima(page, 'importarCargaInicialRegulatorioEquipe');
-    assert.equal(carga.atualizar, false);
-    assert.equal(carga.itens.length, 79);
-    await responder(page, 'importarCargaInicialRegulatorioEquipe', { ok: true, message: 'Carga concluída: 79 criados.' });
-    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Carga concluída: 79 criados.');
 
     // Somente consulta: sem ações e a janela travada.
     await responder(page, 'getRegulatorioPainel', painel({ podeEditar: false, equipe: dados.equipe }));

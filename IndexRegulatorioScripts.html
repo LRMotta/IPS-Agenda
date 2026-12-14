@@ -194,8 +194,7 @@ function regAba(aba, filtro) {
     fazer: regBotao('emenda', '', 'Nova emenda', '', 'add') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     cartas: regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add'),
-    // Carga única da planilha do setor: o botão sai depois da carga em produção.
-    gcp: regBotao('carga-gcp', '', 'Carga inicial', '', 'upload_file') + regBotao('profissional', '', 'Novo profissional', 'btn-new', 'add')
+    gcp: regBotao('profissional', '', 'Novo profissional', 'btn-new', 'add')
   };
   regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
@@ -2022,7 +2021,7 @@ function regIrSusars(id) {
 
 // ── Currículos e GCP: as mesmas regras de regGcpDoc_, regProfissionalEstado_ e regGcpResumo_ (RegulatorioEquipe.gs) ──
 // O servidor manda o estado de hoje em cada registro (cv, gcp, ativo, pendencia, dias); aqui ficam a apresentação,
-// a prévia do vencimento na janela e a carga inicial.
+// e a prévia do vencimento na janela.
 
 var REG_GCP_CATEGORIAS_FILTRO = [['', 'Todas as categorias'], ['equipe', 'Equipe IPS'], ['medico', 'Médicos / Investigadores'], ['outros', 'Outros profissionais']];
 // Outros profissionais: só no Regulatório, sem cadastro em Usuários nem em Cadastro | Médicos.
@@ -2292,240 +2291,6 @@ function regAbrirMedicoPendente() {
   else snack('Este médico ainda não tem controle de CV e GCP no Regulatório.');
 }
 
-// ── Currículos e GCP: carga inicial única (planilha do setor, 12/2026) ──
-// Uso único, como a carga de SUSARs: depois da carga em produção, o botão, esta lista e importarCargaInicialRegulatorioEquipe podem sair.
-// Linhas 1–22: equipe; 23–79: médicos. "obs" traz o e-mail riscado na planilha (o anterior), também usado para achar o médico.
-var REG_CARGA_INICIAL_GCP_ = [
-  {"ord":1,"categoria":"equipe","acompanhar":"Sim","nome":"Aline de Gregori Adami","email":"agregor1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-08-21","gcpSituacao":"data","gcpData":"2026-08-21","obs":""},
-  {"ord":2,"categoria":"equipe","acompanhar":"Sim","nome":"Carin Etiane Garske","email":"CEGarske@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-02-20","gcpSituacao":"data","gcpData":"2026-02-20","obs":""},
-  {"ord":3,"categoria":"equipe","acompanhar":"Sim","nome":"Cristina Barros da Luz","email":"cbluz@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-09","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":4,"categoria":"equipe","acompanhar":"Sim","nome":"Daniela Cauzzi Rodrigues","email":"dcrodrigues1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-12-09","gcpSituacao":"data","gcpData":"2026-12-02","obs":""},
-  {"ord":5,"categoria":"equipe","acompanhar":"Sim","nome":"Daniela Wendt","email":"dwendt@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-08","gcpSituacao":"data","gcpData":"2026-09-08","obs":""},
-  {"ord":6,"categoria":"equipe","acompanhar":"Sim","nome":"Edegar Soares dos Santos","email":"edegarsoares4@gmail.com","emailGcp":"","cvSituacao":"pendente","cvData":"","gcpSituacao":"data","gcpData":"2026-11-25","obs":""},
-  {"ord":7,"categoria":"equipe","acompanhar":"Sim","nome":"Fernanda Meire Cioato","email":"fmcioato@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-05-15","gcpSituacao":"data","gcpData":"2026-05-15","obs":""},
-  {"ord":8,"categoria":"equipe","acompanhar":"Nao","nome":"Fernando Roberto Moraes","email":"frmoraes1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-04-29","gcpSituacao":"data","gcpData":"2026-04-29","obs":""},
-  {"ord":9,"categoria":"equipe","acompanhar":"Sim","nome":"Leonardo Rapone da Motta","email":"lrmotta@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-09","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":10,"categoria":"equipe","acompanhar":"Sim","nome":"Leticia Lorenzet","email":"llorenzet2@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-08-03","gcpSituacao":"data","gcpData":"2026-08-03","obs":""},
-  {"ord":11,"categoria":"equipe","acompanhar":"Sim","nome":"Leticia Stieven","email":"lstieven@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-06-10","gcpSituacao":"data","gcpData":"2026-06-10","obs":""},
-  {"ord":12,"categoria":"equipe","acompanhar":"Sim","nome":"Mara da Silva","email":"msilva39@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-06-10","gcpSituacao":"data","gcpData":"2026-06-10","obs":""},
-  {"ord":13,"categoria":"equipe","acompanhar":"Nao","nome":"Marina Moreira Mazuchini","email":"mmmazuchini@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-02-02","gcpSituacao":"data","gcpData":"2026-02-02","obs":""},
-  {"ord":14,"categoria":"equipe","acompanhar":"Sim","nome":"Melissa Lisboa dos Santos","email":"mlreis@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-08-04","gcpSituacao":"data","gcpData":"2026-08-04","obs":""},
-  {"ord":15,"categoria":"equipe","acompanhar":"Sim","nome":"Priscila Dias Gonçalves","email":"pdgoncalves@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-06-22","gcpSituacao":"data","gcpData":"2026-06-22","obs":""},
-  {"ord":16,"categoria":"equipe","acompanhar":"Sim","nome":"Rafaela Calcagnotto Viana","email":"rcviana@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-06-22","gcpSituacao":"data","gcpData":"2026-06-22","obs":""},
-  {"ord":17,"categoria":"equipe","acompanhar":"Sim","nome":"Rosa Dea Sperhacke","email":"rdsperha@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-09","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":18,"categoria":"equipe","acompanhar":"Sim","nome":"Sabrina de Fátima Feijó","email":"sffeijo@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-09","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":19,"categoria":"equipe","acompanhar":"Sim","nome":"Samya Fernandes de Souza","email":"sfsouza1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-10-09","gcpSituacao":"data","gcpData":"2026-10-09","obs":""},
-  {"ord":20,"categoria":"equipe","acompanhar":"Nao","nome":"Sérgio Kakuta Kato","email":"skkato@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2024-07-15","gcpSituacao":"data","gcpData":"2024-07-15","obs":""},
-  {"ord":21,"categoria":"equipe","acompanhar":"Nao","nome":"Liziane Stockmans","email":"lstockma@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2025-04-15","gcpSituacao":"nao_aplicavel","gcpData":"","obs":""},
-  {"ord":22,"categoria":"equipe","acompanhar":"Nao","nome":"André Borba Reiriz","email":"abreiriz@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2022-11-01","gcpSituacao":"data","gcpData":"2022-09-29","obs":""},
-  {"ord":23,"categoria":"medico","acompanhar":"Sim","nome":"Ana Paula Agostini","email":"apagosti@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-02-20","gcpSituacao":"data","gcpData":"2026-02-20","obs":""},
-  {"ord":24,"categoria":"medico","acompanhar":"Nao","nome":"Andréa Gurgel Batista Leite Dal Bó","email":"agbleite@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2024-05-27","gcpSituacao":"data","gcpData":"2025-05-19","obs":""},
-  {"ord":25,"categoria":"medico","acompanhar":"Sim","nome":"Asdubral Falavigna","email":"falavignaasdrubal@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-03-18","gcpSituacao":"data","gcpData":"2026-03-18","obs":""},
-  {"ord":26,"categoria":"medico","acompanhar":"Sim","nome":"Bruna Menezes","email":"ipsbrunamenezes@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-03-18","gcpSituacao":"data","gcpData":"2026-03-18","obs":""},
-  {"ord":27,"categoria":"medico","acompanhar":"Sim","nome":"Bruno Maineri Pinto","email":"bmpinto2@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-25","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":28,"categoria":"medico","acompanhar":"Sim","nome":"Carin Weirich Gallon","email":"cwgallon@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-09-08","gcpSituacao":"data","gcpData":"2026-09-08","obs":""},
-  {"ord":29,"categoria":"medico","acompanhar":"Sim","nome":"Carolina Matté Dagostini","email":"cmdagostini@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-06-16","gcpSituacao":"data","gcpData":"2026-06-16","obs":""},
-  {"ord":30,"categoria":"medico","acompanhar":"Sim","nome":"Cássia Elisa Marin Dapper","email":"cemarin1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-03-17","gcpSituacao":"data","gcpData":"2026-03-17","obs":""},
-  {"ord":31,"categoria":"medico","acompanhar":"Sim","nome":"Catarine Silva Medeiros","email":"csmedeiros@ucs.br","emailGcp":"catarinemedeirosgcp@gmail.com","cvSituacao":"data","cvData":"2026-03-17","gcpSituacao":"data","gcpData":"2026-03-17","obs":""},
-  {"ord":32,"categoria":"medico","acompanhar":"Sim","nome":"Cláudio Pescador Júnior","email":"cpjunior1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-03-03","gcpSituacao":"data","gcpData":"2026-02-25","obs":""},
-  {"ord":33,"categoria":"medico","acompanhar":"Sim","nome":"Dagoberto Godoy","email":"dagobertovgodoy@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-07-09","obs":""},
-  {"ord":34,"categoria":"medico","acompanhar":"Sim","nome":"Daniel Panarotto","email":"dpanarot@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-11-23","obs":""},
-  {"ord":35,"categoria":"medico","acompanhar":"Sim","nome":"Eduardo Brambilla","email":"ebrambil@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-04-07","gcpSituacao":"data","gcpData":"2026-04-07","obs":""},
-  {"ord":36,"categoria":"medico","acompanhar":"Nao","nome":"Emerson Boschi da Silva","email":"boschimd@gmail.com","emailGcp":"ipsgcpemersonbs@gmail.com","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2024-09-19","obs":""},
-  {"ord":37,"categoria":"medico","acompanhar":"Sim","nome":"Eunice Zanandréa Duarte","email":"gcpeunice@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-06-22","gcpSituacao":"data","gcpData":"2026-06-22","obs":""},
-  {"ord":38,"categoria":"medico","acompanhar":"Sim","nome":"Fábio Eduardo Camazzola","email":"fecamaz1@ucs.br","emailGcp":"ipsgcpfabio@gmail.com","cvSituacao":"data","cvData":"2026-01-14","gcpSituacao":"data","gcpData":"2026-01-14","obs":""},
-  {"ord":39,"categoria":"medico","acompanhar":"Sim","nome":"Fabio Firmbach Pasqualotto","email":"ffpasqua@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-07-09","obs":""},
-  {"ord":40,"categoria":"medico","acompanhar":"Sim","nome":"Fabrício Diniz Kleber","email":"fdkleber@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-02-24","gcpSituacao":"data","gcpData":"2026-02-24","obs":""},
-  {"ord":41,"categoria":"medico","acompanhar":"Sim","nome":"Fabrício Piccoli Fortuna","email":"fpfortun@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-07-20","gcpSituacao":"data","gcpData":"2026-06-08","obs":""},
-  {"ord":42,"categoria":"medico","acompanhar":"Nao","nome":"Fernanda Lain","email":"fvlain@ucs.br","emailGcp":"fernandalaingcp@gmail.com","cvSituacao":"pendente","cvData":"","gcpSituacao":"data","gcpData":"2023-05-12","obs":"CV na planilha: \"12/05\""},
-  {"ord":43,"categoria":"medico","acompanhar":"Nao","nome":"Fernanda Limeira Fanton","email":"flfanton@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2025-09-09","obs":""},
-  {"ord":44,"categoria":"medico","acompanhar":"Sim","nome":"Fernanda Marçola Weber","email":"fmweber@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-03-18","obs":""},
-  {"ord":45,"categoria":"medico","acompanhar":"Sim","nome":"Fernanda Maraschin Rech","email":"Fermrech@hotmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-03-11","gcpSituacao":"data","gcpData":"2026-03-11","obs":""},
-  {"ord":46,"categoria":"medico","acompanhar":"Sim","nome":"Floriano Rodrigues Riva Neto","email":"florianoriva@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-07-08","obs":""},
-  {"ord":47,"categoria":"medico","acompanhar":"Sim","nome":"Guilherme Bosi","email":"grbosi@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-08-04","gcpSituacao":"data","gcpData":"2026-08-04","obs":""},
-  {"ord":48,"categoria":"medico","acompanhar":"Sim","nome":"Gustavo Carlini Ogliari","email":"gustavoogliari@hotmail.com","emailGcp":"","cvSituacao":"pendente","cvData":"","gcpSituacao":"pendente","gcpData":"","obs":""},
-  {"ord":49,"categoria":"medico","acompanhar":"Sim","nome":"Haley Calcagnotto dos Santos","email":"hcsantos@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":50,"categoria":"medico","acompanhar":"Sim","nome":"Helius Carlos Finimundi","email":"hcfinimu@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-07-07","gcpSituacao":"data","gcpData":"2026-07-07","obs":""},
-  {"ord":51,"categoria":"medico","acompanhar":"Nao","nome":"Henrique Umpierre Pedroso","email":"hupedroso@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2025-06-08","gcpSituacao":"data","gcpData":"2025-06-08","obs":""},
-  {"ord":52,"categoria":"medico","acompanhar":"Sim","nome":"Igor Toigo","email":"igortoigo@hotmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-06-01","gcpSituacao":"data","gcpData":"2026-06-01","obs":""},
-  {"ord":53,"categoria":"medico","acompanhar":"Sim","nome":"Janaina Brollo","email":"jbrollo1@ucs.br","emailGcp":"janabrollo@hotmail.com","cvSituacao":"data","cvData":"2026-08-04","gcpSituacao":"data","gcpData":"2026-08-04","obs":""},
-  {"ord":54,"categoria":"medico","acompanhar":"Nao","nome":"Jonathan Soldera","email":"jsolder1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2022-08-08","gcpSituacao":"data","gcpData":"2022-07-18","obs":""},
-  {"ord":55,"categoria":"medico","acompanhar":"Sim","nome":"Jorge Alberto Menegasso Vieira","email":"jorgealbertomv@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-08-04","gcpSituacao":"data","gcpData":"2026-08-04","obs":""},
-  {"ord":56,"categoria":"medico","acompanhar":"Sim","nome":"José Mauro Madi","email":"jmmadi@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-09-08","obs":""},
-  {"ord":57,"categoria":"medico","acompanhar":"Sim","nome":"Juliana da Silva Irias Cavalheiro","email":"juliana.irias@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-09-09","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":58,"categoria":"medico","acompanhar":"Sim","nome":"Letícia Sarmanho","email":"lesarmanho@hotmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-05-19","gcpSituacao":"data","gcpData":"2026-05-19","obs":""},
-  {"ord":59,"categoria":"medico","acompanhar":"Nao","nome":"Luciana Segat","email":"lsegat9@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2024-03-25","gcpSituacao":"data","gcpData":"2024-03-25","obs":""},
-  {"ord":60,"categoria":"medico","acompanhar":"Sim","nome":"Luciano Grohs","email":"ipsluciano827@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-09-14","obs":""},
-  {"ord":61,"categoria":"medico","acompanhar":"Sim","nome":"Luciano Selistre","email":"ipslucianogcp@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-01-14","gcpSituacao":"data","gcpData":"2026-01-14","obs":""},
-  {"ord":62,"categoria":"medico","acompanhar":"Nao","nome":"Marcelo Sabedotti","email":"ipsgcpsabedotti@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2024-05-16","obs":""},
-  {"ord":63,"categoria":"medico","acompanhar":"Nao","nome":"Marcelo Warlet Machado","email":"mwmachado@ucs.br","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2024-09-27","obs":""},
-  {"ord":64,"categoria":"medico","acompanhar":"Sim","nome":"Márcia Inês Boff","email":"ipsmarciaboff@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-07-07","obs":"E-mail anterior riscado na planilha: mibrizzotto@ucs.br"},
-  {"ord":65,"categoria":"medico","acompanhar":"Nao","nome":"Mona Lucia Dellagno","email":"monaluciadellagmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2023-03-10","obs":""},
-  {"ord":66,"categoria":"medico","acompanhar":"Sim","nome":"Patricia Paraboni Bersaghi","email":"pparabonibersaghi@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-07-13","gcpSituacao":"data","gcpData":"2026-07-13","obs":""},
-  {"ord":67,"categoria":"medico","acompanhar":"Sim","nome":"Rita de Cassia Costamilan","email":"ritagcpips@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-08-04","gcpSituacao":"data","gcpData":"2026-08-04","obs":""},
-  {"ord":68,"categoria":"medico","acompanhar":"Sim","nome":"Roberta Castilhos da Silva Laghetto","email":"ipsgcprobertacsl@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-07-13","gcpSituacao":"data","gcpData":"2026-07-13","obs":"E-mail anterior riscado na planilha: rcsilva2@ucs.br"},
-  {"ord":69,"categoria":"medico","acompanhar":"Sim","nome":"Roberto Luis Bigarella","email":"robertolbigarella1@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-03-18","obs":""},
-  {"ord":70,"categoria":"medico","acompanhar":"Sim","nome":"Roberto Scheibler Heck","email":"roberto.heck@icloud.com","emailGcp":"","cvSituacao":"data","cvData":"2026-11-25","gcpSituacao":"data","gcpData":"2026-11-25","obs":""},
-  {"ord":71,"categoria":"medico","acompanhar":"Nao","nome":"Silvana S. Balbinot","email":"Silsbalbinotti22@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2022-05-10","gcpSituacao":"data","gcpData":"2023-05-02","obs":""},
-  {"ord":72,"categoria":"medico","acompanhar":"Sim","nome":"Samara Piccoli","email":"samarapiccoli@yahoo.com.br","emailGcp":"","cvSituacao":"data","cvData":"2026-01-16","gcpSituacao":"data","gcpData":"2026-01-16","obs":""},
-  {"ord":73,"categoria":"medico","acompanhar":"Nao","nome":"Rafael Massuti","email":"rafaelmassuti@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2023-03-02","gcpSituacao":"data","gcpData":"2023-03-02","obs":""},
-  {"ord":74,"categoria":"medico","acompanhar":"Sim","nome":"Taciana Cappelletti","email":"tcappelletti1@ucs.br","emailGcp":"","cvSituacao":"data","cvData":"2026-05-13","gcpSituacao":"data","gcpData":"2026-05-13","obs":""},
-  {"ord":75,"categoria":"medico","acompanhar":"Sim","nome":"Tiago Daltoé","email":"tdaltoe@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-03-17","gcpSituacao":"data","gcpData":"2026-03-17","obs":""},
-  {"ord":76,"categoria":"medico","acompanhar":"Nao","nome":"Túlio Zortéa","email":"tuliozortealcks@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2023-05-10","gcpSituacao":"data","gcpData":"2023-05-09","obs":""},
-  {"ord":77,"categoria":"medico","acompanhar":"Sim","nome":"Vandréa Carla de Souza","email":"vandreac6@gmail.com","emailGcp":"","cvSituacao":"assinatura","cvData":"","gcpSituacao":"data","gcpData":"2026-09-09","obs":""},
-  {"ord":78,"categoria":"medico","acompanhar":"Sim","nome":"Viviane Buffon","email":"buffonviviane@gmail.com","emailGcp":"","cvSituacao":"data","cvData":"2026-05-18","gcpSituacao":"data","gcpData":"2026-05-18","obs":""},
-  {"ord":79,"categoria":"medico","acompanhar":"Sim","nome":"Vinicius Victorazzi Lain","email":"lainvascular@hotmail.com","emailGcp":"","cvSituacao":"pendente","cvData":"","gcpSituacao":"pendente","gcpData":"","obs":""}
-];
-
-function regCargaEmails(item) { return ((item.email + ' ' + item.emailGcp + ' ' + item.obs).match(/[^\s@,;:()<>"']+@[^\s@,;:()<>"']+\.[^\s@,;:()<>"']+/g) || []).map(function(e) { return e.toLowerCase(); }); }
-// Comparação de nomes: a mesma de regNorm_ no servidor (sem acento, caixa, espaço ou pontuação).
-function regChaveNome(texto) { return norm(texto || '').replace(/[^a-z0-9]+/g, ''); }
-function regEmailValido(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || ''); }
-
-// Já gravado no Regulatório: o mesmo médico ou, na equipe e em outros profissionais, o mesmo e-mail na mesma categoria.
-function regCargaExistente(item, destino) {
-  return regEquipe(REG.dados).find(function(r) {
-    if (destino.categoria === 'medico') return r.categoria === 'medico' && r.medicoId === destino.medicoId;
-    if (r.categoria !== destino.categoria) return false;
-    var chaves = [r.userEmail, r.email].map(function(e) { return String(e || '').toLowerCase(); }).filter(Boolean);
-    return [destino.userEmail, item.emailValido].some(function(e) { return e && chaves.indexOf(e.toLowerCase()) >= 0; });
-  }) || null;
-}
-
-// Vínculo sugerido: médico por qualquer e-mail da linha (o riscado incluído) ou pelo nome; equipe pelo e-mail ou nome em Users.
-function regCargaGcpItens() {
-  var d = REG.dados, medicos = d.medicos || [], usuarios = d.usuarios || [];
-  return REG_CARGA_INICIAL_GCP_.map(function(l) {
-    var emails = regCargaEmails(l), chave = regChaveNome(l.nome), item = Object.assign({}, l, { emails: emails, emailValido: regEmailValido(l.email) ? l.email : '' });
-    if (l.categoria === 'medico') {
-      var medico = medicos.find(function(m) { return emails.indexOf(String(m.email || '').toLowerCase()) >= 0; }) || medicos.find(function(m) { return regChaveNome(m.nome) === chave; });
-      item.sugestao = medico ? medico.id : REG_GCP_NOVO_MEDICO;
-      item.achado = !!medico;
-    } else {
-      var usuario = usuarios.find(function(u) { return emails.indexOf(u.email.toLowerCase()) >= 0; }) || usuarios.find(function(u) { return regChaveNome(u.nome) === chave; });
-      item.sugestao = usuario ? usuario.email : '';
-      item.achado = !!usuario;
-    }
-    return item;
-  });
-}
-
-function regCargaGcpEscolha(item) { var el = regEl('regCargaGcp_' + item.ord); return el ? el.value : item.sugestao; }
-
-// Destino da linha: { acao, categoria, medicoId, userEmail } ou null (não importar).
-function regCargaGcpDestino(item) {
-  var valor = regCargaGcpEscolha(item);
-  if (valor === '__nao') return null;
-  if (valor === '__outros') return { acao: 'outros', categoria: 'outros', medicoId: '', userEmail: '' };
-  if (item.categoria === 'medico') {
-    if (valor === '__equipe') return { acao: 'equipe', categoria: 'equipe', medicoId: '', userEmail: '' };
-    if (valor === REG_GCP_NOVO_MEDICO) return { acao: 'criar_medico', categoria: 'medico', medicoId: '', userEmail: '' };
-    return { acao: 'vincular', categoria: 'medico', medicoId: valor, userEmail: '' };
-  }
-  return { acao: 'equipe', categoria: 'equipe', medicoId: '', userEmail: valor === '__sem' ? '' : valor };
-}
-
-function regCargaGcpDocs(item) {
-  var cv = { data: 'CV ' + regBr(item.cvData), assinatura: 'CV em assinatura', pendente: 'CV pendente' }[item.cvSituacao];
-  var gcp = { data: 'GCP ' + regBr(item.gcpData), pendente: 'GCP pendente', nao_aplicavel: 'GCP N/A' }[item.gcpSituacao];
-  return [cv, gcp, item.acompanhar === 'Nao' ? 'Inativo' : ''].filter(Boolean).join(' · ');
-}
-
-function regCargaGcpSituacao(item, destino) {
-  if (!destino) return regChip('Não importar', 'gray');
-  var atualizar = regEl('regCargaGcpAtualizar') && regEl('regCargaGcpAtualizar').checked;
-  var existente = destino.acao === 'criar_medico' ? null : regCargaExistente(item, destino);
-  var chips = [];
-  if (destino.acao === 'criar_medico') chips.push(regChip('Cria em Cadastro | Médicos', 'blue'));
-  if (item.categoria === 'medico' && destino.acao === 'equipe') chips.push(regChip('Como Equipe IPS', 'purple'));
-  if (destino.acao === 'outros') chips.push(regChip('Como Outros profissionais', 'teal'));
-  chips.push(existente ? regChip(atualizar ? 'Já registrado: atualiza' : 'Já registrado: mantém', atualizar ? 'orange' : 'gray') : regChip('Registra', 'green'));
-  if (destino.categoria === 'equipe' && !destino.userEmail) chips.push(regChip('Sem login no app', 'gray'));
-  if (item.email && !item.emailValido) chips.push(regChip('E-mail inválido na planilha: fica nas observações', 'yellow'));
-  return chips.join(' ');
-}
-
-function regAbrirCargaGcp() {
-  var d = REG.dados, itens = regCargaGcpItens();
-  var medicos = (d.medicos || []).map(regGcpOpcaoMedico).sort(regOrdenarNome);
-  var usuarios = (d.usuarios || []).map(function(u) { return [u.email, u.nome + ' · ' + u.email + (u.ativo ? '' : ' (inativo)')]; });
-  var criar = (d.especialidades || []).length ? [[REG_GCP_NOVO_MEDICO, '+ Criar em Cadastro | Médicos e vincular']] : [];
-  var especialidades = (d.especialidades || []).map(function(e) { return [e, e]; });
-  var padrao = (d.especialidades || []).indexOf('Pesquisa Clínica') >= 0 ? 'Pesquisa Clínica' : '';
-  // Médicos sem correspondência no topo, para resolver à mão; depois, na ordem da planilha.
-  var ordem = itens.slice().sort(function(a, b) { return ((a.categoria === 'medico' && !a.achado) ? 0 : 1) - ((b.categoria === 'medico' && !b.achado) ? 0 : 1) || a.ord - b.ord; });
-  function select(item) {
-    var opcoes = item.categoria === 'medico'
-      ? criar.concat(medicos).concat([['__equipe', 'Importar como Equipe IPS'], ['__outros', 'Importar como Outros profissionais'], ['__nao', 'Não importar']])
-      : [['__sem', 'Sem vínculo em Users (histórico)']].concat(usuarios).concat([['__outros', 'Importar como Outros profissionais'], ['__nao', 'Não importar']]);
-    var atual = item.sugestao || (item.categoria === 'medico' ? (criar.length ? REG_GCP_NOVO_MEDICO : '__nao') : '__sem');
-    return '<select class="f-input f-select" id="regCargaGcp_' + item.ord + '" aria-label="Vínculo de ' + esc(item.nome) + '" onchange="regCargaGcpAtualizar()">' + opcoes.map(function(o) {
-      return '<option value="' + esc(o[0]) + '"' + (o[0] === atual ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
-    }).join('') + '</select>' + (item.categoria === 'medico' && criar.length ? '<select class="f-input f-select reg-carga-especialidade" id="regCargaGcpEsp_' + item.ord + '" aria-label="Especialidade de ' + esc(item.nome) + '">' +
-      [['', 'Especialidade…']].concat(especialidades).map(function(o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === padrao ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' : '');
-  }
-  var linhas = ordem.map(function(item) {
-    var pendente = item.categoria === 'medico' && !item.achado;
-    return '<tr id="regCargaGcpLinha_' + item.ord + '"' + (pendente ? ' class="reg-carga-pendente"' : '') + '><td data-rotulo="Na planilha"><strong>' + item.ord + '. ' + esc(item.nome) + '</strong>' +
-      regSub([item.categoria === 'medico' ? 'Médico' : 'Equipe IPS', item.email].filter(Boolean).join(' · ')) + regSub(regCargaGcpDocs(item)) + regSub(item.obs) + '</td>' +
-      '<td data-rotulo="Vínculo no app">' + select(item) + '</td><td data-rotulo="O que acontece" id="regCargaGcpSituacao_' + item.ord + '"></td></tr>';
-  });
-  regAbrirJanela({
-    titulo: 'Carga inicial de Currículos e GCP', sub: 'Planilha do setor · ' + regQtd(itens.length, 'profissional', 'profissionais'), larga: true, icone: 'upload_file', form: { carga: itens },
-    corpo: '<p class="reg-nota">Confira o vínculo de cada linha. Médicos sem correspondência em Cadastro | Médicos ficam no topo: crie-os junto, escolha o cadastro certo, ' +
-      'importe como Equipe IPS ou deixe de fora. Riscados na planilha entram como inativos. Repetir a carga não duplica profissionais.</p>' +
-      '<label class="reg-susar-proximo"><input type="checkbox" id="regCargaGcpAtualizar" onchange="regCargaGcpAtualizar()"> <span>Atualizar registros já gravados com os dados da planilha</span></label>' +
-      '<p class="reg-nota" id="regCargaGcpTotal" aria-live="polite"></p>' +
-      '<div class="reg-tabela reg-carga"><table class="data-table"><thead><tr><th scope="col">Na planilha</th><th scope="col">Vínculo no app</th><th scope="col">O que acontece</th></tr></thead><tbody>' +
-      linhas.join('') + '</tbody></table></div>',
-    acoes: regBotao('confirmar-carga-gcp', '', 'Carregar', 'btn-save', 'upload_file')
-  });
-  regCargaGcpAtualizar();
-}
-
-function regCargaGcpAtualizar() {
-  var itens = REG.form.carga || [], importar = 0, criar = 0, sem = 0;
-  itens.forEach(function(item) {
-    var destino = regCargaGcpDestino(item), esp = regEl('regCargaGcpEsp_' + item.ord);
-    regEl('regCargaGcpSituacao_' + item.ord).innerHTML = regCargaGcpSituacao(item, destino);
-    if (esp) esp.hidden = !destino || destino.acao !== 'criar_medico';
-    regEl('regCargaGcpLinha_' + item.ord).classList.toggle('reg-carga-pendente', item.categoria === 'medico' && !item.achado && !!destino && destino.acao === 'criar_medico');
-    if (!destino) { sem++; return; }
-    importar++;
-    if (destino.acao === 'criar_medico') criar++;
-  });
-  regEl('regCargaGcpTotal').textContent = importar + ' de ' + itens.length + ' para importar' + (criar ? ' · ' + regQtd(criar, 'médico novo em Cadastro | Médicos', 'médicos novos em Cadastro | Médicos') : '') +
-    (sem ? ' · ' + sem + ' fora da carga' : '');
-}
-
-function regConfirmarCargaGcp() {
-  var usados = {}, repetido = '', semEspecialidade = '';
-  var itens = (REG.form.carga || []).map(function(item) {
-    var destino = regCargaGcpDestino(item);
-    if (!destino) return null;
-    if (destino.medicoId) { if (usados[destino.medicoId]) repetido = item.nome; usados[destino.medicoId] = true; }
-    var especialidade = destino.acao === 'criar_medico' ? regValor('regCargaGcpEsp_' + item.ord) : '';
-    if (destino.acao === 'criar_medico' && !especialidade) semEspecialidade = item.nome;
-    // E-mail que não é e-mail (erro de digitação na planilha) vai para as observações, sem se perder.
-    var obs = [item.obs, item.email && !item.emailValido ? 'E-mail na planilha: ' + item.email : ''].filter(Boolean).join(' · ');
-    return { id: regNovoId(), ord: item.ord, acao: destino.acao, categoria: destino.categoria, medicoId: destino.medicoId, userEmail: destino.userEmail, especialidade: especialidade,
-      nome: item.nome, email: item.emailValido, emailGcp: item.emailGcp, emailsPlanilha: item.emails, acompanhar: item.acompanhar, cvSituacao: item.cvSituacao, cvData: item.cvData,
-      gcpSituacao: item.gcpSituacao, gcpData: item.gcpData, observacoes: obs };
-  }).filter(Boolean);
-  if (!itens.length) return regErro('Escolha ao menos um profissional para importar.');
-  if (repetido) return regErro('O médico de "' + repetido + '" foi escolhido para mais de uma linha.');
-  if (semEspecialidade) return regErro('Escolha a especialidade de "' + semEspecialidade + '" para criá-lo em Cadastro | Médicos.');
-  var atualizar = regEl('regCargaGcpAtualizar').checked, criar = itens.filter(function(i) { return i.acao === 'criar_medico'; }).length;
-  abrirConfirmacaoDestrutiva({
-    titulo: 'Carregar Currículos e GCP', acao: 'Carregar',
-    mensagem: 'Serão processados ' + regQtd(itens.length, 'profissional', 'profissionais') + (criar ? ', com ' + regQtd(criar, 'médico novo', 'médicos novos') + ' em Cadastro | Médicos' : '') + '. ' +
-      (atualizar ? 'Registros já gravados serão atualizados com a planilha.' : 'Registros já gravados ficam como estão.'),
-    onConfirm: function() {
-      regGravar({ method: 'importarCargaInicialRegulatorioEquipe', mensagem: 'Carregando…', payload: { atualizar: atualizar, itens: itens } });
-    }
-  });
-}
-
 // ── Cliques ──
 
 // Trocam o conteúdo da janela aberta: com mudanças não salvas, confirmam antes.
@@ -2538,14 +2303,14 @@ var REG_ABRIR = {
   anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); },
   'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); },
   'emenda-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirEmenda('', c.projetoId, { carta: c }); },
-  profissional: function(id) { regAbrirProfissional(id); }, 'carga-gcp': regAbrirCargaGcp
+  profissional: function(id) { regAbrirProfissional(id); }
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
   'limpar-status': function() { REG.status = REG.filtro = ''; if (regEl('regFiltroStatus')) regEl('regFiltroStatus').value = ''; regRenderLista(); },
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars,
-  'salvar-profissional': regSalvarProfissional, 'gcp-atalho': regAtalhoGcp, 'confirmar-carga-gcp': regConfirmarCargaGcp, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
+  'salvar-profissional': regSalvarProfissional, 'gcp-atalho': regAtalhoGcp, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });

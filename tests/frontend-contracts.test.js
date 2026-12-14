@@ -186,7 +186,7 @@ test('Regulatório: RPCs das atas de SUSAR são públicas e chamadas pelo módul
 test('Regulatório: RPCs de Currículos e GCP são públicas, chamadas pelo módulo e privadas as auxiliares', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexRegulatorioScripts.html', source: readProjectFile('IndexRegulatorioScripts.html') }]);
-  for (const name of ['salvarRegulatorioProfissional', 'importarCargaInicialRegulatorioEquipe']) {
+  for (const name of ['salvarRegulatorioProfissional']) {
     assert.ok(publicFunctions.has(name), name + ' não é pública');
     assert.ok(rpcNames.has(name), name + ' não é chamada pelo módulo');
   }
