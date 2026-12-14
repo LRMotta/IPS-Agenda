@@ -1382,7 +1382,7 @@ function regConferirNumero(numero, data, seguir) {
 function regAbrirCarta(id, projetoId) {
   var d = REG.dados, c = id ? regAchar(d.cartas, id) : null;
   if (id && !c) return;
-  var deRelatorio = !!c && d.relatorios.some(function(r) { return r.cartaId === c.id; });
+  var relatorio = c ? d.relatorios.find(function(r) { return r.cartaId === c.id; }) : null, deRelatorio = !!relatorio;
   var cancelada = !!c && c.situacao === 'cancelada';
   var v = c || { data: d.hoje, para: REG_CEP_UCS, projetoId: projetoId };
   // Quase todas vão ao CEP-UCS: lista com "Outro". Grafias antigas ("CEP", "CEP UCS") abrem como CEP-UCS e são gravadas assim.
@@ -1406,10 +1406,11 @@ function regAbrirCarta(id, projetoId) {
       regCampo('regPara', 'Para', paraUcs ? REG_CEP_UCS : 'outro', { obrigatorio: true, aoMudar: 'regMostrarPara()', opcoes: [[REG_CEP_UCS, 'CEP-UCS'], ['outro', 'Outro']] }) +
       regCampo('regParaOutro', 'Destinatário', paraUcs ? '' : para, { max: 160, obrigatorio: true, inteiro: true }) +
       regCampo('regAssunto', 'Assunto', v.assunto, { max: 300, obrigatorio: true, inteiro: true }) +
-      regCampo('regEnviada', 'Enviada em', v.enviadaEm, { data: true, fixo: deRelatorio, dica: deRelatorio ? 'O envio é registrado no relatório.' : '' }) +
+      regCampo('regEnviada', 'Enviada em', v.enviadaEm, { data: true, fixo: deRelatorio, dica: deRelatorio ? 'O envio é registrado no relatório. Os números estão em "Ver relatório".' : '' }) +
       regCampo('regComprovante', 'Comprovante (ProDoc)', v.comprovante, { max: 160 }) +
       regCampo('regObs', 'Observações', v.observacoes, { area: true, max: 2000, inteiro: true }) + '</div>',
-    acoes: (c && c.modelo && !cancelada ? regBotao('baixar-carta', c.id, 'Baixar Word') : '') + (cancelada || !d.podeEditar ? '' : (c && !c.enviadaEm ? regBotao('cancelar-carta', c.id, 'Cancelar carta', 'tc-acao vermelho') : '') +
+    // Carta de relatório: data e envio travados aqui; o botão leva ao relatório (números, errata e documento).
+    acoes: (relatorio ? regBotao('relatorio', relatorio.id, 'Ver relatório') : '') + (c && c.modelo && !cancelada ? regBotao('baixar-carta', c.id, 'Baixar Word') : '') + (cancelada || !d.podeEditar ? '' : (c && !c.enviadaEm ? regBotao('cancelar-carta', c.id, 'Cancelar carta', 'tc-acao vermelho') : '') +
       regBotao('salvar-carta', '', c ? 'Salvar' : 'Registrar carta', 'btn-save'))
   });
   regMostrarPara();

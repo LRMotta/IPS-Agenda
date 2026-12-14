@@ -90,6 +90,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   na data dela, mostra na janela o aviso de que o envio só na carta não muda o prazo de relatórios e o botão "Registrar como
   relatório enviado". Salvar essa carta com "Enviada em" preenchido abre em seguida a mesma janela, já com a carta e a data;
   fechar sem registrar mantém só a carta.
+- **Carta vinculada a relatório (14/12/2026):** data, projeto e "Enviada em" ficam travados na carta, porque o envio é do
+  relatório. O rodapé mostra "Ver relatório", para todos os perfis, que abre o relatório vinculado: enviado, com os números,
+  errata e documento; ainda em preparo, o formulário dele. Depois do envio registrado, a data não muda pelo app.
 - **Número da carta:** nas telas, mensagens e tarefas aparece como `IPS/Reg. 008/2026`; nos documentos, "Protocolo IPS/Reg. nº 008/2026",
   como no modelo. Na planilha, número e ano ficam em colunas próprias, sem o prefixo. A busca aceita `8/2026`, `008/2026` e o prefixo.
 - **Nome na tela:** "Projeto", como no restante do app. "Estudo" fica nos textos que vão ao CEP e nas expressões clínicas ("desde o

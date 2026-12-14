@@ -1288,6 +1288,32 @@ test('Regulatório: carta de relatório avulsa registra o relatório enviado com
   await page.close();
 });
 
+test('Regulatório: carta de relatório abre o relatório enviado pelo botão Ver relatório', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const base = painel();
+  const dados = painel({ cartas: base.cartas.concat([Object.assign({}, base.cartas[0], { id: 'carta-ficticia-0009', numero: '321', data: '2026-12-07', assunto: 'Rel. Parcial', enviadaEm: '2026-12-14' })]),
+    relatorios: base.relatorios.concat([Object.assign({}, base.relatorios[0], { id: 'rel-ficticio-0002', enviadoEm: '2026-12-14', cartaId: 'carta-ficticia-0009' })]) });
+  const { page, erros } = await abrir(browser, 1280);
+  const botao = (name) => page.locator('#modalRegulatorio').getByRole('button', { name, exact: true });
+  await page.evaluate(() => carregarRegulatorio());
+  await responder(page, 'getRegulatorioPainel', dados);
+
+  // Carta avulsa não tem o botão; a de relatório trava data e envio e leva ao relatório.
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0001'));
+  assert.equal(await botao('Ver relatório').count(), 0);
+  await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0009'));
+  assert.deepEqual([await page.locator('#regData').isDisabled(), await page.locator('#regEnviada').isDisabled()], [true, true]);
+  assert.match(await page.locator('#regModalCorpo').innerText(), /Os números estão em "Ver relatório"/);
+  await botao('Ver relatório').click();
+  assert.equal(await page.locator('#regModalTitulo').innerText(), 'Relatório parcial');
+  assert.match(await page.locator('#regModalSub').innerText(), /carta IPS\/Reg\. 321\/2026 · enviado em 14\/12\/2026/);
+  assert.equal(await page.locator('#regModalCorpo table.reg-totais').count(), 1, 'mostra os números enviados');
+  assert.equal(await botao('Registrar errata').count(), 1);
+  assert.deepEqual(erros, []);
+  await page.close();
+});
+
 test('Regulatório: carta de emenda sem emenda registra a emenda com carta e submissão', async (t) => {
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
   const browser = await loadPlaywright().chromium.launch({ headless: true });
