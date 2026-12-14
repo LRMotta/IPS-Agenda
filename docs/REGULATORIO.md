@@ -242,15 +242,16 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   Em assinatura, Aguardando 1º SUSAR, Dispensados / Encerrados e Todos; seletor de ano (anos com
   ciclos, o atual e o próximo); busca por projeto, código, apelido, investigador, canal e observações; impressão A4 paisagem com
   o ano, o filtro e a busca. A janela do ciclo tem atalhos de observação; a do projeto mostra um resumo e as atas concluídas na linha do tempo.
-- **Carga inicial (uso único):** botão "Carga inicial" na aba SUSARs, só para quem edita. Abre a prévia dos 54 estudos da planilha
-  do setor (`REG_SUSAR_CARGA_INICIAL`), com o projeto sugerido por nome, código ou apelido, depois por código ou acrônimo do rótulo
-  e, por fim, por nome ou código do cadastro contido no rótulo, só quando aponta um único projeto; dois estudos no mesmo projeto
-  ficam sem vínculo. Os sem vínculo ficam no topo e não são importados. `importarCargaInicialRegulatorioSusars` valida o lote inteiro
-  antes de gravar; preenche só os campos de SUSAR (regras já preenchidas ficam, salvo "Atualizar regras SUSAR já preenchidas"),
-  acrescenta o nome da planilha aos apelidos quando não identifica outro projeto e cria o cadastro que falta. Os ciclos entram num
-  só bloco, sem data de conclusão (a planilha não trazia o dia); os de 2027 como previstos. Ciclo com o mesmo ID, ou com projeto e mês
-  já ativos, é ignorado: repetir a carga não duplica nem desfaz edições. Depois da carga em produção, o botão, a lista e a RPC
-  podem sair, como a importação da v435.
+- **Visual da grade (14/12/2026):** o cartão do ciclo traz o mês com ícone e o chip na mesma linha, data e observação abaixo, e o
+  fundo pela situação efetiva (`regSusarCicloTom`): concluído verde, sem novos SUSARs verde neutro, em assinatura azul, a fazer e
+  previsto já vencido âmbar, conferir coral, previsto futuro neutro com borda tracejada. Célula sem ciclo é um slot tracejado discreto
+  ("+ Registrar"), que só acende ao apontar ou focar. Grupo de subestudos ("Por subestudo") e projeto sem regras e sem nenhum ciclo
+  ("Regras de SUSAR ainda não definidas"; "Não configurado" na impressão) ocupam uma faixa só, sem os quatro "+ Registrar"; com
+  ciclo avulso, o projeto não configurado mantém os quatro blocos. Faixas em cartão interno arredondado; no desktop, divisória entre
+  os trimestres e, no ano corrente, o cabeçalho do trimestre atual em destaque.
+- **Carga inicial (executada):** a carga única dos 54 estudos da planilha do setor (regras SUSAR e ciclos) foi executada em produção
+  pela versão 441. Concluída a carga, o botão "Carga inicial" e a RPC `importarCargaInicialRegulatorioSusars` foram removidos
+  (14/12/2026): a partir daí, regras e ciclos são registrados manualmente no app.
 - **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura no apoio. Abre a aba SUSARs em Em andamento.
 
 ## Documento
