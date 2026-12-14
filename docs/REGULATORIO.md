@@ -301,14 +301,17 @@ investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tab
   profissional" e "Aguardando certificado E6(R3)".
 - **Aba Currículos e GCP:** filtros Ativos (padrão), Com pendência, Em assinatura, Inativos e Todos; categoria; busca por nome,
   e-mail, conta GCP, especialidade e CREMERS. Cartões por documento com a cor do estado (verde em dia, laranja próximo,
-  vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável). Ações: Imprimir (o recorte exibido),
+  vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável), em duas linhas (situação e chip; embaixo,
+  a data de origem); o cartão é botão e abre o profissional, como o ciclo na grade de SUSARs. A observação aparece na grade,
+  embaixo do profissional. Ações: Imprimir (o recorte exibido),
   Carga inicial e Novo profissional. Categorias no filtro: Equipe IPS, Médicos / Investigadores e Outros profissionais.
 - **Para fazer** (tipo `gcp`, filtro Currículos e GCP): uma tarefa consolidada por profissional ativo com pendência (ex.:
   "Colher assinatura do CV e renovar GCP E6(R3)"), com prazo no vencimento mais urgente; só em assinatura ou pendente fica sem
   prazo. A coluna passa a "Projeto / Profissional" na tela e na impressão.
 - **Cartão "Currículos e GCP"** (7º do módulo): ativos com pendência; apoio com vencidos, próximos, em assinatura e pendentes;
   vermelho com vencido, laranja com próximo, verde sem pendência. Abre a aba em Com pendência.
-- **Cadastro | Médicos:** 3º cartão (médicos em dia de N controlados), filtro (Todos, CV/GCP em dia, Com pendência, Sem controle
+- **Cadastro | Médicos:** 3º cartão (médicos em dia de N controlados; clicável, liga Com pendência, ou CV/GCP em dia se não
+  houver pendência, e volta a Todos no 2º clique), filtro (Todos, CV/GCP em dia, Com pendência, Sem controle
   no Regulatório), coluna Regulatório com a situação do CV e do GCP, e, para quem edita o Regulatório, o botão que abre o
   controle do médico (ou inicia um novo, já vinculado). O resumo vem no bootstrap da tela (`regMedicosBootstrap_`), fora de
   `getMedicosDados_`; se falhar, a tela segue sem ele.

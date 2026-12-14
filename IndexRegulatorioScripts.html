@@ -2078,10 +2078,13 @@ function regGcpDocPartes(tipo, doc) {
   return [tipo === 'cv' ? 'Sem CV assinado' : 'Aguardando certificado', '', 'Pendente'];
 }
 
-function regGcpDocHtml(tipo, doc) {
+// Cartão do documento: abre o profissional, como o ciclo na grade de SUSARs. Duas linhas: situação e chip; embaixo, a data de origem.
+function regGcpDocHtml(tipo, doc, r) {
   var estado = REG_GCP_ESTADOS[doc.estado] || REG_GCP_ESTADOS.pendente, partes = regGcpDocPartes(tipo, doc);
-  return '<div class="reg-doc reg-doc-' + esc(doc.estado) + '"><span class="material-symbols-outlined" aria-hidden="true">' + estado[2] + '</span>' +
-    '<span class="reg-doc-texto">' + regChip(partes[2], estado[1]) + '<strong>' + esc(partes[0]) + '</strong>' + regSub(partes[1]) + '</span></div>';
+  var rotulo = (tipo === 'cv' ? 'CV assinado' : 'GCP E6(R3)') + ' de ' + r.nome + ': ' + [partes[2], partes[0], partes[1]].filter(Boolean).join(', ') + '. Abrir o profissional';
+  return '<button type="button" class="reg-doc reg-doc-' + esc(doc.estado) + '" data-reg-acao="profissional" data-reg-id="' + esc(r.id) + '" aria-label="' + esc(rotulo) + '">' +
+    '<span class="reg-doc-topo"><span class="reg-doc-principal"><span class="material-symbols-outlined reg-doc-icone" aria-hidden="true">' + estado[2] + '</span>' +
+    '<strong>' + esc(partes[0]) + '</strong></span>' + regChip(partes[2], estado[1]) + '</span>' + regSub(partes[1]) + '</button>';
 }
 
 function regProfissionalLink(id, nome) {
@@ -2110,9 +2113,11 @@ function regHtmlGcp(itens, filtrada) {
     var pilula = r.categoria === 'medico' ? (r.especialidade ? regChip(r.especialidade, 'purple') : regChip('Médico', 'purple')) : regChip(cat[1], cat[3]);
     var avisos = (r.ativo ? '' : ' ' + regChip(regGcpInativoRotulo(r), 'gray')) + (r.medicoAusente ? ' ' + regChip('Fora de Cadastro | Médicos', 'red') : '');
     var profissional = '<div class="reg-prof"><span class="reg-prof-avatar reg-prof-' + esc(r.categoria) + '" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span>' +
-      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + pilula + avisos + regGcpApoioLinhas(r).map(regSub).join('') + '</span></div>';
-    return '<tr' + (classes ? ' class="' + classes + '"' : '') + '>' + regTd('Profissional', profissional) + regTd('CV assinado', regGcpDocHtml('cv', r.cv)) +
-      regTd('GCP E6(R3)', regGcpDocHtml('gcp', r.gcp)) + '<td class="reg-col-acao">' + regBotao('profissional', r.id, d.podeEditar ? 'Atualizar' : 'Abrir') + '</td></tr>';
+      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + pilula + avisos + regGcpApoioLinhas(r).map(regSub).join('') +
+      // Observação na grade, sem abrir a janela (como nas SUSARs).
+      (r.observacoes ? '<span class="reg-sub reg-gcp-obs">' + esc(r.observacoes) + '</span>' : '') + '</span></div>';
+    return '<tr' + (classes ? ' class="' + classes + '"' : '') + '>' + regTd('Profissional', profissional) + regTd('CV assinado', regGcpDocHtml('cv', r.cv, r)) +
+      regTd('GCP E6(R3)', regGcpDocHtml('gcp', r.gcp, r)) + '<td class="reg-col-acao">' + regBotao('profissional', r.id, d.podeEditar ? 'Atualizar' : 'Abrir') + '</td></tr>';
   });
   return regTabela(['Profissional', 'CV assinado', 'GCP E6(R3)', ''], linhas, filtrada ? 'Nenhum profissional encontrado.' : 'Nenhum profissional controlado ainda.', filtrada ? '' : 'badge') +
     (linhas.length ? '<p class="reg-nota">CV assinado e GCP E6(R3) valem 12 meses. Ficam como próximos 45 dias antes do vencimento.</p>' : '');
@@ -2194,7 +2199,7 @@ function regAbrirProfissional(id, opts) {
       regCampo('regGcpGcpSituacao', 'Situação', v.gcpSituacao, { opcoes: REG_GCP_GCP, aoMudar: 'regMudarDocsGcp()' }) +
       regCampo('regGcpGcpData', 'Emitido em', v.gcpData, { data: true, aoMudar: 'regMudarDocsGcp()' }) +
       '<p class="reg-dica full" id="regGcpGcpVence" aria-live="polite"></p></div>' +
-      '<div class="form-grid single">' + regCampo('regGcpObs', 'Observações', v.observacoes, { max: 300, area: true, linhas: 2 }) +
+      '<div class="form-grid single reg-gcp-obs-bloco">' + regCampo('regGcpObs', 'Observações', v.observacoes, { max: 300, area: true, linhas: 2 }) +
       (d.podeEditar ? '<div class="reg-chips reg-susar-atalhos" role="group" aria-label="Observações frequentes">' + REG_GCP_ATALHOS.map(function(a) {
         return '<button type="button" class="chip chip-gray reg-susar-atalho" data-reg-acao="gcp-atalho" data-reg-id="' + esc(a) + '">' + esc(a) + '</button>';
       }).join('') + '</div>' : '') + '</div>',

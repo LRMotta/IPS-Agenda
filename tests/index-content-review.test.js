@@ -36,7 +36,8 @@ test('falha de médicos encerra loading e permite nova consulta forçada', () =>
   const elements = {};
   const calls = [];
   const context = vm.createContext({
-    document: { getElementById(id) { return elements[id] ||= { setAttribute(k, v) { this[k] = v; } }; } },
+    // classList: o cartão "CV e GCP em dia" atualiza o estado de filtro mesmo sem o resumo do Regulatório.
+    document: { getElementById(id) { return elements[id] ||= { setAttribute(k, v) { this[k] = v; }, classList: { toggle() {}, add() {}, remove() {} } }; } },
     getCadastrosBootstrapCached(...args) { calls.push(args); },
     snackErro() {},
     sortCadastroByField(list) { return list; },

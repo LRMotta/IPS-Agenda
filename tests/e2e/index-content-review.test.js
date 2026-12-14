@@ -170,7 +170,7 @@ for (const width of [1280, 390]) test('médicos recupera erro, filtra e mantém 
   } finally { await browser.close(); }
 });
 
-for (const width of [1280, 390]) test('médicos mostra CV e GCP do Regulatório, filtra e abre o controle em ' + width + 'px', async () => {
+for (const width of [1366, 1280, 1200, 390]) test('médicos mostra CV e GCP do Regulatório, filtra e abre o controle em ' + width + 'px', async () => {
   // Fixture local sem RPCs nem rede real: o resumo do Regulatório chega no bootstrap da tela.
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   try {
@@ -194,7 +194,7 @@ for (const width of [1280, 390]) test('médicos mostra CV e GCP do Regulatório,
     ` });
     const doc = (estado, extra) => Object.assign({ estado, vencimento: '', dias: null }, extra);
     const resposta = (edita) => ({ config: {}, regulatorioEdita: edita, data: [
-      { id: 'MED-1', nome: 'Dra. Em Dia', especialidade: 'Cardiologia' }, { id: 'MED-2', nome: 'Dr. Pendente', especialidade: 'Oncologia' },
+      { id: 'MED-1', nome: 'Dra. Em Dia', especialidade: 'Cardiologia', cpf: '123.456.789-00', cremers: '12345', telefone: '(54) 99999-0000', email: 'em.dia@example.invalid' }, { id: 'MED-2', nome: 'Dr. Pendente', especialidade: 'Oncologia' },
       { id: 'MED-3', nome: 'Dr. Sem Controle', especialidade: 'Oncologia' }, { id: 'MED-4', nome: 'Dra. Inativa', especialidade: 'Pesquisa Clínica' }],
       regulatorioPorMedicoId: {
         'MED-1': { id: 'r1', ativo: true, pendencia: false, cv: doc('em_dia', { vencimento: '2027-08-04', dias: 240 }), gcp: doc('em_dia', { vencimento: '2027-08-04', dias: 240 }) },
@@ -218,6 +218,34 @@ for (const width of [1280, 390]) test('médicos mostra CV e GCP do Regulatório,
     assert.equal(await page.locator('#bodyMedicos tr').count(), 1);
     assert.equal(await filtro(/Com pendência/).getAttribute('aria-pressed'), 'true');
     await filtro(/Todos/).click();
+    // O cartão "CV e GCP em dia" liga o filtro de pendência (há uma) e, clicado de novo, volta a Todos; também pelo teclado.
+    const cartaoGcp = page.locator('#medGcpCard');
+    assert.deepEqual([await cartaoGcp.getAttribute('role'), await cartaoGcp.getAttribute('tabindex'), await cartaoGcp.getAttribute('aria-pressed')], ['button', '0', 'false']);
+    assert.equal(await cartaoGcp.getAttribute('title'), 'Mostrar médicos com pendência de CV ou GCP');
+    await cartaoGcp.click();
+    assert.equal(await page.locator('#bodyMedicos tr').count(), 1);
+    assert.match(await page.locator('#bodyMedicos').innerText(), /Dr\. Pendente/);
+    assert.equal(await filtro(/Com pendência/).getAttribute('aria-pressed'), 'true');
+    assert.equal(await cartaoGcp.getAttribute('aria-pressed'), 'true');
+    assert.match(await cartaoGcp.getAttribute('class'), /\bactive\b/);
+    await cartaoGcp.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#bodyMedicos tr').count(), 4);
+    assert.equal(await filtro(/Todos/).getAttribute('aria-pressed'), 'true');
+    assert.equal(await cartaoGcp.getAttribute('aria-pressed'), 'false');
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#bodyMedicos tr').count(), 1);
+    await cartaoGcp.click();
+    // CPF e telefone em uma linha; CV e GCP empilhados em coluna.
+    const umaLinha = (sel) => page.locator(sel).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return Array.from(r.getClientRects()).filter((x) => x.width).length === 1; });
+    assert.equal(await umaLinha('#bodyMedicos .med-cpf'), true, 'CPF quebrado em ' + width);
+    assert.equal(await umaLinha('#bodyMedicos .med-telefone'), true, 'telefone quebrado em ' + width);
+    assert.deepEqual(await linha('Dra. Em Dia').locator('.med-reg-chips .chip').evaluateAll((els) => { const [a, b] = els.map((el) => el.getBoundingClientRect()); return [b.top > a.top, Math.abs(b.left - a.left) < 1]; }), [true, true]);
+    if (width >= 1200) {
+      // Notebook (a fixture já tem o menu lateral): as 7 colunas cabem sem rolar de lado.
+      const largura = await page.locator('.medicos-table-scroll').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+      assert.ok(largura[0] <= largura[1] + 1, 'tabela de médicos rola de lado em ' + width + 'px: ' + largura);
+    }
     await page.getByRole('textbox', { name: 'Buscar médicos' }).fill('em assinatura');
     await page.waitForFunction(() => document.getElementById('medicosStatus').textContent === '1 médico encontrado.');
     await page.getByRole('textbox', { name: 'Buscar médicos' }).fill('');
@@ -237,6 +265,10 @@ for (const width of [1280, 390]) test('médicos mostra CV e GCP do Regulatório,
     await page.evaluate((r) => window.requests[2].success(Object.assign(r, { regulatorioPorMedicoId: null })), resposta(true));
     assert.equal(await page.locator('#medRegFiltros').isHidden(), true);
     assert.equal(await page.locator('#medGcpSub').innerText(), 'Resumo do Regulatório indisponível');
+    // Sem resumo, o cartão não filtra nem entra na ordem de tabulação.
+    assert.deepEqual([await page.locator('#medGcpCard').getAttribute('aria-disabled'), await page.locator('#medGcpCard').getAttribute('tabindex')], ['true', '-1']);
+    await page.locator('#medGcpCard').click({ force: true });
+    assert.equal(await page.locator('#bodyMedicos tr').count(), 4);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

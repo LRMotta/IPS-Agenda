@@ -139,12 +139,24 @@
     /* Médicos: CV e GCP E6(R3) do Regulatório (filtro na barra e chips na coluna Regulatório). */
     .med-reg-filtros[hidden] { display:none; }
     .med-reg-filtros { flex-wrap:wrap; }
-    .med-reg-chips { display:flex; flex-wrap:wrap; gap:4px; min-width:150px; }
+    /* CV e GCP empilhados: a coluna fica estreita em notebooks (1200–1366px) sem cortar a tabela. */
+    .med-reg-chips { display:flex; flex-direction:column; align-items:flex-start; gap:3px; min-width:0; }
     .med-reg-chips .chip { padding:1px 8px; line-height:16px; white-space:nowrap; }
+    /* CPF e telefone não quebram no meio do número. */
+    #tableMedicos .med-cpf, #tableMedicos .med-telefone { white-space:nowrap; overflow-wrap:normal; }
+    /* O e-mail é o que mais alarga: quebra em qualquer ponto, para a tabela caber sem rolar em notebooks. */
+    #tableMedicos .med-email { overflow-wrap:anywhere; min-width:90px; }
+    /* Notebooks (até 1366px): células mais justas, para as 7 colunas caberem sem rolar de lado. */
+    @media(min-width:701px) and (max-width:1366px){
+      #tableMedicos th, #tableMedicos td { padding-left:10px; padding-right:10px; }
+      #tableMedicos th:first-child, #tableMedicos td:first-child { padding-left:14px; }
+      #tableMedicos th:last-child { padding-right:14px !important; }
+    }
     #page-medicos .proj-stat-sub { font-size:11.5px; line-height:1.4; color:var(--text-muted); }
+    #medGcpCard[aria-disabled="true"] { cursor:default; }
     @media(max-width:700px){ #page-medicos .content-stats-cols-3 > .stat-card:last-child { grid-column: span 2; } }
     #tableMedicos { min-width:820px; }
-    #tableMedicos th:first-child, #tableMedicos td:first-child { min-width:240px; }
+    #tableMedicos th:first-child, #tableMedicos td:first-child { min-width:190px; }
     #tableMedicos .row-name { overflow-wrap:anywhere; }
     .medicos-status { padding:8px 16px; background:var(--surface); border-left:1px solid #e8edf8; border-right:1px solid #e8edf8; font-size:12px; color:var(--text-muted); }
     .user-chip { font-family:inherit; }

@@ -89,35 +89,51 @@
       .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; }
     }
-    @media (max-width: 700px) { .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    /* Currículos e GCP: profissional com medalhão por categoria; CV e GCP em cartões que dizem a situação pelo fundo. */
+    /* 4 + 3: divisória sob a 1ª linha e sem borda à direita na borda externa. */
+    @media (min-width: 701px) and (max-width: 1279px) {
+      .reg-indicadores.content-stats-cols-7 > .stat-card:nth-child(-n+4) { border-bottom: 1px solid #e8edf8; }
+      .reg-indicadores.content-stats-cols-7 > .stat-card:nth-child(4), .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { border-right: 0; }
+    }
+    @media (max-width: 700px) {
+      .reg-indicadores.content-stats-cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; border-right: 0; }
+    }
+    /* Currículos e GCP: profissional com medalhão por categoria (como o tipo em Cartas); CV e GCP em cartões que dizem a situação pelo fundo. */
     .reg-a-gcp > .material-symbols-outlined { color: #00796b; }
-    .reg-tabela-gcp td { vertical-align: top; }
+    .reg-tabela-gcp td { vertical-align: middle; }
     .reg-prof { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-    .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #e8f0fe; color: var(--primary); }
-    .reg-prof-avatar .material-symbols-outlined { font-size: 18px; }
+    .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: #e8f0fe; color: var(--primary); }
+    .reg-prof-avatar .material-symbols-outlined { font-size: 17px; }
     .reg-prof-avatar.reg-prof-medico { background: #f3e8fd; color: #6a1b9a; }
     .reg-prof-avatar.reg-prof-outros { background: #e0f2f1; color: #00695c; }
     #page-regulatorio .chip.chip-teal, #modalRegulatorio .chip.chip-teal { background: #e0f2f1; color: #00695c; }
     .reg-prof-texto { min-width: 0; }
     .reg-prof-texto .chip { padding: 1px 8px; line-height: 16px; vertical-align: 1px; }
-    .reg-doc { display: flex; align-items: flex-start; gap: 8px; min-height: 48px; padding: 7px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-    .reg-doc > .material-symbols-outlined { flex: none; font-size: 18px; margin-top: 1px; }
-    .reg-doc-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-    .reg-doc-texto strong { font-weight: 600; }
-    .reg-doc .chip { padding: 1px 8px; line-height: 16px; }
+    /* Cartão do documento é botão, como .reg-susar-ciclo: situação e chip na 1ª linha, data de origem embaixo. */
+    .reg-doc { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; width: 100%; min-height: 48px; padding: 6px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+    .reg-doc:hover { border-color: #c5d5fb; box-shadow: 0 1px 2px rgba(26, 54, 107, .06); }
+    .reg-doc:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: #c5d5fb; }
+    .reg-doc-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; min-width: 0; }
+    .reg-doc-principal { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .reg-doc-principal strong { font-weight: 600; white-space: nowrap; }
+    .reg-doc-icone { flex: none; font-size: 17px; }
+    .reg-doc .chip { flex: none; margin-left: auto; padding: 1px 8px; line-height: 16px; }
+    .reg-doc > .reg-sub { padding-left: 23px; }
     .reg-doc-em_dia { background: #f2faf5; border-color: #bfe3c8; }
-    .reg-doc-em_dia > .material-symbols-outlined { color: #1e8e3e; }
+    .reg-doc-em_dia .reg-doc-icone { color: #1e8e3e; }
     .reg-doc-proximo { background: #fff9eb; border-color: #f3cf8a; }
-    .reg-doc-proximo > .material-symbols-outlined { color: #b06000; }
+    .reg-doc-proximo .reg-doc-icone { color: #b06000; }
     .reg-doc-vencido { background: #fff5f4; border-color: #f3c2bc; }
-    .reg-doc-vencido > .material-symbols-outlined { color: #b3261e; }
+    .reg-doc-vencido .reg-doc-icone { color: #b3261e; }
     .reg-doc-assinatura { background: #f2f6ff; border-color: #c5d5fb; }
-    .reg-doc-assinatura > .material-symbols-outlined { color: var(--primary); }
+    .reg-doc-assinatura .reg-doc-icone { color: var(--primary); }
     .reg-doc-pendente { background: #fffaf2; border: 1px dashed #e8a87c; }
-    .reg-doc-pendente > .material-symbols-outlined { color: #b3541e; }
+    .reg-doc-pendente .reg-doc-icone { color: #b3541e; }
     .reg-doc-nao_aplicavel { background: #f8f9fc; color: var(--text-muted); }
-    .reg-doc-nao_aplicavel > .material-symbols-outlined { color: var(--text-faint); }
+    .reg-doc-nao_aplicavel .reg-doc-icone { color: var(--text-faint); }
+    .reg-gcp-obs { margin-top: 2px; font-style: italic; overflow-wrap: anywhere; }
+    /* Respiro entre o "Vence em …" do GCP e o rótulo Observações. */
+    .reg-gcp-obs-bloco { margin-top: 14px; }
     /* Inativo: histórico esmaecido, sem riscar o nome. */
     .reg-tabela .reg-gcp-inativo td { background: #fbfbfc; }
     .reg-tabela .reg-gcp-inativo .reg-prof, .reg-tabela .reg-gcp-inativo .reg-doc { opacity: .62; }
@@ -233,11 +249,14 @@
       .reg-tabela-cartas th:nth-child(3) { width: 25%; }
       .reg-tabela-cartas th:nth-child(5) { width: 155px; }
     }
-    .reg-barra .search-wrap { flex: 1 1 150px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+    /* Base menor: a busca cede espaço antes de a barra quebrar linha em desktop (ex.: 1440px com o menu lateral). */
+    .reg-barra .search-wrap { flex: 1 1 72px; max-width: 460px; min-width: 0; min-height: 36px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
     .reg-barra .search-wrap input { min-width: 0; }
     /* A troca de aba limpa a busca sem evento de digitação. */
     #regBusca:placeholder-shown ~ .search-clear-btn { display: none; }
     .reg-barra-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    /* Desktop: os botões de ação ficam juntos; se faltar espaço, o grupo inteiro desce, sem partir no meio. */
+    @media (min-width: 761px) { .reg-barra-acoes { flex: none; flex-wrap: nowrap; } }
     .reg-tabela td { overflow-wrap: anywhere; }
     .reg-tabela td strong { font-weight: 600; }
     .reg-tabela .reg-col-acao { text-align: right; white-space: nowrap; width: 1%; }

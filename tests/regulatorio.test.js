@@ -1771,6 +1771,9 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   assert.match(html, /reg-doc reg-doc-vencido[^]*Atrasado 36 dias[^]*Venceu em 01\/11\/2026[^]*Assinado em 01\/11\/2025/);
   assert.match(html, /reg-doc-assinatura[^]*Em assinatura[^]*Último assinado em 01\/10\/2025/);
   assert.match(html, /reg-doc-nao_aplicavel[^]*Não aplicável/);
+  // Cartão do documento é botão que abre o profissional: situação e chip na 1ª linha, a data de origem embaixo.
+  assert.match(html, /<button type="button" class="reg-doc reg-doc-vencido" data-reg-acao="profissional" data-reg-id="[^"]+" aria-label="CV assinado de [^"]+: Atrasado 36 dias, Venceu em 01\/11\/2026, Assinado em 01\/11\/2025\. Abrir o profissional"><span class="reg-doc-topo"><span class="reg-doc-principal"><span class="material-symbols-outlined reg-doc-icone" aria-hidden="true">[a-z_]+<\/span><strong>Venceu em 01\/11\/2026<\/strong><\/span><span class="chip chip-red">Atrasado 36 dias<\/span><\/span><span class="reg-sub">Assinado em 01\/11\/2025<\/span><\/button>/);
+  assert.equal((html.match(/<div class="reg-doc/g) || []).length, 0);
   assert.match(html, /class="reg-gcp-inativo"[^]*Inativo/);
   assert.match(html, /stethoscope[^]*Cardiologia[^]*CREMERS 12345/);
   // Ordem: vencidos e próximos pelo prazo, depois os sem data por nome (o médico pelo nome do cadastro); inativo no fim.

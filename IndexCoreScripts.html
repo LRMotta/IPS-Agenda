@@ -5074,9 +5074,13 @@ function medRegSituacao(m) {
   return { chave: r.pendencia ? 'pendencia' : 'em_dia', chips: [medRegDocTexto('CV', r.cv), medRegDocTexto('GCP', r.gcp)] };
 }
 
+// Filtro que o cartão "CV e GCP em dia" liga: pendência quando houver; senão, em dia. Vazio = cartão sem ação.
+var _medGcpCardAlvo = '';
+
 function medRegResumoCartao() {
   var card = document.getElementById('medGcpCard'), valor = document.getElementById('medGcp'), sub = document.getElementById('medGcpSub');
-  if (!_medicosReg) { valor.textContent = '—'; sub.textContent = 'Resumo do Regulatório indisponível'; return; }
+  _medGcpCardAlvo = '';
+  if (!_medicosReg) { valor.textContent = '—'; sub.textContent = 'Resumo do Regulatório indisponível'; medGcpCardEstado(); return; }
   var conta = { em_dia: 0, pendencia: 0, sem: 0 };
   _medicos.forEach(function(m) { conta[medRegSituacao(m).chave]++; });
   var controlados = conta.em_dia + conta.pendencia;
@@ -5084,6 +5088,30 @@ function medRegResumoCartao() {
   sub.textContent = controlados ? 'de ' + controlados + ' controlados' + (conta.pendencia ? ' · ' + conta.pendencia + ' com pendência' : '') : 'Nenhum médico controlado';
   ['stat-accent-green', 'stat-accent-amber'].forEach(function(c) { card.classList.remove(c); });
   card.classList.add(conta.pendencia ? 'stat-accent-amber' : 'stat-accent-green');
+  _medGcpCardAlvo = conta.pendencia ? 'pendencia' : (conta.em_dia ? 'em_dia' : '');
+  medGcpCardEstado();
+}
+
+// Cartão como os do Regulatório: liga o filtro e, clicado de novo, volta a "Todos".
+function medGcpCardEstado() {
+  var card = document.getElementById('medGcpCard'), ativo = !!_medGcpCardAlvo && _medicosRegFiltro === _medGcpCardAlvo;
+  card.classList.toggle('active', ativo);
+  card.setAttribute('aria-pressed', String(ativo));
+  card.setAttribute('aria-disabled', String(!_medGcpCardAlvo));
+  card.setAttribute('tabindex', _medGcpCardAlvo ? '0' : '-1');
+  card.title = !_medGcpCardAlvo ? '' : (ativo ? 'Mostrar todos os médicos' : (_medGcpCardAlvo === 'pendencia' ? 'Mostrar médicos com pendência de CV ou GCP' : 'Mostrar médicos com CV e GCP em dia'));
+}
+
+function medGcpCardClick() {
+  if (!_medGcpCardAlvo) return;
+  _medicosRegFiltro = _medicosRegFiltro === _medGcpCardAlvo ? '' : _medGcpCardAlvo;
+  filtrarMedicos(true);
+}
+
+function medGcpCardKeydown(ev) {
+  if (!ev || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+  ev.preventDefault();
+  medGcpCardClick();
 }
 
 function medRegRenderFiltros() {
@@ -5101,6 +5129,7 @@ function medRegRenderFiltros() {
 // Contadores sobre a busca, como os filtros do Regulatório.
 function medRegAtualizarFiltros(daBusca) {
   var grupo = document.getElementById('medRegFiltros');
+  medGcpCardEstado();
   if (grupo.hidden) return;
   Array.prototype.forEach.call(grupo.querySelectorAll('button'), function(b) {
     var filtro = b.getAttribute('data-med-reg'), ativo = filtro === _medicosRegFiltro;
@@ -5143,10 +5172,10 @@ function renderTabela(lista) {
       + '<td><div class="name-cell"><div class="row-avatar">' + esc(ini) + '</div>'
       + '<div class="row-name">' + esc(m.nome) + '</div></div></td>'
       + '<td><span class="chip chip-blue">' + esc(m.especialidade || '—') + '</span></td>'
-      + '<td><div class="row-name">' + esc(m.cpf || '—') + '</div>'
+      + '<td><div class="row-name med-cpf">' + esc(m.cpf || '—') + '</div>'
       + '<div style="font-size:11px;color:var(--text-faint);margin-top:2px">CREMERS ' + esc(m.cremers || '—') + '</div></td>'
-      + '<td style="color:#5f6b7c;">' + esc(m.telefone || '—') + '</td>'
-      + '<td style="color:#5f6b7c;">' + esc(m.email || '—') + '</td>'
+      + '<td class="med-telefone" style="color:#5f6b7c;">' + esc(m.telefone || '—') + '</td>'
+      + '<td class="med-email" style="color:#5f6b7c;">' + esc(m.email || '—') + '</td>'
       + '<td><div class="med-reg-chips">' + (_medicosReg ? medRegSituacao(m).chips.map(function(c) { return '<span class="chip chip-' + c[1] + '">' + esc(c[0]) + '</span>'; }).join('') : '<span class="chip chip-gray">—</span>') + '</div></td>'
       + '<td><div class="action-btns">'
       + (_medicosRegEdita && _medicosReg ? '<button type="button" class="icon-btn" title="' + (_medicosReg[m.id] ? 'Abrir no Regulatório' : 'Iniciar controle de CV e GCP no Regulatório') + '" aria-label="'

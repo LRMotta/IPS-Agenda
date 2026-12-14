@@ -1466,7 +1466,8 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.equal(await page.locator('#regTabGcp').getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Com pendência 2');
     assert.equal(await linhas.count(), 2);
-    assert.match(await linhas.first().innerText(), /Pessoa Alfa[^]*Equipe IPS[^]*Vencido|Pessoa Alfa[^]*Atrasado 36 dias[^]*Venceu em 01\/11\/2026/);
+    // Cartão do documento em duas linhas: situação e chip; embaixo, a data de origem.
+    assert.match(await linhas.first().innerText(), /Pessoa Alfa[^]*Equipe IPS[^]*Venceu em 01\/11\/2026\s*Atrasado 36 dias\s*Assinado em 01\/11\/2025/);
     assert.match(await linhas.first().getAttribute('class'), /reg-linha-vencida/);
     assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Cardiologia[^]*Em assinatura[^]*Último assinado em 20\/12\/2025[^]*Vence 07\/01\/2027/);
 
@@ -1488,6 +1489,37 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Carga inicial', 'Novo profissional']);
     await foto('gcp');
     await semRolagemLateral('Currículos e GCP');
+    // Medalhão como o tipo em Cartas; botão de ação centrado na linha; observação na grade.
+    assert.deepEqual(await page.locator('#regLista .reg-prof-avatar').first().evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.borderRadius]; }), ['30px', '30px', '8px']);
+    assert.equal(await page.locator('#regLista td.reg-col-acao').first().evaluate((el) => window.getComputedStyle(el).verticalAlign), 'middle');
+    assert.match(await page.locator('#regLista tbody tr', { hasText: 'Dra. Ana Fictícia' }).locator('td[data-rotulo="Profissional"]').innerText(), /Na pasta para assinar/);
+    // Cartão do documento é botão: abre o profissional.
+    const docAlfa = page.locator('#regLista').getByRole('button', { name: /^CV assinado de Pessoa Alfa: Atrasado 36 dias, Venceu em 01\/11\/2026, Assinado em 01\/11\/2025\. Abrir o profissional$/ });
+    const topo = await docAlfa.evaluate((el) => { const t = el.querySelector('.reg-doc-topo'), c = t.querySelector('.chip').getBoundingClientRect(), p = t.querySelector('strong').getBoundingClientRect(); return [Math.abs(c.top + c.height / 2 - (p.top + p.height / 2)) < 4, c.left > p.right]; });
+    assert.deepEqual(topo, [true, true], 'situação e chip na mesma linha, chip à direita');
+    await docAlfa.click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Pessoa Alfa');
+    await page.locator('#modalRegulatorio .modal-close').click();
+    if (width === 1280) {
+      // 1440px com o menu lateral (230px) ≈ 1210px de área: barra em uma linha em todas as abas.
+      await page.setViewportSize({ width: 1210, height: 900 });
+      for (const aba of ['#regTabFazer', '#regTabEstudos', '#regTabCartas', '#regTabEmendas', '#regTabSusars', '#regTabGcp']) {
+        await page.locator(aba).click();
+        const topos = await page.locator('#regBarra > :is(.proj-seg, .search-wrap, .reg-barra-selects:not(:empty), .reg-barra-acoes:not(:empty)), #regBarraAcoes > *')
+          .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
+        assert.ok(Math.max(...topos) - Math.min(...topos) <= 3, 'barra quebrou em ' + aba + ' a 1210px: ' + topos);
+      }
+      // 4 + 3 entre 701 e 1279px: divisória sob a 1ª linha e sem borda à direita na borda externa.
+      await page.setViewportSize({ width: 1024, height: 900 });
+      const bordas = await page.locator('#regIndicadores > .stat-card').evaluateAll((els) => els.map((el) => [window.getComputedStyle(el).borderBottomWidth, window.getComputedStyle(el).borderRightWidth]));
+      assert.deepEqual(bordas, [['1px', '1px'], ['1px', '1px'], ['1px', '1px'], ['1px', '0px'], ['0px', '1px'], ['0px', '1px'], ['0px', '0px']]);
+      await semRolagemLateral('Currículos e GCP a 1024px');
+      await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-gcp-1024.png') });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await filtro(/^Todos/).click();
+    } else {
+      assert.deepEqual(await page.locator('#regIndicadores > .stat-card').last().evaluate((el) => [window.getComputedStyle(el).gridColumnStart, window.getComputedStyle(el).borderRightWidth]), ['span 2', '0px']);
+    }
 
     // Impressão do recorte exibido.
     await botao('Imprimir').click();
@@ -1531,6 +1563,12 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'Dra. Ana Fictícia');
     assert.equal(await page.locator('#regGcpCategoria').isDisabled(), true);
     assert.match(await page.locator('#regGcpCvData').evaluate((el) => el.closest('.field').querySelector('.field-label').textContent), /Último CV assinado em/);
+    // "Vence em …" do GCP não encosta no rótulo Observações.
+    const respiro = await page.evaluate(() => {
+      const vence = document.getElementById('regGcpGcpVence').getBoundingClientRect(), rotulo = document.getElementById('regGcpObs').closest('.field').querySelector('.field-label').getBoundingClientRect();
+      return Math.round(rotulo.top - vence.bottom);
+    });
+    assert.ok(respiro >= 12, 'respiro antes de Observações: ' + respiro + 'px');
     await page.locator('#regGcpCvSituacao').selectOption('data');
     await page.locator('#regGcpCvData').fill('2026-12-05');
     await botao('Salvar').click();
