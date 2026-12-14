@@ -446,6 +446,9 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.equal(await page.locator('#regLista tbody tr').count(), 1);
       // Signatário embaixo do assunto e na busca; número em etiqueta; nada de filete de prazo.
       assert.equal(await page.locator('#regBusca').getAttribute('placeholder'), 'Buscar número, projeto, assunto ou signatário');
+      // "IPS" genérico em De não aparece, como o CEP no destinatário.
+      assert.equal(await page.evaluate(() => window.REG.dados.cartas[0].de), 'IPS');
+      assert.doesNotMatch(await page.locator('#regLista td[data-rotulo="Assunto"]').innerText(), /Assina/);
       await page.evaluate(() => { window.REG.dados.cartas[0].de = 'Dra. Fictícia'; });
       await page.locator('#regBusca').fill('ficticia');
       assert.equal(await page.locator('#regLista tbody tr').count(), 1);
@@ -663,6 +666,7 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.ok(await page.locator('#regLista td[data-rotulo="Assunto"]').first().evaluate((el) => el.offsetWidth >= 180), 'assunto estreito em ' + width);
     assert.ok(await page.locator('#regLista td[data-rotulo="Data"]').evaluateAll((els) => els.every((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects().length === 1; })), 'data quebrada em ' + width);
     assert.doesNotMatch(texto, /Para CEP/);
+    assert.doesNotMatch(texto, /Assina: IPS/);
     assert.match(texto, /Para Centro Coordenador/);
     assert.match(texto, /ProDoc 123/);
     assert.match(texto, /— em Envio: carta importada da planilha/);

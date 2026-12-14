@@ -1518,9 +1518,13 @@ test('aba Cartas: busca pelo signatário, etiqueta do número, assina/para no as
   d.cartas = [
     Object.assign({}, base, { id: id(201), numero: '310', de: 'Dra. Fictícia', assunto: 'Emenda 2', enviadaEm: '2026-12-05', comprovante: 'ProDoc 77' }),
     Object.assign({}, base, { id: id(202), numero: '311', de: 'Dr. Exemplo', para: 'Centro Coordenador', assunto: 'Notificação de desvio' }),
-    Object.assign({}, base, { id: id(203), numero: '312', assunto: 'Relatório parcial', situacao: 'cancelada', enviadaEm: '2026-12-06' }),
-    Object.assign({}, base, { id: id(204), numero: '313', assunto: 'Carta antiga', origem: 'importada' })
+    Object.assign({}, base, { id: id(203), numero: '312', de: 'IPS-UCS', assunto: 'Relatório parcial', situacao: 'cancelada', enviadaEm: '2026-12-06' }),
+    Object.assign({}, base, { id: id(204), numero: '313', de: 'IPS', assunto: 'Carta antiga', origem: 'importada' }),
+    Object.assign({}, base, { id: id(205), numero: '314', de: ' ips/ucs ', para: 'Centro Coordenador', assunto: 'Carta ao centro', origem: 'importada' })
   ];
+  // "De" genérico da planilha antiga, como o CEP no destinatário; um nome não é genérico.
+  assert.deepEqual(['IPS', 'ips', 'IPS-UCS', 'IPS/UCS', 'IPS UCS', '', 'IPS Saúde', 'Dra. Fictícia'].map((de) => moduloComSiv(d, {}).regDeIps(de)),
+    [true, true, true, true, true, false, false, false]);
   const ctx = moduloComSiv(d, {});
   ctx.REG.aba = 'cartas';
   const numeros = (q) => Array.from(ctx.regItens('cartas', q), (c) => c.numero).sort();
@@ -1539,6 +1543,8 @@ test('aba Cartas: busca pelo signatário, etiqueta do número, assina/para no as
   assert.match(linha('310'), /<strong class="reg-carta-titulo">Emenda 2<\/strong><span class="reg-sub">Assina: Dra\. Fictícia<\/span>/);
   assert.match(linha('311'), /<span class="reg-sub">Assina: Dr\. Exemplo · Para Centro Coordenador<\/span>/);
   assert.doesNotMatch(linha('313'), /reg-sub">(Assina|Para)/);
+  assert.doesNotMatch(html, /Assina: (IPS|ips)/i);
+  assert.match(linha('314'), /<span class="reg-sub">Para Centro Coordenador<\/span>/);
   // Envio confirmado com ícone e comprovante embaixo; pendente com o chip; importada com o texto acessível.
   assert.match(linha('310'), /<td data-rotulo="Envio"><span class="reg-carta-enviada"><span class="material-symbols-outlined" aria-hidden="true">check_circle<\/span>05\/12\/2026<\/span><span class="reg-sub">ProDoc 77<\/span><\/td>/);
   assert.match(linha('311'), /<td data-rotulo="Envio"><span class="chip chip-orange">Sem envio<\/span><\/td>/);

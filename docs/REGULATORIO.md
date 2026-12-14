@@ -174,7 +174,8 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 - **Lista de cartas:** o tipo (ícone e filtro) vem do relatório vinculado, do modelo ou do assunto escrito. O destinatário só
   aparece quando não é o CEP. "—" em Envio é carta importada, sem data de envio. A lista de anos aparece com dois anos ou mais.
   O número fica em etiqueta de protocolo (riscada na cancelada), o tipo em medalhão colorido, e embaixo do assunto vêm
-  "Assina: <signatário>" e o destinatário; a busca também acha pelo signatário. Envio registrado leva um ícone de confirmação.
+  "Assina: <signatário>" e o destinatário; a busca também acha pelo signatário. Como o destinatário (só quando não é o CEP),
+  "Assina:" só aparece quando "De" não é o "IPS" genérico da planilha antiga (IPS, IPS-UCS, IPS/UCS). Envio registrado leva um ícone de confirmação.
   Cartas não têm filete lateral: ele é só de prazo vencido ou que vence em até 7 dias.
 - **Coluna Projeto:** em todas as listas (e no ranking de Tempos), só a exceção aparece: a pílula "Coordenador" quando o IPS
   coordena; participante não aparece. Em Projetos, o CEP responsável sai embaixo do projeto só quando não é o CEP-UCS.

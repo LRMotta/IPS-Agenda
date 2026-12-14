@@ -959,7 +959,9 @@ function regHtmlCartas(itens, filtrada) {
       envio = '<span class="reg-sem-data"><span aria-hidden="true">—</span><span class="sr-only">Não informado</span></span>';
     }
     // Quase todas vão ao CEP: o destinatário só aparece quando é outro.
-    var outro = c.para && !regParaUcs(c.para), meta = [c.de ? 'Assina: ' + c.de : '', outro ? 'Para ' + c.para : ''].filter(Boolean).join(' · ');
+    // Assim como o CEP no destinatário, o "IPS" genérico em De não aparece.
+    var outro = c.para && !regParaUcs(c.para), assina = c.de && !regDeIps(c.de);
+    var meta = [assina ? 'Assina: ' + c.de : '', outro ? 'Para ' + c.para : ''].filter(Boolean).join(' · ');
     // Sem filete lateral: carta não tem prazo, e o filete é só de prazo (regClasseUrgencia).
     return '<tr' + (cancelada ? ' class="reg-cancelada"' : '') + '><td><span class="reg-carta-num reg-numero">' + esc(regNumeroCarta(c)) + '</span></td>' + regTd('Data', regBr(c.data)) +
       regTd('Projeto', regProjetoCelula(c.projetoId, regProjetoNome(c.projetoId) || c.estudoTexto) + regSub(regCodigo(regAchar(REG.dados.projetos, c.projetoId) || {}))) +
@@ -1419,6 +1421,8 @@ function regAbrirCarta(id, projetoId) {
 }
 
 function regParaUcs(para) { return /^cep([\s\/-]*ucs)?$/i.test(String(para || '').trim()); }
+// "De" genérico da planilha antiga: não identifica quem assina.
+function regDeIps(de) { return /^ips([\s\/-]*ucs)?$/i.test(String(de || '').trim()); }
 
 function regMostrarPara() {
   regEl('regParaOutro').closest('.field').style.display = regValor('regPara') === 'outro' ? '' : 'none';
