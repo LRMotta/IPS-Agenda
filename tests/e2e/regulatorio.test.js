@@ -124,6 +124,25 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.match(await page.locator('#regLista .reg-nota').innerText(), /1 projeto ativo sem cadastro/);
       await foto('fazer');
       await semRolagemLateral('Para fazer');
+      // Medalhão 30×30 como em Cartas, células centradas, título em destaque e a data do prazo tabular.
+      const visual = await page.locator('#regLista tbody tr').first().evaluate((tr) => {
+        const icone = window.getComputedStyle(tr.querySelector('.reg-assunto > .material-symbols-outlined'));
+        const prorrogar = tr.querySelector('.reg-prorrogar'), principal = tr.querySelector('.reg-col-acao .tc-acao');
+        return { icone: [icone.width, icone.height, icone.borderRadius, icone.fontSize, icone.backgroundColor], alinhamento: window.getComputedStyle(tr.querySelector('td')).verticalAlign,
+          titulo: window.getComputedStyle(tr.querySelector('.reg-carta-titulo')).fontWeight, data: window.getComputedStyle(tr.querySelector('.reg-fazer-data')).fontVariantNumeric,
+          principal: principal.className, prorrogar: [prorrogar.getBoundingClientRect().height, window.getComputedStyle(prorrogar).fontSize, window.getComputedStyle(prorrogar).fontWeight] };
+      });
+      assert.deepEqual(visual.icone, ['30px', '30px', '8px', '17px', 'rgb(232, 240, 254)']);
+      assert.equal(visual.alinhamento, 'middle');
+      assert.equal(visual.titulo, '500');
+      assert.equal(visual.data, 'tabular-nums');
+      assert.equal(visual.principal, 'tc-acao reg-acao-primaria');
+      assert.ok(visual.prorrogar[0] <= 30, 'o +6 meses não infla a linha: ' + visual.prorrogar[0]);
+      assert.deepEqual(visual.prorrogar.slice(1), ['11.5px', '400']);
+      if (width > 760) {
+        const larguras = await page.locator('#regLista thead th').evaluateAll((ths) => ths.slice(0, 2).map((th) => th.getBoundingClientRect().width));
+        assert.ok(Math.abs(larguras[0] - 156) <= 1, 'Prazo com 156px: ' + larguras[0]);
+      }
 
       // Sem atualização no semestre: o ciclo passa a 12 meses da mesma base, depois de confirmar; com carta de EAG no período, a confirmação avisa.
       await page.evaluate(() => { REG.dados.cartas.push(Object.assign({}, REG.dados.cartas[0], { id: 'carta-ficticia-0002', numero: '311', data: '2026-06-02', assunto: 'Notificação de evento adverso grave', modelo: 'eag', enviadaEm: '2026-06-02' })); });
@@ -1405,7 +1424,7 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   await page.close();
 });
 
-test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, impressão, atalho de Médicos e carga inicial', async (t) => {
+test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, impressão, e atalho de Médicos', async (t) => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   t.after(() => browser.close());
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
@@ -1460,6 +1479,22 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.match(await page.locator('#regLista thead').innerText(), /Projeto \/ Profissional/i);
     assert.match(await linhas.first().innerText(), /Atrasado 36 dias[^]*Pessoa Alfa[^]*Equipe IPS[^]*Renovar CV assinado/);
     assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Colher assinatura do CV/);
+    // Pílula da categoria como em Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
+    const celula = (n) => linhas.nth(n).locator('td[data-rotulo="Projeto / Profissional"]');
+    assert.deepEqual(await celula(0).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-blue', 'Equipe IPS']);
+    assert.equal(await celula(0).locator('.reg-sub').innerText(), 'alfa@example.invalid');
+    assert.deepEqual(await celula(1).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-purple', 'Cardiologia']);
+    assert.equal(await celula(1).locator('.reg-sub').innerText(), 'CREMERS 12345 · ana@example.invalid');
+    assert.deepEqual(await linhas.first().locator('.reg-assunto > .material-symbols-outlined').evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.backgroundColor, s.color]; }),
+      ['30px', '30px', 'rgb(224, 242, 241)', 'rgb(0, 121, 107)']);
+    // A busca segue pelo contexto em texto (Médico · Cardiologia), e a impressão também.
+    await page.locator('#regBusca').fill('medico · cardiologia');
+    assert.equal(await linhas.count(), 1);
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    assert.match(await page.evaluate(() => window.impressos.at(-1)), /Dra\. Ana Fictícia[^]*Médico · Cardiologia/);
+    await page.locator('#regBusca').fill('');
+    assert.equal(await linhas.count(), 2);
+    await semRolagemLateral('Para fazer com profissionais');
     await foto('gcp-fazer');
 
     await cartao.click();
@@ -1486,7 +1521,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.match(await linhas.first().innerText(), /Pessoa Beta[^]*Conta GCP: conta-gcp@example\.invalid/);
     await page.locator('#regBusca').fill('');
     await page.waitForFunction(() => document.querySelectorAll('#regLista tbody tr').length === 4);
-    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Carga inicial', 'Novo profissional']);
+    assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Novo profissional']);
     await foto('gcp');
     await semRolagemLateral('Currículos e GCP');
     // Medalhão como o tipo em Cartas; botão de ação centrado na linha; observação na grade.
@@ -1582,22 +1617,6 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.equal(await page.locator('#regModalTitulo').innerText(), 'Novo profissional');
     assert.deepEqual([await page.locator('#regGcpCategoria').inputValue(), await page.locator('#regGcpMedico').inputValue()], ['medico', 'MED-2']);
     await page.locator('#modalRegulatorio .modal-close').click();
-
-    // Carga inicial: prévia das 79 linhas, médicos sem correspondência no topo, confirmação e envio.
-    await botao('Carga inicial').click();
-    assert.match(await page.locator('#regModalTitulo').innerText(), /Carga inicial de Currículos e GCP/);
-    assert.equal(await page.locator('#modalRegulatorio tbody tr').count(), 79);
-    assert.match(await page.locator('#regCargaGcpTotal').innerText(), /^79 de 79 para importar · \d+ médicos novos em Cadastro \| Médicos$/);
-    assert.match(await page.locator('#modalRegulatorio tbody tr').first().getAttribute('class'), /reg-carga-pendente/);
-    await foto('gcp-carga');
-    await semRolagemLateral('Carga inicial');
-    await botao('Carregar').click();
-    await page.locator('#btnConfirmDel').click();
-    const carga = await ultima(page, 'importarCargaInicialRegulatorioEquipe');
-    assert.equal(carga.atualizar, false);
-    assert.equal(carga.itens.length, 79);
-    await responder(page, 'importarCargaInicialRegulatorioEquipe', { ok: true, message: 'Carga concluída: 79 criados.' });
-    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Carga concluída: 79 criados.');
 
     // Somente consulta: sem ações e a janela travada.
     await responder(page, 'getRegulatorioPainel', painel({ podeEditar: false, equipe: dados.equipe }));

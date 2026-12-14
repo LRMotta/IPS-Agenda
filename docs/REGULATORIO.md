@@ -286,8 +286,7 @@ investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tab
   `Users` da própria autorização (`dashboardSecaoRpc_` repassa o snapshot), sem reler a aba.
 - **Outros profissionais (14/12/2026):** categoria `outros` só do Regulatório, sem cadastro em outra seção do app (nem `Users`
   nem `🩺 Médicos`): nome obrigatório e e-mail opcional; login e médico, se enviados, são descartados. O e-mail não identifica
-  dois registros da categoria. Pílula "Outros profissionais" e filtro próprio; na carga inicial, qualquer linha pode ser
-  importada como Outros profissionais.
+  dois registros da categoria. Pílula "Outros profissionais" e filtro próprio.
 - **Médico / Investigador:** vínculo obrigatório com `🩺 Médicos` por `Medico_ID`. Nome, especialidade, CREMERS e e-mail
   aparecem sempre como estão no cadastro (o registro guarda só uma cópia de nome e e-mail). Um médico tem um só registro.
   A janela pode criar o médico junto ("+ Cadastrar novo médico"): nome e especialidade obrigatórios (a especialidade vem da
@@ -303,8 +302,8 @@ investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tab
   e-mail, conta GCP, especialidade e CREMERS. Cartões por documento com a cor do estado (verde em dia, laranja próximo,
   vermelho vencido, azul em assinatura, tracejado pendente, cinza não aplicável), em duas linhas (situação e chip; embaixo,
   a data de origem); o cartão é botão e abre o profissional, como o ciclo na grade de SUSARs. A observação aparece na grade,
-  embaixo do profissional. Ações: Imprimir (o recorte exibido),
-  Carga inicial e Novo profissional. Categorias no filtro: Equipe IPS, Médicos / Investigadores e Outros profissionais.
+  embaixo do profissional. Ações: Imprimir (o recorte exibido)
+  e Novo profissional. Categorias no filtro: Equipe IPS, Médicos / Investigadores e Outros profissionais.
 - **Para fazer** (tipo `gcp`, filtro Currículos e GCP): uma tarefa consolidada por profissional ativo com pendência (ex.:
   "Colher assinatura do CV e renovar GCP E6(R3)"), com prazo no vencimento mais urgente; só em assinatura ou pendente fica sem
   prazo. A coluna passa a "Projeto / Profissional" na tela e na impressão.
@@ -315,12 +314,10 @@ investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tab
   no Regulatório), coluna Regulatório com a situação do CV e do GCP, e, para quem edita o Regulatório, o botão que abre o
   controle do médico (ou inicia um novo, já vinculado). O resumo vem no bootstrap da tela (`regMedicosBootstrap_`), fora de
   `getMedicosDados_`; se falhar, a tela segue sem ele.
-- **Carga inicial** (uso único, planilha do setor de 12/2026, 79 linhas em `REG_CARGA_INICIAL_GCP_`): a prévia vincula cada linha
-  por qualquer e-mail dela (inclusive o riscado, nas observações) ou pelo nome; médicos sem correspondência ficam no topo para
-  criar em Cadastro | Médicos, escolher o cadastro, importar como Equipe IPS ou deixar de fora. Riscados entram inativos; e-mail
-  inválido vai às observações. O servidor (`importarCargaInicialRegulatorioEquipe`) valida tudo antes de gravar, cria os médicos
-  num bloco antes de `Regulatorio_Equipe` e limpa o cache de médicos. Repetir não duplica: registros existentes são mantidos ou,
-  com "Atualizar registros já gravados", atualizados. Depois da carga em produção, o botão, a lista e a RPC podem sair.
+- **Carga inicial (executada):** a carga única das 79 linhas da planilha do setor (12/2026) foi executada em produção.
+  Concluída a carga, o botão "Carga inicial", a lista `REG_CARGA_INICIAL_GCP_` e a RPC `importarCargaInicialRegulatorioEquipe`
+  foram removidos (14/12/2026): a partir daí, profissionais são registrados manualmente no app. Os registros importados
+  mantêm `Origem = carga`.
 
 ## Documento
 

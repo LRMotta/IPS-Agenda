@@ -590,6 +590,8 @@ test('tela: +6 meses em Para fazer e no cartão, aviso de carta de EAG no ciclo 
   const botao = { closest: () => null, disabled: false };
   let ctx = tela(painel());
   assert.match(ctx.regHtmlFazer(ctx.REG.dados.tarefas, false), /data-reg-acao="prorrogar" data-reg-id="P1">Sem atualização \(\+6 meses\)/);
+  // Preparar em destaque; o +6 meses logo abaixo, como ação secundária.
+  assert.match(ctx.regHtmlFazer(ctx.REG.dados.tarefas, false), /<td class="reg-col-acao"><button type="button" class="tc-acao reg-acao-primaria" data-reg-acao="relatorio-estudo" data-reg-id="P1">Preparar<\/button><button type="button" class="tc-acao reg-prorrogar" data-reg-acao="prorrogar"/);
   assert.match(ctx.regResumoTarefa(ctx.REG.dados.tarefas[0]).detalhe, /^Ciclo de 6 meses$/);
   assert.match(ctx.regCartaoPrazo('P1', ctx.REG.dados.estudos[0]), /data-reg-acao="prorrogar"[^]*6 meses da submissão \(15\/06\/2026\)/);
   // Carta de EAG anterior à base não pesa; depois dela, a confirmação avisa.
@@ -1464,6 +1466,47 @@ test('SUSARs: grade do módulo agrupa ciclos por trimestre, semestre ou bimestre
   assert.equal(context.regSusarMes('2026-11'), 'nov/2026');
 });
 
+test('Para fazer: medalhão por tipo, título em destaque, chip da etapa com a cor da situação e ação principal', () => {
+  const f = cenarioSusars();
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {},
+    esc: (v) => String(v), norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = f.painel();
+  context.REG.aba = 'fazer';
+  const d = context.REG.dados;
+  const susar = d.tarefas.filter((t) => t.tipo === 'susar');
+  // Em assinatura: azul; previsto do mês corrente: laranja, como na grade de SUSARs.
+  assert.deepEqual(susar.map((t) => { const r = context.regResumoTarefa(t); return [t.id, r.etapa, r.etapaCor]; }).sort(),
+    [[id(102), 'Em assinatura', 'blue'], [id(103), 'Previsto, já vencido', 'orange']].sort());
+  const html = context.regHtmlFazer(susar, true);
+  assert.match(html, /<span class="reg-assunto reg-a-susar"><span class="material-symbols-outlined" aria-hidden="true">fact_check<\/span><span><strong class="reg-carta-titulo">Concluir a ata de SUSAR em assinatura<\/strong> <span class="chip chip-blue">Em assinatura<\/span>/);
+  assert.match(html, /<span class="chip chip-orange">Previsto, já vencido<\/span>/);
+  assert.doesNotMatch(html, /chip-gray">(Em assinatura|Previsto)/);
+  assert.match(html, /<button type="button" class="tc-acao reg-acao-primaria" data-reg-acao="susar"/);
+  // Ciclo vazio: um "Registrar" também em destaque. Sem edição: botão padrão.
+  assert.match(context.regHtmlFazer([{ tipo: 'susar', id: '', projetoId: 'P1', titulo: 'Registrar', detalhe: '', prazo: '', dias: null }], true),
+    /class="tc-acao reg-acao-primaria" data-reg-acao="susar-novo"/);
+  d.podeEditar = false;
+  assert.doesNotMatch(context.regHtmlFazer(susar, true), /reg-acao-primaria/);
+  assert.match(context.regHtmlFazer(susar, true), /<button type="button" class="tc-acao" data-reg-acao="susar"/);
+  d.podeEditar = true;
+
+  // Relatório em andamento: rascunho em cinza; já numerado, a etiqueta da carta em azul.
+  const rel = { tipo: 'relatorio', id: 'REL-1', projetoId: 'P1', titulo: 'Continuar o relatório parcial', detalhe: '', prazo: '2026-12-20', dias: 6 };
+  context.regRelatorioAberto = () => ({ cartaId: '' });
+  assert.deepEqual([context.regResumoTarefa(rel).etapa, context.regResumoTarefa(rel).etapaCor], ['Rascunho', 'gray']);
+  d.cartas.push({ id: 'CARTA-REL', numero: '77', data: '2026-12-10', assunto: 'Relatório parcial' });
+  context.regRelatorioAberto = () => ({ cartaId: 'CARTA-REL' });
+  const numerada = context.regResumoTarefa(rel);
+  assert.equal(numerada.etapaCor, 'blue');
+  assert.match(context.regHtmlFazer([rel], true), new RegExp('reg-a-relatorio[^]*<strong class="reg-carta-titulo">Continuar o relatório parcial</strong> <span class="chip chip-blue">' + numerada.etapa.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '</span>'));
+  // Prazo: a data em linha própria, com algarismos tabulares.
+  assert.match(context.regHtmlFazer([rel], true), /<td data-rotulo="Prazo"><span class="chip chip-orange">[^<]+<\/span><span class="reg-sub reg-fazer-data">20\/12\/2026<\/span><\/td>/);
+  // Impressão e busca sem a cor: o texto da etapa segue igual.
+  assert.deepEqual(Object.keys(numerada).sort(), ['contexto', 'detalhe', 'estudo', 'etapa', 'etapaCor', 'icone', 'prazo', 'tipo']);
+});
+
 test('aba Projetos: status do Cadastro de Projetos em coluna, busca, select que recorta os contadores e impressão', () => {
   const f = setup();
   const linha = (pid) => f.ss.sheets.Projetos.rows.find((r) => r[0] === pid);
@@ -1791,11 +1834,21 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   assert.equal(m.regContar('fazer', 'gcp', d.tarefas), 5);
   const fazer = m.regHtmlFazer(tarefas, true);
   assert.match(fazer, /<th scope="col">Projeto \/ Profissional<\/th>/);
-  assert.match(fazer, /data-reg-acao="profissional" data-reg-id="teste-registro-0803"[^]*Dra\. Ana Fictícia[^]*Médico · Cardiologia/);
-  assert.match(fazer, /reg-a-gcp[^]*Renovar CV e GCP E6\(R3\)/);
-  assert.match(fazer, />Atualizar<\/button>/);
+  // Na tela, a pílula da aba Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
+  assert.match(fazer, /data-reg-id="teste-registro-0803" title="Abrir o profissional">Dra\. Ana Fictícia<\/button> <span class="chip chip-purple">Cardiologia<\/span><span class="reg-sub">CREMERS 12345 · ana@example\.invalid<\/span><\/td>/);
+  assert.match(fazer, /Pessoa 1<\/button> <span class="chip chip-blue">Equipe IPS<\/span><span class="reg-sub">pessoa1@example\.invalid<\/span><\/td>/);
+  assert.doesNotMatch(fazer, /Médico · Cardiologia|<span class="reg-sub">Equipe IPS/);
+  const outro = Object.assign({}, d.equipe.find((r) => r.id === id(801)), { id: 'outro-1', nome: 'Pessoa Outra', categoria: 'outros', email: '', cremers: '' });
+  d.equipe.push(outro);
+  assert.match(m.regHtmlFazer([Object.assign({}, tarefas[0], { id: 'outro-1' })], true), /Pessoa Outra<\/button> <span class="chip chip-teal">Outros profissionais<\/span><\/td>/);
+  d.equipe.pop();
+  // O contexto em texto continua o mesmo para a busca e a impressão.
+  assert.equal(m.regResumoTarefa(tarefas.find((t) => t.id === id(803))).contexto, 'Médico · Cardiologia');
+  assert.deepEqual(plain(m.regItens('fazer', 'medico · cardiologia').map((t) => t.id)), [id(803)]);
+  assert.match(fazer, /reg-a-gcp[^]*<strong class="reg-carta-titulo">Renovar CV e GCP E6\(R3\)<\/strong>/);
+  assert.match(fazer, /class="tc-acao reg-acao-primaria" data-reg-acao="profissional"[^>]*>Atualizar<\/button>/);
   d.podeEditar = false;
-  assert.match(m.regHtmlFazer(tarefas, true), /data-reg-acao="profissional"[^>]*>Abrir<\/button>/);
+  assert.match(m.regHtmlFazer(tarefas, true), /class="tc-acao" data-reg-acao="profissional"[^>]*>Abrir<\/button>/);
   assert.deepEqual(plain(m.regItens('fazer', 'equipe ips').map((t) => t.id)).length, 4, 'busca pelo contexto da categoria');
 
   // Impressão: folha da aba e Para fazer sem projeto.
@@ -1811,72 +1864,8 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   m.REG.filtro = 'gcp';
   m.regImprimirFazer('', ['gcp', 'Currículos e GCP']);
   assert.match(impressoes[1].body, /Projeto \/ Profissional[^]*Pessoa 1[^]*Equipe IPS[^]*Renovar CV e GCP E6\(R3\)/);
-});
-
-test('carga inicial: 79 linhas, vínculo por qualquer e-mail da linha e prévia com os sem correspondência', () => {
-  const f = setup();
-  f.ss.sheets['🩺 Médicos'].rows.push(['MED-3', 'Márcia I. Boff', 'Oncologia', '', '', '', 'mibrizzotto@ucs.br'], ['MED-4', 'Roberta Castilhos da Silva Laghetto', 'Oncologia', '', '', '', '']);
-  const m = moduloComSiv(f.painel(), {});
-  m.regEl = () => null;
-  const itens = m.regCargaGcpItens();
-  assert.equal(itens.length, 79);
-  assert.deepEqual([itens.filter((i) => i.categoria === 'equipe').length, itens.filter((i) => i.categoria === 'medico').length], [22, 57]);
-  assert.deepEqual(plain(itens.slice(0, 22).map((i) => i.ord)), Array.from({ length: 22 }, (_, i) => i + 1));
-  const marcia = itens.find((i) => i.ord === 64), roberta = itens.find((i) => i.ord === 68), gustavo = itens.find((i) => i.ord === 48);
-  assert.deepEqual([marcia.sugestao, marcia.achado], ['MED-3', true], 'e-mail riscado na observação');
-  assert.deepEqual([roberta.sugestao, roberta.achado], ['MED-4', true], 'nome normalizado');
-  assert.deepEqual([gustavo.sugestao, gustavo.achado], ['__novo', false]);
-  const mona = itens.find((i) => i.ord === 65);
-  assert.equal(mona.emailValido, '', 'e-mail sem @ não vai como e-mail');
-  assert.equal(m.regCargaGcpDestino(gustavo).acao, 'criar_medico');
-  assert.deepEqual(plain(m.regCargaGcpDestino(itens[0])), { acao: 'equipe', categoria: 'equipe', medicoId: '', userEmail: '' });
-});
-
-test('carga inicial no servidor: valida o lote, cria médicos em bloco antes e não duplica ao repetir', () => {
-  const { server, ss, estado, painel } = setup();
-  const item = (n, extra) => Object.assign({ id: id(950 + n), acao: 'equipe', categoria: 'equipe', nome: 'Planilha ' + n, email: 'planilha' + n + '@example.invalid', emailGcp: '',
-    acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-09-09', gcpSituacao: 'data', gcpData: '2026-09-09', observacoes: '' }, extra);
-  const lote = () => [
-    item(1, { userEmail: 'consulta@example.invalid' }),
-    item(2, { acompanhar: 'Nao', gcpSituacao: 'nao_aplicavel', gcpData: '' }),
-    item(3, { acao: 'vincular', categoria: 'medico', medicoId: 'MED-2' }),
-    item(4, { acao: 'criar_medico', categoria: 'medico', nome: 'Dra. Nova da Planilha', email: 'nova@example.invalid', especialidade: 'Pesquisa Clínica' }),
-    // Grafia diferente, mas o e-mail riscado na planilha é o do cadastro: vincula, sem criar.
-    item(5, { acao: 'criar_medico', categoria: 'medico', nome: 'Ana F.', email: 'ana.nova@example.invalid', emailsPlanilha: ['ana@example.invalid'], especialidade: 'Pesquisa Clínica' })
-  ];
-  // Um item inválido recusa o lote inteiro, sem escrita.
-  const ruim = lote();
-  ruim[1].cvData = '';
-  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: ruim }), /^Error: Planilha 2: Informe quando o CV foi assinado/);
-  assert.deepEqual([ss.getSheetByName('Regulatorio_Equipe'), ss.sheets['🩺 Médicos'].rows.length], [null, 3]);
-  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: [lote()[2], item(6, { acao: 'vincular', categoria: 'medico', medicoId: 'MED-2' })] }), /também está na linha/);
-
-  const res = server.importarCargaInicialRegulatorioEquipe({ itens: lote() });
-  assert.deepEqual([res.criados, res.atualizados, res.mantidos, res.medicosCriados], [5, 0, 0, 1]);
-  assert.match(res.message, /5 profissionais registrados, 0 atualizados, 1 médico criado em Cadastro \| Médicos/);
-  const medicos = ss.sheets['🩺 Médicos'].rows;
-  assert.deepEqual(medicos.slice(3).map((r) => [r[1], r[2], r[6]]), [['Dra. Nova da Planilha', 'Pesquisa Clínica', 'nova@example.invalid']]);
-  assert.deepEqual(plain(estado.caches), [[['medicos'], 'references']]);
-  const p = painel();
-  assert.deepEqual(p.equipe.map((r) => [r.nome, r.categoria, r.medicoId || r.userEmail, r.origem, r.ativo]), [
-    ['Planilha 1', 'equipe', 'consulta@example.invalid', 'carga', true], ['Planilha 2', 'equipe', '', 'carga', false],
-    ['Dr. Bruno Fictício', 'medico', 'MED-2', 'carga', true], ['Dra. Nova da Planilha', 'medico', medicos[3][0], 'carga', true], ['Dra. Ana Fictícia', 'medico', 'MED-1', 'carga', true]]);
-  assert.ok(estado.auditoria.some((a) => a[0] === 'importarCargaInicialRegulatorioEquipe' && a[2] === 'carga-equipe'));
-  assert.equal(estado.mudancas.filter((x) => x.note === 'Carga inicial de Currículos e GCP').length, 5);
-
-  // Repetir (novos IDs, como uma nova abertura da prévia): nada duplica, nenhum médico novo.
-  const novaPrevia = () => lote().map((i) => Object.assign(i, { id: i.id.replace('teste-registro-09', 'teste-registro-19') }));
-  const repetida = server.importarCargaInicialRegulatorioEquipe({ itens: novaPrevia() });
-  assert.deepEqual([repetida.criados, repetida.atualizados, repetida.mantidos, repetida.medicosCriados, painel().equipe.length, medicos.length], [0, 0, 5, 0, 5, 4]);
-  // Atualizar: só o que mudou vai para a planilha e para a trilha.
-  const alterada = novaPrevia();
-  alterada[0].cvData = '2026-11-30';
-  const atualizada = server.importarCargaInicialRegulatorioEquipe({ atualizar: true, itens: alterada });
-  assert.deepEqual([atualizada.criados, atualizada.atualizados, atualizada.mantidos], [0, 1, 4]);
-  assert.deepEqual([painel().equipe[0].cvData, painel().equipe[0].versao, painel().equipe[1].versao], ['2026-11-30', '2', '1']);
-  // Sem acesso de edição, nada.
-  estado.email = 'consulta@example.invalid';
-  assert.throws(() => server.importarCargaInicialRegulatorioEquipe({ itens: lote() }), /não tem permissão/);
+  assert.match(impressoes[1].body, /Dra\. Ana Fictícia[^]*Médico · Cardiologia/, 'a impressão segue com a categoria em texto');
+  assert.doesNotMatch(impressoes[1].body, /chip|CREMERS 12345/);
 });
 
 test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; outros profissionais ficam só no Regulatório', () => {
@@ -1925,11 +1914,4 @@ test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; ou
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'outros', email: 'x@example.invalid' }, base)), /nome do profissional/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(903), categoria: 'outros', nome: 'Outra', email: 'CONSULTORA@example.invalid' }, base)), /já identifica Consultora Externa/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(904), categoria: 'externo', nome: 'X' }, base)), /Outros profissionais/);
-  // Carga: linha importada como Outros profissionais.
-  const carga = server.importarCargaInicialRegulatorioEquipe({ itens: [{ id: id(905), acao: 'outros', categoria: 'medico', nome: 'Pessoa da Planilha', email: 'planilha@example.invalid',
-    acompanhar: 'Sim', cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '' }] });
-  assert.equal(carga.criados, 1);
-  const importado = f.painel().equipe.find((r) => r.id === id(905));
-  assert.deepEqual([importado.categoria, importado.medicoId, importado.origem], ['outros', '', 'carga']);
-  assert.equal(ss.sheets['🩺 Médicos'].rows.length, medicosAntes);
 });

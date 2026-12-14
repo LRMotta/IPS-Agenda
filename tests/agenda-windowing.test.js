@@ -137,6 +137,8 @@ test('monitores externos consultam Gmail e DHL antes de adquirir o bloqueio de e
   assert.match(courier, /agendaAutomationSnapshot_\(agendaAtual\)/);
   assert.match(dhl, /agendaAutomationFindRow_\(snapshot, item\.agendaId\)/);
   assert.match(courier, /agendaAutomationFindRow_\(snapshot, item\.agendaId\)/);
+  // Telemetria por etapa: envios, leitura da Agenda, Gmail por regra e lock.
+  for (const stage of [/'envios'/, /'agenda_leitura'/, /'gmail_' \+ ruleKey/, /'lock'/]) assert.match(courier, stage);
 });
 
 function validAgendaReferenceData(overrides = {}) {

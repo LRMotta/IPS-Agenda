@@ -583,7 +583,7 @@ var TRANSPORTE_OPERACOES_HEADERS_ = [
 ];
 var TRANSPORTE_PENDENCIA_SEM_ENVIO_MS_ = 60 * 60 * 1000;
 // Janela da busca Gmail do monitor; o envio costuma ocorrer poucos dias apos a geracao.
-var TRANSPORTE_MONITOR_BUSCA_DIAS_ = 15;
+var TRANSPORTE_MONITOR_BUSCA_DIAS_ = 10;
 
 function transporteMonitorReferencia_(agendaId, slot) {
   agendaId = String(agendaId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -975,7 +975,32 @@ function transporteAgendaLinhasPorId_(agenda) {
   return linhas;
 }
 
+// 14/12: operação sem e-mail identificado cuja geração (ou novo vínculo) saiu da janela de busca não tem mais
+// mensagem que o Gmail devolva; a pendência "Verifique o envio manualmente" já a sinaliza na tela.
+function transporteMonitorForaDaJanela_(item, agora) {
+  var inicio = transporteOperacaoDate_(item.geradoEm);
+  if (!inicio) return false;
+  var vinculo = transporteOperacaoDate_(item.vinculoIniciadoEm);
+  if (vinculo && vinculo.getTime() > inicio.getTime()) inicio = vinculo;
+  return agora.getTime() - inicio.getTime() > TRANSPORTE_MONITOR_BUSCA_DIAS_ * 24 * 60 * 60 * 1000;
+}
+
+// 14/12: a busca genérica trazia todas as conversas de transporte da janela (101, até 195 s de leitura).
+// Uma consulta por lote de referências pendentes devolve só as conversas que podem comprovar um envio.
+var TRANSPORTE_MONITOR_REFS_POR_BUSCA_ = 20;
+
+function transporteMonitorConsultasGmail_(referencias) {
+  var consultas = [];
+  for (var i = 0; i < referencias.length; i += TRANSPORTE_MONITOR_REFS_POR_BUSCA_) {
+    consultas.push('in:anywhere -in:drafts newer_than:' + TRANSPORTE_MONITOR_BUSCA_DIAS_ + 'd {' +
+      referencias.slice(i, i + TRANSPORTE_MONITOR_REFS_POR_BUSCA_).map(function(ref) { return '"' + ref + '"'; }).join(' ') + '}');
+  }
+  return consultas;
+}
+
 function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
+  var MONITOR_OP = 'transporteMonitorarEnviosPorEmail';
+  var agora = new Date();
   var agendaPrecheck = null;
   var snapshotPrecheck = null;
   var exigeAnexoCache = Object.create(null);
@@ -989,9 +1014,13 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
     snapshotPrecheck = snapshotPrecheck || transporteAgendaSnapshotMonitor_(agendaPrecheck);
     return id ? (snapshotPrecheck.ids[String(id)] || 0) : 0;
   }
-  var pendentes = transporteOperacoesRows_().filter(function(item) {
+  var pendentes = transporteMeasurePerformance_(MONITOR_OP, 'preparacao', { rowCount: 0 }, function() { return transporteOperacoesRows_().filter(function(item) {
     if (item.estado === 'INATIVA') return false;
     if (agendaId && item.agendaId !== agendaId) return false;
+    if (!transporteOperacaoDate_(item.emailEnviadoEm) && !transporteOperacaoDate_(item.emailIdentificadoEm) && transporteMonitorForaDaJanela_(item, agora)) {
+      diagnostico.foraDaJanela = (diagnostico.foraDaJanela || 0) + 1;
+      return false;
+    }
     var slotAtual = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[item.slot];
     var linhaAtual = slotAtual ? linhaAgendaPrecheck(item.agendaId) : 0;
     if (!linhaAtual || !transporteSlotExiste_(snapshotPrecheck.rows[linhaAtual], slotAtual)) {
@@ -1040,7 +1069,7 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
     var precisaReprocessar = ['naoagendado', 'pendente', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(statusAtual)) !== -1;
     if (precisaReprocessar) item.reprocessar = true;
     return precisaReprocessar;
-  });
+  }); });
   if (!pendentes.length) return { ok: true, verificados: 0, enviados: 0, semAnexo: 0 };
   var referencias = {};
   var referenciaRegex = {};
@@ -1062,15 +1091,25 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
   var remetentes = Object.keys(referencias).length ? transporteMonitorRemetentes_() : {};
   // 30/11: a execução levou 165 s e segurou o document lock por mais de 70 s; as etapas
   // abaixo separam a busca no Gmail (fora do lock) da gravação (dentro do lock).
-  var MONITOR_OP = 'transporteMonitorarEnviosPorEmail';
-  if (Object.keys(referencias).length) transporteMeasurePerformance_(MONITOR_OP, 'gmail_busca', { rowCount: pendentes.length }, function() {
-    // Lotes limitados evitam uma consulta por operação e expõem truncamento.
-    for (var offset = 0; offset < 500; offset += 100) {
-      var pagina = GmailApp.search('in:anywhere -in:drafts newer_than:' + TRANSPORTE_MONITOR_BUSCA_DIAS_ + 'd {"Ref. IPS:" "IPS-TRP" "IPS TRP"}', offset, 100);
-      threads = threads.concat(pagina);
-      if (pagina.length < 100) break;
-      if (offset === 400) diagnostico.buscaLimitada = true;
-    }
+  // Só referências no formato válido entram na consulta: as demais nunca casariam com a regex abaixo.
+  var refsBusca = Object.keys(referencias).filter(function(ref) { return !!referenciaRegex[ref]; });
+  if (refsBusca.length) transporteMeasurePerformance_(MONITOR_OP, 'gmail_busca', { rowCount: refsBusca.length }, function() {
+    var vistas = Object.create(null);
+    transporteMonitorConsultasGmail_(refsBusca).forEach(function(consulta) {
+      // Lotes limitados evitam uma consulta por operação e expõem truncamento.
+      for (var offset = 0; offset < 500; offset += 100) {
+        var pagina = GmailApp.search(consulta, offset, 100);
+        pagina.forEach(function(thread) {
+          // Uma conversa que cita referências de lotes diferentes é lida uma vez só.
+          var id = thread.getId ? String(thread.getId()) : '';
+          if (id && vistas[id]) return;
+          if (id) vistas[id] = true;
+          threads.push(thread);
+        });
+        if (pagina.length < 100) break;
+        if (offset === 400) diagnostico.buscaLimitada = true;
+      }
+    });
   });
   diagnostico.threads = threads.length;
   transporteMeasurePerformance_(MONITOR_OP, 'gmail_leitura', { rowCount: threads.length }, function() { threads.forEach(function(thread) {
