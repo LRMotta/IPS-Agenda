@@ -498,8 +498,9 @@ test('Regulatório: abas, relatório, carta e emenda em desktop e celular', asyn
       assert.equal(await page.locator('#regCarta').evaluate((el) => el.closest('.field').classList.contains('full')), true);
       assert.deepEqual(await page.locator('#regModalCorpo .field-label').evaluateAll((els) => els.map((el) => el.textContent.trim()).filter((t) => /CEP/.test(t))),
         ['Aprovada pelo CEP responsável em', 'Submetida ao CEP em', 'Manifestação do CEP', 'Manifestação do CEP em']);
-      const topoCampo = (id) => page.locator(id).evaluate((el) => el.closest('.field').getBoundingClientRect().top);
-      if (width > 600) assert.equal(await topoCampo('#regManifTipo'), await topoCampo('#regManif'), 'tipo e data da manifestação na mesma linha');
+      // Os dois topos na mesma leitura: a janela abre com transição de escala, e leituras separadas pegariam quadros diferentes.
+      const topos = (ids) => page.evaluate((lista) => lista.map((id) => document.getElementById(id).closest('.field').getBoundingClientRect().top), ids);
+      if (width > 600) { const [tipo, data] = await topos(['regManifTipo', 'regManif']); assert.equal(tipo, data, 'tipo e data da manifestação na mesma linha'); }
       await page.locator('#regAprovadaCep').fill('2026-12-02');
       assert.deepEqual(await page.locator('#regAnvisa option').allTextContents(), ['Não informado', 'Sim', 'Não', 'Pendente']);
       await page.locator('#regAnvisa').selectOption('pendente');
@@ -1137,71 +1138,91 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
   }
 });
 
-test('Regulatório: carga inicial de SUSARs com prévia, vínculo e confirmação', async (t) => {
+test('Regulatório: grade de SUSARs com cartões por situação, slots silenciosos e faixas sem regime', async (t) => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   t.after(() => browser.close());
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
   fs.mkdirSync(pasta, { recursive: true });
   const base = painel();
-  const projeto = (id, nome, codigo) => ({ id, nome, codigo, investigador: '', titulo: '', ativo: true, selecionado: true });
+  const projeto = (id, nome, codigo, extra) => Object.assign({ id, nome, codigo, investigador: '', titulo: '', ativo: true, selecionado: true }, extra);
+  const ficha = (id, extra) => Object.assign({ id, versao: '1', papel: 'participante', apelidos: [], acompanhar: 'Sim', susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: '', susarObservacoes: '',
+    prazoRelatorio: { situacao: 'em_dia', prazo: '2027-04-30', dias: 144, origem: 'submissao', base: '2026-10-10' } }, extra);
+  const ciclo = (id, projetoId, competencia, situacao, extra) => Object.assign({ id: 'susar-ficticio-' + id, versao: '1', projetoId, competencia, situacao, concluidoEm: '', observacoes: '' }, extra);
   const dados = painel({
-    projetos: base.projetos.concat([projeto('P3', 'CELESTIAL', 'BGB-11417-302'), projeto('P4', 'TILIA', 'TIL-01')]),
-    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: '', susarObservacoes: '' }),
-      { id: 'P4', versao: '1', papel: 'participante', apelidos: [], acompanhar: 'Sim', susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '',
-        prazoRelatorio: { situacao: 'incompleta', falta: 'data-base do 1º relatório' } }],
-    susars: [{ id: 'susar-ficticio-0009', versao: '1', projetoId: 'P4', competencia: '2026-12', situacao: 'concluido', concluidoEm: '2026-12-05', observacoes: '' }]
+    projetos: base.projetos.concat([projeto('P3', 'GAMA', 'GAM-03'), projeto('P3S', 'GAMA · SUB-1', 'SUB-1', { principalId: 'P3' }), projeto('P4', 'DELTA', 'DEL-04'), projeto('P5', 'EPSILON', 'EPS-05')]),
+    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '' }),
+      ficha('P2', { susarRegime: 'aguardando', susarObservacoes: 'Patrocinador ainda sem modelo' }), ficha('P3S'), ficha('P5', { susarRegime: 'encerrado' })],
+    susars: [ciclo('0101', 'P1', '2026-02', 'concluido', { concluidoEm: '2026-03-05' }), ciclo('0102', 'P1', '2026-05', 'zero'), ciclo('0103', 'P1', '2026-08', 'conferir'),
+      ciclo('0104', 'P1', '2026-11', 'assinatura', { observacoes: 'Na pasta para assinar' }), ciclo('0105', 'P1', '2026-12', 'previsto'),
+      ciclo('0106', 'P3S', '2026-11', 'fazer'), ciclo('0107', 'P3S', '2027-02', 'previsto')]
   });
   for (const width of [1280, 390]) {
     const { page, erros } = await abrir(browser, width);
-    const modal = page.locator('#modalRegulatorio');
     await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', dados);
-    // Só na aba SUSARs, para quem edita.
-    assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).count(), 0);
     await page.locator('#regTabSusars').click();
-    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).click();
-    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Carga inicial das atas de SUSAR');
-    assert.equal(await modal.locator('tbody tr').count(), 54);
-    // Vínculos automáticos (código e acrônimo do CELESTIAL; nome do TILIA) no fim; os sem vínculo no topo, em destaque.
-    assert.equal(await page.locator('#regCarga_5').inputValue(), 'P3');
-    assert.equal(await page.locator('#regCarga_51').inputValue(), 'P4');
-    assert.match(await modal.locator('tbody tr').first().getAttribute('class'), /reg-carga-pendente/);
-    assert.equal(await modal.locator('tbody tr').last().getAttribute('id'), 'regCargaLinha_51');
-    assert.equal(await page.locator('#regCargaTotal').innerText(), '2 de 54 estudos vinculados · 15 ciclos novos');
-    // TILIA já tem o ciclo de dez/2026: não duplica. CELESTIAL não tem cadastro: cria.
-    assert.match(await page.locator('#regCargaSituacao_51').innerText(), /Preenche as regras[^]*7 ciclos novos[^]*1 ciclo já registrado: mantido/);
-    assert.match(await page.locator('#regCargaSituacao_5').innerText(), /Cria o cadastro[^]*8 ciclos novos/);
-    // Vínculo manual: ARGX-117-2402 no ALFA, que já tem regras: mantidas, salvo a opção marcada.
-    await escolherProjeto(page, 'regCarga_4', 'ALFA', 'ALFA');
-    assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Regras já configuradas: mantidas[^]*5 ciclos novos/);
-    await page.locator('#regCargaSobrescrever').check();
-    assert.match(await page.locator('#regCargaSituacao_4').innerText(), /Substitui as regras atuais/);
-    await page.locator('#regCargaSobrescrever').uncheck();
-    assert.equal(await page.locator('#regCargaTotal').innerText(), '3 de 54 estudos vinculados · 20 ciclos novos');
-    // Mesmo projeto em dois estudos: recusado antes de enviar.
-    await escolherProjeto(page, 'regCarga_0', 'ALFA', 'ALFA');
-    assert.match(await page.locator('#regCargaTotal').innerText(), /1 projeto escolhido para mais de um estudo/);
-    await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
-    assert.match(await page.locator('#regModalStatus').innerText(), /ARGX-117-2402|ABX464-107 Manutenção/);
-    await escolherProjeto(page, 'regCarga_0', '', '');
-    await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-carga-susars-' + width + '.png') });
-
-    await page.locator('#regModalAcoes').getByRole('button', { name: 'Carregar' }).click();
-    assert.match(await page.locator('#confirmDelMsg').innerText(), /3 estudos e 20 ciclos novos\. Regras SUSAR já preenchidas ficam como estão\./);
-    await page.locator('#btnConfirmDel').click();
-    const enviado = await ultima(page, 'importarCargaInicialRegulatorioSusars');
-    assert.equal(enviado.sobrescreverRegras, false);
-    assert.deepEqual(enviado.itens.map((i) => [i.nome, i.projetoId, i.susarRegime, i.ciclos.length]),
-      [['ARGX-117-2402', 'P1', 'ata', 5], ['BGB-11417-302 (CELESTIAL)', 'P3', 'ata', 8], ['TILIA', 'P4', 'ata', 8]]);
-    assert.deepEqual(enviado.itens[1].ciclos.slice(3, 5).map((c) => [c.competencia, c.situacao, c.observacoes]), [['2026-12', 'assinatura', 'Na pasta para assinar'], ['2027-03', 'previsto', '']]);
-    assert.ok(enviado.itens.every((i) => i.ciclos.every((c) => /^[A-Za-z0-9-]{16,64}$/.test(c.id))));
-    await responder(page, 'importarCargaInicialRegulatorioSusars', { ok: true, fichasAtualizadas: 2, fichasCriadas: 1, ciclosCriados: 20, ciclosIgnorados: 1,
-      message: 'Carga inicial concluída: 2 cadastros atualizados, 1 cadastro criado, 20 ciclos registrados; 1 ciclo já existente ignorado.' });
-    assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
-    assert.match(await page.evaluate(() => window.snacks.at(-1)), /^Carga inicial concluída/);
+    await page.locator('#regFiltros').getByRole('button', { name: /^Todos/ }).click();
+    const linha = (nome) => page.locator('#regLista tbody tr', { has: page.locator('td').first().getByText(nome, { exact: true }) });
+    // Cartões: o tom acompanha a situação efetiva; previsto de dez/2026 (mês corrente) é cobrado como a fazer.
+    const tons = await linha('ALFA').locator('.reg-susar-ciclo').evaluateAll((els) => els.map((el) => [el.querySelector('.reg-susar-mes').innerText.replace(/^\S+\s*/, ''), el.className.replace('reg-susar-ciclo ', '')]));
+    assert.deepEqual(tons, [['fev/2026', 'reg-susar-ciclo-concluido'], ['mai/2026', 'reg-susar-ciclo-zero'], ['ago/2026', 'reg-susar-ciclo-conferir'],
+      ['nov/2026', 'reg-susar-ciclo-assinatura'], ['dez/2026', 'reg-susar-ciclo-vencido']]);
+    const fundo = (loc) => loc.evaluate((el) => window.getComputedStyle(el).backgroundColor);
+    assert.equal(await fundo(linha('ALFA').getByRole('button', { name: /fev\/2026/ })), 'rgb(242, 250, 245)');
+    assert.equal(await fundo(linha('ALFA').getByRole('button', { name: /nov\/2026/ })), 'rgb(242, 246, 255)');
+    assert.equal(await fundo(linha('ALFA').getByRole('button', { name: /dez\/2026/ })), 'rgb(255, 249, 235)');
+    assert.match(await linha('ALFA').getByRole('button', { name: /nov\/2026/ }).innerText(), /nov\/2026[^]*Em assinatura[^]*Na pasta para assinar/);
+    // Mês e chip na mesma linha do cartão.
+    const topo = await linha('ALFA').getByRole('button', { name: /fev\/2026/ }).evaluate((el) => {
+      const mes = el.querySelector('.reg-susar-mes').getBoundingClientRect(), chip = el.querySelector('.chip').getBoundingClientRect();
+      return Math.abs((mes.top + mes.bottom) / 2 - (chip.top + chip.bottom) / 2) < 6 && chip.left > mes.right;
+    });
+    assert.equal(topo, true, 'mês e chip lado a lado em ' + width);
+    // Subestudo: a fazer em âmbar, previsto futuro (2027) fora do ano; o 1º trim. vazio é slot silencioso.
+    const sub = page.locator('#regLista tbody tr.reg-filho');
+    assert.match(await sub.locator('.reg-susar-ciclo').getAttribute('class'), /reg-susar-ciclo-fazer/);
+    const slot = sub.locator('.reg-susar-novo').first();
+    assert.equal(await sub.locator('.reg-susar-novo').count(), 3);
+    assert.equal(await slot.evaluate((el) => [window.getComputedStyle(el).borderStyle, window.getComputedStyle(el).backgroundColor].join()), 'dashed,rgba(0, 0, 0, 0)');
+    if (width === 1280) {
+      await slot.hover();
+      assert.equal(await fundo(slot), 'rgb(246, 249, 255)', 'o slot acende ao apontar');
+      await page.mouse.move(0, 0);
+    }
+    // Grupo de subestudos e projeto não configurado: uma faixa, sem "+ Registrar"; encerrado em cartão interno.
+    assert.equal(await linha('GAMA').locator('.reg-susar-faixa-grupo').innerText(), 'Por subestudo');
+    assert.equal(await linha('DELTA').locator('.reg-susar-faixa-nao_configurado').innerText(), 'Regras de SUSAR ainda não definidas');
+    for (const nome of ['GAMA', 'DELTA', 'EPSILON']) assert.equal(await linha(nome).locator('.reg-susar-novo').count(), 0, nome);
+    assert.equal(await linha('DELTA').getByRole('button', { name: 'Configurar' }).count(), 1, 'Configurar só na coluna de ação');
+    assert.match(await linha('EPSILON').locator('.reg-susar-faixa-encerrado').innerText(), /Não aplicável \/ finalizado/);
+    assert.equal(await fundo(linha('EPSILON').locator('td.reg-susar-faixa')), await fundo(linha('EPSILON').locator('td').first()), 'a célula não é pintada de ponta a ponta');
+    const aguardando = linha('BETA <b>').locator('.reg-susar-faixa-aguardando');
+    assert.match(await aguardando.innerText(), /Aguardando modelo \/ 1º SUSAR[^]*Patrocinador ainda sem modelo[^]*\+ Registrar/);
+    if (width === 1280) {
+      // Trimestre corrente (dez/2026 → 4º) em destaque no cabeçalho, sem mudar o texto; divisória entre os trimestres.
+      const ths = page.locator('#regLista thead th');
+      assert.deepEqual(await ths.evaluateAll((els) => els.map((el) => el.classList.contains('reg-col-atual'))), [false, false, false, false, true, false]);
+      assert.equal(await ths.nth(4).textContent(), '4º trim. (out–dez)');
+      assert.equal(await fundo(ths.nth(4)), 'rgb(243, 247, 255)');
+      assert.notEqual(await ths.nth(4).evaluate((el) => window.getComputedStyle(el).color), await ths.nth(3).evaluate((el) => window.getComputedStyle(el).color));
+      assert.equal(await linha('ALFA').locator('td').nth(2).evaluate((el) => window.getComputedStyle(el).borderLeftStyle), 'solid');
+      await page.locator('#regFiltroAno').selectOption('2027');
+      assert.equal(await page.locator('#regLista thead th.reg-col-atual').count(), 0, 'outro ano: sem destaque');
+      await page.locator('#regFiltroAno').selectOption('2026');
+    }
+    await page.screenshot({ animations: 'disabled', fullPage: true, path: path.join(pasta, 'regulatorio-susars-grade-' + width + '.png') });
+    // A página rola dentro do conteúdo: a lista inteira em captura própria.
+    await page.locator('#regLista').screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-susars-grade-lista-' + width + '.png') });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral na grade de SUSARs ' + width);
+    // Impressão: faixas em texto limpo.
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Imprimir' }).click();
+    const impresso = await page.evaluate(() => window.impressos.at(-1));
+    assert.match(impresso, /GAMA<\/td><td colspan="4"><span style="color:#5f6368">Por subestudo<\/span>/);
+    assert.match(impresso, /DELTA<br>[^<]*<\/td><td colspan="4"><span style="color:#5f6368">Não configurado<\/span>|DELTA<\/td><td colspan="4"><span style="color:#5f6368">Não configurado<\/span>/);
+    // Consulta: sem slots de registro.
+    await page.evaluate(() => carregarRegulatorio());
     await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { podeEditar: false })));
-    // Consulta: sem o botão.
-    assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Carga inicial' }).count(), 0);
+    assert.equal(await page.locator('#regLista .reg-susar-novo').count(), 0);
     assert.deepEqual(erros, []);
     await page.close();
   }
