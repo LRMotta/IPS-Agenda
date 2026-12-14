@@ -17819,9 +17819,11 @@ function monitorarConfirmacoesCourierAgendadas(event) {
 }
 
 function monitorarConfirmacoesCourierAgendadas_() {
+  // 14/12: a parte de confirmações rodava sem telemetria (17–39 s por execução, sem saber onde).
+  var PERF_OP = 'monitorarConfirmacoesCourierAgendadas';
   var envios = { ok: true, verificados: 0, enviados: 0, semAnexo: 0 };
   try {
-    if (typeof transporteMonitorarEnviosPorEmail_ === 'function') envios = transporteMonitorarEnviosPorEmail_();
+    if (typeof transporteMonitorarEnviosPorEmail_ === 'function') envios = codexMeasurePerformance_(PERF_OP, 'envios', { rowCount: 0 }, function() { return transporteMonitorarEnviosPorEmail_(); });
     Logger.log('Monitor de envios de transporte: ' + JSON.stringify(envios));
   } catch (envioError) {
     envios = { ok: false, erro: envioError.message || String(envioError) };
@@ -17834,9 +17836,12 @@ function monitorarConfirmacoesCourierAgendadas_() {
   var lastRow = agenda.getLastRow();
   if (lastRow < 2) return { ok: true, verificados: 0, confirmados: 0, envios: envios };
 
-  var range = agenda.getRange(2, 1, lastRow - 1, AGENDA_CFG.lastCol);
-  var values = range.getValues();
-  var display = range.getDisplayValues();
+  var leituraAgenda = codexMeasurePerformance_(PERF_OP, 'agenda_leitura', { rowCount: lastRow - 1 }, function() {
+    var range = agenda.getRange(2, 1, lastRow - 1, AGENDA_CFG.lastCol);
+    return { values: range.getValues(), display: range.getDisplayValues() };
+  });
+  var values = leituraAgenda.values;
+  var display = leituraAgenda.display;
   var pendentes = getAgendaCourierAwbsPendentesConfirmacao_(values, display, regras);
   var pendentesRef = getAgendaCourierRefsPendentesConfirmacao_(values, display, regras);
   var awbs = Object.keys(pendentes);
@@ -17848,11 +17853,15 @@ function monitorarConfirmacoesCourierAgendadas_() {
     var regra = regras[ruleKey];
     // As duas buscas usam as mesmas consultas: a leitura do Gmail e feita uma vez por regra.
     var leituraGmail = {};
-    encontradosPorRegra.push({
-      ruleKey: ruleKey,
-      regra: regra,
-      awbs: buscarConfirmacoesCourierNoGmail_(regra, pendentes, leituraGmail),
-      refs: buscarConfirmacoesCourierPorReferenciaNoGmail_(regra, pendentesRef, leituraGmail)
+    var gmailMeta = { rowCount: 0 };
+    codexMeasurePerformance_(PERF_OP, 'gmail_' + ruleKey, gmailMeta, function() {
+      encontradosPorRegra.push({
+        ruleKey: ruleKey,
+        regra: regra,
+        awbs: buscarConfirmacoesCourierNoGmail_(regra, pendentes, leituraGmail),
+        refs: buscarConfirmacoesCourierPorReferenciaNoGmail_(regra, pendentesRef, leituraGmail)
+      });
+      gmailMeta.rowCount = (leituraGmail.conversas || []).length;
     });
   });
 
@@ -17863,7 +17872,7 @@ function monitorarConfirmacoesCourierAgendadas_() {
     return { ok: true, verificados: awbs.length + refs.length, confirmados: 0, itens: [], envios: envios };
   }
   var recusados = [];
-  var confirmados = codexWithDocumentLock_('monitorarConfirmacoesCourierAgendadas', function() {
+  var confirmados = codexMeasurePerformance_(PERF_OP, 'lock', { rowCount: 0 }, function() { return codexWithDocumentLock_('monitorarConfirmacoesCourierAgendadas', function() {
     var agendaAtual = getAgendaSheet_();
     var atualizados = [];
     var awbsGravadas = {};
@@ -17967,7 +17976,7 @@ function monitorarConfirmacoesCourierAgendadas_() {
       agendaInvalidateDateIndexCache_();
     }
     return atualizados;
-  });
+  }); });
   if (recusados.length) Logger.log('Monitor de confirmação: AWB recusada ' + JSON.stringify(recusados));
   return { ok: true, verificados: awbs.length + refs.length, confirmados: confirmados.length, itens: confirmados, recusados: recusados, envios: envios };
 }

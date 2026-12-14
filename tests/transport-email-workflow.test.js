@@ -452,7 +452,7 @@ test('salvar Transporte nao presume envio e o rascunho inclui referencia depois 
   assert.match(source, /var statusNovo = String\(payload\.statusCourier \|\| payload\.status \|\| ''\)/);
   assert.doesNotMatch(source, /payload\.statusCourier \|\| payload\.status \|\| 'Agendado'/);
   assert.match(source, /getGmailSignature\(\) \+ transporteMonitorRefHtml_\(refInterna, options\.pdfHash, options\.generationRequestId\)/);
-  assert.match(source, /var TRANSPORTE_MONITOR_BUSCA_DIAS_ = 15;/);
+  assert.match(source, /var TRANSPORTE_MONITOR_BUSCA_DIAS_ = 10;/);
   assert.match(source, /in:anywhere -in:drafts newer_than:' \+ TRANSPORTE_MONITOR_BUSCA_DIAS_ \+ 'd/);
 });
 
@@ -721,12 +721,55 @@ test('monitor pagina Gmail e encontra referencia alem dos primeiros 100 resultad
   const offsets = [];
   server.GmailApp.search = (query, offset, limit) => {
     offsets.push(offset); assert.equal(limit, 100);
-    assert.match(query, /^in:anywhere -in:drafts newer_than:15d \{/);
+    assert.match(query, /^in:anywhere -in:drafts newer_than:10d \{"IPS-TRP-EVT-TEST-T1"\}$/);
     return offset === 0 ? Array.from({ length: 100 }, () => ({ getMessages: () => [] })) : [{ getMessages: () => [message] }];
   };
   const result = server.transporteMonitorarEnviosPorEmail_();
   assert.equal(result.enviados, 1);
   assert.deepEqual(offsets, [0, 100]);
+});
+
+test('operacao sem e-mail gerada fora da janela de busca nao consulta o Gmail', () => {
+  const { server } = monitorFixture();
+  const geradoEm = server.book.getSheetByName('Transporte_Operacoes').getRange(2, 5);
+  geradoEm.setValue(new Date(Date.now() - 11 * 86400000));
+  server.GmailApp.search = () => assert.fail('Operacao fora da janela nao deve consultar Gmail');
+  const result = server.transporteMonitorarEnviosPorEmail_();
+  assert.equal(result.verificados, 0);
+  assert.equal(result.diagnostico.foraDaJanela, 1);
+
+  // Dentro da janela, ou com novo vínculo recente, continua sendo procurada.
+  const queries = [];
+  server.GmailApp.search = query => { queries.push(query); return []; };
+  geradoEm.setValue(new Date(Date.now() - 9 * 86400000));
+  assert.equal(server.transporteMonitorarEnviosPorEmail_().verificados, 1);
+  const antiga = { geradoEm: new Date(Date.now() - 20 * 86400000), vinculoIniciadoEm: new Date(Date.now() - 86400000) };
+  assert.equal(server.transporteMonitorForaDaJanela_(antiga, new Date()), false);
+  assert.equal(server.transporteMonitorForaDaJanela_({ geradoEm: antiga.geradoEm }, new Date()), true);
+  assert.equal(server.transporteMonitorForaDaJanela_({ geradoEm: '' }, new Date()), false);
+  assert.equal(queries.length, 1);
+});
+
+test('busca no Gmail cita so as referencias pendentes, em lotes de 20', () => {
+  const server = transportServer();
+  const refs = Array.from({ length: 25 }, (_, i) => 'IPS-TRP-EVT' + i + '-T1');
+  const consultas = server.transporteMonitorConsultasGmail_(refs);
+  assert.equal(consultas.length, 2);
+  assert.equal(consultas[0], 'in:anywhere -in:drafts newer_than:10d {' + refs.slice(0, 20).map(r => '"' + r + '"').join(' ') + '}');
+  assert.equal(consultas[1], 'in:anywhere -in:drafts newer_than:10d {' + refs.slice(20).map(r => '"' + r + '"').join(' ') + '}');
+  assert.doesNotMatch(consultas.join(' '), /Ref\. IPS:/);
+});
+
+test('conversa repetida entre lotes de busca e lida uma vez', () => {
+  const { server, message } = monitorFixture();
+  let leituras = 0;
+  const thread = { getId: () => 'THREAD-1', getMessages: () => { leituras++; return [message]; } };
+  server.transporteMonitorConsultasGmail_ = () => ['Q1', 'Q2'];
+  server.GmailApp.search = () => [thread];
+  const result = server.transporteMonitorarEnviosPorEmail_();
+  assert.equal(result.enviados, 1);
+  assert.equal(result.diagnostico.threads, 1);
+  assert.equal(leituras, 1);
 });
 
 test('recupera operacao DHL concluida anteriormente sem anexo e status ainda pendente', () => {
@@ -924,8 +967,8 @@ test('pendencia antiga informa limite da busca sem aumentar as consultas Gmail',
   const server = transportServer();
   server.transporteRegistrarDocumentacaoGerada_({ agendaId: 'A', slot: '1', awbDocumento: '620X41337652', rascunhoOk: true });
   const geradoEm = server.book.getSheetByName('Transporte_Operacoes').getRange(2, 5);
-  geradoEm.setValue(new Date(Date.now() - 14 * 86400000));
+  geradoEm.setValue(new Date(Date.now() - 9 * 86400000));
   assert.doesNotMatch(server.transporteDocumentosSemEnvioPendencias_(new Date())[0].motivo, /fora da janela/);
-  geradoEm.setValue(new Date(Date.now() - 16 * 86400000));
-  assert.match(server.transporteDocumentosSemEnvioPendencias_(new Date())[0].motivo, /gerada há mais de 15 dias; mensagens antigas ficam fora da janela de busca automática/);
+  geradoEm.setValue(new Date(Date.now() - 11 * 86400000));
+  assert.match(server.transporteDocumentosSemEnvioPendencias_(new Date())[0].motivo, /gerada há mais de 10 dias; mensagens antigas ficam fora da janela de busca automática/);
 });
