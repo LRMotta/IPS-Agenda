@@ -709,7 +709,7 @@ function regSemFicha() { return REG.dados.projetos.filter(function(p) { return p
 // Conteúdo de cada tarefa, para a tela e a impressão. O ícone e a cor são os mesmos da aba Cartas e da linha do tempo.
 function regResumoTarefa(t) {
   var d = REG.dados, p = regAchar(d.projetos, t.projetoId), r = {
-    estudo: regTarefaEstudo(t), contexto: p ? [regCodigo(p), p.investigador].filter(Boolean).join(' · ') : '', detalhe: t.detalhe || '', etapa: '', tipo: 'relatorio', icone: 'assignment',
+    estudo: regTarefaEstudo(t), contexto: p ? [regCodigo(p), p.investigador].filter(Boolean).join(' · ') : '', detalhe: t.detalhe || '', etapa: '', etapaCor: 'gray', tipo: 'relatorio', icone: 'assignment',
     prazo: t.dias != null ? [regDias(t.dias), regCorPrazo(t.dias)] : [t.desde ? 'Desde ' + regBr(t.desde) : 'Sem prazo', 'gray']
   };
   if (t.tipo === 'gcp') {
@@ -726,7 +726,7 @@ function regResumoTarefa(t) {
     var ata = t.id ? regAchar(regSusars(d), t.id) : null;
     r.tipo = 'susar';
     r.icone = 'fact_check';
-    if (ata) r.etapa = regSusarSituacao(ata)[0];
+    if (ata) { var situacao = regSusarSituacao(ata); r.etapa = situacao[0]; r.etapaCor = situacao[1]; }
   } else if (t.tipo === 'inicial') {
     r.tipo = 'submissao';
     r.icone = 'send';
@@ -736,26 +736,38 @@ function regResumoTarefa(t) {
     r.icone = REG_TIPOS_CARTA.find(function(c) { return c[0] === r.tipo; })[2];
   } else {
     var aberto = t.id ? regRelatorioAberto(t.projetoId) : null, numerada = aberto && aberto.cartaId ? regAchar(d.cartas, aberto.cartaId) : null, ciclo = regCiclo(regAchar(d.estudos, t.projetoId));
-    if (aberto) r.etapa = numerada ? regNumeroCarta(numerada) : 'Rascunho';
+    if (aberto) { r.etapa = numerada ? regNumeroCarta(numerada) : 'Rascunho'; r.etapaCor = numerada ? 'blue' : 'gray'; }
     r.detalhe = [r.detalhe, ciclo.meses, ciclo.ultimo].filter(Boolean).join(' · ');
   }
   return r;
 }
 
+// Profissional em Para fazer: a mesma pílula da aba Currículos e GCP e, embaixo, CREMERS e e-mail.
+// r.contexto (a categoria em texto) continua valendo para a busca e a impressão.
+function regFazerProfissional(t, r) {
+  var prof = regAchar(regEquipe(REG.dados), t.id);
+  if (!prof) return regProfissionalLink(t.id, r.estudo) + regSub(r.contexto);
+  var cat = regGcpCategoria(prof.categoria);
+  var pilula = prof.categoria === 'medico' ? regChip(prof.especialidade || 'Médico', 'purple') : regChip(cat[1], cat[3]);
+  return regProfissionalLink(t.id, r.estudo) + ' ' + pilula + regSub([prof.cremers ? 'CREMERS ' + prof.cremers : '', prof.email].filter(Boolean).join(' · '));
+}
+
 function regHtmlFazer(tarefas, filtrada) {
   var d = REG.dados;
+  // Ação principal em destaque só para quem edita; a consulta mantém o botão padrão.
+  var classe = d.podeEditar ? 'tc-acao reg-acao-primaria' : 'tc-acao';
   var linhas = tarefas.map(function(t) {
-    var r = regResumoTarefa(t), urgencia = regClasseUrgencia(t.dias);
-    var acao = t.tipo === 'relatorio' ? regBotao('relatorio-estudo', t.projetoId, t.id ? 'Continuar' : (d.podeEditar ? 'Preparar' : 'Abrir')) : regBotao(t.tipo, t.id, 'Abrir');
-    if (t.tipo === 'final') acao = regBotao('final-estudo', t.projetoId, 'Preparar');
-    if (t.tipo === 'inicial') acao = regBotao('estudo', t.projetoId, 'Abrir projeto');
-    if (t.tipo === 'susar' && !t.id) acao = regBotao('susar-novo', t.projetoId + '|' + d.hoje.slice(0, 7), 'Registrar');
-    if (t.tipo === 'gcp') acao = regBotao('profissional', t.id, d.podeEditar ? 'Atualizar' : 'Abrir');
+    var r = regResumoTarefa(t), urgencia = regClasseUrgencia(t.dias), data = regBr(t.prazo);
+    var acao = t.tipo === 'relatorio' ? regBotao('relatorio-estudo', t.projetoId, t.id ? 'Continuar' : (d.podeEditar ? 'Preparar' : 'Abrir'), classe) : regBotao(t.tipo, t.id, 'Abrir', classe);
+    if (t.tipo === 'final') acao = regBotao('final-estudo', t.projetoId, 'Preparar', classe);
+    if (t.tipo === 'inicial') acao = regBotao('estudo', t.projetoId, 'Abrir projeto', classe);
+    if (t.tipo === 'susar' && !t.id) acao = regBotao('susar-novo', t.projetoId + '|' + d.hoje.slice(0, 7), 'Registrar', classe);
+    if (t.tipo === 'gcp') acao = regBotao('profissional', t.id, d.podeEditar ? 'Atualizar' : 'Abrir', classe);
     if (!t.id && !d.podeEditar) acao = regBotao('estudo', t.projetoId, 'Abrir');
     else if (t.tipo === 'relatorio' && !t.id && regPodeProrrogar(regAchar(d.estudos, t.projetoId))) acao += regBotao('prorrogar', t.projetoId, 'Sem atualização (+6 meses)', 'tc-acao reg-prorrogar');
-    return '<tr' + (urgencia ? ' class="' + urgencia + '"' : '') + '>' + regTd('Prazo', regChip(r.prazo[0], r.prazo[1]) + regSub(regBr(t.prazo))) +
-      regTd('Projeto / Profissional', (t.tipo === 'gcp' ? regProfissionalLink(t.id, r.estudo) : regProjetoCelula(t.projetoId, r.estudo)) + regSub(r.contexto)) +
-      regTd('O que fazer', '<span class="reg-assunto reg-a-' + r.tipo + '"><span class="material-symbols-outlined" aria-hidden="true">' + r.icone + '</span><span>' + esc(t.titulo) + (r.etapa ? ' ' + regChip(r.etapa, 'gray') : '') + regSub(r.detalhe) + '</span></span>') +
+    return '<tr' + (urgencia ? ' class="' + urgencia + '"' : '') + '>' + regTd('Prazo', regChip(r.prazo[0], r.prazo[1]) + (data ? '<span class="reg-sub reg-fazer-data">' + data + '</span>' : '')) +
+      regTd('Projeto / Profissional', t.tipo === 'gcp' ? regFazerProfissional(t, r) : regProjetoCelula(t.projetoId, r.estudo) + regSub(r.contexto)) +
+      regTd('O que fazer', '<span class="reg-assunto reg-a-' + r.tipo + '"><span class="material-symbols-outlined" aria-hidden="true">' + r.icone + '</span><span><strong class="reg-carta-titulo">' + esc(t.titulo) + '</strong>' + (r.etapa ? ' ' + regChip(r.etapa, r.etapaCor) : '') + regSub(r.detalhe) + '</span></span>') +
       '<td class="reg-col-acao">' + acao + '</td></tr>';
   });
   // O aviso é sobre prazos de relatório: não cabe nos outros filtros nem numa busca.

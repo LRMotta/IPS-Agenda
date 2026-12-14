@@ -23,18 +23,21 @@
     .reg-a-evento > .material-symbols-outlined { color: #b3261e; }
     .reg-a-submissao > .material-symbols-outlined { color: #137333; }
     .reg-assunto .chip { padding: 1px 8px; line-height: 16px; }
-    /* Cartas: etiqueta de protocolo e medalhão do tipo, só nesta aba (Para fazer e Submissões seguem com o ícone simples). */
-    .reg-tabela-cartas td { vertical-align: middle; }
+    /* Cartas e Para fazer: medalhão do tipo e título em destaque (Submissões segue com o ícone simples). Etiqueta de protocolo só em Cartas. */
+    .reg-tabela-cartas td, .reg-tabela-fazer td { vertical-align: middle; }
     .reg-carta-num { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid #d8e2f3; border-radius: 6px; background: #f4f7fc; color: #1b3a6b; font-size: 12px; font-weight: 600; }
     .reg-cancelada .reg-carta-num { background: #f1f3f4; border-color: #e0e4ea; color: var(--text-faint); text-decoration: line-through; }
-    .reg-tabela-cartas .reg-assunto { align-items: center; gap: 10px; }
-    .reg-tabela-cartas .reg-carta-titulo { font-weight: 500; }
-    .reg-tabela-cartas .reg-assunto > .material-symbols-outlined { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
-    .reg-tabela-cartas .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
-    .reg-tabela-cartas .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
-    .reg-tabela-cartas .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
-    .reg-tabela-cartas .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
-    .reg-tabela-cartas .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
+    .reg-tabela-cartas .reg-assunto, .reg-tabela-fazer .reg-assunto { align-items: center; gap: 10px; }
+    .reg-tabela-cartas .reg-carta-titulo, .reg-tabela-fazer .reg-carta-titulo { font-weight: 500; }
+    .reg-tabela-cartas .reg-assunto > .material-symbols-outlined, .reg-tabela-fazer .reg-assunto > .material-symbols-outlined { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
+    .reg-tabela-cartas .reg-a-relatorio > .material-symbols-outlined, .reg-tabela-fazer .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
+    .reg-tabela-cartas .reg-a-emenda > .material-symbols-outlined, .reg-tabela-fazer .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
+    .reg-tabela-cartas .reg-a-evento > .material-symbols-outlined, .reg-tabela-fazer .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
+    .reg-tabela-cartas .reg-a-submissao > .material-symbols-outlined, .reg-tabela-fazer .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
+    .reg-tabela-cartas .reg-a-notificacao > .material-symbols-outlined, .reg-tabela-fazer .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
+    .reg-tabela-fazer .reg-a-susar > .material-symbols-outlined { background: #e0f2f1; color: #00695c; }
+    .reg-tabela-fazer .reg-a-gcp > .material-symbols-outlined { background: #e0f2f1; color: #00796b; }
+    .reg-tabela-fazer .reg-fazer-data { margin-top: 3px; font-variant-numeric: tabular-nums; }
     .reg-carta-enviada { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; font-weight: 500; }
     .reg-carta-enviada .material-symbols-outlined { font-size: 15px; color: #137333; }
     .reg-estudo-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
@@ -198,8 +201,8 @@
     .reg-susar-proximo { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .reg-susar-proximo[hidden] { display: none; }
     @media (min-width: 761px) {
-      .reg-tabela-fazer th:nth-child(1) { width: 150px; }
-      .reg-tabela-fazer th:nth-child(2) { width: 30%; }
+      .reg-tabela-fazer th:nth-child(1) { width: 156px; }
+      .reg-tabela-fazer th:nth-child(2) { width: 28%; }
       .reg-tabela-estudos th:nth-child(1) { width: 24%; }
       .reg-tabela-estudos th:nth-child(2) { width: 175px; }
       .reg-tabela-estudos th:nth-child(3) { width: 200px; }
@@ -258,8 +261,9 @@
     .reg-tabela td { overflow-wrap: anywhere; }
     .reg-tabela td strong { font-weight: 600; }
     .reg-tabela .reg-col-acao { text-align: right; white-space: nowrap; width: 1%; }
-    /* Prorrogação do ciclo: abaixo da ação principal, sem alargar a coluna. */
-    .reg-tabela .reg-col-acao .reg-prorrogar { display: block; margin: 4px 0 0 auto; font-size: 12px; }
+    /* Prorrogação do ciclo: ação secundária discreta abaixo da principal, sem alargar a coluna nem inflar a linha. */
+    .reg-tabela .reg-col-acao .reg-prorrogar { display: flex; width: fit-content; margin: 4px 0 0 auto; min-height: 26px; padding: 0 9px; font-size: 11.5px; font-weight: 400; border-color: #dce3ef; background: transparent; color: var(--text-muted); }
+    .reg-tabela .reg-col-acao .reg-prorrogar:hover { border-color: #c5d5fb; background: var(--primary-light); color: var(--primary-dark); }
     .reg-sub { display: block; font-size: 12px; color: var(--text-muted); }
     /* Status herdado pelo subestudo: ao lado do rótulo no celular. */
     .reg-tabela-estudos td[data-rotulo="Status"] .reg-sub { display: inline; }
