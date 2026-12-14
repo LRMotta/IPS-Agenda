@@ -605,7 +605,7 @@ function getRegulatorioPainel() {
   };
   // Currículos e GCP: nome, especialidade e CREMERS do médico vêm vivos de "🩺 Médicos"; as listas de escolha, só para quem edita.
   var medicos = regLerMedicos_(getCodexSpreadsheet_());
-  painel.equipe = regEquipeCalculada_(dados.equipe, medicos, hoje);
+  painel.equipe = regEquipeCalculada_(dados.equipe, medicos, hoje, access.usuarios);
   if (access.regulatorioEdita) {
     painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email }; });
     painel.usuarios = regUsuariosEquipe_(access.usuarios);
@@ -621,12 +621,13 @@ function getRegulatorioPainel() {
 // regIniciais e regTodosTempos em IndexRegulatorioScripts.html); tests/regulatorio.test.js confere os dois lados.
 // A autorização é de quem chama (getDashboardRegulatorioData). Lê as abas sem criá-las.
 
-function getRegulatorioDashboardResumo_() {
+// usuarios: o mapa de Users da autorização do Dashboard, para a equipe desativada no app sair da conta sem reler a aba.
+function getRegulatorioDashboardResumo_(usuarios) {
   var hoje = regHoje_();
   var dados = regLerTudo_(getCodexSpreadsheet_());
   var calculo = regCalcular_(dados, hoje);
   return regResumoDashboard_({ hoje: hoje, projetos: calculo.projetos, estudos: calculo.estudos, emendas: calculo.emendas,
-    cartas: dados.cartas, relatorios: dados.relatorios, susars: dados.susars, equipe: regEquipeCalculada_(dados.equipe, null, hoje) });
+    cartas: dados.cartas, relatorios: dados.relatorios, susars: dados.susars, equipe: regEquipeCalculada_(dados.equipe, null, hoje, usuarios) });
 }
 
 function regSubestudosDe_(projetos, id) {

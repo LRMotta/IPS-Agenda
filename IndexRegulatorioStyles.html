@@ -97,6 +97,8 @@
     .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #e8f0fe; color: var(--primary); }
     .reg-prof-avatar .material-symbols-outlined { font-size: 18px; }
     .reg-prof-avatar.reg-prof-medico { background: #f3e8fd; color: #6a1b9a; }
+    .reg-prof-avatar.reg-prof-outros { background: #e0f2f1; color: #00695c; }
+    #page-regulatorio .chip.chip-teal, #modalRegulatorio .chip.chip-teal { background: #e0f2f1; color: #00695c; }
     .reg-prof-texto { min-width: 0; }
     .reg-prof-texto .chip { padding: 1px 8px; line-height: 16px; vertical-align: 1px; }
     .reg-doc { display: flex; align-items: flex-start; gap: 8px; min-height: 48px; padding: 7px 9px; border: 1px solid #e8edf8; border-radius: var(--r-sm); background: var(--surface); font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -120,7 +122,8 @@
     .reg-tabela .reg-gcp-inativo td { background: #fbfbfc; }
     .reg-tabela .reg-gcp-inativo .reg-prof, .reg-tabela .reg-gcp-inativo .reg-doc { opacity: .62; }
     .reg-gcp-novo { margin: 2px 0 6px; padding: 12px 14px; border: 1px dashed #c5d5fb; border-radius: var(--r-sm); background: #f8faff; }
-    .reg-gcp-novo[hidden], #regGcpBlocoMedico[hidden], #regGcpBlocoEquipe[hidden] { display: none; }
+    .reg-gcp-novo[hidden], #regGcpBlocoMedico[hidden], #regGcpBlocoEquipe[hidden], #regGcpBlocoUsuario[hidden] { display: none; }
+    #regGcpBlocoMedico, #regGcpBlocoEquipe, #regGcpBlocoEquipe + .form-grid { margin-top: 10px; }
     .reg-aviso { padding: 9px 12px; border-radius: var(--r-sm); background: #fff5f4; color: #8c1d18; }
     .reg-carga .reg-carga-especialidade { margin-top: 6px; }
     .reg-carga .reg-carga-especialidade[hidden] { display: none; }
@@ -194,6 +197,11 @@
       .reg-tabela-estudos .reg-filho td { background: #fbfcff; }
       .reg-tabela-estudos .reg-filho:hover td { background: #f6f9ff; }
       .reg-tabela-estudos .reg-filho td:first-child { padding-left: 40px; box-shadow: inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
+      /* Subestudo com prazo: o filete de 3px fica por cima da guia, sem que a indentação o apague. */
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida td { background: #fffafa; }
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida:hover td { background: #fff2f1; }
+      .reg-tabela-estudos .reg-filho.reg-linha-vencida td:first-child { box-shadow: inset 3px 0 0 #b3261e, inset 22px 0 0 #fffafa, inset 24px 0 0 #c5d5fb; }
+      .reg-tabela-estudos .reg-filho.reg-linha-semana td:first-child { box-shadow: inset 3px 0 0 #e08a00, inset 22px 0 0 #fbfcff, inset 24px 0 0 #c5d5fb; }
       .reg-tabela-cartas th:nth-child(1) { width: 140px; }
       .reg-tabela-cartas th:nth-child(2) { width: 110px; }
       .reg-tabela-cartas td:nth-child(2) { white-space: nowrap; }
@@ -218,6 +226,8 @@
     }
     /* Cartas em tela larga: etiqueta e envio confirmado com folga. Abaixo de 1200px valem as larguras acima, para o assunto não estreitar. */
     @media (min-width: 1200px) {
+      /* CAAE de 20 caracteres e o botão de cópia na mesma cápsula, sem quebra. */
+      .reg-tabela-estudos th:nth-child(3) { width: 218px; }
       .reg-tabela-cartas th:nth-child(1) { width: 160px; }
       .reg-tabela-cartas th:nth-child(2) { width: 112px; }
       .reg-tabela-cartas th:nth-child(3) { width: 25%; }
@@ -297,6 +307,15 @@
     .reg-caae .reg-copiar:hover { background: var(--primary-light); border-color: #c5d5fb; }
     .reg-caae .reg-copiar .material-symbols-outlined { font-size: 15px; }
     .reg-tabela .reg-copiar { margin-left: 2px; vertical-align: middle; }
+    /* Projetos: CAAE e cópia numa cápsula só. */
+    .reg-tabela-estudos td { vertical-align: middle; }
+    .reg-caae-pilula { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border: 1px solid #dce5f4; border-radius: 6px; background: #f5f8fd; color: #1b3a6b; font-size: 12px; font-weight: 500; }
+    .reg-caae-pilula .reg-copiar { width: 24px; height: 24px; margin-left: 0; }
+    .reg-prazo-dia { font-weight: 600; }
+    .reg-emendas-hist { font-weight: 500; color: var(--text); }
+    .reg-tcle-vigente { display: inline-block; margin-top: 4px; padding: 2px 8px; border: 1px solid #d3e3fd; border-radius: 5px; background: #f2f7ff; color: #184999; font-size: 11.5px; font-weight: 500; line-height: 1.35; }
+    .tc-acao.reg-acao-primaria { border-color: #b9cdf7; background: #f4f8ff; color: var(--primary); font-weight: 500; }
+    .tc-acao.reg-acao-primaria:hover { background: var(--primary-light); border-color: #9ab8f7; }
     @media (hover: hover) {
       .reg-tabela .reg-copiar { opacity: .35; }
       .reg-tabela tr:hover .reg-copiar, .reg-tabela .reg-copiar:focus-visible { opacity: 1; }

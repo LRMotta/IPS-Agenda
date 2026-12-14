@@ -8534,13 +8534,15 @@ function dashboardSecaoRpc_(operation, secao, request, fill) {
     return codexMeasureReadPerformance_(operation, stage, { traceId: traceId }, callback);
   }
   return codexMeasureReadPerformance_(operation, 'total', totalMeta, function() {
-    measure('access', function() { codexAssertCanRead_(); });
+    // A leitura de Users que autorizou serve também ao Regulatório (equipe desativada no app), sem reler a aba.
+    var leitura = {};
+    measure('access', function() { codexAssertCanRead_(leitura); });
     var previousAgendaDisplayContext = CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_;
     CODEX_DASHBOARD_AGENDA_DISPLAY_CONTEXT_ = { rows: null, sheet: null, traceId: traceId };
     try {
       var out = { secao: secao, erros: [], avisos: [], secoes: {} };
       out.secoes[secao] = true;
-      fill(measure, out, totalMeta);
+      fill(measure, out, totalMeta, leitura);
       measure('serialize', function() {
         try { totalMeta.responseBytes = codexSerializedByteLength_(JSON.stringify(out)); } catch (ignored) {}
       });
@@ -8587,9 +8589,9 @@ function getDashboardTransportesData(request) {
 }
 
 function getDashboardRegulatorioData(request) {
-  return dashboardSecaoRpc_('getDashboardRegulatorioData', 'regulatorio', request, function(measure, out) {
+  return dashboardSecaoRpc_('getDashboardRegulatorioData', 'regulatorio', request, function(measure, out, totalMeta, leitura) {
     try {
-      out.regulatorioResumo = measure('regulatorio', function() { return getRegulatorioDashboardResumo_(); });
+      out.regulatorioResumo = measure('regulatorio', function() { return getRegulatorioDashboardResumo_(leitura.users); });
     } catch (e) {
       Logger.log('[getDashboardRegulatorioData] ERRO regulatorio: ' + e.message);
       out.secoes.regulatorio = false;

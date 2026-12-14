@@ -203,7 +203,9 @@ test('Dashboard: cada aba tem RPC pública própria, autorizada e medida no serv
   const corpo = (nome) => webapp.slice(webapp.indexOf('function ' + nome + '('), webapp.indexOf('\n}\n', webapp.indexOf('function ' + nome + '(')));
   assert.match(corpo('getDashboardData'), /codexAssertCanRead_\(\)/);
   assert.match(corpo('getDashboardData'), /codexMeasureReadPerformance_\('getDashboardData'/);
-  assert.match(corpo('dashboardSecaoRpc_'), /measure\('access', function\(\) \{ codexAssertCanRead_\(\); \}\)/);
+  assert.match(corpo('dashboardSecaoRpc_'), /measure\('access', function\(\) \{ codexAssertCanRead_\(leitura\); \}\)/);
+  // O Regulatório usa a mesma leitura de Users da autorização (equipe desativada no app), sem reler a aba.
+  assert.match(corpo('getDashboardRegulatorioData'), /getRegulatorioDashboardResumo_\(leitura\.users\)/);
   assert.match(corpo('dashboardSecaoRpc_'), /codexMeasureReadPerformance_\(operation, 'total'/);
   for (const name of ['getDashboardData', 'getDashboardAgendaData', 'getDashboardTransportesData', 'getDashboardRegulatorioData', 'getDashboardEstoqueData']) {
     assert.ok(rpcNames.has(name), 'interface não chama ' + name);
