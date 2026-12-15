@@ -1882,12 +1882,12 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   const fazer = m.regHtmlFazer(tarefas, true);
   assert.match(fazer, /<th scope="col">Projeto \/ Profissional<\/th>/);
   // Na tela, a pílula da aba Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
-  assert.match(fazer, /data-reg-id="teste-registro-0803" title="Abrir o profissional">Dra\. Ana Fictícia<\/button> <span class="chip chip-purple">Cardiologia<\/span><span class="reg-sub">CREMERS 12345 · ana@example\.invalid<\/span><\/td>/);
-  assert.match(fazer, /Pessoa 1<\/button> <span class="chip chip-blue">Equipe IPS<\/span><span class="reg-sub">pessoa1@example\.invalid<\/span><\/td>/);
+  assert.match(fazer, /data-reg-id="teste-registro-0803" title="Abrir o profissional">Dra\. Ana Fictícia<\/button> <span class="chip reg-chip-contorno">Cardiologia<\/span><span class="reg-sub">CREMERS 12345 · ana@example\.invalid<\/span><\/td>/);
+  assert.match(fazer, /Pessoa 1<\/button> <span class="chip reg-chip-contorno">Equipe IPS<\/span><span class="reg-sub">pessoa1@example\.invalid<\/span><\/td>/);
   assert.doesNotMatch(fazer, /Médico · Cardiologia|<span class="reg-sub">Equipe IPS/);
   const outro = Object.assign({}, d.equipe.find((r) => r.id === id(801)), { id: 'outro-1', nome: 'Pessoa Outra', categoria: 'outros', email: '', cremers: '' });
   d.equipe.push(outro);
-  assert.match(m.regHtmlFazer([Object.assign({}, tarefas[0], { id: 'outro-1' })], true), /Pessoa Outra<\/button> <span class="chip chip-teal">Outros profissionais<\/span><\/td>/);
+  assert.match(m.regHtmlFazer([Object.assign({}, tarefas[0], { id: 'outro-1' })], true), /Pessoa Outra<\/button> <span class="chip reg-chip-contorno">Outros profissionais<\/span><\/td>/);
   d.equipe.pop();
   // O contexto em texto continua o mesmo para a busca e a impressão.
   assert.equal(m.regResumoTarefa(tarefas.find((t) => t.id === id(803))).contexto, 'Médico · Cardiologia');
@@ -1944,7 +1944,7 @@ test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; ou
   assert.deepEqual(['ativos', 'pendencia', 'inativos', ''].map(conta), [3, 2, 1, 4]);
   const html = m.regHtmlGcp(m.regItens('gcp', ''), false);
   assert.match(html, /class="reg-gcp-inativo"[^]*Pessoa 1[^]*chip-gray">Desativado no app/);
-  assert.match(html, /reg-prof-outros[^]*person[^]*Pessoa Externa[^]*chip-teal">Outros profissionais/);
+  assert.match(html, /reg-prof-outros[^]*person[^]*Pessoa Externa<\/button> <span class="chip reg-chip-contorno">Outros profissionais/);
   m.REG.tipo = 'outros';
   assert.deepEqual(m.regItens('gcp', '').map((r) => r.id), [id(804)], 'filtro de categoria');
   assert.equal(m.regGcpCategoriaRotulo(linha(4)), 'Outros profissionais');

@@ -742,14 +742,12 @@ function regResumoTarefa(t) {
   return r;
 }
 
-// Profissional em Para fazer: a mesma pílula da aba Currículos e GCP e, embaixo, CREMERS e e-mail.
+// Profissional em Para fazer: a mesma pílula neutra da aba Currículos e GCP e, embaixo, CREMERS e e-mail.
 // r.contexto (a categoria em texto) continua valendo para a busca e a impressão.
 function regFazerProfissional(t, r) {
   var prof = regAchar(regEquipe(REG.dados), t.id);
   if (!prof) return regProfissionalLink(t.id, r.estudo) + regSub(r.contexto);
-  var cat = regGcpCategoria(prof.categoria);
-  var pilula = prof.categoria === 'medico' ? regChip(prof.especialidade || 'Médico', 'purple') : regChip(cat[1], cat[3]);
-  return regProfissionalLink(t.id, r.estudo) + ' ' + pilula + regSub([prof.cremers ? 'CREMERS ' + prof.cremers : '', prof.email].filter(Boolean).join(' · '));
+  return regProfissionalLink(t.id, r.estudo) + ' ' + regGcpPilula(prof) + regSub([prof.cremers ? 'CREMERS ' + prof.cremers : '', prof.email].filter(Boolean).join(' · '));
 }
 
 function regHtmlFazer(tarefas, filtrada) {
@@ -2037,7 +2035,7 @@ function regIrSusars(id) {
 
 var REG_GCP_CATEGORIAS_FILTRO = [['', 'Todas as categorias'], ['equipe', 'Equipe IPS'], ['medico', 'Médicos / Investigadores'], ['outros', 'Outros profissionais']];
 // Outros profissionais: só no Regulatório, sem cadastro em Usuários nem em Cadastro | Médicos.
-var REG_GCP_CATEGORIAS = [['equipe', 'Equipe IPS', 'badge', 'blue'], ['medico', 'Médico / Investigador', 'stethoscope', 'purple'], ['outros', 'Outros profissionais', 'person', 'teal']];
+var REG_GCP_CATEGORIAS = [['equipe', 'Equipe IPS', 'badge'], ['medico', 'Médico / Investigador', 'stethoscope'], ['outros', 'Outros profissionais', 'person']];
 var REG_GCP_CV = [['data', 'Assinado (com data)'], ['assinatura', 'Em assinatura'], ['pendente', 'Pendente (sem o 1º CV assinado)']];
 var REG_GCP_GCP = [['data', 'Certificado (com data)'], ['pendente', 'Pendente (aguardando certificado)'], ['nao_aplicavel', 'Não aplicável (função dispensada)']];
 var REG_GCP_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', 'Solicitado ao profissional', 'Aguardando certificado E6(R3)'];
@@ -2054,6 +2052,10 @@ function regGcpRotulo(doc) { return (REG_GCP_ESTADOS[doc.estado] || REG_GCP_ESTA
 function regGcpCategoria(categoria) { return REG_GCP_CATEGORIAS.find(function(c) { return c[0] === categoria; }) || REG_GCP_CATEGORIAS[0]; }
 function regGcpCategoriaRotulo(r) { return r.categoria === 'medico' ? 'Médico' + (r.especialidade ? ' · ' + r.especialidade : '') : regGcpCategoria(r.categoria)[1]; }
 function regGcpIcone(categoria) { return regGcpCategoria(categoria)[2]; }
+// Especialidade ou categoria ao lado do nome: badge neutro vazado; os chips preenchidos ficam para prazo, situação e exceção.
+function regGcpPilula(prof) {
+  return '<span class="chip reg-chip-contorno">' + esc(prof.categoria === 'medico' ? prof.especialidade || 'Médico' : regGcpCategoria(prof.categoria)[1]) + '</span>';
+}
 // Inativo no controle ou desativado em Usuários (equipe): o motivo aparece na lista e na janela.
 function regGcpInativoRotulo(r) { return r.desativadoNoApp ? 'Desativado no app' : 'Inativo'; }
 
@@ -2123,11 +2125,10 @@ function regHtmlGcp(itens, filtrada) {
   var d = REG.dados;
   var linhas = regOrdenarGcp(itens).map(function(r) {
     var classes = [r.ativo ? regClasseUrgencia(r.dias) : 'reg-gcp-inativo'].filter(Boolean).join(' ');
-    var icone = regGcpIcone(r.categoria), cat = regGcpCategoria(r.categoria);
-    var pilula = r.categoria === 'medico' ? (r.especialidade ? regChip(r.especialidade, 'purple') : regChip('Médico', 'purple')) : regChip(cat[1], cat[3]);
+    var icone = regGcpIcone(r.categoria);
     var avisos = (r.ativo ? '' : ' ' + regChip(regGcpInativoRotulo(r), 'gray')) + (r.medicoAusente ? ' ' + regChip('Fora de Cadastro | Médicos', 'red') : '');
     var profissional = '<div class="reg-prof"><span class="reg-prof-avatar reg-prof-' + esc(r.categoria) + '" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span>' +
-      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + pilula + avisos + regGcpApoioLinhas(r).map(regSub).join('') +
+      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + regGcpPilula(r) + avisos + regGcpApoioLinhas(r).map(regSub).join('') +
       // Observação na grade, sem abrir a janela (como nas SUSARs).
       (r.observacoes ? '<span class="reg-sub reg-gcp-obs">' + esc(r.observacoes) + '</span>' : '') + '</span></div>';
     return '<tr' + (classes ? ' class="' + classes + '"' : '') + '>' + regTd('Profissional', profissional) + regTd('CV assinado', regGcpDocHtml('cv', r.cv, r)) +

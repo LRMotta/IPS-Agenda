@@ -24,6 +24,9 @@ const TIPOS_EAG = [{ campo: 'morte', rotulo: 'Óbito' }, { campo: 'hospitalizaca
 const MODELOS = [{ id: 'eag', nome: 'Evento adverso grave (EAG)', assunto: 'Notificação de evento adverso grave' }, { id: 'desvio', nome: 'Desvio de protocolo', assunto: 'Notificação de desvio de protocolo' }];
 const TOTAIS = { selecionados: 12, ativos: 7, obitos: 1, eagTotal: 3, eagPeriodo: 1 };
 
+// Pílula neutra vazada do profissional: fundo, borda, cor da borda, cor do texto e peso.
+const estiloContorno = (loc) => loc.evaluate((el) => { const s = window.getComputedStyle(el); return [s.backgroundColor, s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.color, s.fontWeight]; });
+
 function painel(extra) {
   return Object.assign({
     ok: true, podeEditar: true, hoje: '2026-12-07', camposTotais: CAMPOS, tiposEag: TIPOS_EAG, modelosCarta: MODELOS,
@@ -1492,12 +1495,13 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.match(await page.locator('#regLista thead').innerText(), /Projeto \/ Profissional/i);
     assert.match(await linhas.first().innerText(), /Atrasado 36 dias[^]*Pessoa Alfa[^]*Equipe IPS[^]*Renovar CV assinado/);
     assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Colher assinatura do CV/);
-    // Pílula da categoria como em Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
+    // Pílula neutra vazada da categoria, como em Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
     const celula = (n) => linhas.nth(n).locator('td[data-rotulo="Projeto / Profissional"]');
-    assert.deepEqual(await celula(0).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-blue', 'Equipe IPS']);
+    assert.deepEqual(await celula(0).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip reg-chip-contorno', 'Equipe IPS']);
     assert.equal(await celula(0).locator('.reg-sub').innerText(), 'alfa@example.invalid');
-    assert.deepEqual(await celula(1).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-purple', 'Cardiologia']);
+    assert.deepEqual(await celula(1).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip reg-chip-contorno', 'Cardiologia']);
     assert.equal(await celula(1).locator('.reg-sub').innerText(), 'CREMERS 12345 · ana@example.invalid');
+    for (const n of [0, 1]) assert.deepEqual(await estiloContorno(celula(n).locator('.chip')), ['rgba(0, 0, 0, 0)', '1px', 'solid', 'rgb(213, 220, 235)', 'rgb(95, 107, 124)', '500']);
     assert.deepEqual(await linhas.first().locator('.reg-assunto > .material-symbols-outlined').evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.backgroundColor, s.color]; }),
       ['30px', '30px', 'rgb(224, 242, 241)', 'rgb(0, 121, 107)']);
     // A busca segue pelo contexto em texto (Médico · Cardiologia), e a impressão também.
@@ -1537,6 +1541,11 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Novo profissional']);
     await foto('gcp');
     await semRolagemLateral('Currículos e GCP');
+    // Pílula neutra vazada da categoria; os chips de situação (Inativo) seguem preenchidos.
+    const pilulas = page.locator('#regLista .reg-prof-texto > .chip.reg-chip-contorno');
+    assert.equal(await pilulas.count(), await linhas.count());
+    assert.deepEqual(await estiloContorno(pilulas.first()), ['rgba(0, 0, 0, 0)', '1px', 'solid', 'rgb(213, 220, 235)', 'rgb(95, 107, 124)', '500']);
+    assert.deepEqual(await page.locator('#regLista .reg-prof-texto > .chip:not(.reg-chip-contorno)').evaluateAll((els) => els.map((el) => [el.className, el.textContent])), [['chip chip-gray', 'Inativo']]);
     // Medalhão como o tipo em Cartas; botão de ação centrado na linha; observação na grade.
     assert.deepEqual(await page.locator('#regLista .reg-prof-avatar').first().evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.borderRadius]; }), ['30px', '30px', '8px']);
     assert.equal(await page.locator('#regLista td.reg-col-acao').first().evaluate((el) => window.getComputedStyle(el).verticalAlign), 'middle');
@@ -1589,6 +1598,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     await page.locator('#regGcpNovoNome').fill('Dra. Nova Fictícia');
     assert.equal(await page.locator('#regGcpNovoEspecialidade').inputValue(), 'Pesquisa Clínica');
     await page.locator('#regGcpNovoEmail').fill('nova.medica@example.invalid');
+    await page.locator('#regGcpNovoGenero').selectOption('Feminino');
     await page.locator('#regGcpCvSituacao').selectOption('data');
     await page.locator('#regGcpCvData').fill('2026-12-01');
     await page.locator('#regGcpCvData').dispatchEvent('change');
@@ -1600,7 +1610,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     await botao('Registrar').click();
     const novo = await ultima(page, 'salvarRegulatorioProfissional');
     assert.deepEqual([novo.categoria, novo.medicoId, novo.novoMedico, novo.cvSituacao, novo.cvData, novo.gcpSituacao, novo.gcpData, novo.observacoes],
-      ['medico', undefined, { nome: 'Dra. Nova Fictícia', especialidade: 'Pesquisa Clínica', cremers: '', email: 'nova.medica@example.invalid' }, 'data', '2026-12-01', 'pendente', '', 'Aguardando certificado E6(R3)']);
+      ['medico', undefined, { nome: 'Dra. Nova Fictícia', especialidade: 'Pesquisa Clínica', cremers: '', email: 'nova.medica@example.invalid', genero: 'Feminino' }, 'data', '2026-12-01', 'pendente', '', 'Aguardando certificado E6(R3)']);
     await falhar(page, 'salvarRegulatorioProfissional', 'Dra. Nova Fictícia já está em Cadastro | Médicos: selecione-a na lista.');
     assert.equal(await modal.evaluate((el) => el.classList.contains('open')), true, 'erro mantém a janela aberta');
     await page.locator('#modalRegulatorio .modal-close').click();
@@ -1683,12 +1693,16 @@ test('Regulatório: Outros profissionais sem cadastro em outra seção e equipe 
     assert.deepEqual(await Promise.all(['#regGcpBlocoMedico', '#regGcpBlocoUsuario', '#regGcpBlocoEquipe'].map((sel) => page.locator(sel).isHidden())), [true, true, false]);
     await page.locator('#regGcpNome').fill('Farmacêutica Externa');
     await page.locator('#regGcpEmail').fill('farma@example.invalid');
+    // Sem login: gênero e titulação ficam no registro, obrigatórios.
+    await page.locator('#regGcpGenero').selectOption('Feminino');
+    await page.locator('#regGcpTitulacao').selectOption('Especialização');
     await page.locator('#regGcpCvSituacao').selectOption('data');
     await page.locator('#regGcpCvData').fill('2026-12-01');
     await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-gcp-outros-' + width + '.png') });
     await botao('Registrar').click();
     const payload = await ultima(page, 'salvarRegulatorioProfissional');
-    assert.deepEqual([payload.categoria, payload.userEmail, payload.medicoId, payload.novoMedico, payload.nome, payload.email], ['outros', '', undefined, undefined, 'Farmacêutica Externa', 'farma@example.invalid']);
+    assert.deepEqual([payload.categoria, payload.userEmail, payload.medicoId, payload.novoMedico, payload.nome, payload.email, payload.genero, payload.titulacao],
+      ['outros', '', undefined, undefined, 'Farmacêutica Externa', 'farma@example.invalid', 'Feminino', 'Especialização']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     assert.deepEqual(erros, []);
     await page.close();
