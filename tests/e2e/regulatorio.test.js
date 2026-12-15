@@ -942,6 +942,14 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.doesNotMatch(await page.locator('#regLista tbody').innerText(), /treinamento não informado/);
     assert.match(await page.locator('#regLista .reg-nota').innerText(), /— em Vigente desde: emenda importada da planilha, sem data de treinamento/);
     assert.equal(await linhas.first().locator('td[data-rotulo="Submissão"] .reg-a-emenda').count(), 1);
+    // Medalhão 30×30 do tipo, título e próximo passo em 500 e células centradas, como em Cartas e Para fazer.
+    const estilo = (loc, props) => loc.evaluate((el, ps) => ps.map((p) => window.getComputedStyle(el)[p]), props);
+    assert.deepEqual(await estilo(linhas.first().locator('td[data-rotulo="Submissão"] .reg-assunto > .material-symbols-outlined'), ['width', 'height', 'borderRadius', 'fontSize', 'backgroundColor', 'color']),
+      ['30px', '30px', '8px', '17px', 'rgb(243, 232, 253)', 'rgb(106, 27, 154)']);
+    assert.deepEqual(await linhas.first().locator('td').evaluateAll((els) => [...new Set(els.map((el) => window.getComputedStyle(el).verticalAlign))]), ['middle']);
+    assert.equal((await estilo(linhas.first().locator('td[data-rotulo="Submissão"] strong.reg-carta-titulo'), ['fontWeight']))[0], '500');
+    assert.equal(await linhas.first().locator('td[data-rotulo="Próximo passo"] .reg-carta-titulo').innerText(), 'Arquivar o parecer do CEP');
+    assert.equal((await estilo(linhas.first().locator('td[data-rotulo="Próximo passo"] .reg-carta-titulo'), ['fontWeight']))[0], '500');
     assert.equal(await linhas.nth(4).getAttribute('class'), 'reg-cancelada');
     for (const [busca, achadas] of [['320/2026', '2'], ['c-zeta', '32'], ['aguarda parecer', '42']]) {
       await page.locator('#regBusca').fill(busca);
@@ -989,6 +997,9 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
     assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
     assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Arquivar o parecer do CEP-UCS/);
+    assert.deepEqual(await estilo(linhas.first().locator('td[data-rotulo="Submissão"] .reg-a-submissao > .material-symbols-outlined'), ['width', 'height', 'backgroundColor', 'color']),
+      ['30px', '30px', 'rgb(230, 244, 234)', 'rgb(19, 115, 51)']);
+    assert.deepEqual(await linhas.first().locator('td').evaluateAll((els) => [...new Set(els.map((el) => window.getComputedStyle(el).verticalAlign))]), ['middle']);
     await foto('principal-submissoes');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Submissões ' + width);
     await filtro(/Concluídas 4/).click();
@@ -1053,7 +1064,9 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
         P2: { dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: '', primeiraSivFim: '', proximaSiv: '2026-12-15' },
         P3: { dataSiv: '20/09/2026', dataSivInicio: '20/09/2026', dataSivFim: '20/09/2026', primeiraSivInicio: '2026-09-20', primeiraSivFim: '2026-09-20', proximaSiv: '' }
       });
-      assert.match(await texto(linha('ALFA')), /Treinada em 04\/02\/2026 \(SIV\) 04\/02\/2026/);
+      assert.equal(await linha('ALFA').locator('td[data-rotulo="Vigente desde"] .reg-carta-enviada .material-symbols-outlined').innerText(), 'check_circle');
+      assert.equal(await linha('BETA').locator('td[data-rotulo="Vigente desde"] .reg-carta-enviada').count(), 0, 'sem vigência, sem o ícone');
+      assert.match(await texto(linha('ALFA')), /Treinada em 04\/02\/2026 \(SIV\) check_circle ?04\/02\/2026/);
       assert.match(await texto(linha('BETA')), /— SIV agendada para 15\/12\/2026/);
       assert.match(await texto(linha('GAMA')), /— warning ?Treinamento antes da aprovação: confira/);
       assert.equal(await page.locator('#regFiltros .active .proj-seg-count').innerText(), '3');
@@ -1077,7 +1090,7 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
       assert.equal(await chamadasSiv(), 1);
       await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { estudos: [Object.assign({}, dados.estudos[0], { dataTreinamento: '2026-02-10' })].concat(dados.estudos.slice(1)) })));
       assert.equal(await chamadasSiv(), 1);
-      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(cadastro\) 10\/02\/2026/);
+      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(cadastro\) check_circle ?10\/02\/2026/);
       await page.locator('#regRefresh').click();
       await responder(page, 'getRegulatorioPainel', dados);
       assert.equal(await chamadasSiv(), 2);
