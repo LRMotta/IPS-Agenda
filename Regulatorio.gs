@@ -592,38 +592,43 @@ function regCalcular_(dados, hoje) {
   };
 }
 
+// 15/12: uma abertura levou 69 s (normal 9–18 s) com ~54 s depois dos feriados, sem medição: cada etapa tem o seu registro.
 function getRegulatorioPainel() {
-  var access = regAcesso_();
-  var hoje = regHoje_();
-  var dados = codexMeasurePerformance_('getRegulatorioPainel', 'abas', {}, function() { return regLerTudo_(getCodexSpreadsheet_()); });
-  var calculo = regCalcular_(dados, hoje);
-  var painel = {
-    ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: calculo.projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
-    estudos: calculo.estudos,
-    cartas: dados.cartas.map(regSemLinha_),
-    relatorios: dados.relatorios.map(function(r) {
-      var out = regSemLinha_(r);
-      out.totais = regJson_(r.totais, {});
-      out.totaisVigentes = regTotaisVigentes_(r);
-      out.erratas = regJson_(r.erratas, []);
-      out.consolidado = regJson_(r.consolidado, {});
-      return out;
-    }),
-    emendas: calculo.emendas,
-    susars: dados.susars.map(regSemLinha_)
-  };
-  // Currículos e GCP: nome, especialidade e CREMERS do médico vêm vivos de "🩺 Médicos"; as listas de escolha, só para quem edita.
-  var medicos = regLerMedicos_(getCodexSpreadsheet_());
-  painel.equipe = regEquipeCalculada_(dados.equipe, medicos, hoje, access.usuarios);
-  if (access.regulatorioEdita) {
-    painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email, genero: m.genero }; });
-    painel.usuarios = regUsuariosEquipe_(access.usuarios);
-    painel.especialidades = getConfigValues_('Médicos', 'Especialidade', []);
-  }
-  painel.tarefas = regTarefas_(painel, hoje);
-  // Termos de sigilo: lidos só aqui (o Dashboard não os usa).
-  painel.termos = regTermosPainel_(regLer_(getCodexSpreadsheet_(), 'termos'), hoje);
-  return painel;
+  var OP = 'getRegulatorioPainel';
+  var medir = function(etapa, fn) { return codexMeasurePerformance_(OP, etapa, {}, fn); };
+  return medir('total', function() {
+    var access = medir('acesso', regAcesso_);
+    var hoje = regHoje_();
+    var dados = medir('abas', function() { return regLerTudo_(getCodexSpreadsheet_()); });
+    var calculo = medir('calculo', function() { return regCalcular_(dados, hoje); });
+    var painel = {
+      ok: true, podeEditar: access.regulatorioEdita, hoje: hoje, projetos: calculo.projetos, camposTotais: REG_TOTAIS_, tiposEag: REG_EAG_TIPOS_, modelosCarta: REG_MODELOS_CARTA_,
+      estudos: calculo.estudos,
+      cartas: dados.cartas.map(regSemLinha_),
+      relatorios: dados.relatorios.map(function(r) {
+        var out = regSemLinha_(r);
+        out.totais = regJson_(r.totais, {});
+        out.totaisVigentes = regTotaisVigentes_(r);
+        out.erratas = regJson_(r.erratas, []);
+        out.consolidado = regJson_(r.consolidado, {});
+        return out;
+      }),
+      emendas: calculo.emendas,
+      susars: dados.susars.map(regSemLinha_)
+    };
+    // Currículos e GCP: nome, especialidade e CREMERS do médico vêm vivos de "🩺 Médicos"; as listas de escolha, só para quem edita.
+    var medicos = medir('medicos', function() { return regLerMedicos_(getCodexSpreadsheet_()); });
+    painel.equipe = medir('equipe', function() { return regEquipeCalculada_(dados.equipe, medicos, hoje, access.usuarios); });
+    if (access.regulatorioEdita) {
+      painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email, genero: m.genero }; });
+      painel.usuarios = regUsuariosEquipe_(access.usuarios);
+      painel.especialidades = medir('config', function() { return getConfigValues_('Médicos', 'Especialidade', []); });
+    }
+    painel.tarefas = medir('tarefas', function() { return regTarefas_(painel, hoje); });
+    // Termos de sigilo: lidos só aqui (o Dashboard não os usa).
+    painel.termos = medir('termos', function() { return regTermosPainel_(regLer_(getCodexSpreadsheet_(), 'termos'), hoje); });
+    return painel;
+  });
 }
 
 // ── Resumo para o Dashboard ──────────────────────────────────

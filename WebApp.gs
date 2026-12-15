@@ -4647,12 +4647,18 @@ function projetoSivMaisCedo_(sivNome, sivCodigo, campo) {
 // dataSiv/dataSivInicio/dataSivFim: último bloco concluído, como a Agenda grava (Cadastro de Projetos).
 // primeiraSivInicio/primeiraSivFim (ISO): primeiro bloco concluído; proximaSiv (ISO): próxima SIV não concluída
 // nem cancelada. Os três servem ao Regulatório (treinamento da submissão inicial).
+// 15/12: 45 s logo depois do painel lento do Regulatório (normal 6–13 s); etapas medidas.
 function getProjetosSivDatas() {
-  codexAssertCanRead_();
-  var dados = getCodexSheetDataByName_('Projetos');
+  var OP = 'getProjetosSivDatas';
+  return codexMeasurePerformance_(OP, 'total', {}, function() { return getProjetosSivDatasMedido_(OP); });
+}
+
+function getProjetosSivDatasMedido_(OP) {
+  codexMeasurePerformance_(OP, 'acesso', {}, function() { return codexAssertCanRead_(); });
+  var dados = codexMeasurePerformance_(OP, 'projetos', {}, function() { return getCodexSheetDataByName_('Projetos'); });
   var out = {};
   if (dados.length < 2) return out;
-  var sivPorProjeto = getProjetosSivPorProjeto_();
+  var sivPorProjeto = codexMeasurePerformance_(OP, 'siv', {}, function() { return getProjetosSivPorProjeto_(); });
   for (var i = 1; i < dados.length; i++) {
     var r = dados[i];
     if (!r[0]) continue;
