@@ -295,6 +295,13 @@
     #modalRegulatorio .modal-header { position: sticky; top: 0; z-index: 3; }
     #modalRegulatorio .modal-box { max-width: 640px; }
     #modalRegulatorio .modal-box.reg-larga { max-width: 860px; }
+    /* Termos de sigilo: ações em linha na tabela e a lista de envio com caixa de marcar. */
+    .reg-termo-acoes { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end; align-items: center; }
+    .reg-termo-pessoas { margin-top: 12px; }
+    .reg-tabela-termos-envio td { vertical-align: middle; }
+    .reg-tabela-termos-envio .reg-termo-marca { width: 36px; text-align: center; }
+    .reg-tabela-termos-envio .reg-termo-marca input { width: 18px; height: 18px; }
+    .reg-tabela-termos-envio select { max-width: 240px; }
     #modalRegulatorio textarea.f-input { height: auto; min-height: 72px; padding: 9px 12px; line-height: 1.45; resize: vertical; }
     #regEspera { margin-top: 14px; }
     .reg-dica { margin: 5px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }

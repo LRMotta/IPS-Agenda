@@ -923,6 +923,8 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
   }
   specs.forEach(function(spec) {
     var current = String(sheet.getRange(1, spec.column).getValue() || '').trim();
+    // Users é uma tabela do Sheets: coluna nova ganha o nome automático "Column 14" (ou "Coluna 14"), que conta como vazio.
+    if (/^(column|coluna)\s*\d+$/i.test(current)) current = '';
     if (!current) {
       if (spec.column >= 9 && sheet.getLastRow() >= 2 &&
           sheet.getRange(2, spec.column, sheet.getLastRow() - 1, 1).getValues().some(function(row) {

@@ -4,7 +4,7 @@
 // siv: datas de SIV por ID de projeto (getProjetosSivDatas), em segunda etapa; null até chegar. estudo: janela do projeto aberta.
 // status: status do Cadastro de Projetos escolhido no select da aba Projetos.
 var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', status: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
-var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars', 'gcp'];
+var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars', 'gcp', 'termos'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
   fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Submissões'], ['carta', 'Cartas'], ['susar', 'SUSARs'], ['gcp', 'Currículos e GCP']],
@@ -12,9 +12,10 @@ var REG_FILTROS = {
   cartas: [['', 'Todas'], ['sem_envio', 'Sem envio'], ['modelo', 'Com modelo Word']],
   emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']],
   susars: [['andamento', 'Em andamento'], ['assinatura', 'Em assinatura'], ['aguardando', 'Aguardando 1º SUSAR'], ['dispensados', 'Dispensados / Encerrados'], ['', 'Todos']],
-  gcp: [['ativos', 'Ativos'], ['pendencia', 'Com pendência'], ['assinatura', 'Em assinatura'], ['inativos', 'Inativos'], ['', 'Todos']]
+  gcp: [['ativos', 'Ativos'], ['pendencia', 'Com pendência'], ['assinatura', 'Em assinatura'], ['inativos', 'Inativos'], ['', 'Todos']],
+  termos: [['pendentes', 'Pendentes'], ['assinados', 'Assinados'], ['cancelados', 'Cancelados'], ['', 'Todos']]
 };
-var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento', susars: 'andamento', gcp: 'ativos' };
+var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento', susars: 'andamento', gcp: 'ativos', termos: 'pendentes' };
 // Atas de ciência de SUSARs. Situação do ciclo: [valor, rótulo, cor do chip]. Regime e periodicidade ficam no cadastro do projeto.
 var REG_SUSAR_SITUACOES = [['fazer', 'A fazer', 'orange'], ['assinatura', 'Em assinatura', 'blue'], ['zero', 'Sem novos SUSARs', 'green'], ['conferir', 'Conferir', 'yellow'],
   ['concluido', 'Concluído', 'green'], ['previsto', 'Previsto', 'gray']];
@@ -185,18 +186,19 @@ function regAba(aba, filtro) {
   }).join('');
   regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelectStatus() + regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
     (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : (aba === 'susars' ? regSelectsSusars() :
-      (aba === 'gcp' ? regSelect('regFiltroTipo', 'Filtrar por categoria', REG.tipo, REG_GCP_CATEGORIAS_FILTRO) : ''))));
+      (aba === 'gcp' ? regSelect('regFiltroTipo', 'Filtrar por categoria', REG.tipo, REG_GCP_CATEGORIAS_FILTRO) : (aba === 'termos' ? regSelectTermosProjeto() : '')))));
   var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto, assunto ou signatário', emendas: 'Buscar projeto, submissão, TCLE ou carta',
-    susars: 'Buscar projeto, investigador, plataforma ou observação', gcp: 'Buscar nome, e-mail, especialidade, CREMERS ou situação' }[aba];
+    susars: 'Buscar projeto, investigador, plataforma ou observação', gcp: 'Buscar nome, e-mail, especialidade, CREMERS ou situação', termos: 'Buscar pessoa, e-mail, projeto ou código' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
     fazer: regBotao('emenda', '', 'Nova emenda', '', 'add') + regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     cartas: regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add'),
-    gcp: regBotao('profissional', '', 'Novo profissional', 'btn-new', 'add')
+    gcp: regBotao('profissional', '', 'Novo profissional', 'btn-new', 'add'),
+    termos: regBotao('termos-buscar', '', 'Buscar respostas', '', 'mark_email_read') + regBotao('termos', '', 'Enviar termos', 'btn-new', 'send')
   };
-  regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
+  regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' && aba !== 'termos' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
 }
 
@@ -248,6 +250,9 @@ function regItens(aba, q, todosStatus) {
   if (aba === 'gcp') return regEquipe(d).filter(function(r) {
     return (!REG.tipo || r.categoria === REG.tipo) && achou([r.nome, r.email, r.emailGcp, r.especialidade, r.cremers, regGcpCategoriaRotulo(r), r.observacoes,
       'cv ' + regGcpRotulo(r.cv), 'gcp ' + regGcpRotulo(r.gcp), r.ativo ? 'ativo' : 'inativo']);
+  });
+  if (aba === 'termos') return regTermos(d).filter(function(t) {
+    return (!REG.tipo || t.projetoId === REG.tipo) && achou([t.nome, t.email, t.codigo, regProjetoNome(t.projetoId), regCodigo(regAchar(d.projetos, t.projetoId) || {}), (REG_TERMOS_SITUACAO[t.situacao] || [''])[0]]);
   });
   if (aba === 'estudos') return d.projetos.map(function(p) { return { p: p, f: regAchar(d.estudos, p.id) }; }).filter(function(item) {
     return (item.f || item.p.ativo) && (todosStatus || !REG.status || (item.p.status || '') === REG.status) &&
@@ -308,6 +313,7 @@ function regPassaFiltro(aba, filtro, item) {
   if (aba === 'fazer') return ({ final: 'relatorio', inicial: 'emenda' }[item.tipo] || item.tipo) === filtro;
   if (aba === 'cartas') return filtro === 'sem_envio' ? regSemEnvio(item) : !!item.modelo && item.situacao !== 'cancelada';
   if (aba === 'gcp') return { ativos: item.ativo, pendencia: item.pendencia, assinatura: item.ativo && item.cv.estado === 'assinatura', inativos: !item.ativo }[filtro];
+  if (aba === 'termos') return { pendentes: 'enviado', assinados: 'assinado', cancelados: 'cancelado' }[filtro] === item.situacao;
   if (aba === 'emendas') return filtro === 'andamento' ? !!item.etapa.proximo : item.etapa.etapa === filtro;
   if (aba === 'susars') {
     var regime = item.f ? item.f.susarRegime || '' : '', fora = regime === 'dispensado' || regime === 'encerrado';
@@ -337,7 +343,7 @@ function regContar(aba, filtro, itens) {
 
 function regRenderLista() {
   if (!REG.dados) return;
-  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars, gcp: regHtmlGcp }[REG.aba];
+  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars, gcp: regHtmlGcp, termos: regHtmlTermos }[REG.aba];
   var q = norm(regValor('regBusca')), itens = regItens(REG.aba, q);
   regEl('regFiltros').querySelectorAll('button').forEach(function(b) {
     var filtro = b.getAttribute('data-reg-id'), ativo = filtro === REG.filtro;
@@ -2334,6 +2340,194 @@ function regAbrirMedicoPendente() {
   else snack('Este médico ainda não tem controle de CV e GCP no Regulatório.');
 }
 
+// ── Termos de sigilo ──
+// Um termo por pessoa e projeto (RegulatorioTermos.gs). Envio direto, um e-mail por pessoa, depois de conferir a lista.
+var REG_TERMOS_SITUACAO = { enviado: ['Pendente', 'orange'], assinado: ['Assinado', 'green'], cancelado: ['Cancelado', 'gray'] };
+var REG_TERMOS_PAPEIS = [['equipe', 'Equipe'], ['responsavel', 'Pesquisador responsável']];
+var REG_TERMOS_GENEROS = ['Feminino', 'Masculino', 'Não informado'];
+var REG_TERMOS_TITULACOES = ['Ensino Médio', 'Graduação', 'Especialização', 'Mestrado', 'Doutorado'];
+
+function regTermos(d) { return d.termos || []; }
+function regTermoDrive(id) { return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view'; }
+function regTermoLink(id, rotulo) {
+  return id ? '<a class="tc-acao" href="' + esc(regTermoDrive(id)) + '" target="_blank" rel="noopener">' + esc(rotulo) + '</a>' : '';
+}
+
+// Mesma regra do servidor (regTermoNomeLimpo_, regTermoTratamento_, regTermoFuncao_, regTermoFalta_): só prévia.
+function regTermoNome(nome) { return String(nome || '').trim().replace(/^(?:(?:dr|dra|dr\(a\)|prof|profa|msc|me|ma)\.?\s+)+/i, '').replace(/\s+/g, ' '); }
+function regTermoTratamento(p) {
+  var dr = p.genero === 'Feminino' ? 'Dra.' : (p.genero === 'Masculino' ? 'Dr.' : 'Dr(a).');
+  if (p.categoria === 'medico' || p.titulacao === 'Doutorado') return dr;
+  return p.titulacao === 'Mestrado' ? 'MSc.' : '';
+}
+function regTermoFuncao(genero, papel) {
+  var base = genero === 'Feminino' ? 'Pesquisadora' : (genero === 'Masculino' ? 'Pesquisador' : 'Pesquisador(a)');
+  return papel === 'responsavel' ? base + ' Responsável' : base;
+}
+function regTermoFalta(p) {
+  var falta = [];
+  if (!p.email) falta.push('e-mail');
+  if (REG_TERMOS_GENEROS.indexOf(p.genero) < 0) falta.push('gênero');
+  if (p.categoria !== 'medico' && REG_TERMOS_TITULACOES.indexOf(p.titulacao) < 0) falta.push('titulação');
+  return falta;
+}
+function regTermoAssinatura(p, papel) {
+  var t = regTermoTratamento(p);
+  return (t ? t + ' ' : '') + regTermoNome(p.nome) + ' · ' + regTermoFuncao(p.genero, papel);
+}
+
+// Pesquisador responsável sugerido: o nome do Investigador do Cadastro de Projetos, sem o título.
+function regTermoEhResponsavel(p, projeto) {
+  var a = norm(regTermoNome(p.nome)), b = norm(regTermoNome(projeto && projeto.investigador));
+  return !!a && !!b && (a === b || a.indexOf(b) === 0 || b.indexOf(a) === 0);
+}
+
+function regTermoSituacaoHtml(t) {
+  var s = REG_TERMOS_SITUACAO[t.situacao] || REG_TERMOS_SITUACAO.enviado;
+  if (t.situacao === 'enviado') {
+    var dias = t.diasPendente || 0;
+    return regChip(dias ? 'Pendente há ' + regQtd(dias, 'dia', 'dias') : 'Enviado hoje', dias > 14 ? 'red' : s[1]) + regSub('Enviado em ' + regBr(t.enviadoEm));
+  }
+  if (t.situacao === 'assinado') return regChip(s[0], s[1]) + regSub('Em ' + regBr(t.assinadoEm) + (t.assinadoOrigem === 'email' ? ' · resposta do e-mail' : ' · enviado no app'));
+  return regChip(s[0], s[1]) + regSub(t.canceladoMotivo);
+}
+
+function regHtmlTermos(itens, filtrada) {
+  var d = REG.dados;
+  var linhas = itens.slice().sort(function(a, b) {
+    return (b.diasPendente || -1) - (a.diasPendente || -1) || regProjetoNome(a.projetoId).localeCompare(regProjetoNome(b.projetoId), 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR');
+  }).map(function(t) {
+    var acoes = regTermoLink(t.arquivoId, 'Termo enviado') + regTermoLink(t.assinadoArquivoId, 'Assinado') +
+      (d.podeEditar && t.situacao !== 'cancelado' ? regBotao('termo-assinado', t.id, t.situacao === 'assinado' ? 'Substituir assinado' : 'Enviar assinado') : '') +
+      (d.podeEditar && t.situacao === 'enviado' ? regBotao('termo-cancelar', t.id, 'Cancelar', 'tc-acao tc-acao-sec') : '');
+    return '<tr' + (t.situacao === 'cancelado' ? ' class="reg-gcp-inativo"' : '') + '>' +
+      regTd('Projeto', regProjetoCelula(t.projetoId, regProjetoNome(t.projetoId) || t.projetoId) + regSub(t.codigo)) +
+      regTd('Pessoa', '<strong>' + esc(t.nome) + '</strong> <span class="chip reg-chip-contorno">' + (t.papel === 'responsavel' ? 'Responsável' : 'Equipe') + '</span>' + regSub(t.email)) +
+      regTd('Situação', regTermoSituacaoHtml(t)) + '<td class="reg-col-acao reg-termo-acoes">' + acoes + '</td></tr>';
+  });
+  return regTabela(['Projeto', 'Pessoa', 'Situação', ''], linhas, filtrada ? 'Nenhum termo encontrado.' : 'Nenhum termo de sigilo enviado ainda.', filtrada ? '' : 'contract') +
+    (linhas.length ? '<p class="reg-nota">O termo assinado volta por "Buscar respostas" (na sua caixa de e-mail) ou por "Enviar assinado". Confira a assinatura em validar.iti.gov.br.</p>' : '');
+}
+
+function regSelectTermosProjeto() {
+  var ids = regTermos(REG.dados).map(function(t) { return t.projetoId; }).filter(function(id, i, lista) { return lista.indexOf(id) === i; });
+  var opcoes = ids.map(function(id) { return [id, regProjetoNome(id) || id]; }).sort(regOrdenarNome);
+  return opcoes.length > 1 ? regSelect('regFiltroTipo', 'Filtrar por projeto', REG.tipo, [['', 'Todos os projetos']].concat(opcoes)) : '';
+}
+
+// Janela de envio: projeto, pessoas ativas de Currículos e GCP, papel e prévia da assinatura.
+function regAbrirTermos(projetoId) {
+  var d = REG.dados;
+  var projetos = d.projetos.filter(function(p) { return p.ativo && !regSubestudos(p.id).length; }).map(function(p) { return [p.id, p.nome + (regCodigo(p) ? ' · ' + regCodigo(p) : '')]; }).sort(regOrdenarNome);
+  regAbrirJanela({
+    titulo: 'Enviar termos de sigilo', sub: 'Um e-mail por pessoa, com o próprio termo em PDF', icone: 'contract', larga: true,
+    form: { termos: true },
+    corpo: '<div class="form-grid single">' + regCampo('regTermoProjeto', 'Projeto', projetoId || REG.tipo || '', { opcoes: [['', 'Selecione…']].concat(projetos), obrigatorio: true, aoMudar: 'regTermosPessoas()' }) +
+      '</div><div id="regTermoPessoas" class="reg-termo-pessoas"></div>',
+    acoes: regBotao('termos-enviar', '', 'Enviar termos', 'btn-save', 'send')
+  });
+  regTermosPessoas();
+}
+
+function regTermosPessoas() {
+  var d = REG.dados, projetoId = regValor('regTermoProjeto'), caixa = regEl('regTermoPessoas');
+  if (!projetoId) { caixa.innerHTML = '<p class="reg-dica">Escolha o projeto para ver a equipe.</p>'; regTermosContar(); return; }
+  var projeto = regAchar(d.projetos, projetoId);
+  var ativos = regEquipe(d).filter(function(r) { return r.ativo; }).sort(function(a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  var linhas = ativos.map(function(p) {
+    var existente = regTermos(d).find(function(t) { return t.projetoId === projetoId && t.profissionalId === p.id && t.situacao !== 'cancelado'; });
+    var falta = regTermoFalta(p), bloqueio = existente ? regTermoSituacaoHtml(existente) : (falta.length ? regChip('Falta ' + falta.join(', '), 'red') + regSub('Complete o cadastro para enviar.') : '');
+    var papel = regTermoEhResponsavel(p, projeto) ? 'responsavel' : 'equipe';
+    var pid = esc(p.id);
+    return '<tr data-reg-termo-pessoa="' + pid + '"><td class="reg-termo-marca"><input type="checkbox" id="regTermoMarca-' + pid + '" aria-label="Enviar termo a ' + esc(p.nome) + '"' + (bloqueio ? ' disabled' : '') + ' onchange="regTermosContar()"></td>' +
+      regTd('Pessoa', '<label for="regTermoMarca-' + pid + '"><strong>' + esc(p.nome) + '</strong></label> ' + regGcpPilula(p) + regSub(p.email)) +
+      regTd('Assina como', bloqueio ? bloqueio : '<select class="f-input f-select" id="regTermoPapel-' + pid + '" aria-label="Papel de ' + esc(p.nome) + '" onchange="regTermosPrevia(\'' + pid + '\')">' +
+        REG_TERMOS_PAPEIS.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === papel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<span class="reg-sub" id="regTermoPrevia-' + pid + '">' + esc(regTermoAssinatura(p, papel)) + '</span>') + '</tr>';
+  });
+  caixa.innerHTML = linhas.length ? '<div class="reg-tabela"><table class="data-table reg-tabela-termos-envio"><thead><tr><th scope="col"><span class="sr-only">Marcar</span></th><th scope="col">Pessoa</th><th scope="col">Assina como</th></tr></thead><tbody>' +
+    linhas.join('') + '</tbody></table></div><p class="reg-dica">Pesquisador responsável sugerido pelo campo Investigador do projeto' + (projeto && projeto.investigador ? ' (' + esc(projeto.investigador) + ')' : '') + '. Confira nomes e e-mails: o envio é direto.</p>'
+    : '<p class="reg-dica">Nenhum profissional ativo em Currículos e GCP.</p>';
+  regTermosContar();
+}
+
+function regTermosPrevia(id) {
+  var p = regAchar(regEquipe(REG.dados), id);
+  if (p) regEl('regTermoPrevia-' + id).textContent = regTermoAssinatura(p, regValor('regTermoPapel-' + id));
+}
+
+function regTermosMarcados() {
+  return Array.from(document.querySelectorAll('#regTermoPessoas [data-reg-termo-pessoa]')).filter(function(tr) {
+    var marca = tr.querySelector('input[type="checkbox"]');
+    return marca && marca.checked && !marca.disabled;
+  }).map(function(tr) { var id = tr.getAttribute('data-reg-termo-pessoa'); return { id: regNovoId(), profissionalId: id, papel: regValor('regTermoPapel-' + id) }; });
+}
+
+function regTermosContar() {
+  var botao = regEl('regModalAcoes').querySelector('[data-reg-acao="termos-enviar"]'), n = regTermosMarcados().length;
+  if (!botao) return;
+  botao.lastChild.textContent = n ? 'Enviar ' + regQtd(n, 'termo', 'termos') : 'Enviar termos';
+  botao.disabled = !n;
+}
+
+function regEnviarTermos() {
+  var pessoas = regTermosMarcados();
+  if (!pessoas.length) return regErro('Marque ao menos uma pessoa.');
+  var nomes = pessoas.map(function(p) { return regAchar(regEquipe(REG.dados), p.profissionalId).nome; });
+  if (!window.confirm('Enviar agora ' + regQtd(pessoas.length, 'termo', 'termos') + ', um e-mail por pessoa?\n\n' + nomes.join('\n'))) return;
+  regGravar({ method: 'enviarRegulatorioTermos', mensagem: 'Gerando e enviando ' + regQtd(pessoas.length, 'termo', 'termos') + '…', payload: { projetoId: regValor('regTermoProjeto'), pessoas: pessoas } });
+}
+
+function regAbrirTermoAssinado(id) {
+  var t = regAchar(regTermos(REG.dados), id);
+  if (!t) return;
+  regAbrirJanela({
+    titulo: t.situacao === 'assinado' ? 'Substituir termo assinado' : 'Enviar termo assinado', sub: t.nome + ' · ' + (regProjetoNome(t.projetoId) || t.projetoId), icone: 'upload_file',
+    form: { id: t.id, versao: t.versao },
+    corpo: '<div class="form-grid single"><div class="field"><label class="field-label" for="regTermoArquivo">PDF assinado <span class="required-star">*</span></label>' +
+      '<div class="file-picker"><input type="file" id="regTermoArquivo" class="file-picker-input" accept="application/pdf,.pdf" aria-required="true" onchange="appFilePickerSync(this)">' +
+      '<label class="file-picker-btn" for="regTermoArquivo" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>Selecionar PDF</label>' +
+      '<span class="file-picker-name" id="regTermoArquivoNome" data-empty="Nenhum arquivo selecionado">Nenhum arquivo selecionado</span></div></div>' +
+      '<p class="reg-dica">Aceita assinatura Gov.br ou certificado digital. O arquivo é guardado como veio' + (t.situacao === 'assinado' ? '; o anterior fica no Drive, renomeado como substituído' : '') + '.</p></div>',
+    acoes: regBotao('termo-assinado-salvar', '', 'Guardar', 'btn-save', 'save')
+  });
+}
+
+function regSalvarTermoAssinado() {
+  var arquivo = (regEl('regTermoArquivo').files || [])[0];
+  if (!arquivo) return regErro('Escolha o PDF assinado.');
+  if (arquivo.size > 10 * 1024 * 1024) return regErro('O PDF deve ter no máximo 10 MB.');
+  var leitor = new FileReader(), form = REG.form;
+  leitor.onload = function() {
+    regGravar({ method: 'anexarRegulatorioTermoAssinado', mensagem: 'Guardando…', payload: { id: form.id, versao: form.versao, nome: arquivo.name, base64: String(leitor.result).split(',')[1] || '' } });
+  };
+  leitor.onerror = function() { regErro('Não foi possível ler o arquivo.'); };
+  leitor.readAsDataURL(arquivo);
+}
+
+function regAbrirTermoCancelar(id) {
+  var t = regAchar(regTermos(REG.dados), id);
+  if (!t) return;
+  regAbrirJanela({
+    titulo: 'Cancelar termo', sub: t.nome + ' · ' + (regProjetoNome(t.projetoId) || t.projetoId), icone: 'block', form: { id: t.id, versao: t.versao },
+    corpo: '<div class="form-grid single">' + regCampo('regMotivo', 'Motivo', '', { max: 200, obrigatorio: true, area: true, linhas: 2, exemplo: 'Ex.: nome errado, troca de papel' }) +
+      '<p class="reg-dica full">Libera um novo envio para esta pessoa. O e-mail já enviado não é desfeito, e o PDF fica no Drive.</p></div>',
+    acoes: regBotao('termo-cancelar-salvar', '', 'Cancelar termo', 'btn-save')
+  });
+}
+
+function regBuscarRespostasTermos(id, botao) {
+  botao.disabled = true;
+  regEl('regStatus').textContent = 'Buscando respostas…';
+  snack('Buscando respostas dos termos na sua caixa de e-mail…');
+  appServerRun({
+    method: 'buscarRegulatorioTermosRespostas',
+    args: [{ projetoId: REG.tipo }],
+    onSuccess: function(res) { botao.disabled = false; snack(res.message); if (res.assinados) carregarRegulatorio(); },
+    onFailure: function(erro) { botao.disabled = false; snackErro(erro); }
+  });
+}
+
 // ── Cliques ──
 
 // Trocam o conteúdo da janela aberta: com mudanças não salvas, confirmam antes.
@@ -2346,7 +2540,8 @@ var REG_ABRIR = {
   anterior: function(id) { regAbrirAnterior(id, regAchar(REG.dados.estudos, id).acompanhar === 'Final' ? 'final' : 'parcial'); },
   'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); },
   'emenda-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirEmenda('', c.projetoId, { carta: c }); },
-  profissional: function(id) { regAbrirProfissional(id); }
+  profissional: function(id) { regAbrirProfissional(id); },
+  termos: function(id) { regAbrirTermos(id); }, 'termo-assinado': regAbrirTermoAssinado, 'termo-cancelar': regAbrirTermoCancelar
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
@@ -2354,6 +2549,8 @@ var REG_EXECUTAR = {
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
   'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars,
   'salvar-profissional': regSalvarProfissional, 'gcp-atalho': regAtalhoGcp, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
+  'termos-buscar': regBuscarRespostasTermos, 'termos-enviar': regEnviarTermos, 'termo-assinado-salvar': regSalvarTermoAssinado,
+  'termo-cancelar-salvar': function() { regGravar({ method: 'cancelarRegulatorioTermo', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } }); },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });
