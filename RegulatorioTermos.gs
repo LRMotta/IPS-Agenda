@@ -94,8 +94,15 @@ function regTermoHtml_(termo, projeto, data, logoSrc) {
     '<div class="rodape"><b>CAMPUS SEDE</b><br>' + REG_RODAPE_.map(e).join('<br>') + '</div></body></html>';
 }
 
+// Nome de arquivo para anexar na Plataforma Brasil: só letras sem acento, números e underline; espaço, hífen, ponto e
+// outros símbolos viram um único "_". O ponto fica só na extensão.
+function regTermoArquivoBase_(texto) {
+  return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+// Ex.: ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado.pdf
 function regTermoArquivoNome_(projeto, termo, assinado) {
-  return ((projeto.codigo || projeto.nome) + '_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_' + termo.nome + (assinado ? '_assinado' : '')).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_') + '.pdf';
+  return regTermoArquivoBase_([projeto.codigo || projeto.nome, 'IPS_TERMO_CONFIDENCIALIDADE_SIGILO', termo.nome, assinado ? 'assinado' : ''].join('_')) + '.pdf';
 }
 
 // ── E-mail ───────────────────────────────────────────────────
@@ -104,16 +111,34 @@ function regTermoAssunto_(projeto, codigo) {
   return REG_TERMOS_ASSUNTO_ + ' – ' + projeto.nome + ' [' + codigo + ']';
 }
 
+// Parágrafos do e-mail, sem saudação final: o texto simples fecha com o nome; o HTML, com a assinatura do Gmail.
+function regTermoEmailParagrafos_(termo, projeto) {
+  return [
+    'Olá, ' + termo.nome.split(' ')[0] + '.',
+    'Segue em anexo o seu Termo de Confidencialidade e Sigilo do projeto ' + projeto.nome + ' (' + regTermoTitulo_(projeto) + ').',
+    'Para assinar pelo Gov.br:\n1. Acesse https://assinador.iti.br e entre com a sua conta Gov.br (nível prata ou ouro).\n' +
+      '2. Envie o PDF anexo, posicione a assinatura e assine.\n3. Baixe o PDF assinado e responda a este e-mail com o arquivo anexado, sem mudar o assunto.',
+    'Quem tem certificado digital ICP-Brasil pode assinar com ele.'
+  ];
+}
+
+function regTermoEmailFecho_(remetente) {
+  return ['Atenciosamente,'].concat(remetente ? [remetente] : [], ['Regulatório – Instituto de Pesquisas em Saúde (IPS/UCS)']);
+}
+
 function regTermoEmailTexto_(termo, projeto, remetente) {
-  var primeiro = termo.nome.split(' ')[0];
-  return 'Olá, ' + primeiro + '.\n\n' +
-    'Segue em anexo o seu Termo de Confidencialidade e Sigilo do projeto ' + projeto.nome + ' (' + regTermoTitulo_(projeto) + ').\n\n' +
-    'Para assinar pelo Gov.br:\n' +
-    '1. Acesse https://assinador.iti.br e entre com a sua conta Gov.br (nível prata ou ouro).\n' +
-    '2. Envie o PDF anexo, posicione a assinatura e assine.\n' +
-    '3. Baixe o PDF assinado e responda a este e-mail com o arquivo anexado, sem mudar o assunto.\n\n' +
-    'Quem tem certificado digital ICP-Brasil pode assinar com ele.\n\n' +
-    'Obrigado.\n' + (remetente ? remetente + '\n' : '') + 'Regulatório – Instituto de Pesquisas em Saúde (IPS/UCS)';
+  return regTermoEmailParagrafos_(termo, projeto).join('\n\n') + '\n\n' + regTermoEmailFecho_(remetente).join('\n');
+}
+
+// Corpo em HTML com a assinatura padrão do Gmail de quem envia, como nos e-mails de transporte e da requisição de exames.
+// Sem assinatura configurada no Gmail, fecha com o nome de quem envia e o setor, como o texto simples.
+function regTermoEmailHtml_(termo, projeto, remetente, assinaturaGmail) {
+  var e = codexEscapeHtml_, p = '<p style="margin:0 0 14px 0;">';
+  var corpo = regTermoEmailParagrafos_(termo, projeto).map(function(bloco) {
+    return p + e(bloco).replace(/\n/g, '<br>').replace('https://assinador.iti.br', '<a href="https://assinador.iti.br">https://assinador.iti.br</a>') + '</p>';
+  }).join('');
+  var fecho = assinaturaGmail ? p + 'Atenciosamente,</p>' + assinaturaGmail : p + regTermoEmailFecho_(remetente).map(e).join('<br>') + '</p>';
+  return '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#222;">' + corpo + fecho + '</div>';
 }
 
 // ── Drive ────────────────────────────────────────────────────
@@ -172,7 +197,7 @@ function regTermoGuardarAssinado_(termo, projeto, bytes, hoje) {
   if (termo.assinadoArquivoId) {
     try {
       var antigo = DriveApp.getFileById(termo.assinadoArquivoId);
-      antigo.setName(antigo.getName().replace(/\.pdf$/i, '') + '_substituido_' + hoje + '.pdf');
+      antigo.setName(regTermoArquivoBase_(antigo.getName().replace(/\.pdf$/i, '') + '_substituido_' + hoje.replace(/-/g, '')) + '.pdf');
     } catch (erro) { /* arquivo anterior fora do alcance: o novo é guardado mesmo assim */ }
   }
   var arquivo = pasta.createFile(Utilities.newBlob(bytes, 'application/pdf', regTermoArquivoNome_(projeto, termo, true)));
@@ -225,6 +250,8 @@ function enviarRegulatorioTermos(payload) {
   var pasta = regTermosPasta_(projeto, false);
   var logo = reqExamesLogoSrc_();
   var remetente = ((access.usuarios || {})[access.userEmail] || {}).name || '';
+  // Uma leitura da assinatura por lote; falha do Gmail devolve vazio e o e-mail fecha com o nome.
+  var assinaturaGmail = getGmailSignatureDados_();
   var enviados = [], falha = null;
   itens.forEach(function(item) {
     if (falha) return;
@@ -232,7 +259,8 @@ function enviarRegulatorioTermos(payload) {
       var nomeArquivo = regTermoArquivoNome_(projeto, item, false);
       var pdf = HtmlService.createHtmlOutput(regTermoHtml_(item, projeto, hoje, logo)).getBlob().getAs(MimeType.PDF).setName(nomeArquivo);
       item.arquivoId = pasta.createFile(pdf).getId();
-      var rascunho = GmailApp.createDraft(item.email, regTermoAssunto_(projeto, item.codigo), regTermoEmailTexto_(item, projeto, remetente), { attachments: [pdf] });
+      var rascunho = GmailApp.createDraft(item.email, regTermoAssunto_(projeto, item.codigo), regTermoEmailTexto_(item, projeto, remetente),
+        { htmlBody: regTermoEmailHtml_(item, projeto, remetente, assinaturaGmail), attachments: [pdf] });
       item.threadId = rascunho.send().getThread().getId();
       item.enviadoEm = regAgora_();
       enviados.push(item);

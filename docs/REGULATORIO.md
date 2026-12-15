@@ -327,7 +327,7 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
 - **Envio:** "Enviar termos" abre a lista do projeto com caixas de marcar; quem já tem termo pendente ou assinado no projeto, ou tem cadastro
   incompleto, não pode ser marcado. O pesquisador responsável é sugerido pelo campo Investigador do Cadastro de Projetos e pode ser trocado.
   Depois da confirmação com os nomes, o servidor gera um PDF por pessoa, guarda em `<pasta>/<código do projeto>/Não assinados` e envia **um e-mail
-  por pessoa, direto** (não rascunho), pela conta de quem clicou. O assunto leva o código `[TS-<projeto>-<4 do ID>]`; o texto orienta a assinatura
+  por pessoa, direto** (não rascunho), pela conta de quem clicou, com a assinatura padrão do Gmail dessa pessoa (como no transporte e na requisição de exames); sem assinatura, fecha com o nome e o setor. O assunto leva o código `[TS-<projeto>-<4 do ID>]`; o texto orienta a assinatura
   no assinador do Gov.br (ou certificado ICP-Brasil) e a resposta com o PDF assinado. Até 25 por vez. Tudo é conferido antes do primeiro envio;
   se um envio falha no meio, os que saíram ficam registrados. O ID nasce no navegador: repetir após resposta perdida não reenvia.
 - **Texto:** no código (`regTermoHtml_`, versão `REG_TERMOS_MODELO_`), igual ao modelo do IPS, com a lei corrigida: Lei nº 14.874/2024 (os PDFs
@@ -339,7 +339,9 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
 - **Retorno:** sem monitor. "Buscar respostas" procura, na caixa de **quem clica**, a conversa do envio e, se ela não está lá, o código no
   assunto. Conta só a mensagem de outra pessoa com PDF que tenha assinatura digital (`/Sig` e `/ByteRange`); o certificado não é validado
   (conferir em validar.iti.gov.br). "Enviar assinado" aceita o PDF que chegar por outro caminho (até 10 MB). O assinado é guardado como veio,
-  em `Assinados`, com SHA-256; um novo assinado renomeia o anterior com `_substituido_<data>`, sem apagar.
+  em `Assinados`, com SHA-256; um novo assinado renomeia o anterior com `_substituido_<aaaammdd>`, sem apagar.
+- **Nome dos arquivos:** pronto para anexar na Plataforma Brasil: só letras sem acento, números e underline, e o ponto só no `.pdf`
+  (ex.: `ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado.pdf`). O manual da Plataforma Brasil recusa nomes com caracteres especiais (/, ~, ç, acentos, pontuação).
 - **Situação:** enviado (na tela, "Pendente há X dias"; sem reenvio automático) → assinado; ou cancelado, com motivo, só antes de assinar.
   Cancelar libera novo envio para a pessoa e não desfaz o e-mail nem apaga o PDF.
 - **Pasta:** propriedade do script `REGULATORIO_TERMOS_PASTA_ID` (ID ou link da pasta "Termos de sigilo"). Sem ela, ou sem acesso de edição de
