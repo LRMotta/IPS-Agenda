@@ -336,7 +336,11 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
   sem prefixo nas demais titulações. Gênero "Não informado" dá "Dr(a)." e "Pesquisador(a)". Função: Pesquisadora/Pesquisador, mais
   "Responsável" para o pesquisador responsável. Título digitado junto do nome no cadastro ("Dra. Ana") sai antes de aplicar o do termo.
   Sem e-mail, gênero ou (fora médico) titulação, o termo não é gerado.
-- **Retorno:** sem monitor. "Buscar respostas" procura, na caixa de **quem clica**, a conversa do envio e, se ela não está lá, o código no
+- **Monitor:** gatilho de hora em hora (`monitorarRegulatorioTermos_`), criado no envio (ou na busca manual de quem ainda tem
+  termos seus pendentes), um por remetente, porque o gatilho só lê a caixa de quem o criou. Procura os termos que essa pessoa
+  enviou (`Criado_Por`) e, sem nenhum pendente, apaga o próprio gatilho: sem termos aguardando assinatura não há execução.
+  Falha ao criar o gatilho não impede o envio. Sem permissão no Regulatório, o gatilho se apaga.
+- **Retorno:** "Buscar respostas" procura, na caixa de **quem clica**, a conversa do envio e, se ela não está lá, o código no
   assunto. Conta só a mensagem de outra pessoa com PDF que tenha assinatura digital (`/Sig` e `/ByteRange`); o certificado não é validado
   (conferir em validar.iti.gov.br). "Enviar assinado" aceita o PDF que chegar por outro caminho (até 10 MB). O assinado é guardado como veio,
   em `Assinados`, com SHA-256; um novo assinado renomeia o anterior com `_substituido_<aaaammdd>`, sem apagar.

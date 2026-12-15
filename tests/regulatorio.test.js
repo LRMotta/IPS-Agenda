@@ -2002,6 +2002,13 @@ function cenarioTermos(opts = {}) {
     getThreadById: (tid) => ({ getMessages: () => estado.respostas[tid] || [] }),
     search: (q) => { estado.busca = q; return []; }
   };
+  estado.gatilhos = [];
+  server.ScriptApp = {
+    getProjectTriggers: () => estado.gatilhos.slice(),
+    deleteTrigger: (g) => { estado.gatilhos = estado.gatilhos.filter((x) => x !== g); },
+    newTrigger: (fn) => ({ timeBased: () => ({ everyHours: (h) => ({ create: () => { const g = { fn, h, getHandlerFunction: () => fn }; estado.gatilhos.push(g); return g; } }) }) })
+  };
+  server.Session.getEffectiveUser = () => ({ getEmail: () => estado.email });
   server.Utilities.computeDigest = () => [1, 171, 255];
   server.Utilities.DigestAlgorithm = { SHA_256: 'sha256' };
   const novoBlob = server.Utilities.newBlob;
@@ -2119,4 +2126,37 @@ test('termos de sigilo: resposta assinada no e-mail, envio manual, substituiçã
   server.cancelarRegulatorioTermo({ id: davi.id, versao: davi.versao, motivo: 'Nome errado' });
   assert.equal(painel().termos.find((x) => x.id === id(942)).situacao, 'cancelado');
   assert.equal(server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(943), profissionalId: id(914), papel: 'equipe' }] }).enviados, 1);
+});
+
+test('termos de sigilo: monitor de hora em hora liga no envio e se apaga sem pendência', () => {
+  const { server, estado, painel } = cenarioTermos();
+  assert.equal(estado.gatilhos.length, 0);
+  server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(951), profissionalId: id(913), papel: 'equipe' }, { id: id(952), profissionalId: id(914), papel: 'equipe' }] });
+  assert.deepEqual(estado.gatilhos.map((g) => [g.fn, g.h]), [['monitorarRegulatorioTermos_', 1]]);
+  // Novo envio não duplica o gatilho.
+  server.enviarRegulatorioTermos({ projetoId: 'P2', pessoas: [{ id: id(953), profissionalId: id(913), papel: 'equipe' }] });
+  assert.equal(estado.gatilhos.length, 1);
+  // Sem resposta: segue ligado.
+  let r = server.monitorarRegulatorioTermos_();
+  assert.deepEqual([r.assinados, r.pendentes], [0, 3]);
+  assert.equal(estado.gatilhos.length, 1);
+  estado.respostas['TH-1'] = [respostaCom(pdfAssinado)];
+  r = server.monitorarRegulatorioTermos_();
+  assert.deepEqual([r.assinados, r.pendentes], [1, 2]);
+  assert.equal(painel().termos.find((x) => x.id === id(951)).situacao, 'assinado');
+  // Os demais cancelados: o monitor roda uma última vez e se apaga.
+  [id(952), id(953)].forEach((tid) => { const t = painel().termos.find((x) => x.id === tid); server.cancelarRegulatorioTermo({ id: t.id, versao: t.versao, motivo: 'Teste' }); });
+  r = server.monitorarRegulatorioTermos_();
+  assert.equal(r.pendentes, 0);
+  assert.equal(estado.gatilhos.length, 0);
+  // Busca manual com pendência própria religa; pendência só de outra pessoa não.
+  server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(954), profissionalId: id(914), papel: 'equipe' }] });
+  server.regTermosMonitorDesligar_();
+  server.buscarRegulatorioTermosRespostas({});
+  assert.equal(estado.gatilhos.length, 1);
+  server.regTermosMonitorDesligar_();
+  const email = estado.email;
+  estado.email = 'outra@example.invalid';
+  assert.equal(server.monitorarRegulatorioTermos_().pendentes, 0);
+  estado.email = email;
 });

@@ -273,6 +273,7 @@ function enviarRegulatorioTermos(payload) {
       enviados.forEach(function(item) { regSalvar_(ctx, 'termos', item, null); });
     });
   }
+  if (enviados.length) regTermosMonitorLigar_();
   if (falha) throw falha;
   return { ok: true, enviados: enviados.length, message: regTermosQtd_(enviados.length, 'termo enviado', 'termos enviados') + '.' };
 }
@@ -298,12 +299,24 @@ function regTermoRespostaAssinada_(mensagens, eu) {
 function buscarRegulatorioTermosRespostas(payload) {
   var access = regAcessoEdicao_();
   payload = payload || {};
-  var ss = getCodexSpreadsheet_(), hoje = regHoje_();
   var projetoId = regTexto_(payload.projetoId);
-  var pendentes = regLer_(ss, 'termos').filter(function(t) { return t.situacao === 'enviado' && (!projetoId || t.projetoId === projetoId); }).slice(0, REG_TERMOS_MAX_BUSCA_);
-  if (!pendentes.length) return { ok: true, assinados: 0, message: 'Nenhum termo pendente.' };
+  var res = regTermosProcurarRespostas_(String(access.userEmail || '').toLowerCase(), function(t) { return !projetoId || t.projetoId === projetoId; });
+  if (!res.pendentes) return { ok: true, assinados: 0, message: 'Nenhum termo pendente.' };
+  // Quem busca à mão e ainda tem termos seus pendentes passa a ter o monitor de hora em hora.
+  if (res.meusRestantes) regTermosMonitorLigar_();
+  var faltam = res.pendentes - res.assinados;
+  return { ok: true, assinados: res.assinados, message: (res.assinados ? regTermosQtd_(res.assinados, 'termo assinado recebido', 'termos assinados recebidos') : 'Nenhuma resposta assinada encontrada') +
+    (faltam ? '; ' + regTermosQtd_(faltam, 'segue pendente', 'seguem pendentes') + '. Respostas na caixa de outra pessoa: use "Enviar assinado".' : '.') };
+}
+
+// filtro escolhe os pendentes procurados; meusRestantes conta os enviados por eu que seguem sem assinatura.
+function regTermosProcurarRespostas_(eu, filtro) {
+  var ss = getCodexSpreadsheet_(), hoje = regHoje_();
+  var enviados = regLer_(ss, 'termos').filter(function(t) { return t.situacao === 'enviado'; });
+  var pendentes = enviados.filter(filtro).slice(0, REG_TERMOS_MAX_BUSCA_);
+  var meus = enviados.filter(function(t) { return String(t.criadoPor || '').toLowerCase() === eu; }).length;
+  if (!pendentes.length) return { pendentes: 0, assinados: 0, meusRestantes: meus };
   var projetos = regComSubestudos_(regProjetos_(), regLer_(ss, 'estudos'));
-  var eu = String(access.userEmail || '').toLowerCase();
   var achados = [];
   pendentes.forEach(function(t) {
     var mensagens = [];
@@ -329,9 +342,52 @@ function buscarRegulatorioTermosRespostas(payload) {
       });
     });
   }
-  var faltam = pendentes.length - achados.length;
-  return { ok: true, assinados: achados.length, message: (achados.length ? regTermosQtd_(achados.length, 'termo assinado recebido', 'termos assinados recebidos') : 'Nenhuma resposta assinada encontrada') +
-    (faltam ? '; ' + regTermosQtd_(faltam, 'segue pendente', 'seguem pendentes') + '. Respostas na caixa de outra pessoa: use "Enviar assinado".' : '.') };
+  achados.forEach(function(a) { if (String(a.termo.criadoPor || '').toLowerCase() === eu) meus--; });
+  return { pendentes: pendentes.length, assinados: achados.length, meusRestantes: Math.max(0, meus) };
+}
+
+// ── Monitor de respostas ─────────────────────────────────────
+// O gatilho roda como quem o criou e só lê a caixa dessa pessoa; por isso cada remetente tem o seu, criado no envio.
+// De hora em hora procura os termos que essa pessoa enviou; sem nenhum pendente, apaga o próprio gatilho (custo zero).
+var REG_TERMOS_MONITOR_ = 'monitorarRegulatorioTermos_';
+
+function regTermosMonitorGatilhos_() {
+  return ScriptApp.getProjectTriggers().filter(function(g) { return g.getHandlerFunction && g.getHandlerFunction() === REG_TERMOS_MONITOR_; });
+}
+
+// Nunca derruba o envio: sem o monitor, o botão "Buscar respostas" continua valendo.
+function regTermosMonitorLigar_() {
+  try {
+    if (regTermosMonitorGatilhos_().length) return false;
+    ScriptApp.newTrigger(REG_TERMOS_MONITOR_).timeBased().everyHours(1).create();
+    return true;
+  } catch (erro) {
+    Logger.log('Monitor de termos não ligado: ' + (erro && erro.message || erro));
+    return false;
+  }
+}
+
+function regTermosMonitorDesligar_() {
+  var gatilhos = regTermosMonitorGatilhos_();
+  gatilhos.forEach(function(g) { ScriptApp.deleteTrigger(g); });
+  return gatilhos.length;
+}
+
+function monitorarRegulatorioTermos_() {
+  var eu = '';
+  try { eu = String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (erro) { eu = ''; }
+  if (!eu) return { ok: false, erro: 'Usuário do gatilho não identificado.' };
+  var res;
+  try {
+    res = regTermosProcurarRespostas_(eu, function(t) { return String(t.criadoPor || '').toLowerCase() === eu; });
+  } catch (erro) {
+    // Sem permissão no Regulatório (ou aba alterada): para de rodar em vez de falhar toda hora.
+    if (/permissão|colunas diferentes/i.test(String(erro && erro.message || erro))) regTermosMonitorDesligar_();
+    throw erro;
+  }
+  if (!res.meusRestantes) regTermosMonitorDesligar_();
+  Logger.log('Monitor de termos: ' + JSON.stringify(res));
+  return { ok: true, assinados: res.assinados, pendentes: res.meusRestantes };
 }
 
 // payload: { id, versao, nome, base64 }. Para o PDF que chega por outro caminho; também substitui um assinado.
