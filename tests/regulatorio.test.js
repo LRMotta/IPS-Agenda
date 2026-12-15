@@ -17,7 +17,7 @@ const id = (n) => 'teste-registro-' + String(n).padStart(4, '0');
 function setup(opts = {}) {
   const lock = fakeDocumentLock();
   const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], uuid: 0, lock: lock.state };
-  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs', 'RegulatorioWord.gs'], {
+  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs', 'RegulatorioWord.gs', 'RegulatorioTermos.gs'], {
     LockService: lock.LockService, Logger: { log() {} }, MimeType: { PDF: 'application/pdf' },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getScriptTimeZone: () => 'America/Sao_Paulo' },
     Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0'),
@@ -66,8 +66,8 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
   for (const email of ['consulta@example.invalid', 'leitura@example.invalid', 'admin@example.invalid']) {
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
-    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir)Regulatorio/.test(n));
-    assert.equal(escritas.length, 13);
+    const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir|enviar|buscar|anexar)Regulatorio/.test(n));
+    assert.equal(escritas.length, 17);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
@@ -1961,4 +1961,151 @@ test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; ou
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(902), categoria: 'outros', email: 'x@example.invalid' }, base)), /nome do profissional/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(903), categoria: 'outros', nome: 'Outra', email: 'CONSULTORA@example.invalid' }, base)), /já identifica Consultora Externa/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(904), categoria: 'externo', nome: 'X' }, base)), /Outros profissionais/);
+});
+
+// ── Termos de sigilo ──
+
+// Drive, Gmail e propriedades de mentira; PDFs são listas de bytes (como Utilities.base64Decode devolve).
+function cenarioTermos(opts = {}) {
+  const f = setup();
+  const { server, ss, estado } = f;
+  ss.sheets['🩺 Médicos'].rows[0][7] = 'Gênero';
+  ss.sheets['🩺 Médicos'].rows[1][7] = 'Feminino';
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-10-01', gcpSituacao: 'nao_aplicavel', gcpData: '2026-10-01' };
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(911), categoria: 'medico', medicoId: 'MED-1' }, base));
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(912), categoria: 'medico', medicoId: 'MED-2' }, base));
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(913), categoria: 'outros', nome: 'Carla Teste', email: 'carla@example.invalid', genero: 'Feminino', titulacao: 'Mestrado' }, base));
+  server.salvarRegulatorioProfissional(Object.assign({ id: id(914), categoria: 'outros', nome: 'Davi Teste', email: 'davi@example.invalid', genero: 'Não informado', titulacao: 'Graduação' }, base));
+  const drive = estado.drive = { pastas: {}, arquivos: {}, n: 0 };
+  function pasta(nome, pai) {
+    const chave = (pai ? pai + '/' : '') + nome;
+    return drive.pastas[chave] || (drive.pastas[chave] = {
+      getName: () => nome, getId: () => chave,
+      getFoldersByName: (n) => { const existe = drive.pastas[chave + '/' + n]; return { hasNext: () => !!existe, next: () => existe }; },
+      createFolder: (n) => pasta(n, chave),
+      createFile: (blob) => { const arq = { id: 'ARQ-' + (++drive.n), pasta: chave, nome: blob.nome, dados: blob.dados }; drive.arquivos[arq.id] = arq; return { getId: () => arq.id }; }
+    });
+  }
+  const raiz = pasta('Termos de sigilo');
+  server.PropertiesService = { getScriptProperties: () => ({ getProperty: () => (opts.semPasta ? '' : 'https://drive.google.com/drive/folders/PASTA_TERMOS_123?usp=sharing') }) };
+  server.DriveApp = {
+    getFolderById: (pid) => { if (pid !== 'PASTA_TERMOS_123' || opts.semAcesso) throw new Error('Not found'); return raiz; },
+    getFileById: (fid) => { const arq = drive.arquivos[fid]; return { getName: () => arq.nome, setName: (n) => { arq.nome = n; } }; }
+  };
+  estado.enviados = [];
+  estado.respostas = {};
+  server.GmailApp = {
+    createDraft: (para, assunto, texto, extra) => {
+      if (opts.falharEm === para) throw new Error('cota');
+      return { send: () => { const tid = 'TH-' + (estado.enviados.length + 1); estado.enviados.push({ para, assunto, texto, anexos: extra.attachments }); return { getThread: () => ({ getId: () => tid }) }; } };
+    },
+    getThreadById: (tid) => ({ getMessages: () => estado.respostas[tid] || [] }),
+    search: (q) => { estado.busca = q; return []; }
+  };
+  server.Utilities.computeDigest = () => [1, 171, 255];
+  server.Utilities.DigestAlgorithm = { SHA_256: 'sha256' };
+  const novoBlob = server.Utilities.newBlob;
+  server.Utilities.newBlob = (dados, tipo, nome) => Object.assign(novoBlob(dados, tipo, nome), { getDataAsString: () => Buffer.from(dados.map((b) => b & 255)).toString('latin1') });
+  server.HtmlService = { createHtmlOutput: (html) => { estado.htmls = (estado.htmls || []).concat(html); return { getBlob: () => ({ getAs: () => ({ dados: [1], setName(n) { this.nome = n; return this; } }) }) }; } };
+  return f;
+}
+const pdfAssinado = [...Buffer.from('%PDF-1.7 /Type /Sig /ByteRange [0 1 2 3]')];
+const respostaCom = (bytes, de) => ({ getFrom: () => de || 'Carla <carla@example.invalid>', getDate: () => new Date('2026-12-07T12:00:00Z'),
+  getAttachments: () => [{ getName: () => 'termo_assinado.pdf', getContentType: () => 'application/pdf', getBytes: () => bytes }] });
+
+test('termos de sigilo: tratamento e função pelo gênero e pela titulação', () => {
+  const { server } = setup();
+  const t = (p, papel) => plain(server.regTermoPessoa_(Object.assign({ email: 'x@example.invalid' }, p), papel || 'equipe'));
+  assert.deepEqual(t({ categoria: 'medico', nome: 'Dra. Ana Fictícia', genero: 'Feminino' }, 'responsavel'),
+    { nome: 'Ana Fictícia', email: 'x@example.invalid', assinatura: 'Dra. Ana Fictícia', funcao: 'Pesquisadora Responsável' });
+  assert.equal(t({ categoria: 'medico', nome: 'Bruno', genero: 'Não informado' }).assinatura, 'Dr(a). Bruno');
+  assert.equal(t({ categoria: 'medico', nome: 'Bruno', genero: 'Não informado' }).funcao, 'Pesquisador(a)');
+  assert.equal(t({ categoria: 'equipe', nome: 'Aline', genero: 'Feminino', titulacao: 'Mestrado' }).assinatura, 'MSc. Aline');
+  assert.equal(t({ categoria: 'equipe', nome: 'Eduardo', genero: 'Masculino', titulacao: 'Doutorado' }).assinatura, 'Dr. Eduardo');
+  assert.equal(t({ categoria: 'outros', nome: 'Carin', genero: 'Feminino', titulacao: 'Especialização' }).assinatura, 'Carin');
+  assert.throws(() => t({ categoria: 'equipe', nome: 'Sem', genero: '', titulacao: '' }), /complete gênero, titulação/);
+  assert.throws(() => t({ categoria: 'medico', nome: 'Sem', genero: 'Masculino', email: '' }), /complete e-mail/);
+  // A prévia da tela usa a mesma regra.
+  const m = moduloComSiv(setup().painel(), {});
+  [['Feminino', 'Mestrado', 'equipe'], ['Masculino', 'Doutorado', 'medico'], ['Não informado', 'Graduação', 'outros']].forEach(([genero, titulacao, categoria]) => {
+    const p = { nome: 'Dra.  Teste  Um', genero, titulacao, categoria, email: 'x@example.invalid' };
+    const s = server.regTermoPessoa_(p, 'responsavel');
+    assert.equal(m.regTermoAssinatura(p, 'responsavel'), s.assinatura + ' · ' + s.funcao);
+  });
+});
+
+test('termos de sigilo: um e-mail por pessoa com o PDF na pasta do projeto, sem repetir', () => {
+  const { server, ss, estado, painel } = cenarioTermos();
+  const pessoas = [{ id: id(921), profissionalId: id(911), papel: 'responsavel' }, { id: id(922), profissionalId: id(913), papel: 'equipe' }];
+  const res = server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas });
+  assert.equal(res.enviados, 2);
+  assert.deepEqual(estado.enviados.map((e) => e.para), ['ana@example.invalid', 'carla@example.invalid']);
+  assert.match(estado.enviados[0].assunto, /^Termo de Confidencialidade e Sigilo – ALFA \[TS-ALF001-0921\]$/);
+  assert.match(estado.enviados[1].texto, /assinador\.iti\.br/);
+  assert.equal(estado.enviados[1].anexos[0].nome, 'ALF-001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste.pdf');
+  const html = estado.htmls[0];
+  assert.match(html, /Eu, <b>ANA FICTÍCIA<\/b>, responsável pelo projeto de pesquisa intitulado <b>“Título de ALFA”<\/b>/);
+  assert.match(html, /Lei nº 14\.874\/2024, o Decreto nº 12\.651\/2025/);
+  assert.match(html, /Caxias do Sul, 7 de dezembro de 2026\./);
+  assert.match(html, /<b>Dra\. Ana Fictícia<\/b><br>Pesquisadora Responsável<br>Instituto de Pesquisas em Saúde - IPS/);
+  assert.match(estado.htmls[1], /<b>MSc\. Carla Teste<\/b><br>Pesquisadora<br>/);
+  assert.deepEqual(Object.values(estado.drive.arquivos).map((a) => a.pasta), ['Termos de sigilo/ALF-001/Não assinados', 'Termos de sigilo/ALF-001/Não assinados']);
+  const termos = painel().termos;
+  assert.equal(termos.length, 2);
+  assert.deepEqual([termos[0].situacao, termos[0].threadId, termos[0].modelo, termos[0].diasPendente], ['enviado', 'TH-1', '2026-12', 0]);
+  assert.equal(ss.sheets.Regulatorio_Termos.rows[0][0], 'Termo_ID');
+  // Repetir o mesmo pedido (resposta perdida) não reenvia; outro pedido para a mesma pessoa é recusado.
+  assert.equal(server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas }).enviados, 0);
+  assert.throws(() => server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(923), profissionalId: id(913), papel: 'equipe' }] }), /já tem termo enviado ou assinado/);
+  assert.equal(estado.enviados.length, 2);
+  // Em outro projeto, a mesma pessoa recebe.
+  assert.equal(server.enviarRegulatorioTermos({ projetoId: 'P2', pessoas: [{ id: id(924), profissionalId: id(913), papel: 'equipe' }] }).enviados, 1);
+});
+
+test('termos de sigilo: cadastro incompleto, pasta ausente e falha no meio do envio', () => {
+  let f = cenarioTermos();
+  // MED-2 sem gênero em Cadastro | Médicos: nada é enviado.
+  assert.throws(() => f.server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(931), profissionalId: id(913), papel: 'equipe' }, { id: id(932), profissionalId: id(912), papel: 'equipe' }] }), /Bruno Fictício: complete gênero/);
+  assert.equal(f.estado.enviados.length, 0);
+  assert.throws(() => f.server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(931), profissionalId: id(913), papel: 'chefe' }] }), /equipe ou como responsável/);
+  assert.throws(() => f.server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(931), profissionalId: id(913), papel: 'equipe' }, { id: id(932), profissionalId: id(913), papel: 'equipe' }] }), /marcado duas vezes/);
+  assert.throws(() => cenarioTermos({ semPasta: true }).server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(931), profissionalId: id(913), papel: 'equipe' }] }), /REGULATORIO_TERMOS_PASTA_ID/);
+  assert.throws(() => cenarioTermos({ semAcesso: true }).server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(931), profissionalId: id(913), papel: 'equipe' }] }), /Sem acesso à pasta/);
+  // O segundo falha: o primeiro, que saiu, fica registrado.
+  f = cenarioTermos({ falharEm: 'davi@example.invalid' });
+  assert.throws(() => f.server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(933), profissionalId: id(913), papel: 'equipe' }, { id: id(934), profissionalId: id(914), papel: 'equipe' }] }),
+    /Falhou o envio para Davi Teste: cota Os 1 anteriores saíram/);
+  assert.deepEqual(f.painel().termos.map((t) => t.nome), ['Carla Teste']);
+});
+
+test('termos de sigilo: resposta assinada no e-mail, envio manual, substituição e cancelamento', () => {
+  const { server, estado, painel } = cenarioTermos();
+  server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(941), profissionalId: id(913), papel: 'equipe' }, { id: id(942), profissionalId: id(914), papel: 'equipe' }] });
+  // PDF sem assinatura na resposta não conta; a resposta de quem enviou também não.
+  estado.respostas['TH-1'] = [respostaCom([...Buffer.from('%PDF-1.7 sem assinatura')]), respostaCom(pdfAssinado, 'Eu <edita@example.invalid>')];
+  let res = server.buscarRegulatorioTermosRespostas({});
+  assert.equal(res.assinados, 0);
+  assert.equal(estado.busca, 'subject:"TS-ALF001-0942" has:attachment');
+  estado.respostas['TH-1'].push(respostaCom(pdfAssinado));
+  res = server.buscarRegulatorioTermosRespostas({ projetoId: 'P1' });
+  assert.equal(res.assinados, 1);
+  assert.match(res.message, /1 termo assinado recebido; 1 segue pendente/);
+  let t = painel().termos.find((x) => x.id === id(941));
+  assert.deepEqual([t.situacao, t.assinadoEm, t.assinadoOrigem, t.assinadoHash], ['assinado', '2026-12-07', 'email', '01abff']);
+  assert.equal(estado.drive.arquivos[t.assinadoArquivoId].pasta, 'Termos de sigilo/ALF-001/Assinados');
+  // Substituir o assinado renomeia o anterior, sem apagar.
+  const antigo = t.assinadoArquivoId;
+  assert.throws(() => server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from('%PDF-1.7 nada').toString('base64') }), /não tem assinatura digital/);
+  assert.throws(() => server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from('texto').toString('base64') }), /não é um PDF/);
+  server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from(pdfAssinado).toString('base64') });
+  assert.match(estado.drive.arquivos[antigo].nome, /_substituido_2026-12-07\.pdf$/);
+  t = painel().termos.find((x) => x.id === id(941));
+  assert.deepEqual([t.assinadoOrigem, t.assinadoArquivoId !== antigo], ['upload', true]);
+  assert.throws(() => server.cancelarRegulatorioTermo({ id: t.id, versao: t.versao, motivo: 'x' }), /Só o termo enviado/);
+  // Cancelar o pendente libera novo envio.
+  const davi = painel().termos.find((x) => x.id === id(942));
+  assert.throws(() => server.cancelarRegulatorioTermo({ id: davi.id, versao: davi.versao, motivo: '' }), /motivo/);
+  server.cancelarRegulatorioTermo({ id: davi.id, versao: davi.versao, motivo: 'Nome errado' });
+  assert.equal(painel().termos.find((x) => x.id === id(942)).situacao, 'cancelado');
+  assert.equal(server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(943), profissionalId: id(914), papel: 'equipe' }] }).enviados, 1);
 });

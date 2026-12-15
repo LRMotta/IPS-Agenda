@@ -65,7 +65,15 @@ var REG_TABELAS_ = {
     ['id', 'Profissional_ID'], ['categoria', 'Categoria'], ['medicoId', 'Medico_ID'], ['userEmail', 'User_Email'], ['nome', 'Nome'], ['email', 'Email'],
     ['emailGcp', 'Email_GCP'], ['acompanhar', 'Acompanhar'], ['cvSituacao', 'CV_Situacao'], ['cvData', 'CV_Data'], ['gcpSituacao', 'GCP_Situacao'],
     ['gcpData', 'GCP_Data'], ['observacoes', 'Observacoes'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_, [['genero', 'Genero'], ['titulacao', 'Titulacao']]) }
+  ].concat(REG_RASTRO_, [['genero', 'Genero'], ['titulacao', 'Titulacao']]) },
+  // Termos de Confidencialidade e Sigilo (RegulatorioTermos.gs): um por pessoa e projeto. Nome, e-mail, assinatura e função são o que foi no PDF enviado.
+  // Situação: enviado → assinado, ou cancelado. Arquivos no Drive (REGULATORIO_TERMOS_PASTA_ID); a linha guarda só os IDs.
+  termos: { aba: 'Regulatorio_Termos', acrescentadas: 0, campos: [
+    ['id', 'Termo_ID'], ['codigo', 'Codigo'], ['projetoId', 'Projeto_ID'], ['profissionalId', 'Profissional_ID'], ['papel', 'Papel'], ['nome', 'Nome'], ['email', 'Email'],
+    ['assinatura', 'Assinatura'], ['funcao', 'Funcao'], ['situacao', 'Situacao'], ['enviadoEm', 'Enviado_Em'], ['arquivoId', 'Arquivo_ID'], ['threadId', 'Gmail_Thread_ID'],
+    ['assinadoEm', 'Assinado_Em'], ['assinadoArquivoId', 'Assinado_Arquivo_ID'], ['assinadoOrigem', 'Assinado_Origem'], ['assinadoHash', 'Assinado_SHA256'],
+    ['canceladoMotivo', 'Cancelado_Motivo'], ['modelo', 'Modelo']
+  ].concat(REG_RASTRO_) }
 };
 
 var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
@@ -613,6 +621,8 @@ function getRegulatorioPainel() {
     painel.especialidades = getConfigValues_('Médicos', 'Especialidade', []);
   }
   painel.tarefas = regTarefas_(painel, hoje);
+  // Termos de sigilo: lidos só aqui (o Dashboard não os usa).
+  painel.termos = regTermosPainel_(regLer_(getCodexSpreadsheet_(), 'termos'), hoje);
   return painel;
 }
 

@@ -14,7 +14,7 @@ Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Dados
 
-Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas`, `Regulatorio_Susars` e `Regulatorio_Equipe`, criadas
+Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas`, `Regulatorio_Susars`, `Regulatorio_Equipe` e `Regulatorio_Termos`, criadas
 somente na primeira gravação. Células em formato texto; datas em `aaaa-mm-dd`. Cada registro tem versão: salvar
 sobre uma versão antiga é recusado. O ID dos registros novos nasce no navegador, para que repetir a chamada
 depois de uma resposta perdida não duplique. Colunas fora do esperado interrompem leitura e gravação.
@@ -318,6 +318,32 @@ investigadores e de outros profissionais. Código em `RegulatorioEquipe.gs`; tab
   Concluída a carga, o botão "Carga inicial", a lista `REG_CARGA_INICIAL_GCP_` e a RPC `importarCargaInicialRegulatorioEquipe`
   foram removidos (14/12/2026): a partir daí, profissionais são registrados manualmente no app. Os registros importados
   mantêm `Origem = carga`.
+
+## Termos de Confidencialidade e Sigilo
+
+Aba "Termos de sigilo" (15/12/2026), em `RegulatorioTermos.gs` e na tabela `Regulatorio_Termos`. Um termo por pessoa e projeto, para os
+profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos não foram importados.
+
+- **Envio:** "Enviar termos" abre a lista do projeto com caixas de marcar; quem já tem termo pendente ou assinado no projeto, ou tem cadastro
+  incompleto, não pode ser marcado. O pesquisador responsável é sugerido pelo campo Investigador do Cadastro de Projetos e pode ser trocado.
+  Depois da confirmação com os nomes, o servidor gera um PDF por pessoa, guarda em `<pasta>/<código do projeto>/Não assinados` e envia **um e-mail
+  por pessoa, direto** (não rascunho), pela conta de quem clicou. O assunto leva o código `[TS-<projeto>-<4 do ID>]`; o texto orienta a assinatura
+  no assinador do Gov.br (ou certificado ICP-Brasil) e a resposta com o PDF assinado. Até 25 por vez. Tudo é conferido antes do primeiro envio;
+  se um envio falha no meio, os que saíram ficam registrados. O ID nasce no navegador: repetir após resposta perdida não reenvia.
+- **Texto:** no código (`regTermoHtml_`, versão `REG_TERMOS_MODELO_`), igual ao modelo do IPS, com a lei corrigida: Lei nº 14.874/2024 (os PDFs
+  antigos diziam 14.847), Decreto nº 12.651/2025 e LGPD (Lei nº 13.709/2018). Local e data: "Caxias do Sul, <data da geração>".
+- **Assinatura:** médico assina Dr./Dra. pelo gênero de Cadastro | Médicos; equipe e outros, Dr./Dra. com Doutorado, MSc. com Mestrado e
+  sem prefixo nas demais titulações. Gênero "Não informado" dá "Dr(a)." e "Pesquisador(a)". Função: Pesquisadora/Pesquisador, mais
+  "Responsável" para o pesquisador responsável. Título digitado junto do nome no cadastro ("Dra. Ana") sai antes de aplicar o do termo.
+  Sem e-mail, gênero ou (fora médico) titulação, o termo não é gerado.
+- **Retorno:** sem monitor. "Buscar respostas" procura, na caixa de **quem clica**, a conversa do envio e, se ela não está lá, o código no
+  assunto. Conta só a mensagem de outra pessoa com PDF que tenha assinatura digital (`/Sig` e `/ByteRange`); o certificado não é validado
+  (conferir em validar.iti.gov.br). "Enviar assinado" aceita o PDF que chegar por outro caminho (até 10 MB). O assinado é guardado como veio,
+  em `Assinados`, com SHA-256; um novo assinado renomeia o anterior com `_substituido_<data>`, sem apagar.
+- **Situação:** enviado (na tela, "Pendente há X dias"; sem reenvio automático) → assinado; ou cancelado, com motivo, só antes de assinar.
+  Cancelar libera novo envio para a pessoa e não desfaz o e-mail nem apaga o PDF.
+- **Pasta:** propriedade do script `REGULATORIO_TERMOS_PASTA_ID` (ID ou link da pasta "Termos de sigilo"). Sem ela, ou sem acesso de edição de
+  quem clica, o envio para com aviso; nada vai ao Meu Drive.
 
 ## Documento
 
