@@ -2032,8 +2032,8 @@ function abrirFormUsuarioAdmin(rowIndex) {
   document.getElementById('userAdminAtivo').value = u ? u.ativo : 'Sim';
   preencherSelectFormacaoPerfil('userAdminFormacao', u ? u.formacao : '');
   document.getElementById('userAdminRegistro').value = u ? (u.registroProfissional || '') : '';
-  document.getElementById('userAdminGenero').innerHTML = profileOpcoesHtml(USER_GENEROS, u ? u.genero : '');
-  document.getElementById('userAdminTitulacao').innerHTML = profileOpcoesHtml(USER_TITULACOES, u ? u.titulacao : '');
+  document.getElementById('userAdminGenero').innerHTML = profileOpcoesHtml('genero', u ? u.genero : '');
+  document.getElementById('userAdminTitulacao').innerHTML = profileOpcoesHtml('titulacao', u ? u.titulacao : '');
   ['userAdminGenero', 'userAdminTitulacao'].forEach(function(id) { limparErro(id, 'err' + id.charAt(0).toUpperCase() + id.slice(1)); });
   document.getElementById('userAdminPodeSolicitar').value = u ? u.podeSolicitarExames : 'Sim';
   document.getElementById('statusUsuarioAdmin').textContent = '';
@@ -2113,10 +2113,9 @@ function salvarUsuarioAdminApp() {
 }
 
 // Gênero e titulação do perfil (Users N e O), usados no termo de sigilo do Regulatório.
-var USER_GENEROS = ['Feminino', 'Masculino', 'Não informado'];
-var USER_TITULACOES = ['Ensino Médio', 'Graduação', 'Especialização', 'Mestrado', 'Doutorado'];
-
-function profileOpcoesHtml(opcoes, atual) {
+// Listas dentro da função: os testes de tela carregam funções avulsas.
+function profileOpcoesHtml(tipo, atual) {
+  var opcoes = tipo === 'genero' ? ['Feminino', 'Masculino', 'Não informado'] : ['Ensino Médio', 'Graduação', 'Especialização', 'Mestrado', 'Doutorado'];
   return '<option value="">Selecione</option>' + opcoes.map(function(o) {
     return '<option value="' + esc(o) + '"' + (o === atual ? ' selected' : '') + '>' + esc(o) + '</option>';
   }).join('');
@@ -2139,8 +2138,8 @@ function abrirCargaPerfisAdmin() {
       '<td><select class="f-input f-select profile-bulk-month" id="bulkUserMonth-' + id + '" aria-label="Mês do aniversário de ' + esc(u.email) + '">' + profileMonthOptionsHtml(u.birthdayMonth) + '</select></td>' +
       '<td><select class="f-input f-select profile-bulk-formation" id="bulkUserFormation-' + id + '" aria-label="Formação de ' + esc(u.email) + '">' + profileFormationOptionsHtml(u.formacao) + '</select></td>' +
       '<td><input class="f-input profile-bulk-registration" id="bulkUserRegistration-' + id + '" type="text" value="' + esc(u.registroProfissional || '') + '" aria-label="Registro profissional de ' + esc(u.email) + '"></td>' +
-      '<td><select class="f-input f-select profile-bulk-genero" id="bulkUserGenero-' + id + '" aria-label="Gênero de ' + esc(u.email) + '">' + profileOpcoesHtml(USER_GENEROS, u.genero) + '</select></td>' +
-      '<td><select class="f-input f-select profile-bulk-titulacao" id="bulkUserTitulacao-' + id + '" aria-label="Titulação de ' + esc(u.email) + '">' + profileOpcoesHtml(USER_TITULACOES, u.titulacao) + '</select></td>' +
+      '<td><select class="f-input f-select profile-bulk-genero" id="bulkUserGenero-' + id + '" aria-label="Gênero de ' + esc(u.email) + '">' + profileOpcoesHtml('genero', u.genero) + '</select></td>' +
+      '<td><select class="f-input f-select profile-bulk-titulacao" id="bulkUserTitulacao-' + id + '" aria-label="Titulação de ' + esc(u.email) + '">' + profileOpcoesHtml('titulacao', u.titulacao) + '</select></td>' +
       '<td><select class="f-input f-select profile-bulk-request" id="bulkUserRequest-' + id + '" aria-label="Pode solicitar exames: ' + esc(u.email) + '"><option value="Sim"' + (u.podeSolicitarExames === 'Sim' ? ' selected' : '') + '>Sim</option><option value="Não"' + (u.podeSolicitarExames === 'Não' ? ' selected' : '') + '>Não</option></select></td>' +
       '</tr>';
   }).join('');
