@@ -231,6 +231,11 @@
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
       .reg-tabela-gcp th:nth-child(1) { width: 34%; }
       .reg-tabela-gcp th:nth-child(2), .reg-tabela-gcp th:nth-child(3) { width: 26%; }
+      .reg-tabela-termos th:nth-child(1) { width: 20%; }
+      .reg-tabela-termos th:nth-child(2) { width: 28%; }
+      .reg-tabela-termos th:nth-child(3) { width: 22%; }
+      /* Os três botões de um termo pendente ficam na mesma linha; a coluna de ações cresce o necessário. */
+      .reg-tabela-termos .reg-termo-acoes { flex-wrap: nowrap; }
       /* Projetos tem dois selects (status e ordem): a barra segue em uma linha a partir de 1280px. */
       .reg-barra-selects .f-select { max-width: 160px; text-overflow: ellipsis; }
     }
@@ -295,13 +300,32 @@
     #modalRegulatorio .modal-header { position: sticky; top: 0; z-index: 3; }
     #modalRegulatorio .modal-box { max-width: 640px; }
     #modalRegulatorio .modal-box.reg-larga { max-width: 860px; }
-    /* Termos de sigilo: ações em linha na tabela e a lista de envio com caixa de marcar. */
-    .reg-termo-acoes { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end; align-items: center; }
-    .reg-termo-pessoas { margin-top: 12px; }
-    .reg-tabela-termos-envio td { vertical-align: middle; }
-    .reg-tabela-termos-envio .reg-termo-marca { width: 36px; text-align: center; }
-    .reg-tabela-termos-envio .reg-termo-marca input { width: 18px; height: 18px; }
-    .reg-tabela-termos-envio select { max-width: 240px; }
+    /* Termos de sigilo: profissional com o medalhão de Currículos e GCP, ações alinhadas à direita e grade de envio emoldurada. */
+    #page-regulatorio a.tc-acao, #modalRegulatorio a.tc-acao { text-decoration: none; box-sizing: border-box; }
+    .tc-acao.reg-acao-sec { border-color: #dce3ef; background: var(--surface); color: var(--text-muted); font-weight: 500; }
+    .tc-acao.reg-acao-sec:hover { border-color: #c5d5fb; background: #f6f8ff; color: var(--text); }
+    .tc-acao.reg-acao-sec.reg-acao-perigo:hover { border-color: #f2b8b5; background: #fff5f4; color: #b3261e; }
+    .reg-tabela-termos td { vertical-align: middle; }
+    .reg-cancelada .reg-prof-avatar { opacity: .5; }
+    .reg-termo-acoes { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+    .reg-termo-sub { font-variant-numeric: tabular-nums; }
+    .reg-termo-pessoas { margin-top: 14px; }
+    .reg-termo-pessoas > .tc-empty .material-symbols-outlined { color: var(--primary); }
+    .reg-termo-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .reg-termo-topo .search-wrap { flex: 1 1 200px; min-width: 0; min-height: 34px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+    .reg-termo-resumo { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+    .reg-termo-grade { border: 1px solid #e8edf8; border-radius: var(--r-md); overflow: hidden; }
+    .reg-tabela-termos-envio th, .reg-tabela-termos-envio td { padding: 10px 14px; vertical-align: middle; }
+    .reg-tabela-termos-envio .reg-termo-marca { width: 38px; padding-left: 14px; padding-right: 4px; text-align: center; }
+    .reg-tabela-termos-envio .reg-termo-marca input { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; vertical-align: middle; }
+    .reg-tabela-termos-envio .reg-termo-marca input:disabled { cursor: not-allowed; }
+    .reg-tabela-termos-envio label { cursor: pointer; }
+    .reg-tabela-termos-envio .reg-termo-bloqueado label { cursor: default; }
+    .reg-tabela-termos-envio tr:has(.reg-termo-marca input:checked) td { background: #f3f7ff; }
+    .reg-tabela-termos-envio .reg-termo-bloqueado td { background: #fbfbfc; }
+    .reg-tabela-termos-envio .reg-termo-bloqueado .reg-prof { opacity: .66; }
+    .reg-tabela-termos-envio select { max-width: 240px; height: 34px; }
+    .reg-tabela-termos-envio tr[hidden] { display: none; }
     #modalRegulatorio textarea.f-input { height: auto; min-height: 72px; padding: 9px 12px; line-height: 1.45; resize: vertical; }
     #regEspera { margin-top: 14px; }
     .reg-dica { margin: 5px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
@@ -393,7 +417,13 @@
       .reg-tabela .reg-linha-vencida td:first-child, .reg-tabela .reg-linha-semana td:first-child { box-shadow: none; }
       .reg-tabela .reg-filho { margin-left: 14px; border-left: 2px solid #c5d5fb; }
       .reg-tabela-gcp td[data-rotulo="CV assinado"], .reg-tabela-gcp td[data-rotulo="GCP E6(R3)"] { padding-top: 6px; }
-      .reg-tabela-gcp td[data-rotulo="Profissional"]::before { display: none; }
+      .reg-tabela-gcp td[data-rotulo="Profissional"]::before, .reg-tabela-termos td[data-rotulo="Pessoa"]::before { display: none; }
+      .reg-tabela-termos td[data-rotulo="Pessoa"], .reg-tabela-termos td[data-rotulo="Situação"] { padding-top: 6px; }
+      .reg-termo-acoes { justify-content: flex-start; }
+      .reg-tabela-termos-envio tr { position: relative; padding-left: 42px; }
+      .reg-tabela-termos-envio td[data-rotulo="Pessoa"]::before { display: none; }
+      .reg-tabela-termos-envio td.reg-termo-marca { position: absolute; left: 12px; top: 12px; width: auto; padding: 0; }
+      .reg-tabela-termos-envio select { max-width: none; }
       .reg-susar-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .reg-susar-novo, .reg-susar-ciclo { min-height: 44px; }
       .reg-susar-faixa-box .reg-susar-novo { min-height: 36px; }

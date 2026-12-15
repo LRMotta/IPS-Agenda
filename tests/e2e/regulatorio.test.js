@@ -1560,12 +1560,14 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     if (width === 1280) {
       // 1440px com o menu lateral (230px) ≈ 1210px de área: barra em uma linha em todas as abas.
       await page.setViewportSize({ width: 1210, height: 900 });
-      for (const aba of ['#regTabFazer', '#regTabEstudos', '#regTabCartas', '#regTabEmendas', '#regTabSusars', '#regTabGcp']) {
+      for (const aba of ['#regTabFazer', '#regTabEstudos', '#regTabCartas', '#regTabEmendas', '#regTabSusars', '#regTabGcp', '#regTabTermos']) {
         await page.locator(aba).click();
         const topos = await page.locator('#regBarra > :is(.proj-seg, .search-wrap, .reg-barra-selects:not(:empty), .reg-barra-acoes:not(:empty)), #regBarraAcoes > *')
           .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
         assert.ok(Math.max(...topos) - Math.min(...topos) <= 3, 'barra quebrou em ' + aba + ' a 1210px: ' + topos);
       }
+      // O laço termina em Termos de sigilo, que não imprime: volta a Currículos e GCP.
+      await page.locator('#regTabGcp').click();
       // 4 + 3 entre 701 e 1279px: divisória sob a 1ª linha e sem borda à direita na borda externa.
       await page.setViewportSize({ width: 1024, height: 900 });
       const bordas = await page.locator('#regIndicadores > .stat-card').evaluateAll((els) => els.map((el) => [window.getComputedStyle(el).borderBottomWidth, window.getComputedStyle(el).borderRightWidth]));
@@ -1704,6 +1706,136 @@ test('Regulatório: Outros profissionais sem cadastro em outra seção e equipe 
     assert.deepEqual([payload.categoria, payload.userEmail, payload.medicoId, payload.novoMedico, payload.nome, payload.email, payload.genero, payload.titulacao],
       ['outros', '', undefined, undefined, 'Farmacêutica Externa', 'farma@example.invalid', 'Feminino', 'Especialização']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    assert.deepEqual(erros, []);
+    await page.close();
+  }
+});
+
+test('Regulatório: Termos de sigilo alinhado ao visual do módulo em desktop e celular', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const emDia = { estado: 'em_dia', data: '2026-09-09', vencimento: '2027-09-09', dias: 276 };
+  const prof = (id, extra) => Object.assign({ id, versao: '1', categoria: 'equipe', medicoId: '', userEmail: '', nome: '', email: '', emailGcp: '', acompanhar: 'Sim',
+    cvSituacao: 'data', cvData: '2026-09-09', gcpSituacao: 'data', gcpData: '2026-09-09', observacoes: '', origem: 'app', especialidade: '', cremers: '',
+    genero: 'Feminino', titulacao: 'Especialização', ativo: true, desativadoNoApp: false, pendencia: false, dias: null, cv: emDia, gcp: emDia }, extra);
+  const dados = painel({
+    equipe: [
+      prof('gcp-t-01', { categoria: 'medico', medicoId: 'MED-1', nome: 'Dra. Fictícia', email: 'ana@example.invalid', especialidade: 'Oncologia', cremers: '12345', genero: 'Feminino', titulacao: '' }),
+      prof('gcp-t-02', { nome: 'Daniela Cauzzi Rodrigues', email: 'dcrodrigues1@ucs.br', genero: 'Feminino', titulacao: 'Mestrado' }),
+      prof('gcp-t-03', { categoria: 'outros', nome: 'Carlos Sem Gênero', email: 'carlos@example.invalid', genero: '', titulacao: '' })
+    ],
+    termos: [
+      { id: 'termo-01', versao: '1', codigo: 'TS-ALF001-81C1', projetoId: 'P1', profissionalId: 'gcp-t-02', papel: 'equipe', nome: 'Daniela Cauzzi Rodrigues',
+        assinatura: 'MSc. Daniela Cauzzi Rodrigues', funcao: 'Pesquisadora', email: 'dcrodrigues1@ucs.br', situacao: 'enviado', enviadoEm: '2026-12-07T10:00:00',
+        diasPendente: 0, arquivoId: 'ARQ-ENV-1', assinadoArquivoId: '', assinadoEm: '', assinadoOrigem: '', canceladoMotivo: '' },
+      { id: 'termo-02', versao: '1', codigo: 'TS-ALF001-92A0', projetoId: 'P1', profissionalId: 'gcp-t-01', papel: 'responsavel', nome: 'Fictícia',
+        assinatura: 'Dra. Fictícia', funcao: 'Pesquisadora Responsável', email: 'ana@example.invalid', situacao: 'enviado', enviadoEm: '2026-11-15T09:00:00',
+        diasPendente: 22, arquivoId: 'ARQ-ENV-2', assinadoArquivoId: '', assinadoEm: '', assinadoOrigem: '', canceladoMotivo: '' },
+      { id: 'termo-03', versao: '2', codigo: 'TS-BET002-77B3', projetoId: 'P2', profissionalId: 'gcp-t-01', papel: 'responsavel', nome: 'Fictícia',
+        assinatura: 'Dra. Fictícia', funcao: 'Pesquisadora Responsável', email: 'ana@example.invalid', situacao: 'assinado', enviadoEm: '2026-12-01T09:00:00',
+        diasPendente: null, arquivoId: 'ARQ-ENV-3', assinadoArquivoId: 'ARQ-ASS-3', assinadoEm: '2026-12-05', assinadoOrigem: 'email', canceladoMotivo: '' },
+      { id: 'termo-04', versao: '2', codigo: 'TS-BET002-11C9', projetoId: 'P2', profissionalId: 'gcp-t-02', papel: 'equipe', nome: 'Daniela Cauzzi Rodrigues',
+        assinatura: 'MSc. Daniela Cauzzi Rodrigues', funcao: 'Pesquisadora', email: 'dcrodrigues1@ucs.br', situacao: 'cancelado', enviadoEm: '2026-12-01T09:00:00',
+        diasPendente: null, arquivoId: 'ARQ-ENV-4', assinadoArquivoId: '', assinadoEm: '', assinadoOrigem: '', canceladoMotivo: 'Troca de papel' }
+    ]
+  });
+
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const foto = (nome) => page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-termos-' + nome + '-' + width + '.png') });
+    const semRolagemLateral = async (onde) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em ' + onde + ' ' + width);
+    const linhas = page.locator('#regLista tbody tr');
+    await page.evaluate(() => carregarRegulatorio());
+    await responder(page, 'getRegulatorioPainel', dados);
+    await page.locator('#regTabTermos').click();
+
+    assert.deepEqual(await page.locator('#regFiltros button').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())),
+      ['Pendentes 2', 'Assinados 1', 'Cancelados 1', 'Todos 4']);
+    assert.equal(await linhas.count(), 2);
+    // Pendente há mais de 14 dias leva o filete vermelho do módulo; o de hoje não.
+    assert.equal(await linhas.first().getAttribute('class'), 'reg-linha-vencida');
+    assert.equal(await linhas.nth(1).getAttribute('class'), null);
+    // Medalhão 30×30 e pílula vazada como em Currículos e GCP.
+    assert.deepEqual(await page.locator('#regLista .reg-prof-avatar').first().evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.borderRadius]; }), ['30px', '30px', '8px']);
+    assert.deepEqual(await estiloContorno(page.locator('#regLista .reg-prof-texto .chip.reg-chip-contorno').first()), ['rgba(0, 0, 0, 0)', '1px', 'solid', 'rgb(213, 220, 235)', 'rgb(95, 107, 124)', '500']);
+
+    if (width === 1280) {
+      // A célula de ações continua table-cell, encostada à direita da tabela, com os botões na mesma linha.
+      const geometria = await linhas.first().evaluate((tr) => {
+        const tabela = tr.closest('table').getBoundingClientRect();
+        const td = tr.querySelector('td.reg-col-acao');
+        const botoes = [...td.querySelectorAll('.reg-termo-acoes > *')].map((el) => el.getBoundingClientRect());
+        return {
+          display: window.getComputedStyle(td).display,
+          verticalAlign: window.getComputedStyle(td).verticalAlign,
+          folgaDireita: Math.round(tabela.right - td.getBoundingClientRect().right),
+          desvioVertical: Math.max(...botoes.map((r) => r.top)) - Math.min(...botoes.map((r) => r.top)),
+          sublinhadoLink: window.getComputedStyle(td.querySelector('a.tc-acao')).textDecorationLine
+        };
+      });
+      assert.equal(geometria.display, 'table-cell');
+      assert.equal(geometria.verticalAlign, 'middle');
+      assert.ok(Math.abs(geometria.folgaDireita) <= 2, 'ações encostadas à direita: ' + geometria.folgaDireita);
+      assert.ok(geometria.desvioVertical <= 2, 'botões na mesma linha: ' + geometria.desvioVertical);
+      assert.equal(geometria.sublinhadoLink, 'none');
+
+      // Com o select de projeto visível (2 projetos), a barra ainda cabe em uma linha a 1210px.
+      await page.setViewportSize({ width: 1210, height: 900 });
+      const topos = await page.locator('#regBarra > :is(.proj-seg, .search-wrap, .reg-barra-selects:not(:empty), .reg-barra-acoes:not(:empty)), #regBarraAcoes > *')
+        .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
+      assert.ok(Math.max(...topos) - Math.min(...topos) <= 3, 'barra quebrou em Termos a 1210px: ' + topos);
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
+
+    await foto('pendentes');
+    await semRolagemLateral('Termos pendentes');
+
+    await page.locator('#regFiltros').getByRole('button', { name: /^Todos/ }).click();
+    assert.equal(await linhas.count(), 4);
+    assert.equal(await linhas.last().getAttribute('class'), 'reg-cancelada');
+    await foto('todos');
+    await semRolagemLateral('Termos todos');
+
+    // Clicar no nome do profissional abre a ficha de Currículos e GCP.
+    await linhas.first().getByRole('button', { name: 'Dra. Fictícia' }).click();
+    assert.equal(await page.locator('#regModalTitulo').innerText(), 'Dra. Fictícia');
+    await page.locator('#modalRegulatorio .modal-close').click();
+
+    // Enviar termos: autocomplete de projeto, filtro da lista, marcar disponíveis e confirmação nativa do app.
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Enviar termos' }).click();
+    assert.match(await page.locator('#regTermoPessoas .tc-empty').innerText(), /Escolha o projeto/);
+    await foto('enviar-vazio');
+    await escolherProjeto(page, 'regTermoProjeto', 'BET-002', 'BETA');
+    assert.equal(await page.locator('#regTermoResumo').innerText(), '1 disponível');
+    await page.locator('#regTermoMarcarTodos').click();
+    assert.equal(await page.locator('#regTermoResumo').innerText(), '1 selecionado');
+    await page.locator('#regTermoBusca').fill('carlos');
+    assert.equal(await page.locator('#regTermoPessoas tbody tr:visible').count(), 1);
+    assert.match(await page.locator('#regTermoPessoas tbody tr:visible').innerText(), /Falta gênero, titulação/);
+    await page.locator('#regTermoBusca').fill('');
+    await foto('enviar-lista');
+    await semRolagemLateral('Enviar termos');
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Enviar 1 termo' }).click();
+    assert.equal(await page.locator('#confirmDel').evaluate((el) => el.classList.contains('open')), true);
+    assert.match(await page.locator('#confirmDelMsg').innerText(), /Daniela Cauzzi Rodrigues/);
+    await page.locator('#btnConfirmDel').click();
+    const enviado = await ultima(page, 'enviarRegulatorioTermos');
+    assert.equal(enviado.projetoId, 'P2');
+    assert.equal(enviado.pessoas.length, 1);
+    assert.equal(enviado.pessoas[0].profissionalId, 'gcp-t-02');
+    await responder(page, 'enviarRegulatorioTermos', { ok: true, enviados: 1, message: '1 termo enviado.' });
+    await responder(page, 'getRegulatorioPainel', dados);
+
+    // Cancelar termo: botão vermelho como em Cancelar carta.
+    await page.locator('#regFiltros').getByRole('button', { name: /^Pendentes/ }).click();
+    await linhas.first().getByRole('button', { name: 'Cancelar' }).click();
+    assert.match(await page.locator('#regModalAcoes button').getAttribute('class'), /vermelho/);
+    await foto('cancelar');
+    await semRolagemLateral('Cancelar termo');
+    await page.locator('#modalRegulatorio .modal-close').click();
+
     assert.deepEqual(erros, []);
     await page.close();
   }
