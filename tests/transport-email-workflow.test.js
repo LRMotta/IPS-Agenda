@@ -772,6 +772,40 @@ test('conversa repetida entre lotes de busca e lida uma vez', () => {
   assert.equal(leituras, 1);
 });
 
+test('leitura da Agenda passa ao monitor de confirmacoes so quando a Agenda nao foi gravada', () => {
+  // Nada promovido: a leitura da preparação (valores e exibição) segue adiante.
+  const semEnvio = monitorFixture({ body: 'sem referencia' });
+  semEnvio.server.AGENDA_CFG.lastCol = 6;
+  const saida = {};
+  assert.equal(semEnvio.server.transporteMonitorarEnviosPorEmail_(undefined, saida).enviados, 0);
+  assert.equal(saida.agenda.values.length, 1);
+  assert.equal(saida.agenda.values[0].length, 6);
+  assert.equal(saida.agenda.values[0][3], 'EVT-TEST');
+  assert.equal(saida.agenda.values[0][5], '');
+  assert.equal(saida.agenda.display[0][4], '620X41337652');
+
+  // Status promovido sob lock: a Agenda mudou e o monitor de confirmações relê a aba.
+  const comEnvio = monitorFixture();
+  const saidaEnvio = {};
+  assert.equal(comEnvio.server.transporteMonitorarEnviosPorEmail_(undefined, saidaEnvio).enviados, 1);
+  assert.equal(saidaEnvio.agenda, null);
+
+  // Sem saída (chamada manual), a exibição não é lida.
+  const manual = monitorFixture({ body: 'sem referencia' });
+  let exibicoes = 0;
+  const original = manual.agenda.getRange.bind(manual.agenda);
+  manual.agenda.getRange = (...args) => { const range = original(...args); const display = range.getDisplayValues.bind(range); range.getDisplayValues = () => { exibicoes++; return display(); }; return range; };
+  manual.server.transporteMonitorarEnviosPorEmail_();
+  assert.equal(exibicoes, 0);
+});
+
+test('preparacao mede a leitura de operacoes e da Agenda em etapas proprias', () => {
+  const { server, logs } = monitorFixture({ body: 'sem referencia' });
+  server.transporteMonitorarEnviosPorEmail_();
+  const etapas = logs.filter(text => String(text).startsWith('[CODEX_PERF]')).map(text => JSON.parse(String(text).slice(13)).stage);
+  for (const etapa of ['operacoes_leitura', 'agenda_snapshot', 'courier_config', 'preparacao']) assert.ok(etapas.includes(etapa), etapa);
+});
+
 test('recupera operacao DHL concluida anteriormente sem anexo e status ainda pendente', () => {
   const { server, agenda } = monitorFixture();
   const old = new Date(Date.now() - 60000);

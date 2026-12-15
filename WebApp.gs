@@ -17822,8 +17822,10 @@ function monitorarConfirmacoesCourierAgendadas_() {
   // 14/12: a parte de confirmações rodava sem telemetria (17–39 s por execução, sem saber onde).
   var PERF_OP = 'monitorarConfirmacoesCourierAgendadas';
   var envios = { ok: true, verificados: 0, enviados: 0, semAnexo: 0 };
+  // 15/12: o monitor de envios já lê a Agenda inteira; se não gravou nada nela, a mesma leitura serve aqui.
+  var leituraEnvios = { agenda: null };
   try {
-    if (typeof transporteMonitorarEnviosPorEmail_ === 'function') envios = codexMeasurePerformance_(PERF_OP, 'envios', { rowCount: 0 }, function() { return transporteMonitorarEnviosPorEmail_(); });
+    if (typeof transporteMonitorarEnviosPorEmail_ === 'function') envios = codexMeasurePerformance_(PERF_OP, 'envios', { rowCount: 0 }, function() { return transporteMonitorarEnviosPorEmail_(undefined, leituraEnvios); });
     Logger.log('Monitor de envios de transporte: ' + JSON.stringify(envios));
   } catch (envioError) {
     envios = { ok: false, erro: envioError.message || String(envioError) };
@@ -17836,10 +17838,13 @@ function monitorarConfirmacoesCourierAgendadas_() {
   var lastRow = agenda.getLastRow();
   if (lastRow < 2) return { ok: true, verificados: 0, confirmados: 0, envios: envios };
 
-  var leituraAgenda = codexMeasurePerformance_(PERF_OP, 'agenda_leitura', { rowCount: lastRow - 1 }, function() {
-    var range = agenda.getRange(2, 1, lastRow - 1, AGENDA_CFG.lastCol);
-    return { values: range.getValues(), display: range.getDisplayValues() };
-  });
+  var reaproveitada = leituraEnvios.agenda;
+  var leituraAgenda = reaproveitada && reaproveitada.values.length === lastRow - 1
+    ? codexMeasurePerformance_(PERF_OP, 'agenda_reaproveitada', { rowCount: reaproveitada.values.length }, function() { return reaproveitada; })
+    : codexMeasurePerformance_(PERF_OP, 'agenda_leitura', { rowCount: lastRow - 1 }, function() {
+      var range = agenda.getRange(2, 1, lastRow - 1, AGENDA_CFG.lastCol);
+      return { values: range.getValues(), display: range.getDisplayValues() };
+    });
   var values = leituraAgenda.values;
   var display = leituraAgenda.display;
   var pendentes = getAgendaCourierAwbsPendentesConfirmacao_(values, display, regras);
@@ -17848,8 +17853,16 @@ function monitorarConfirmacoesCourierAgendadas_() {
   var refs = Object.keys(pendentesRef);
   if (!awbs.length && !refs.length) return { ok: true, verificados: 0, confirmados: 0, envios: envios, mensagem: 'Nenhum courier pendente de confirmação.' };
 
+  // 15/12: courier sem transporte aguardando confirmação não consulta o Gmail.
+  var regrasComPendencia = {};
+  [pendentes, pendentesRef].forEach(function(mapa) {
+    Object.keys(mapa).forEach(function(chave) {
+      (mapa[chave] || []).forEach(function(item) { if (item && item.ruleKey) regrasComPendencia[item.ruleKey] = true; });
+    });
+  });
   var encontradosPorRegra = [];
   ruleKeys.forEach(function(ruleKey) {
+    if (!regrasComPendencia[ruleKey]) return;
     var regra = regras[ruleKey];
     // As duas buscas usam as mesmas consultas: a leitura do Gmail e feita uma vez por regra.
     var leituraGmail = {};
@@ -17863,6 +17876,8 @@ function monitorarConfirmacoesCourierAgendadas_() {
       });
       gmailMeta.rowCount = (leituraGmail.conversas || []).length;
     });
+    // Quantas mensagens foram abertas por inteiro (as demais vieram do cache).
+    if (leituraGmail.conversas) codexMeasurePerformance_(PERF_OP, 'gmail_' + ruleKey + '_novas', { rowCount: leituraGmail.mensagensLidas || 0 }, function() {});
   });
 
   var temConfirmacao = encontradosPorRegra.some(function(item) {
@@ -18224,30 +18239,79 @@ function contemTextoConfirmacaoCourier_(alvo, textos) {
   return textos.some(function(texto) { return alvo.indexOf(texto) !== -1; });
 }
 
+// 15/12: as regras reliam corpo e anexos de todas as conversas de 7 dias a cada 15 min (14–54 s por
+// execução). Uma mensagem recebida não muda: o texto (assunto, corpo e nomes dos anexos) fica no cache
+// do script por 6 h, pela id da mensagem, e só as mensagens novas são abertas por inteiro.
+var COURIER_CONFIRMACAO_TEXTO_CACHE_PREFIX_ = 'courierConfTexto:v1:';
+var COURIER_CONFIRMACAO_TEXTO_CACHE_TTL_ = 21600;
+// Limite de 100 KB por valor no CacheService; texto maior é relido a cada execução.
+var COURIER_CONFIRMACAO_TEXTO_CACHE_MAX_ = 40000;
+
+function courierConfirmacaoTextoCache_() {
+  try {
+    return typeof CacheService !== 'undefined' ? CacheService.getScriptCache() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Uma chamada ao Gmail para todas as conversas; sem getMessagesForThreads, uma por conversa.
+function courierConfirmacaoMensagensDasConversas_(threads) {
+  if (!threads.length) return [];
+  if (typeof GmailApp.getMessagesForThreads === 'function') return GmailApp.getMessagesForThreads(threads);
+  return threads.map(function(thread) { return thread.getMessages(); });
+}
+
 // leitura: objeto da execucao, compartilhado pelas buscas da mesma regra. A cota de Gmail e
 // da conta; sem ele, cada busca faria sua propria leitura.
 function lerConversasConfirmacaoCourier_(regra, leitura) {
   leitura = leitura || {};
   if (leitura.conversas) return leitura.conversas;
-  var conversas = [];
+  var achadas = [];
   montarGmailQueriesConfirmacaoCourier_(regra).forEach(function(query) {
     GmailApp.search(query, 0, 100).forEach(function(thread) {
-      conversas.push({
-        query: query,
-        thread: thread,
-        mensagens: thread.getMessages().map(function(msg) {
-          return {
-            msg: msg,
-            texto: [
-              msg.getSubject(),
-              msg.getPlainBody(),
-              msg.getAttachments().map(function(a) { return a.getName(); }).join(' ')
-            ].join(' ')
-          };
-        })
-      });
+      achadas.push({ query: query, thread: thread });
     });
   });
+  var mensagensPorConversa = courierConfirmacaoMensagensDasConversas_(achadas.map(function(achada) { return achada.thread; }));
+  var chaves = [];
+  mensagensPorConversa.forEach(function(mensagens) {
+    (mensagens || []).forEach(function(msg) { chaves.push(COURIER_CONFIRMACAO_TEXTO_CACHE_PREFIX_ + msg.getId()); });
+  });
+  var cache = chaves.length ? courierConfirmacaoTextoCache_() : null;
+  var guardados = {};
+  if (cache) {
+    try { guardados = cache.getAll(chaves) || {}; } catch (eCache) { guardados = {}; }
+  }
+  var novos = {};
+  leitura.mensagensLidas = 0;
+  leitura.mensagensDoCache = 0;
+  var conversas = achadas.map(function(achada, i) {
+    return {
+      query: achada.query,
+      thread: achada.thread,
+      mensagens: (mensagensPorConversa[i] || []).map(function(msg) {
+        var chave = COURIER_CONFIRMACAO_TEXTO_CACHE_PREFIX_ + msg.getId();
+        var texto = guardados[chave];
+        if (typeof texto === 'string') {
+          leitura.mensagensDoCache++;
+        } else {
+          texto = [
+            msg.getSubject(),
+            msg.getPlainBody(),
+            msg.getAttachments().map(function(a) { return a.getName(); }).join(' ')
+          ].join(' ');
+          leitura.mensagensLidas++;
+          if (texto.length <= COURIER_CONFIRMACAO_TEXTO_CACHE_MAX_) novos[chave] = texto;
+        }
+        return { msg: msg, texto: texto };
+      })
+    };
+  });
+  if (cache && Object.keys(novos).length) {
+    // Falha do cache só faz a próxima execução reler as mensagens.
+    try { cache.putAll(novos, COURIER_CONFIRMACAO_TEXTO_CACHE_TTL_); } catch (ePut) {}
+  }
   leitura.conversas = conversas;
   return conversas;
 }

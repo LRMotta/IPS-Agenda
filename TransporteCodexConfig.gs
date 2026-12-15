@@ -862,9 +862,11 @@ function transporteMensagemAnexos_(message) {
   });
 }
 
-function transporteMonitorarEnviosPorEmail_(agendaId) {
+// saida (opcional): recebe em saida.agenda a leitura da Agenda (valores e exibição, largura AGENDA_CFG.lastCol)
+// quando a execução não gravou nada nela, para o monitor de confirmações não ler a aba de novo.
+function transporteMonitorarEnviosPorEmail_(agendaId, saida) {
   var diagnostico = { threads: 0, mensagensComReferencia: 0, buscaLimitada: false, recusas: [] };
-  var result = transporteMonitorarEnviosExecutar_(agendaId, diagnostico);
+  var result = transporteMonitorarEnviosExecutar_(agendaId, diagnostico, saida);
   result.diagnostico = diagnostico;
   if (typeof Logger !== 'undefined') Logger.log('Monitor de envio: ' + JSON.stringify(result));
   return result;
@@ -902,16 +904,29 @@ function transporteMonitorRemetenteElegivel_(message, allowed) {
   return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email) && allowed[email] === true;
 }
 
-function transporteAgendaSnapshotMonitor_(agenda) {
-  var snapshot = { ids: Object.create(null), rows: Object.create(null) };
+// comExibicao: também lê os valores exibidos e guarda as duas leituras na largura AGENDA_CFG.lastCol
+// (snapshot.leitura), no formato que o monitor de confirmações usa.
+function transporteAgendaSnapshotMonitor_(agenda, comExibicao) {
+  var snapshot = { ids: Object.create(null), rows: Object.create(null), leitura: null };
   var lastRow = agenda.getLastRow();
   if (lastRow < 2) return snapshot;
-  agenda.getRange(2, 1, lastRow - 1, agenda.getLastColumn()).getValues().forEach(function(values, index) {
+  var range = agenda.getRange(2, 1, lastRow - 1, agenda.getLastColumn());
+  var todos = range.getValues();
+  todos.forEach(function(values, index) {
     var row = index + 2;
     var id = String(values[AGENDA_CFG.col.id - 1]);
     if (snapshot.ids[id] === undefined) snapshot.ids[id] = row;
     snapshot.rows[row] = values;
   });
+  if (comExibicao) {
+    // Colunas além da última preenchida chegam vazias numa leitura da largura cheia.
+    var ajustar = function(linha) {
+      var out = linha.slice(0, AGENDA_CFG.lastCol);
+      while (out.length < AGENDA_CFG.lastCol) out.push('');
+      return out;
+    };
+    snapshot.leitura = { values: todos.map(ajustar), display: range.getDisplayValues().map(ajustar) };
+  }
   return snapshot;
 }
 
@@ -998,7 +1013,7 @@ function transporteMonitorConsultasGmail_(referencias) {
   return consultas;
 }
 
-function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
+function transporteMonitorarEnviosExecutar_(agendaId, diagnostico, saida) {
   var MONITOR_OP = 'transporteMonitorarEnviosPorEmail';
   var agora = new Date();
   var agendaPrecheck = null;
@@ -1006,15 +1021,16 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
   var exigeAnexoCache = Object.create(null);
   function anexosMinimos(courier) {
     var key = transporteNorm_(courier);
-    if (exigeAnexoCache[key] === undefined) exigeAnexoCache[key] = transporteAnexosMinimosEnvio_(courier);
+    if (exigeAnexoCache[key] === undefined) exigeAnexoCache[key] = transporteMeasurePerformance_(MONITOR_OP, 'courier_config', { rowCount: 0 }, function() { return transporteAnexosMinimosEnvio_(courier); });
     return exigeAnexoCache[key];
   }
   function linhaAgendaPrecheck(id) {
     agendaPrecheck = agendaPrecheck || getAgendaSheet_();
-    snapshotPrecheck = snapshotPrecheck || transporteAgendaSnapshotMonitor_(agendaPrecheck);
+    // 15/12: medido à parte; a preparação levava 13–17 s sem saber onde.
+    snapshotPrecheck = snapshotPrecheck || transporteMeasurePerformance_(MONITOR_OP, 'agenda_snapshot', { rowCount: 0 }, function() { return transporteAgendaSnapshotMonitor_(agendaPrecheck, !!saida); });
     return id ? (snapshotPrecheck.ids[String(id)] || 0) : 0;
   }
-  var pendentes = transporteMeasurePerformance_(MONITOR_OP, 'preparacao', { rowCount: 0 }, function() { return transporteOperacoesRows_().filter(function(item) {
+  var pendentes = transporteMeasurePerformance_(MONITOR_OP, 'preparacao', { rowCount: 0 }, function() { return transporteMeasurePerformance_(MONITOR_OP, 'operacoes_leitura', { rowCount: 0 }, function() { return transporteOperacoesRows_(); }).filter(function(item) {
     if (item.estado === 'INATIVA') return false;
     if (agendaId && item.agendaId !== agendaId) return false;
     if (!transporteOperacaoDate_(item.emailEnviadoEm) && !transporteOperacaoDate_(item.emailIdentificadoEm) && transporteMonitorForaDaJanela_(item, agora)) {
@@ -1070,6 +1086,8 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
     if (precisaReprocessar) item.reprocessar = true;
     return precisaReprocessar;
   }); });
+  // Até o lock, nada é gravado na Agenda: a leitura da preparação vale para o monitor de confirmações.
+  if (saida && snapshotPrecheck) saida.agenda = snapshotPrecheck.leitura;
   if (!pendentes.length) return { ok: true, verificados: 0, enviados: 0, semAnexo: 0 };
   var referencias = {};
   var referenciaRegex = {};
@@ -1304,6 +1322,8 @@ function transporteMonitorarEnviosExecutar_(agendaId, diagnostico) {
       enviados.push({ agendaId: item.agendaId, slot: item.slot, messageId: match.messageId, anexos: attachmentCount });
     });
     diagnostico.recusas = diagnostico.recusas.concat(naoPromovidos, semAnexo.map(function(item) { return Object.assign({}, item, { motivo: 'Anexos ausentes ou insuficientes; courier exige documentação' }); }));
+    // Status gravado na Agenda: o monitor de confirmações relê a aba.
+    if (statusCells.length && saida) saida.agenda = null;
     if (statusCells.length) transporteMeasurePerformance_(MONITOR_OP, 'lock_agenda_status', { rowCount: statusCells.length }, function() {
       agenda.getRangeList(statusCells).setValue('Agendado');
       if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
