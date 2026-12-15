@@ -341,7 +341,7 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
   (conferir em validar.iti.gov.br). "Enviar assinado" aceita o PDF que chegar por outro caminho (até 10 MB). O assinado é guardado como veio,
   em `Assinados`, com SHA-256; um novo assinado renomeia o anterior com `_substituido_<aaaammdd>`, sem apagar.
 - **Nome dos arquivos:** pronto para anexar na Plataforma Brasil: só letras sem acento, números e underline, e o ponto só no `.pdf`
-  (ex.: `ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado.pdf`). A norma oficial não foi localizada; a regra segue o cuidado usual.
+  (ex.: `ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado.pdf`). O manual da Plataforma Brasil recusa nomes com caracteres especiais (/, ~, ç, acentos, pontuação).
 - **Situação:** enviado (na tela, "Pendente há X dias"; sem reenvio automático) → assinado; ou cancelado, com motivo, só antes de assinar.
   Cancelar libera novo envio para a pessoa e não desfaz o e-mail nem apaga o PDF.
 - **Pasta:** propriedade do script `REGULATORIO_TERMOS_PASTA_ID` (ID ou link da pasta "Termos de sigilo"). Sem ela, ou sem acesso de edição de
