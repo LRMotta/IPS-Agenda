@@ -24,6 +24,9 @@ const TIPOS_EAG = [{ campo: 'morte', rotulo: 'Óbito' }, { campo: 'hospitalizaca
 const MODELOS = [{ id: 'eag', nome: 'Evento adverso grave (EAG)', assunto: 'Notificação de evento adverso grave' }, { id: 'desvio', nome: 'Desvio de protocolo', assunto: 'Notificação de desvio de protocolo' }];
 const TOTAIS = { selecionados: 12, ativos: 7, obitos: 1, eagTotal: 3, eagPeriodo: 1 };
 
+// Pílula neutra vazada do profissional: fundo, borda, cor da borda, cor do texto e peso.
+const estiloContorno = (loc) => loc.evaluate((el) => { const s = window.getComputedStyle(el); return [s.backgroundColor, s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.color, s.fontWeight]; });
+
 function painel(extra) {
   return Object.assign({
     ok: true, podeEditar: true, hoje: '2026-12-07', camposTotais: CAMPOS, tiposEag: TIPOS_EAG, modelosCarta: MODELOS,
@@ -942,6 +945,14 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.doesNotMatch(await page.locator('#regLista tbody').innerText(), /treinamento não informado/);
     assert.match(await page.locator('#regLista .reg-nota').innerText(), /— em Vigente desde: emenda importada da planilha, sem data de treinamento/);
     assert.equal(await linhas.first().locator('td[data-rotulo="Submissão"] .reg-a-emenda').count(), 1);
+    // Medalhão 30×30 do tipo, título e próximo passo em 500 e células centradas, como em Cartas e Para fazer.
+    const estilo = (loc, props) => loc.evaluate((el, ps) => ps.map((p) => window.getComputedStyle(el)[p]), props);
+    assert.deepEqual(await estilo(linhas.first().locator('td[data-rotulo="Submissão"] .reg-assunto > .material-symbols-outlined'), ['width', 'height', 'borderRadius', 'fontSize', 'backgroundColor', 'color']),
+      ['30px', '30px', '8px', '17px', 'rgb(243, 232, 253)', 'rgb(106, 27, 154)']);
+    assert.deepEqual(await linhas.first().locator('td').evaluateAll((els) => [...new Set(els.map((el) => window.getComputedStyle(el).verticalAlign))]), ['middle']);
+    assert.equal((await estilo(linhas.first().locator('td[data-rotulo="Submissão"] strong.reg-carta-titulo'), ['fontWeight']))[0], '500');
+    assert.equal(await linhas.first().locator('td[data-rotulo="Próximo passo"] .reg-carta-titulo').innerText(), 'Arquivar o parecer do CEP');
+    assert.equal((await estilo(linhas.first().locator('td[data-rotulo="Próximo passo"] .reg-carta-titulo'), ['fontWeight']))[0], '500');
     assert.equal(await linhas.nth(4).getAttribute('class'), 'reg-cancelada');
     for (const [busca, achadas] of [['320/2026', '2'], ['c-zeta', '32'], ['aguarda parecer', '42']]) {
       await page.locator('#regBusca').fill(busca);
@@ -989,6 +1000,9 @@ test('Regulatório: indicadores, filtros e tipos de carta', async (t) => {
     assert.match(await linhaEmenda(1), /A submeter .*Anuência 03\/11\/2026 .*Submeter ao CEP-UCS/);
     assert.doesNotMatch(await linhaEmenda(2), /Aprov\./, 'datas iguais no coordenador não são aprovação');
     assert.match(await linhaEmenda(3), /Submetida, aguarda parecer .*Subm\. 11\/03\/2026 .*Arquivar o parecer do CEP-UCS/);
+    assert.deepEqual(await estilo(linhas.first().locator('td[data-rotulo="Submissão"] .reg-a-submissao > .material-symbols-outlined'), ['width', 'height', 'backgroundColor', 'color']),
+      ['30px', '30px', 'rgb(230, 244, 234)', 'rgb(19, 115, 51)']);
+    assert.deepEqual(await linhas.first().locator('td').evaluateAll((els) => [...new Set(els.map((el) => window.getComputedStyle(el).verticalAlign))]), ['middle']);
     await foto('principal-submissoes');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral em Submissões ' + width);
     await filtro(/Concluídas 4/).click();
@@ -1053,7 +1067,9 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
         P2: { dataSiv: '', dataSivInicio: '', dataSivFim: '', primeiraSivInicio: '', primeiraSivFim: '', proximaSiv: '2026-12-15' },
         P3: { dataSiv: '20/09/2026', dataSivInicio: '20/09/2026', dataSivFim: '20/09/2026', primeiraSivInicio: '2026-09-20', primeiraSivFim: '2026-09-20', proximaSiv: '' }
       });
-      assert.match(await texto(linha('ALFA')), /Treinada em 04\/02\/2026 \(SIV\) 04\/02\/2026/);
+      assert.equal(await linha('ALFA').locator('td[data-rotulo="Vigente desde"] .reg-carta-enviada .material-symbols-outlined').innerText(), 'check_circle');
+      assert.equal(await linha('BETA').locator('td[data-rotulo="Vigente desde"] .reg-carta-enviada').count(), 0, 'sem vigência, sem o ícone');
+      assert.match(await texto(linha('ALFA')), /Treinada em 04\/02\/2026 \(SIV\) check_circle ?04\/02\/2026/);
       assert.match(await texto(linha('BETA')), /— SIV agendada para 15\/12\/2026/);
       assert.match(await texto(linha('GAMA')), /— warning ?Treinamento antes da aprovação: confira/);
       assert.equal(await page.locator('#regFiltros .active .proj-seg-count').innerText(), '3');
@@ -1077,7 +1093,7 @@ test('Regulatório: SIV da Agenda como treinamento da submissão inicial, em seg
       assert.equal(await chamadasSiv(), 1);
       await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { estudos: [Object.assign({}, dados.estudos[0], { dataTreinamento: '2026-02-10' })].concat(dados.estudos.slice(1)) })));
       assert.equal(await chamadasSiv(), 1);
-      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(cadastro\) 10\/02\/2026/);
+      assert.match(await texto(linha('ALFA')), /Treinada em 10\/02\/2026 \(cadastro\) check_circle ?10\/02\/2026/);
       await page.locator('#regRefresh').click();
       await responder(page, 'getRegulatorioPainel', dados);
       assert.equal(await chamadasSiv(), 2);
@@ -1479,12 +1495,13 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.match(await page.locator('#regLista thead').innerText(), /Projeto \/ Profissional/i);
     assert.match(await linhas.first().innerText(), /Atrasado 36 dias[^]*Pessoa Alfa[^]*Equipe IPS[^]*Renovar CV assinado/);
     assert.match(await linhas.nth(1).innerText(), /Dra\. Ana Fictícia[^]*Colher assinatura do CV/);
-    // Pílula da categoria como em Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
+    // Pílula neutra vazada da categoria, como em Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
     const celula = (n) => linhas.nth(n).locator('td[data-rotulo="Projeto / Profissional"]');
-    assert.deepEqual(await celula(0).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-blue', 'Equipe IPS']);
+    assert.deepEqual(await celula(0).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip reg-chip-contorno', 'Equipe IPS']);
     assert.equal(await celula(0).locator('.reg-sub').innerText(), 'alfa@example.invalid');
-    assert.deepEqual(await celula(1).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip chip-purple', 'Cardiologia']);
+    assert.deepEqual(await celula(1).locator('.chip').evaluate((el) => [el.className, el.textContent]), ['chip reg-chip-contorno', 'Cardiologia']);
     assert.equal(await celula(1).locator('.reg-sub').innerText(), 'CREMERS 12345 · ana@example.invalid');
+    for (const n of [0, 1]) assert.deepEqual(await estiloContorno(celula(n).locator('.chip')), ['rgba(0, 0, 0, 0)', '1px', 'solid', 'rgb(213, 220, 235)', 'rgb(95, 107, 124)', '500']);
     assert.deepEqual(await linhas.first().locator('.reg-assunto > .material-symbols-outlined').evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.backgroundColor, s.color]; }),
       ['30px', '30px', 'rgb(224, 242, 241)', 'rgb(0, 121, 107)']);
     // A busca segue pelo contexto em texto (Médico · Cardiologia), e a impressão também.
@@ -1524,6 +1541,11 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     assert.deepEqual(await page.locator('#regBarraAcoes button').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['Imprimir', 'Novo profissional']);
     await foto('gcp');
     await semRolagemLateral('Currículos e GCP');
+    // Pílula neutra vazada da categoria; os chips de situação (Inativo) seguem preenchidos.
+    const pilulas = page.locator('#regLista .reg-prof-texto > .chip.reg-chip-contorno');
+    assert.equal(await pilulas.count(), await linhas.count());
+    assert.deepEqual(await estiloContorno(pilulas.first()), ['rgba(0, 0, 0, 0)', '1px', 'solid', 'rgb(213, 220, 235)', 'rgb(95, 107, 124)', '500']);
+    assert.deepEqual(await page.locator('#regLista .reg-prof-texto > .chip:not(.reg-chip-contorno)').evaluateAll((els) => els.map((el) => [el.className, el.textContent])), [['chip chip-gray', 'Inativo']]);
     // Medalhão como o tipo em Cartas; botão de ação centrado na linha; observação na grade.
     assert.deepEqual(await page.locator('#regLista .reg-prof-avatar').first().evaluate((el) => { const s = window.getComputedStyle(el); return [s.width, s.height, s.borderRadius]; }), ['30px', '30px', '8px']);
     assert.equal(await page.locator('#regLista td.reg-col-acao').first().evaluate((el) => window.getComputedStyle(el).verticalAlign), 'middle');
@@ -1576,6 +1598,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     await page.locator('#regGcpNovoNome').fill('Dra. Nova Fictícia');
     assert.equal(await page.locator('#regGcpNovoEspecialidade').inputValue(), 'Pesquisa Clínica');
     await page.locator('#regGcpNovoEmail').fill('nova.medica@example.invalid');
+    await page.locator('#regGcpNovoGenero').selectOption('Feminino');
     await page.locator('#regGcpCvSituacao').selectOption('data');
     await page.locator('#regGcpCvData').fill('2026-12-01');
     await page.locator('#regGcpCvData').dispatchEvent('change');
@@ -1587,7 +1610,7 @@ test('Regulatório: Currículos e GCP com cartão, filtros, janela, Para fazer, 
     await botao('Registrar').click();
     const novo = await ultima(page, 'salvarRegulatorioProfissional');
     assert.deepEqual([novo.categoria, novo.medicoId, novo.novoMedico, novo.cvSituacao, novo.cvData, novo.gcpSituacao, novo.gcpData, novo.observacoes],
-      ['medico', undefined, { nome: 'Dra. Nova Fictícia', especialidade: 'Pesquisa Clínica', cremers: '', email: 'nova.medica@example.invalid' }, 'data', '2026-12-01', 'pendente', '', 'Aguardando certificado E6(R3)']);
+      ['medico', undefined, { nome: 'Dra. Nova Fictícia', especialidade: 'Pesquisa Clínica', cremers: '', email: 'nova.medica@example.invalid', genero: 'Feminino' }, 'data', '2026-12-01', 'pendente', '', 'Aguardando certificado E6(R3)']);
     await falhar(page, 'salvarRegulatorioProfissional', 'Dra. Nova Fictícia já está em Cadastro | Médicos: selecione-a na lista.');
     assert.equal(await modal.evaluate((el) => el.classList.contains('open')), true, 'erro mantém a janela aberta');
     await page.locator('#modalRegulatorio .modal-close').click();
@@ -1670,12 +1693,16 @@ test('Regulatório: Outros profissionais sem cadastro em outra seção e equipe 
     assert.deepEqual(await Promise.all(['#regGcpBlocoMedico', '#regGcpBlocoUsuario', '#regGcpBlocoEquipe'].map((sel) => page.locator(sel).isHidden())), [true, true, false]);
     await page.locator('#regGcpNome').fill('Farmacêutica Externa');
     await page.locator('#regGcpEmail').fill('farma@example.invalid');
+    // Sem login: gênero e titulação ficam no registro, obrigatórios.
+    await page.locator('#regGcpGenero').selectOption('Feminino');
+    await page.locator('#regGcpTitulacao').selectOption('Especialização');
     await page.locator('#regGcpCvSituacao').selectOption('data');
     await page.locator('#regGcpCvData').fill('2026-12-01');
     await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-gcp-outros-' + width + '.png') });
     await botao('Registrar').click();
     const payload = await ultima(page, 'salvarRegulatorioProfissional');
-    assert.deepEqual([payload.categoria, payload.userEmail, payload.medicoId, payload.novoMedico, payload.nome, payload.email], ['outros', '', undefined, undefined, 'Farmacêutica Externa', 'farma@example.invalid']);
+    assert.deepEqual([payload.categoria, payload.userEmail, payload.medicoId, payload.novoMedico, payload.nome, payload.email, payload.genero, payload.titulacao],
+      ['outros', '', undefined, undefined, 'Farmacêutica Externa', 'farma@example.invalid', 'Feminino', 'Especialização']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     assert.deepEqual(erros, []);
     await page.close();

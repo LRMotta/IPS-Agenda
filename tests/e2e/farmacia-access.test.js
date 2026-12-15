@@ -26,7 +26,7 @@ async function fixture(browser, width) {
   await page.addScriptTag({ content: `
     var CURRENT_ACCESS={ok:true,email:'admin@example.invalid',role:'admin',farmaciaAccess:'none'};
     var FARMACIA_REQUEST_ID=0, FARMACIA_STUDY_REQUEST_ID=0, USER_ADMIN_FARMACIA_CATALOG=[], CURRENT_PAGE='', APP_USER_NAVIGATED=false, pending=[], notices=[];
-    var USERS_ADMIN_ROWS=[{rowIndex:2,email:'admin@example.invalid',name:'Admin',role:'admin',ativo:'Sim',farmaciaAccess:'read'}];
+    var USERS_ADMIN_ROWS=[{rowIndex:2,email:'admin@example.invalid',name:'Admin',role:'admin',ativo:'Sim',farmaciaAccess:'read',genero:'Feminino',titulacao:'Mestrado'}];
     var USER_PROFILE_FORMACOES=[], PROFILE_MONTH_NAMES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     function esc(value) { return String(value || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
     function snack(value) { notices.push(value); }
@@ -59,7 +59,7 @@ async function fixture(browser, width) {
     ${contentAccessibilitySource(['appSyncNavAccessibility', 'toggleNavFarmacia', 'abrirFarmaciaView', 'farmaciaAccessLabel', 'applyFarmaciaAccess', 'carregarFarmacia', 'renderFarmaciaStudies', 'farmaciaStudyLabel', 'selecionarFarmaciaStudy',
       'norm', 'userFarmaciaModo', 'userFarmaciaResumo', 'renderUserFarmaciaStudies', 'filtrarUserFarmaciaStudies', 'atualizarResumoRestritosFarmacia', 'userAdminFarmaceuticoChanged', 'collectUserFarmaciaStudies', 'collectUserFarmaciaPayload', 'irPara',
       'profileDayOptionsHtml', 'profileMonthOptionsHtml', 'preencherSelectsAniversario', 'validarAniversarioCliente',
-      'profileFormationOptionsHtml', 'preencherSelectFormacaoPerfil', 'abrirFormUsuarioAdmin', 'salvarUsuarioAdminApp'])}
+      'profileFormationOptionsHtml', 'preencherSelectFormacaoPerfil', 'profileOpcoesHtml', 'abrirFormUsuarioAdmin', 'salvarUsuarioAdminApp'])}
     applyFarmaciaAccess();
   ` });
   return { page, errors };

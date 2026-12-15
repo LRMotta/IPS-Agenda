@@ -2032,6 +2032,9 @@ function abrirFormUsuarioAdmin(rowIndex) {
   document.getElementById('userAdminAtivo').value = u ? u.ativo : 'Sim';
   preencherSelectFormacaoPerfil('userAdminFormacao', u ? u.formacao : '');
   document.getElementById('userAdminRegistro').value = u ? (u.registroProfissional || '') : '';
+  document.getElementById('userAdminGenero').innerHTML = profileOpcoesHtml('genero', u ? u.genero : '');
+  document.getElementById('userAdminTitulacao').innerHTML = profileOpcoesHtml('titulacao', u ? u.titulacao : '');
+  ['userAdminGenero', 'userAdminTitulacao'].forEach(function(id) { limparErro(id, 'err' + id.charAt(0).toUpperCase() + id.slice(1)); });
   document.getElementById('userAdminPodeSolicitar').value = u ? u.podeSolicitarExames : 'Sim';
   document.getElementById('statusUsuarioAdmin').textContent = '';
   document.getElementById('errUserAdminEmail').classList.remove('show');
@@ -2052,10 +2055,17 @@ function salvarUsuarioAdminApp() {
   var err = document.getElementById('errUserAdminEmail');
   if (err) err.classList.toggle('show', !valido);
   document.getElementById('errUserAdminNome').classList.toggle('show', !nomeValido);
-  if (!valido || !nomeValido || !aniversarioValido) {
+  // Gênero e titulação: obrigatórios só para usuário ativo (o servidor confere igual).
+  var ativoSel = document.getElementById('userAdminAtivo').value === 'Sim';
+  var genero = document.getElementById('userAdminGenero').value;
+  var titulacao = document.getElementById('userAdminTitulacao').value;
+  var perfilOk = !ativoSel || (!!genero && !!titulacao);
+  if (!valido || !nomeValido || !aniversarioValido || !perfilOk) {
     appRequiredFeedback([
       { input: 'userAdminNome', error: document.getElementById('errUserAdminNome'), label: 'Nome completo', value: nomeValido ? name : '' },
-      { input: 'userAdminEmail', error: err, label: 'E-mail', value: valido ? email : '' }
+      { input: 'userAdminEmail', error: err, label: 'E-mail', value: valido ? email : '' },
+      { input: 'userAdminGenero', error: document.getElementById('errUserAdminGenero'), label: 'Gênero', value: ativoSel ? genero : '-' },
+      { input: 'userAdminTitulacao', error: document.getElementById('errUserAdminTitulacao'), label: 'Titulação', value: ativoSel ? titulacao : '-' }
     ], { status: 'statusUsuarioAdmin' });
     return;
   }
@@ -2096,8 +2106,19 @@ function salvarUsuarioAdminApp() {
       regulatorioOriginal: document.getElementById('userAdminRegulatorio').getAttribute('data-original') === 'sim',
       formacao: document.getElementById('userAdminFormacao').value,
       registroProfissional: document.getElementById('userAdminRegistro').value,
+      genero: genero,
+      titulacao: titulacao,
       podeSolicitarExames: document.getElementById('userAdminPodeSolicitar').value
     }, collectUserFarmaciaPayload()));
+}
+
+// Gênero e titulação do perfil (Users N e O), usados no termo de sigilo do Regulatório.
+// Listas dentro da função: os testes de tela carregam funções avulsas.
+function profileOpcoesHtml(tipo, atual) {
+  var opcoes = tipo === 'genero' ? ['Feminino', 'Masculino', 'Não informado'] : ['Ensino Médio', 'Graduação', 'Especialização', 'Mestrado', 'Doutorado'];
+  return '<option value="">Selecione</option>' + opcoes.map(function(o) {
+    return '<option value="' + esc(o) + '"' + (o === atual ? ' selected' : '') + '>' + esc(o) + '</option>';
+  }).join('');
 }
 
 function abrirCargaPerfisAdmin() {
@@ -2117,6 +2138,8 @@ function abrirCargaPerfisAdmin() {
       '<td><select class="f-input f-select profile-bulk-month" id="bulkUserMonth-' + id + '" aria-label="Mês do aniversário de ' + esc(u.email) + '">' + profileMonthOptionsHtml(u.birthdayMonth) + '</select></td>' +
       '<td><select class="f-input f-select profile-bulk-formation" id="bulkUserFormation-' + id + '" aria-label="Formação de ' + esc(u.email) + '">' + profileFormationOptionsHtml(u.formacao) + '</select></td>' +
       '<td><input class="f-input profile-bulk-registration" id="bulkUserRegistration-' + id + '" type="text" value="' + esc(u.registroProfissional || '') + '" aria-label="Registro profissional de ' + esc(u.email) + '"></td>' +
+      '<td><select class="f-input f-select profile-bulk-genero" id="bulkUserGenero-' + id + '" aria-label="Gênero de ' + esc(u.email) + '">' + profileOpcoesHtml('genero', u.genero) + '</select></td>' +
+      '<td><select class="f-input f-select profile-bulk-titulacao" id="bulkUserTitulacao-' + id + '" aria-label="Titulação de ' + esc(u.email) + '">' + profileOpcoesHtml('titulacao', u.titulacao) + '</select></td>' +
       '<td><select class="f-input f-select profile-bulk-request" id="bulkUserRequest-' + id + '" aria-label="Pode solicitar exames: ' + esc(u.email) + '"><option value="Sim"' + (u.podeSolicitarExames === 'Sim' ? ' selected' : '') + '>Sim</option><option value="Não"' + (u.podeSolicitarExames === 'Não' ? ' selected' : '') + '>Não</option></select></td>' +
       '</tr>';
   }).join('');
@@ -2135,12 +2158,18 @@ function salvarCargaPerfisAdminApp() {
     var formationEl = document.getElementById('bulkUserFormation-' + id);
     var registrationEl = document.getElementById('bulkUserRegistration-' + id);
     var requestEl = document.getElementById('bulkUserRequest-' + id);
+    var generoEl = document.getElementById('bulkUserGenero-' + id);
+    var titulacaoEl = document.getElementById('bulkUserTitulacao-' + id);
+    var genero = (generoEl || {}).value || '';
+    var titulacao = (titulacaoEl || {}).value || '';
     var name = String((nameEl || {}).value || '').replace(/\s+/g, ' ').trim();
     var day = Number((dayEl || {}).value || 0);
     var month = Number((monthEl || {}).value || 0);
     var maxDays = [31,29,31,30,31,30,31,31,30,31,30,31];
     var birthdayValid = (!day && !month) || (!!day && !!month && day <= maxDays[month - 1]);
     if (!invalid && (!name || !birthdayValid)) invalid = { input: name ? (dayEl || monthEl) : nameEl, email: u.email, birthday: !birthdayValid };
+    // Usuário ativo precisa de gênero e titulação; inativo pode ficar sem.
+    if (!invalid && u.ativo === 'Sim' && (!genero || !titulacao)) invalid = { input: genero ? titulacaoEl : generoEl, email: u.email, motivo: genero ? 'titulação obrigatória.' : 'gênero obrigatório.' };
     return {
       rowIndex: id,
       name: name,
@@ -2148,11 +2177,13 @@ function salvarCargaPerfisAdminApp() {
       birthdayMonth: month || '',
       formacao: (formationEl || {}).value || '',
       registroProfissional: (registrationEl || {}).value || '',
+      genero: genero,
+      titulacao: titulacao,
       podeSolicitarExames: (requestEl || {}).value || 'Não'
     };
   });
   if (invalid) {
-    document.getElementById('statusCargaPerfis').innerHTML = '<span style="color:#b3261e">Revise ' + esc(invalid.email) + ': ' + (invalid.birthday ? 'aniversário inválido.' : 'nome completo obrigatório.') + '</span>';
+    document.getElementById('statusCargaPerfis').innerHTML = '<span style="color:#b3261e">Revise ' + esc(invalid.email) + ': ' + (invalid.motivo || (invalid.birthday ? 'aniversário inválido.' : 'nome completo obrigatório.')) + '</span>';
     if (invalid.input) invalid.input.focus();
     return;
   }
@@ -5197,12 +5228,12 @@ function renderTabela(lista) {
 function abrirFormMedico(m) {
   _selEsp = '';
   document.getElementById('editMedicoId').value = '';
-  ['mNome','mEsp','mCpf','mCremers','mTel','mEmail'].forEach(function(id) {
+  ['mNome','mEsp','mGenero','mCpf','mCremers','mTel','mEmail'].forEach(function(id) {
     document.getElementById(id).value = '';
     document.getElementById(id).classList.remove('invalid');
   });
   document.getElementById('statusMedico').innerHTML = '';
-  ['errMNome','errMEsp'].forEach(function(id) { document.getElementById(id).classList.remove('visible'); });
+  ['errMNome','errMEsp','errMGenero'].forEach(function(id) { document.getElementById(id).classList.remove('visible'); });
   document.getElementById('btnSalvarMedico').disabled = false;
   if (m) {
     if (typeof m === 'string') m = JSON.parse(m);
@@ -5214,6 +5245,7 @@ function abrirFormMedico(m) {
     document.getElementById('mCremers').value      = m.cremers       || '';
     document.getElementById('mTel').value          = formatarTelefoneBrasileiro(m.telefone);
     document.getElementById('mEmail').value        = m.email         || '';
+    document.getElementById('mGenero').value       = m.genero        || '';
     _selEsp = m.especialidade || '';
   } else {
     document.getElementById('modalMedicoTitle').textContent = 'CADASTRO DE MÉDICO';
@@ -5224,9 +5256,11 @@ function abrirFormMedico(m) {
 function salvarMedicoApp() {
   var nome = document.getElementById('mNome').value.trim();
   var esp  = _selEsp || document.getElementById('mEsp').value.trim();
+  var genero = document.getElementById('mGenero').value;
   if (!appRequiredFeedback([
     { input: 'mNome', error: 'errMNome', label: 'Nome', value: nome },
-    { input: 'mEsp', error: 'errMEsp', label: 'Especialidade', value: esp && ESPS.includes(esp) ? esp : '' }
+    { input: 'mEsp', error: 'errMEsp', label: 'Especialidade', value: esp && ESPS.includes(esp) ? esp : '' },
+    { input: 'mGenero', error: 'errMGenero', label: 'Gênero', value: genero }
   ], { status: 'statusMedico' })) return;
   var btn = document.getElementById('btnSalvarMedico');
   var payload = {
@@ -5236,7 +5270,8 @@ function salvarMedicoApp() {
     cpf: document.getElementById('mCpf').value.trim(),
     cremers: document.getElementById('mCremers').value.trim(),
     telefone: document.getElementById('mTel').value.trim(),
-    email: document.getElementById('mEmail').value.trim()
+    email: document.getElementById('mEmail').value.trim(),
+    genero: genero
   };
   appSetButtonBusy(btn, true);
   appSetStatus('statusMedico', '\u23F3 Processando...');

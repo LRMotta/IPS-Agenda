@@ -16,27 +16,21 @@
     .reg-barra-selects:empty, .reg-barra-acoes:empty { display: none; }
     #regLista > .tc-empty { border: 0; border-radius: 0; }
     #regLista > .reg-nota { margin: 0; padding: 12px 20px; border-top: 1px solid #f0f4f8; }
-    .reg-assunto { display: inline-flex; align-items: flex-start; gap: 8px; line-height: 18px; }
-    .reg-assunto > .material-symbols-outlined { flex: none; font-size: 18px; color: #5f6368; }
-    .reg-a-relatorio > .material-symbols-outlined { color: var(--primary); }
-    .reg-a-emenda > .material-symbols-outlined { color: #4a148c; }
-    .reg-a-evento > .material-symbols-outlined { color: #b3261e; }
-    .reg-a-submissao > .material-symbols-outlined { color: #137333; }
+    /* Para fazer, Cartas e Submissões: medalhão 30×30 do tipo e título em destaque. Etiqueta de protocolo só em Cartas. */
+    .reg-assunto { display: inline-flex; align-items: center; gap: 10px; line-height: 18px; }
+    .reg-assunto > .material-symbols-outlined { flex: none; width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
+    .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
+    .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
+    .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
+    .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
+    .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
+    .reg-a-susar > .material-symbols-outlined { background: #e0f2f1; color: #00695c; }
+    .reg-a-gcp > .material-symbols-outlined { background: #e0f2f1; color: #00796b; }
     .reg-assunto .chip { padding: 1px 8px; line-height: 16px; }
-    /* Cartas e Para fazer: medalhão do tipo e título em destaque (Submissões segue com o ícone simples). Etiqueta de protocolo só em Cartas. */
-    .reg-tabela-cartas td, .reg-tabela-fazer td { vertical-align: middle; }
+    .reg-tabela .reg-carta-titulo { font-weight: 500; }
+    .reg-tabela-cartas td, .reg-tabela-fazer td, .reg-tabela-emendas td { vertical-align: middle; }
     .reg-carta-num { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid #d8e2f3; border-radius: 6px; background: #f4f7fc; color: #1b3a6b; font-size: 12px; font-weight: 600; }
     .reg-cancelada .reg-carta-num { background: #f1f3f4; border-color: #e0e4ea; color: var(--text-faint); text-decoration: line-through; }
-    .reg-tabela-cartas .reg-assunto, .reg-tabela-fazer .reg-assunto { align-items: center; gap: 10px; }
-    .reg-tabela-cartas .reg-carta-titulo, .reg-tabela-fazer .reg-carta-titulo { font-weight: 500; }
-    .reg-tabela-cartas .reg-assunto > .material-symbols-outlined, .reg-tabela-fazer .reg-assunto > .material-symbols-outlined { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: #f1f3f4; color: #5f6368; }
-    .reg-tabela-cartas .reg-a-relatorio > .material-symbols-outlined, .reg-tabela-fazer .reg-a-relatorio > .material-symbols-outlined { background: #e8f0fe; color: var(--primary); }
-    .reg-tabela-cartas .reg-a-emenda > .material-symbols-outlined, .reg-tabela-fazer .reg-a-emenda > .material-symbols-outlined { background: #f3e8fd; color: #6a1b9a; }
-    .reg-tabela-cartas .reg-a-evento > .material-symbols-outlined, .reg-tabela-fazer .reg-a-evento > .material-symbols-outlined { background: #fce8e6; color: #b3261e; }
-    .reg-tabela-cartas .reg-a-submissao > .material-symbols-outlined, .reg-tabela-fazer .reg-a-submissao > .material-symbols-outlined { background: #e6f4ea; color: #137333; }
-    .reg-tabela-cartas .reg-a-notificacao > .material-symbols-outlined, .reg-tabela-fazer .reg-a-notificacao > .material-symbols-outlined { background: #fef7e0; color: #b06000; }
-    .reg-tabela-fazer .reg-a-susar > .material-symbols-outlined { background: #e0f2f1; color: #00695c; }
-    .reg-tabela-fazer .reg-a-gcp > .material-symbols-outlined { background: #e0f2f1; color: #00796b; }
     .reg-tabela-fazer .reg-fazer-data { margin-top: 3px; font-variant-numeric: tabular-nums; }
     .reg-carta-enviada { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; font-weight: 500; }
     .reg-carta-enviada .material-symbols-outlined { font-size: 15px; color: #137333; }
@@ -102,14 +96,14 @@
       .reg-indicadores.content-stats-cols-7 > .stat-card:last-child { grid-column: span 2; border-right: 0; }
     }
     /* Currículos e GCP: profissional com medalhão por categoria (como o tipo em Cartas); CV e GCP em cartões que dizem a situação pelo fundo. */
-    .reg-a-gcp > .material-symbols-outlined { color: #00796b; }
     .reg-tabela-gcp td { vertical-align: middle; }
     .reg-prof { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
     .reg-prof-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: #e8f0fe; color: var(--primary); }
     .reg-prof-avatar .material-symbols-outlined { font-size: 17px; }
     .reg-prof-avatar.reg-prof-medico { background: #f3e8fd; color: #6a1b9a; }
     .reg-prof-avatar.reg-prof-outros { background: #e0f2f1; color: #00695c; }
-    #page-regulatorio .chip.chip-teal, #modalRegulatorio .chip.chip-teal { background: #e0f2f1; color: #00695c; }
+    /* Especialidade/categoria do profissional (Para fazer e Currículos e GCP): neutra e vazada, sem competir com prazos e situações. */
+    #page-regulatorio .chip.reg-chip-contorno { background: transparent; border: 1px solid #d5dceb; color: var(--text-muted); padding: 1px 8px; line-height: 16px; font-weight: 500; vertical-align: 1px; }
     .reg-prof-texto { min-width: 0; }
     .reg-prof-texto .chip { padding: 1px 8px; line-height: 16px; vertical-align: 1px; }
     /* Cartão do documento é botão, como .reg-susar-ciclo: situação e chip na 1ª linha, data de origem embaixo. */
@@ -145,7 +139,6 @@
     #regGcpBlocoMedico, #regGcpBlocoEquipe, #regGcpBlocoEquipe + .form-grid { margin-top: 10px; }
     .reg-aviso { padding: 9px 12px; border-radius: var(--r-sm); background: #fff5f4; color: #8c1d18; }
     /* SUSARs: grade anual por projeto. */
-    .reg-a-susar > .material-symbols-outlined { color: #00695c; }
     .reg-trilha .reg-t-susar .reg-trilha-icone { background: #e0f2f1; color: #00695c; }
     .reg-tabela-susars td { vertical-align: top; }
     /* Ciclo: mês com ícone e chip na mesma linha; data e observação abaixo. O fundo diz a situação. */

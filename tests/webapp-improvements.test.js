@@ -328,6 +328,8 @@ test('busca por AWB e por referência compartilham uma única leitura do Gmail p
 
 test('monitor Gmail usa uma leitura própria para cada regra', () => {
   const f = automationFixture(1);
+  const row = f.agenda.rows[1];
+  row[f.idx.c2.nome] = 'MARKEN'; row[f.idx.c2.awb] = '620X37130765'; row[f.idx.c2.status] = 'Agendado';
   const leituras = [];
   f.server.getCourierConfirmationRules_ = () => ({
     dhl: { courier: 'DHL', statusConfirmacao: 'Confirmado' },
@@ -343,6 +345,78 @@ test('monitor Gmail usa uma leitura própria para cada regra', () => {
   assert.equal(leituras[0], leituras[1]);
   assert.equal(leituras[2], leituras[3]);
   assert.notEqual(leituras[0], leituras[2]);
+});
+
+test('courier sem transporte aguardando confirmação não consulta o Gmail', () => {
+  const f = automationFixture(1);
+  const regrasLidas = [];
+  f.server.getCourierConfirmationRules_ = () => ({
+    dhl: { courier: 'DHL', statusConfirmacao: 'Confirmado' },
+    marken: { courier: 'MARKEN', statusConfirmacao: 'Confirmado' }
+  });
+  f.server.buscarConfirmacoesCourierNoGmail_ = (rule) => { regrasLidas.push(rule.courier); return []; };
+  f.server.buscarConfirmacoesCourierPorReferenciaNoGmail_ = () => [];
+  f.server.monitorarConfirmacoesCourierAgendadas_();
+  assert.equal(JSON.stringify(regrasLidas), JSON.stringify(['DHL']));
+});
+
+test('texto da mensagem já lida vem do cache e conversas são abertas numa chamada', () => {
+  const { server } = context(new FakeSpreadsheet({}));
+  const store = {};
+  const stats = { bodyReads: 0, attachmentReads: 0, threadCalls: 0, putTtl: null };
+  server.CacheService = { getScriptCache: () => ({
+    getAll: keys => Object.fromEntries(keys.filter(k => k in store).map(k => [k, store[k]])),
+    putAll: (values, ttl) => { Object.assign(store, values); stats.putTtl = ttl; }
+  }) };
+  const message = (id, body) => ({
+    getId: () => id,
+    getSubject: () => 'DHL',
+    getPlainBody: () => { stats.bodyReads++; return body; },
+    getAttachments: () => { stats.attachmentReads++; return [{ getName: () => 'guia.pdf' }]; }
+  });
+  let mensagens = [[message('M1', 'Agendamento realizado para AWB 1234567890')]];
+  server.GmailApp = {
+    search: () => [{ getId: () => 'T1', getMessages: () => { throw new Error('deveria usar getMessagesForThreads'); } }],
+    getMessagesForThreads: threads => { stats.threadCalls++; assert.equal(threads.length, 1); return mensagens; }
+  };
+  const regra = { emailConfirmacao: 'dhl@example.invalid', textoConfirmacao: 'Agendamento realizado', diasBusca: 7 };
+
+  const primeira = {};
+  assert.equal(server.buscarConfirmacoesCourierNoGmail_(regra, { 1234567890: [] }, primeira).length, 1);
+  assert.equal(primeira.mensagensLidas, 1);
+  assert.equal(stats.putTtl, 21600);
+
+  // Nova execução: M1 vem do cache; só a resposta nova M2 é aberta por inteiro.
+  mensagens = [[message('M1', 'outro corpo'), message('M2', 'Agendamento realizado para AWB 5555555555')]];
+  const segunda = {};
+  const achados = server.buscarConfirmacoesCourierNoGmail_(regra, { 1234567890: [], 5555555555: [] }, segunda);
+  assert.equal(JSON.stringify(achados.map(a => [a.awbKey, a.messageId])), JSON.stringify([['1234567890', 'M1'], ['5555555555', 'M2']]));
+  assert.equal(segunda.mensagensLidas, 1);
+  assert.equal(segunda.mensagensDoCache, 1);
+  assert.equal(stats.bodyReads, 2);
+  assert.equal(stats.attachmentReads, 2);
+  assert.equal(stats.threadCalls, 2);
+});
+
+test('cache indisponível não impede a leitura das confirmações', () => {
+  const { server } = context(new FakeSpreadsheet({}));
+  server.CacheService = { getScriptCache: () => { throw new Error('cache indisponível'); } };
+  const message = { getId: () => 'M1', getSubject: () => 'DHL', getAttachments: () => [],
+    getPlainBody: () => 'Agendamento realizado para AWB 1234567890' };
+  server.GmailApp = { search: () => [{ getId: () => 'T1', getMessages: () => [message] }] };
+  const regra = { emailConfirmacao: 'dhl@example.invalid', textoConfirmacao: 'Agendamento realizado', diasBusca: 7 };
+  assert.equal(server.buscarConfirmacoesCourierNoGmail_(regra, { 1234567890: [] }, {}).length, 1);
+});
+
+test('monitor de confirmações reaproveita a Agenda lida pelo monitor de envios', () => {
+  const f = automationFixture(3);
+  const leitura = { values: f.agenda.rows.slice(1).map(r => r.slice()), display: f.agenda.rows.slice(1).map(r => r.map(v => String(v))) };
+  f.server.transporteMonitorarEnviosPorEmail_ = (_agendaId, saida) => { saida.agenda = leitura; return { ok: true, verificados: 0, enviados: 0, semAnexo: 0 }; };
+  const antes = f.stats.reads;
+  const result = f.server.monitorarConfirmacoesCourierAgendadas_();
+  assert.equal(result.confirmados, 3);
+  // Sem a leitura própria (valores + exibição); o lock ainda relê para revalidar.
+  assert.equal(f.stats.reads - antes, 2);
 });
 
 test('extração de AWB por referência mantém o slot, propaga ao vínculo de Backup e registra duas mudanças', () => {

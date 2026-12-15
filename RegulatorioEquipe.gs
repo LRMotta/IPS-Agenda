@@ -13,6 +13,8 @@ var REG_CV_SITUACOES_ = ['data', 'assinatura', 'pendente'];
 // GCP: data (vale pela data), pendente (aguardando o certificado), nao_aplicavel (função dispensada de GCP).
 var REG_GCP_SITUACOES_ = ['data', 'pendente', 'nao_aplicavel'];
 var REG_MEDICOS_ABA_ = '🩺 Médicos';
+// Gênero e titulação (CODEX_GENEROS_ e CODEX_TITULACOES_, WebApp.gs): equipe com login usa os de Usuários; sem login
+// e outros profissionais guardam os seus aqui, obrigatórios ao salvar; médico usa o gênero de "🩺 Médicos".
 // Estados que pedem ação de um profissional ativo.
 var REG_GCP_ABERTOS_ = ['vencido', 'proximo', 'assinatura', 'pendente'];
 
@@ -53,6 +55,12 @@ function regEquipeCalculada_(equipe, medicos, hoje, usuarios) {
     Object.keys(estado).forEach(function(chave) { out[chave] = estado[chave]; });
     out.especialidade = '';
     out.cremers = '';
+    // Equipe com login: gênero e titulação vivos de Usuários.
+    var usuario = r.categoria === 'equipe' && r.userEmail && usuarios ? usuarios[codexNormalizeEmail_(r.userEmail)] : null;
+    if (usuario) {
+      out.genero = usuario.genero || '';
+      out.titulacao = usuario.titulacao || '';
+    }
     if (r.categoria === 'medico' && medicos) {
       var medico = regAchar_(medicos, r.medicoId);
       out.medicoAusente = !medico;
@@ -61,6 +69,7 @@ function regEquipeCalculada_(equipe, medicos, hoje, usuarios) {
         out.email = medico.email || r.email;
         out.especialidade = medico.especialidade;
         out.cremers = medico.cremers;
+        out.genero = medico.genero;
       }
     }
     return out;
@@ -108,12 +117,13 @@ function regGcpResumo_(equipe) {
 
 // ── Leituras ─────────────────────────────────────────────────
 
-// "🩺 Médicos": A=id | B=nome | C=especialidade | D=CPF | E=CREMERS | F=telefone | G=email. Só o que o Regulatório usa.
+// "🩺 Médicos": A=id | B=nome | C=especialidade | D=CPF | E=CREMERS | F=telefone | G=email | H=gênero. Só o que o Regulatório usa.
 function regLerMedicos_(ss) {
   var sh = ss.getSheetByName(REG_MEDICOS_ABA_);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().filter(function(r) { return regTexto_(r[0]) && regTexto_(r[1]); }).map(function(r) {
-    return { id: regTexto_(r[0]), nome: regTexto_(r[1]), especialidade: regTexto_(r[2]), cremers: regTexto_(r[4]), email: regTexto_(r[6]) };
+  var largura = Math.min(Math.max(sh.getLastColumn(), 7), CODEX_MEDICO_GENERO_COL_);
+  return sh.getRange(2, 1, sh.getLastRow() - 1, largura).getValues().filter(function(r) { return regTexto_(r[0]) && regTexto_(r[1]); }).map(function(r) {
+    return { id: regTexto_(r[0]), nome: regTexto_(r[1]), especialidade: regTexto_(r[2]), cremers: regTexto_(r[4]), email: regTexto_(r[6]), genero: regTexto_(r[7]) };
   });
 }
 
@@ -121,7 +131,7 @@ function regLerMedicos_(ss) {
 function regUsuariosEquipe_(usuarios) {
   return Object.keys(usuarios || {}).map(function(email) {
     var u = usuarios[email];
-    return { email: email, nome: u.name || email, ativo: u.active !== false };
+    return { email: email, nome: u.name || email, ativo: u.active !== false, genero: u.genero || '', titulacao: u.titulacao || '' };
   }).sort(function(a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
 }
 
@@ -167,7 +177,7 @@ function regEmail_(valor, rotulo) {
 
 function regProfissionalNovo_(id) {
   return { id: id, categoria: '', medicoId: '', userEmail: '', nome: '', email: '', emailGcp: '', acompanhar: 'Sim', cvSituacao: 'pendente', cvData: '',
-    gcpSituacao: 'pendente', gcpData: '', observacoes: '', origem: 'app' };
+    gcpSituacao: 'pendente', gcpData: '', observacoes: '', origem: 'app', genero: '', titulacao: '' };
 }
 
 // ref: { medicos, usuarios }. Campo omitido não apaga. Médico: nome e e-mail sempre do cadastro vivo.
@@ -181,6 +191,9 @@ function regAplicarProfissional_(r, payload, hoje, ref, anterior) {
     r.nome = medico.nome;
     r.email = medico.email;
     r.userEmail = '';
+    // Gênero do médico vive em "🩺 Médicos"; médico sai sempre Dr./Dra., sem titulação.
+    r.genero = '';
+    r.titulacao = '';
   } else {
     r.medicoId = '';
     if (regTem_(payload, 'userEmail')) r.userEmail = codexNormalizeEmail_(payload.userEmail);
@@ -194,6 +207,17 @@ function regAplicarProfissional_(r, payload, hoje, ref, anterior) {
     if (!r.nome && usuario) r.nome = usuario.name || '';
     if (!r.email && r.userEmail) r.email = r.userEmail;
     if (!r.nome) throw new Error('Informe o nome do profissional.');
+    if (regTem_(payload, 'genero')) r.genero = regTexto_(payload.genero);
+    if (regTem_(payload, 'titulacao')) r.titulacao = regTexto_(payload.titulacao);
+    if (r.userEmail) {
+      // Com login no app, gênero e titulação vêm de Usuários (edição rápida e múltipla): nada fica duplicado aqui.
+      r.genero = '';
+      r.titulacao = '';
+    } else {
+      // Obrigatórios também na edição: o registro antigo completa os dois ao ser salvo.
+      r.genero = codexGeneroValido_(r.genero, ' do profissional');
+      if (CODEX_TITULACOES_.indexOf(r.titulacao) < 0) throw new Error('Selecione a titulação: ' + CODEX_TITULACOES_.join(', ') + '.');
+    }
   }
   if (regTem_(payload, 'emailGcp')) r.emailGcp = regEmail_(payload.emailGcp, 'O e-mail da conta GCP');
   if (regTem_(payload, 'acompanhar')) r.acompanhar = regOpcao_(payload.acompanhar, ['Sim', 'Nao'], 'Informe se o profissional está ativo.');
@@ -251,7 +275,8 @@ function regMedicoNovo_(dados, medicos, especialidades, rotulo) {
   if (!especialidade || especialidades.indexOf(especialidade) < 0) throw new Error((rotulo || '') + 'selecione uma especialidade ativa cadastrada no ConfigApp.');
   var ids = medicos.map(function(m) { return m.id; }), carimbo = Date.now();
   while (ids.indexOf('MED-' + carimbo) >= 0) carimbo++;
-  return { id: 'MED-' + carimbo, nome: nome, especialidade: especialidade, cremers: regTexto_(dados.cremers, 40, 'O CREMERS'), email: regEmail_(dados.email, 'O e-mail do médico'), novo: true };
+  // Gênero conferido em salvarRegulatorioProfissional, depois da busca do médico já cadastrado (o aviso de duplicidade vem antes).
+  return { id: 'MED-' + carimbo, nome: nome, especialidade: especialidade, cremers: regTexto_(dados.cremers, 40, 'O CREMERS'), email: regEmail_(dados.email, 'O e-mail do médico'), genero: regTexto_(dados.genero), novo: true };
 }
 
 // Bloco único em "🩺 Médicos", antes de Regulatorio_Equipe: se a gravação seguinte falhar, a repetição acha o médico e não duplica.
@@ -264,11 +289,12 @@ function regGravarMedicos_(ctx, novos) {
   // CPF e telefone ficam como texto, igual a salvarDadosMedico.
   sh.getRange(linha, 4, novos.length, 1).setNumberFormat('@');
   sh.getRange(linha, 6, novos.length, 1).setNumberFormat('@');
-  sh.getRange(linha, 1, novos.length, 7).setValues(novos.map(function(m) { return [m.id, m.nome, m.especialidade, '', m.cremers, '', m.email]; }));
+  codexMedicosGarantirGenero_(sh);
+  sh.getRange(linha, 1, novos.length, 8).setValues(novos.map(function(m) { return [m.id, m.nome, m.especialidade, '', m.cremers, '', m.email, m.genero]; }));
   clearCodexRuntimeCaches_(['medicos'], 'references');
   codexWriteAuditChangesBatch_(novos.map(function(m) {
     return { moduleName: REG_MODULO_, action: ctx.acao, recordId: m.id, note: 'Médico criado pelo Regulatório (Currículos e GCP)',
-      changes: [['Nome', m.nome], ['Especialidade', m.especialidade], ['CREMERS', m.cremers], ['Email', m.email]].map(function(c) {
+      changes: [['Nome', m.nome], ['Especialidade', m.especialidade], ['CREMERS', m.cremers], ['Email', m.email], ['Gênero', m.genero]].map(function(c) {
         return { field: REG_MEDICOS_ABA_ + ' - ' + c[0], oldValue: '', newValue: c[1] };
       }) };
   }));
@@ -291,6 +317,7 @@ function salvarRegulatorioProfissional(payload) {
       novo = regMedicoNovo_(payload.novoMedico, medicos, getConfigValues_('Médicos', 'Especialidade', []), '');
       var existente = regMedicoExistente_(medicos, novo.nome, regEmailsTexto_(novo.email));
       if (existente) throw new Error(existente.nome + ' já está em Cadastro | Médicos: selecione-o na lista.');
+      novo.genero = codexGeneroValido_(novo.genero, ' do médico');
       dados.medicoId = novo.id;
       medicos = medicos.concat(novo);
     }

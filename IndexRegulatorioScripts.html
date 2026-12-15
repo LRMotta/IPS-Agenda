@@ -742,14 +742,12 @@ function regResumoTarefa(t) {
   return r;
 }
 
-// Profissional em Para fazer: a mesma pílula da aba Currículos e GCP e, embaixo, CREMERS e e-mail.
+// Profissional em Para fazer: a mesma pílula neutra da aba Currículos e GCP e, embaixo, CREMERS e e-mail.
 // r.contexto (a categoria em texto) continua valendo para a busca e a impressão.
 function regFazerProfissional(t, r) {
   var prof = regAchar(regEquipe(REG.dados), t.id);
   if (!prof) return regProfissionalLink(t.id, r.estudo) + regSub(r.contexto);
-  var cat = regGcpCategoria(prof.categoria);
-  var pilula = prof.categoria === 'medico' ? regChip(prof.especialidade || 'Médico', 'purple') : regChip(cat[1], cat[3]);
-  return regProfissionalLink(t.id, r.estudo) + ' ' + pilula + regSub([prof.cremers ? 'CREMERS ' + prof.cremers : '', prof.email].filter(Boolean).join(' · '));
+  return regProfissionalLink(t.id, r.estudo) + ' ' + regGcpPilula(prof) + regSub([prof.cremers ? 'CREMERS ' + prof.cremers : '', prof.email].filter(Boolean).join(' · '));
 }
 
 function regHtmlFazer(tarefas, filtrada) {
@@ -1064,11 +1062,11 @@ function regHtmlEmendas(itens, filtrada) {
     var tipo = e.inicial ? ['submissao', 'send'] : ['emenda', 'difference'];
     return '<tr' + (classe ? ' class="' + classe + '"' : '') + '>' +
       regTd('Projeto', regProjetoCelula(e.projetoId, r.estudo, r.coordenador) + regSub(r.contexto)) +
-      regTd('Submissão', '<span class="reg-assunto reg-a-' + tipo[0] + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[1] + '</span><span><strong>' + esc(e.titulo) + '</strong>' + regSub(r.tcle) + '</span></span>') +
+      regTd('Submissão', '<span class="reg-assunto reg-a-' + tipo[0] + '"><span class="material-symbols-outlined" aria-hidden="true">' + tipo[1] + '</span><span><strong class="reg-carta-titulo">' + esc(e.titulo) + '</strong>' + regSub(r.tcle) + '</span></span>') +
       regTd('Etapa', regChip(e.etapa.rotulo, REG_ETAPA_CORES[e.etapa.etapa]) + regChipAnvisa(e) + regSub(r.rastro)) +
-      regTd('Vigente desde', (r.vigente ? '<span class="reg-numero">' + r.vigente + '</span>' : '<span class="reg-sem-data">—</span>') +
+      regTd('Vigente desde', (r.vigente ? '<span class="reg-carta-enviada"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>' + r.vigente + '</span>' : '<span class="reg-sem-data">—</span>') +
         (r.aviso ? '<span class="reg-sub reg-inconsistente"><span class="material-symbols-outlined" aria-hidden="true">warning</span>' + esc(r.vigencia) + '</span>' : regSub(r.vigencia))) +
-      regTd('Próximo passo', !e.etapa.proximo ? nada : esc(e.etapa.proximo) + (r.dias === null ? '' : ' ' + regChip(regDias(r.dias), regCorPrazo(r.dias)) + regSub('até ' + regBr(e.etapa.prazo)))) +
+      regTd('Próximo passo', !e.etapa.proximo ? nada : '<span class="reg-carta-titulo">' + esc(e.etapa.proximo) + '</span>' + (r.dias === null ? '' : ' ' + regChip(regDias(r.dias), regCorPrazo(r.dias)) + regSub('até ' + regBr(e.etapa.prazo)))) +
       '<td class="reg-col-acao">' + (e.inicial ? regBotao('estudo', e.id, 'Abrir projeto') : regBotao('emenda', e.id, 'Abrir')) + '</td></tr>';
   });
   return regTabela(['Projeto', 'Submissão', 'Etapa', 'Vigente desde', 'Próximo passo', ''], linhas, filtrada ? 'Nenhuma submissão encontrada.' : 'Nenhuma submissão registrada.') +
@@ -2037,7 +2035,7 @@ function regIrSusars(id) {
 
 var REG_GCP_CATEGORIAS_FILTRO = [['', 'Todas as categorias'], ['equipe', 'Equipe IPS'], ['medico', 'Médicos / Investigadores'], ['outros', 'Outros profissionais']];
 // Outros profissionais: só no Regulatório, sem cadastro em Usuários nem em Cadastro | Médicos.
-var REG_GCP_CATEGORIAS = [['equipe', 'Equipe IPS', 'badge', 'blue'], ['medico', 'Médico / Investigador', 'stethoscope', 'purple'], ['outros', 'Outros profissionais', 'person', 'teal']];
+var REG_GCP_CATEGORIAS = [['equipe', 'Equipe IPS', 'badge'], ['medico', 'Médico / Investigador', 'stethoscope'], ['outros', 'Outros profissionais', 'person']];
 var REG_GCP_CV = [['data', 'Assinado (com data)'], ['assinatura', 'Em assinatura'], ['pendente', 'Pendente (sem o 1º CV assinado)']];
 var REG_GCP_GCP = [['data', 'Certificado (com data)'], ['pendente', 'Pendente (aguardando certificado)'], ['nao_aplicavel', 'Não aplicável (função dispensada)']];
 var REG_GCP_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', 'Solicitado ao profissional', 'Aguardando certificado E6(R3)'];
@@ -2045,12 +2043,19 @@ var REG_GCP_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', '
 var REG_GCP_ESTADOS = { em_dia: ['Em dia', 'green', 'check_circle'], proximo: ['Próximo do vencimento', 'orange', 'schedule'], vencido: ['Vencido', 'red', 'priority_high'],
   assinatura: ['Em assinatura', 'blue', 'draw'], pendente: ['Pendente', 'orange', 'pending_actions'], nao_aplicavel: ['Não aplicável', 'gray', 'block'] };
 var REG_GCP_NOVO_MEDICO = '__novo';
+// Gênero (todas as categorias; o do médico fica em Cadastro | Médicos) e titulação (equipe e outros): usados nos termos de sigilo.
+var REG_GCP_GENEROS = [['', 'Selecione…'], ['Feminino', 'Feminino'], ['Masculino', 'Masculino'], ['Não informado', 'Não informado']];
+var REG_GCP_TITULACOES = [['', 'Selecione…'], ['Ensino Médio', 'Ensino Médio'], ['Graduação', 'Graduação'], ['Especialização', 'Especialização'], ['Mestrado', 'Mestrado'], ['Doutorado', 'Doutorado']];
 
 function regEquipe(d) { return d.equipe || []; }
 function regGcpRotulo(doc) { return (REG_GCP_ESTADOS[doc.estado] || REG_GCP_ESTADOS.pendente)[0]; }
 function regGcpCategoria(categoria) { return REG_GCP_CATEGORIAS.find(function(c) { return c[0] === categoria; }) || REG_GCP_CATEGORIAS[0]; }
 function regGcpCategoriaRotulo(r) { return r.categoria === 'medico' ? 'Médico' + (r.especialidade ? ' · ' + r.especialidade : '') : regGcpCategoria(r.categoria)[1]; }
 function regGcpIcone(categoria) { return regGcpCategoria(categoria)[2]; }
+// Especialidade ou categoria ao lado do nome: badge neutro vazado; os chips preenchidos ficam para prazo, situação e exceção.
+function regGcpPilula(prof) {
+  return '<span class="chip reg-chip-contorno">' + esc(prof.categoria === 'medico' ? prof.especialidade || 'Médico' : regGcpCategoria(prof.categoria)[1]) + '</span>';
+}
 // Inativo no controle ou desativado em Usuários (equipe): o motivo aparece na lista e na janela.
 function regGcpInativoRotulo(r) { return r.desativadoNoApp ? 'Desativado no app' : 'Inativo'; }
 
@@ -2120,11 +2125,10 @@ function regHtmlGcp(itens, filtrada) {
   var d = REG.dados;
   var linhas = regOrdenarGcp(itens).map(function(r) {
     var classes = [r.ativo ? regClasseUrgencia(r.dias) : 'reg-gcp-inativo'].filter(Boolean).join(' ');
-    var icone = regGcpIcone(r.categoria), cat = regGcpCategoria(r.categoria);
-    var pilula = r.categoria === 'medico' ? (r.especialidade ? regChip(r.especialidade, 'purple') : regChip('Médico', 'purple')) : regChip(cat[1], cat[3]);
+    var icone = regGcpIcone(r.categoria);
     var avisos = (r.ativo ? '' : ' ' + regChip(regGcpInativoRotulo(r), 'gray')) + (r.medicoAusente ? ' ' + regChip('Fora de Cadastro | Médicos', 'red') : '');
     var profissional = '<div class="reg-prof"><span class="reg-prof-avatar reg-prof-' + esc(r.categoria) + '" aria-hidden="true"><span class="material-symbols-outlined">' + icone + '</span></span>' +
-      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + pilula + avisos + regGcpApoioLinhas(r).map(regSub).join('') +
+      '<span class="reg-prof-texto">' + regProfissionalLink(r.id, r.nome) + ' ' + regGcpPilula(r) + avisos + regGcpApoioLinhas(r).map(regSub).join('') +
       // Observação na grade, sem abrir a janela (como nas SUSARs).
       (r.observacoes ? '<span class="reg-sub reg-gcp-obs">' + esc(r.observacoes) + '</span>' : '') + '</span></div>';
     return '<tr' + (classes ? ' class="' + classes + '"' : '') + '>' + regTd('Profissional', profissional) + regTd('CV assinado', regGcpDocHtml('cv', r.cv, r)) +
@@ -2166,7 +2170,7 @@ function regAbrirProfissional(id, opts) {
   var d = REG.dados, r = id ? regAchar(regEquipe(d), id) : null;
   if (id && !r) return;
   var v = r || { categoria: opts.medicoId ? 'medico' : '', medicoId: opts.medicoId || '', userEmail: '', nome: '', email: '', emailGcp: '', acompanhar: 'Sim',
-    cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '', observacoes: '' };
+    cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '', observacoes: '', genero: '', titulacao: '' };
   var medicos = regGcpMedicosLivres(r ? r.id : '').map(regGcpOpcaoMedico).sort(regOrdenarNome);
   // Na consulta (sem lista de médicos), o vinculado aparece pelo próprio nome.
   if (v.medicoId && !medicos.some(function(m) { return m[0] === v.medicoId; })) medicos.unshift([v.medicoId, [v.nome, v.especialidade].filter(Boolean).join(' · ') || v.medicoId]);
@@ -2187,19 +2191,25 @@ function regAbrirProfissional(id, opts) {
       '</div><div class="form-grid" id="regGcpBlocoMedico">' +
       regCampo('regGcpMedico', 'Médico em Cadastro | Médicos', v.medicoId, { inteiro: true, obrigatorio: true, aoMudar: 'regMudarMedicoGcp()',
         opcoes: [['', 'Selecione…']].concat(podeCriar ? [[REG_GCP_NOVO_MEDICO, '+ Cadastrar novo médico em Cadastro | Médicos']] : []).concat(medicos),
-        dica: 'Nome, especialidade, CREMERS e e-mail vêm de Cadastro | Médicos.' }) +
+        dica: 'Nome, especialidade, CREMERS, e-mail e gênero vêm de Cadastro | Médicos.' }) +
+      '<p class="reg-nota reg-aviso full" id="regGcpMedicoSemGenero" hidden>Gênero ainda não informado em Cadastro | Médicos: complete lá antes de gerar o termo de sigilo.</p>' +
       '<div class="form-grid reg-gcp-novo full" id="regGcpNovoMedico" hidden>' +
       regCampo('regGcpNovoNome', 'Nome do médico', '', { max: 120, obrigatorio: true }) +
       regCampo('regGcpNovoEspecialidade', 'Especialidade', especialidades.some(function(e) { return e[0] === 'Pesquisa Clínica'; }) ? 'Pesquisa Clínica' : '',
         { opcoes: [['', 'Selecione…']].concat(especialidades), obrigatorio: true }) +
       regCampo('regGcpNovoCremers', 'CREMERS', '', { max: 40 }) +
       regCampo('regGcpNovoEmail', 'E-mail', '', { max: 120 }) +
+      regCampo('regGcpNovoGenero', 'Gênero', '', { opcoes: REG_GCP_GENEROS, obrigatorio: true, dica: 'Define Dr. ou Dra. no termo de sigilo; "Não informado" sai como Dr(a).' }) +
       '<p class="reg-dica full">O médico é criado em Cadastro | Médicos junto com este registro. CPF e telefone se completam depois, lá.</p></div>' +
       '</div><div class="form-grid" id="regGcpBlocoEquipe">' +
       '<div class="form-grid single full" id="regGcpBlocoUsuario">' + regCampo('regGcpUsuario', 'Usuário do app', v.userEmail, { inteiro: true, aoMudar: 'regMudarUsuarioGcp()',
         opcoes: [['', 'Sem login no app (histórico ou sem acesso)']].concat(usuarios), dica: 'Usuário desativado em Usuários sai do monitoramento.' }) + '</div>' +
       regCampo('regGcpNome', 'Nome', v.categoria !== 'medico' ? v.nome : '', { max: 120, obrigatorio: true }) +
       regCampo('regGcpEmail', 'E-mail', v.categoria !== 'medico' ? v.email : '', { max: 120 }) +
+      regCampo('regGcpGenero', 'Gênero', v.categoria !== 'medico' && !v.userEmail ? v.genero : '', { opcoes: REG_GCP_GENEROS, obrigatorio: true }) +
+      regCampo('regGcpTitulacao', 'Titulação', v.categoria !== 'medico' && !v.userEmail ? v.titulacao : '', { opcoes: REG_GCP_TITULACOES, obrigatorio: true,
+        dica: 'Mestrado sai como MSc. e Doutorado como Dr./Dra. na assinatura do termo de sigilo.' }) +
+      '<p class="reg-dica full" id="regGcpPerfilUsuario" aria-live="polite" hidden></p>' +
       '</div><div class="form-grid single">' +
       regCampo('regGcpEmailGcp', 'E-mail da conta GCP', v.emailGcp, { max: 120, dica: 'Só quando o certificado sai em outra conta (ex.: Global Health Training).' }) +
       '</div>' + regSecao('CV assinado') + '<div class="form-grid">' +
@@ -2228,14 +2238,31 @@ function regMudarCategoriaGcp(abrindo) {
   regEl('regGcpBlocoEquipe').hidden = categoria !== 'equipe' && categoria !== 'outros';
   regEl('regGcpBlocoUsuario').hidden = categoria !== 'equipe';
   regMudarMedicoGcp();
+  regMostrarPerfilUsuarioGcp();
+}
+
+// Equipe com login: gênero e titulação vêm de Usuários (edição rápida e múltipla); sem login, ficam neste registro.
+function regMostrarPerfilUsuarioGcp() {
+  var email = regValor('regGcpCategoria') === 'equipe' ? regValor('regGcpUsuario') : '';
+  var u = email ? (REG.dados.usuarios || []).find(function(x) { return x.email === email; }) : null;
+  ['regGcpGenero', 'regGcpTitulacao'].forEach(function(id) { regEl(id).closest('.field').hidden = !!email; });
+  var nota = regEl('regGcpPerfilUsuario');
+  nota.hidden = !email;
+  nota.textContent = !email ? '' : (u && u.genero && u.titulacao ? 'Gênero e titulação vêm de Usuários: ' + u.genero + ' · ' + u.titulacao + '.' :
+    'Gênero e titulação vêm de Usuários e ainda não foram informados: complete na edição do usuário antes de gerar o termo de sigilo.');
 }
 
 function regMudarMedicoGcp() {
-  regEl('regGcpNovoMedico').hidden = !(regValor('regGcpCategoria') === 'medico' && regValor('regGcpMedico') === REG_GCP_NOVO_MEDICO);
+  var medicoId = regValor('regGcpMedico'), ehMedico = regValor('regGcpCategoria') === 'medico';
+  regEl('regGcpNovoMedico').hidden = !(ehMedico && medicoId === REG_GCP_NOVO_MEDICO);
+  // Médico já cadastrado sem gênero: aviso para completar em Cadastro | Médicos (não impede salvar o CV e o GCP).
+  var medico = (REG.dados.medicos || []).find(function(m) { return m.id === medicoId; });
+  regEl('regGcpMedicoSemGenero').hidden = !(ehMedico && medico && !medico.genero);
 }
 
 // Usuário escolhido: preenche nome e e-mail ainda em branco.
 function regMudarUsuarioGcp() {
+  regMostrarPerfilUsuarioGcp();
   var u = (REG.dados.usuarios || []).find(function(x) { return x.email === regValor('regGcpUsuario'); });
   if (!u) return;
   if (!regValor('regGcpNome')) regEl('regGcpNome').value = u.nome;
@@ -2274,13 +2301,17 @@ function regSalvarProfissional() {
     var medicoId = regValor('regGcpMedico');
     if (!medicoId) return regErro('Selecione o médico de Cadastro | Médicos ou cadastre-o junto.');
     if (medicoId === REG_GCP_NOVO_MEDICO) {
-      payload.novoMedico = { nome: regValor('regGcpNovoNome'), especialidade: regValor('regGcpNovoEspecialidade'), cremers: regValor('regGcpNovoCremers'), email: regValor('regGcpNovoEmail') };
+      payload.novoMedico = { nome: regValor('regGcpNovoNome'), especialidade: regValor('regGcpNovoEspecialidade'), cremers: regValor('regGcpNovoCremers'), email: regValor('regGcpNovoEmail'), genero: regValor('regGcpNovoGenero') };
       if (!payload.novoMedico.nome) return regErro('Informe o nome do médico.');
       if (!payload.novoMedico.especialidade) return regErro('Selecione a especialidade do médico.');
+      if (!payload.novoMedico.genero) return regErro('Selecione o gênero do médico.');
     } else payload.medicoId = medicoId;
   } else {
-    Object.assign(payload, { userEmail: categoria === 'equipe' ? regValor('regGcpUsuario') : '', nome: regValor('regGcpNome'), email: regValor('regGcpEmail') });
+    Object.assign(payload, { userEmail: categoria === 'equipe' ? regValor('regGcpUsuario') : '', nome: regValor('regGcpNome'), email: regValor('regGcpEmail'),
+      genero: regValor('regGcpGenero'), titulacao: regValor('regGcpTitulacao') });
     if (!payload.nome) return regErro('Informe o nome do profissional.');
+    if (!payload.userEmail && !payload.genero) return regErro('Selecione o gênero do profissional.');
+    if (!payload.userEmail && !payload.titulacao) return regErro('Selecione a titulação do profissional.');
   }
   regGravar({ method: 'salvarRegulatorioProfissional', payload: payload });
 }

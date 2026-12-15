@@ -39,7 +39,7 @@ test('editar usuário envia identidade original separada e novo cadastro limpa a
         salvarUsuarioAdmin(payload) { window.savedPayload=payload; this.failure({message:'O usuário desta linha mudou. Recarregue a lista e reabra o cadastro.'}); }};
       var google = {script:{run:rpc}};
       ${contentAccessibilitySource(['profileDayOptionsHtml', 'profileMonthOptionsHtml', 'preencherSelectsAniversario',
-        'validarAniversarioCliente', 'profileFormationOptionsHtml', 'preencherSelectFormacaoPerfil',
+        'validarAniversarioCliente', 'profileFormationOptionsHtml', 'preencherSelectFormacaoPerfil', 'profileOpcoesHtml',
         'norm', 'userFarmaciaModo', 'userFarmaciaResumo', 'renderUserFarmaciaStudies', 'filtrarUserFarmaciaStudies', 'atualizarResumoRestritosFarmacia', 'userAdminFarmaceuticoChanged', 'collectUserFarmaciaStudies', 'collectUserFarmaciaPayload', 'abrirFormUsuarioAdmin', 'salvarUsuarioAdminApp'])}
     ` });
     assert.equal(page.url(), 'about:blank');
@@ -50,6 +50,9 @@ test('editar usuário envia identidade original separada e novo cadastro limpa a
     assert.equal(await page.locator('#userAdminFarmaceutico').inputValue(), 'nao');
     await page.locator('#userAdminFarmaceutico').selectOption('sim');
     await page.locator('#userAdminEmail').fill('novo@example.invalid');
+    // Usuário ativo: gênero e titulação obrigatórios.
+    await page.locator('#userAdminGenero').selectOption('Feminino');
+    await page.locator('#userAdminTitulacao').selectOption('Graduação');
     await page.locator('#btnSalvarUsuarioAdmin').click();
     const payload = await page.evaluate(() => window.savedPayload);
     assert.equal(payload.originalEmail, 'maria@example.invalid');
@@ -58,6 +61,7 @@ test('editar usuário envia identidade original separada e novo cadastro limpa a
     assert.equal(payload.farmaciaAccess, 'manage');
     assert.equal(payload.farmaciaCommonAccess, 'manage');
     assert.equal(payload.farmaciaAllStudies, true);
+    assert.deepEqual([payload.genero, payload.titulacao], ['Feminino', 'Graduação']);
     assert.equal(payload.farmaciaCommonOriginal, '');
     assert.equal(payload.farmaciaScopeOriginal, '');
     assert.ok((await page.locator('#statusUsuarioAdmin').innerText()).includes('linha mudou'));

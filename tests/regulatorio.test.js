@@ -1680,7 +1680,7 @@ test('CV e GCP E6(R3): 12 meses no mesmo dia, janela de 45 dias e estados sem da
 
 test('Currículos e GCP: equipe sem login, médico pelo cadastro vivo, unicidade e validações', () => {
   const { server, ss, painel, estado } = setup();
-  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-10-01', gcpSituacao: 'nao_aplicavel', gcpData: '2026-10-01' };
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-10-01', gcpSituacao: 'nao_aplicavel', gcpData: '2026-10-01', genero: 'Feminino', titulacao: 'Graduação' };
   server.salvarRegulatorioProfissional(Object.assign({ id: id(901), categoria: 'equipe', nome: 'Ex-colaboradora', email: 'ex@example.invalid' }, base));
   let p = painel();
   assert.equal(ss.getSheetByName('Regulatorio_Equipe').rows[0][0], 'Profissional_ID');
@@ -1729,18 +1729,65 @@ test('Currículos e GCP: médico criado junto em Cadastro | Médicos, sem duplic
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Inventada' } }, base)), /especialidade ativa/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'dr bruno ficticio', especialidade: 'Oncologia' } }, base)), /Dr\. Bruno Fictício já está em Cadastro \| Médicos/);
   assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Outro', especialidade: 'Oncologia', email: 'BRUNO@example.invalid' } }, base)), /já está em Cadastro/);
+  // Gênero do médico novo é obrigatório (Dr./Dra. no termo de sigilo).
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Pesquisa Clínica' } }, base)), /gênero do médico/);
   assert.equal(ss.sheets['🩺 Médicos'].rows.length, 3, 'nada gravado nas recusas');
-  const res = server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Pesquisa Clínica', cremers: '999', email: 'novo@example.invalid' } }, base));
+  const res = server.salvarRegulatorioProfissional(Object.assign({ id: id(910), novoMedico: { nome: 'Dr. Novo', especialidade: 'Pesquisa Clínica', cremers: '999', email: 'novo@example.invalid', genero: 'Masculino' } }, base));
   assert.equal(res.medicoCriado, true);
   const linha = ss.sheets['🩺 Médicos'].rows[3];
   assert.match(linha[0], /^MED-\d+$/);
-  assert.deepEqual(linha.slice(1), ['Dr. Novo', 'Pesquisa Clínica', '', '999', '', 'novo@example.invalid']);
+  assert.deepEqual(linha.slice(1), ['Dr. Novo', 'Pesquisa Clínica', '', '999', '', 'novo@example.invalid', 'Masculino']);
+  assert.equal(ss.sheets['🩺 Médicos'].rows[0][7], 'Gênero');
   assert.deepEqual(plain(estado.caches.at(-1)), [['medicos'], 'references']);
   assert.equal(painel().equipe[0].medicoId, linha[0]);
   assert.ok(estado.mudancas.some((m) => m.recordId === linha[0] && /Médico criado pelo Regulatório/.test(m.note)));
   // O cadastro de Médicos não exclui médico com controle no Regulatório.
   assert.throws(() => server.excluirMedico(linha[0]), /Inative-o lá/);
   assert.equal(server.excluirMedico('MED-2'), 'ok');
+});
+
+// 15/12: gênero e titulação da equipe e de outros (termos de sigilo); o gênero do médico vem de "🩺 Médicos".
+test('Currículos e GCP: gênero e titulação obrigatórios na equipe; registro antigo completa ao salvar; médico usa o cadastro', () => {
+  const { server, ss, painel } = setup();
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'pendente', gcpSituacao: 'pendente' };
+  const equipe = { id: id(920), categoria: 'equipe', nome: 'Pessoa Nova', email: 'nova@example.invalid' };
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, equipe)), /gênero do profissional/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, equipe, { genero: 'Feminino' })), /Selecione a titulação/);
+  assert.throws(() => server.salvarRegulatorioProfissional(Object.assign({}, base, equipe, { genero: 'Feminino', titulacao: 'Pós-doc' })), /Selecione a titulação/);
+  assert.equal(ss.getSheetByName('Regulatorio_Equipe'), null, 'nada gravado nas recusas');
+  server.salvarRegulatorioProfissional(Object.assign({}, base, equipe, { genero: 'Feminino', titulacao: 'Mestrado' }));
+  const aba = ss.getSheetByName('Regulatorio_Equipe');
+  assert.deepEqual(aba.rows[0].slice(-2), ['Genero', 'Titulacao']);
+  assert.deepEqual(aba.rows[1].slice(-2), ['Feminino', 'Mestrado']);
+  let p = painel();
+  assert.deepEqual([p.equipe[0].genero, p.equipe[0].titulacao], ['Feminino', 'Mestrado']);
+
+  // Registro antigo, sem os dois campos: a edição exige completar.
+  aba.rows[1][aba.rows[0].indexOf('Genero')] = '';
+  aba.rows[1][aba.rows[0].indexOf('Titulacao')] = '';
+  assert.throws(() => server.salvarRegulatorioProfissional({ id: id(920), versao: '1', observacoes: 'x' }), /gênero do profissional/);
+  server.salvarRegulatorioProfissional({ id: id(920), versao: '1', genero: 'Não informado', titulacao: 'Doutorado' });
+  assert.deepEqual(aba.rows[1].slice(-2), ['Não informado', 'Doutorado']);
+
+  // Equipe com login: gênero e titulação vêm de Usuários (N e O); o registro não guarda nem exige.
+  const linhaUsers = ss.sheets.Users.rows.find((r) => r[0] === 'consulta@example.invalid');
+  linhaUsers[13] = 'Masculino';
+  linhaUsers[14] = 'Doutorado';
+  server.salvarRegulatorioProfissional(Object.assign({}, base, { id: id(922), categoria: 'equipe', userEmail: 'consulta@example.invalid' }));
+  const comLogin = aba.rows.find((r) => r[0] === id(922));
+  assert.deepEqual(comLogin.slice(-2), ['', '']);
+  p = painel();
+  assert.deepEqual([p.equipe.find((r) => r.id === id(922)).genero, p.equipe.find((r) => r.id === id(922)).titulacao], ['Masculino', 'Doutorado']);
+  assert.deepEqual(p.usuarios.find((u) => u.email === 'consulta@example.invalid').genero, 'Masculino');
+
+  // Médico: o registro não guarda gênero nem titulação; o painel mostra o gênero de "🩺 Médicos".
+  ss.sheets['🩺 Médicos'].rows[0].push('Gênero');
+  ss.sheets['🩺 Médicos'].rows[1].push('Feminino');
+  server.salvarRegulatorioProfissional(Object.assign({}, base, { id: id(921), categoria: 'medico', medicoId: 'MED-1', genero: 'Masculino', titulacao: 'Doutorado' }));
+  assert.deepEqual(aba.rows.find((r) => r[0] === id(921)).slice(-2), ['', '']);
+  p = painel();
+  assert.equal(p.equipe.find((r) => r.id === id(921)).genero, 'Feminino');
+  assert.deepEqual(p.medicos.map((m) => m.genero), ['Feminino', '']);
 });
 
 function cenarioGcp() {
@@ -1835,12 +1882,12 @@ test('Currículos e GCP na tela: cartões por situação, filtros, recorte, Para
   const fazer = m.regHtmlFazer(tarefas, true);
   assert.match(fazer, /<th scope="col">Projeto \/ Profissional<\/th>/);
   // Na tela, a pílula da aba Currículos e GCP; embaixo, CREMERS e e-mail, sem repetir a categoria.
-  assert.match(fazer, /data-reg-id="teste-registro-0803" title="Abrir o profissional">Dra\. Ana Fictícia<\/button> <span class="chip chip-purple">Cardiologia<\/span><span class="reg-sub">CREMERS 12345 · ana@example\.invalid<\/span><\/td>/);
-  assert.match(fazer, /Pessoa 1<\/button> <span class="chip chip-blue">Equipe IPS<\/span><span class="reg-sub">pessoa1@example\.invalid<\/span><\/td>/);
+  assert.match(fazer, /data-reg-id="teste-registro-0803" title="Abrir o profissional">Dra\. Ana Fictícia<\/button> <span class="chip reg-chip-contorno">Cardiologia<\/span><span class="reg-sub">CREMERS 12345 · ana@example\.invalid<\/span><\/td>/);
+  assert.match(fazer, /Pessoa 1<\/button> <span class="chip reg-chip-contorno">Equipe IPS<\/span><span class="reg-sub">pessoa1@example\.invalid<\/span><\/td>/);
   assert.doesNotMatch(fazer, /Médico · Cardiologia|<span class="reg-sub">Equipe IPS/);
   const outro = Object.assign({}, d.equipe.find((r) => r.id === id(801)), { id: 'outro-1', nome: 'Pessoa Outra', categoria: 'outros', email: '', cremers: '' });
   d.equipe.push(outro);
-  assert.match(m.regHtmlFazer([Object.assign({}, tarefas[0], { id: 'outro-1' })], true), /Pessoa Outra<\/button> <span class="chip chip-teal">Outros profissionais<\/span><\/td>/);
+  assert.match(m.regHtmlFazer([Object.assign({}, tarefas[0], { id: 'outro-1' })], true), /Pessoa Outra<\/button> <span class="chip reg-chip-contorno">Outros profissionais<\/span><\/td>/);
   d.equipe.pop();
   // O contexto em texto continua o mesmo para a busca e a impressão.
   assert.equal(m.regResumoTarefa(tarefas.find((t) => t.id === id(803))).contexto, 'Médico · Cardiologia');
@@ -1897,14 +1944,14 @@ test('Currículos e GCP: equipe desativada em Usuários sai do monitoramento; ou
   assert.deepEqual(['ativos', 'pendencia', 'inativos', ''].map(conta), [3, 2, 1, 4]);
   const html = m.regHtmlGcp(m.regItens('gcp', ''), false);
   assert.match(html, /class="reg-gcp-inativo"[^]*Pessoa 1[^]*chip-gray">Desativado no app/);
-  assert.match(html, /reg-prof-outros[^]*person[^]*Pessoa Externa[^]*chip-teal">Outros profissionais/);
+  assert.match(html, /reg-prof-outros[^]*person[^]*Pessoa Externa<\/button> <span class="chip reg-chip-contorno">Outros profissionais/);
   m.REG.tipo = 'outros';
   assert.deepEqual(m.regItens('gcp', '').map((r) => r.id), [id(804)], 'filtro de categoria');
   assert.equal(m.regGcpCategoriaRotulo(linha(4)), 'Outros profissionais');
 
   // Outros profissionais: nome obrigatório, sem login nem médico, e o e-mail não identifica dois registros.
   estado.email = 'edita@example.invalid';
-  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-12-01', gcpSituacao: 'pendente', gcpData: '' };
+  const base = { versao: '', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-12-01', gcpSituacao: 'pendente', gcpData: '', genero: 'Não informado', titulacao: 'Especialização' };
   const medicosAntes = ss.sheets['🩺 Médicos'].rows.length, usersAntes = ss.sheets.Users.rows.length;
   server.salvarRegulatorioProfissional(Object.assign({ id: id(901), categoria: 'outros', nome: 'Consultora Externa', email: 'consultora@example.invalid',
     userEmail: 'edita@example.invalid', medicoId: 'MED-1' }, base));
