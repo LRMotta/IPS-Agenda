@@ -836,6 +836,17 @@
           </div>
           <div class="field-error" id="errMEsp">Selecione uma especialidade válida.</div>
         </div>
+        <div class="field" style="margin-top:14px;">
+          <label class="field-label" for="mGenero">Gênero <span class="required-star">*</span></label>
+          <select id="mGenero" class="f-input f-select" required aria-required="true" aria-invalid="false" aria-describedby="errMGenero mGeneroAjuda" onchange="limparErro('mGenero','errMGenero')">
+            <option value="">-- Selecione --</option>
+            <option value="Feminino">Feminino</option>
+            <option value="Masculino">Masculino</option>
+            <option value="Não informado">Não informado</option>
+          </select>
+          <div class="field-help" id="mGeneroAjuda">Define Dr. ou Dra. nos termos de sigilo; "Não informado" sai como Dr(a).</div>
+          <div class="field-error" id="errMGenero">Selecione o gênero.</div>
+        </div>
       </div>
       <div class="form-section">
         <div class="section-label">
@@ -1415,6 +1426,19 @@
             <input type="text" id="userAdminRegistro" class="f-input" placeholder="Número e conselho">
           </div>
         </div>
+        <div class="field-row cols-2 profile-professional-row" style="margin-top:14px">
+          <div>
+            <label class="field-label" for="userAdminGenero">Gênero <span class="required-star">*</span></label>
+            <select id="userAdminGenero" class="f-input f-select" onchange="limparErro('userAdminGenero','errUserAdminGenero')" aria-describedby="errUserAdminGenero" aria-invalid="false" aria-required="true"></select>
+            <div class="field-error" id="errUserAdminGenero">Selecione o gênero.</div>
+          </div>
+          <div>
+            <label class="field-label" for="userAdminTitulacao">Titulação <span class="required-star">*</span></label>
+            <select id="userAdminTitulacao" class="f-input f-select" onchange="limparErro('userAdminTitulacao','errUserAdminTitulacao')" aria-describedby="errUserAdminTitulacao userAdminTitulacaoHelp" aria-invalid="false" aria-required="true"></select>
+            <div class="field-error" id="errUserAdminTitulacao">Selecione a titulação.</div>
+          </div>
+        </div>
+        <p class="profile-helper" id="userAdminTitulacaoHelp">Obrigatórios para usuário ativo. Usados no termo de sigilo do Regulatório: Mestrado sai como MSc. e Doutorado como Dr./Dra.</p>
       </div>
       <div class="field-row cols-2">
         <div>
@@ -1570,10 +1594,10 @@
       <button class="modal-close" type="button" onclick="fecharOverlay('modalCargaPerfis')" aria-label="Fechar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
     </div>
     <div class="modal-body">
-      <p class="profile-helper profile-bulk-intro">Atualize os usuários de uma vez. As opções de formação vêm do ConfigApp.</p>
+      <p class="profile-helper profile-bulk-intro">Atualize os usuários de uma vez. As opções de formação vêm do ConfigApp. Gênero e titulação são obrigatórios para usuários ativos.</p>
       <div class="profile-bulk-table-wrap">
         <table class="data-table profile-bulk-table">
-          <thead><tr><th>E-mail</th><th>Nome completo</th><th>Dia</th><th>Mês</th><th>Formação</th><th>Registro profissional</th><th>Solicita exames</th></tr></thead>
+          <thead><tr><th>E-mail</th><th>Nome completo</th><th>Dia</th><th>Mês</th><th>Formação</th><th>Registro profissional</th><th>Gênero</th><th>Titulação</th><th>Solicita exames</th></tr></thead>
           <tbody id="bodyCargaPerfis"></tbody>
         </table>
       </div>

@@ -60,11 +60,12 @@ var REG_TABELAS_ = {
   ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) },
   // Currículos assinados (CV) e GCP E6(R3) da equipe do IPS e dos médicos investigadores (RegulatorioEquipe.gs).
   // Médico: Medico_ID é o ID de "🩺 Médicos" (MED-...), e Nome/Email são só espelho do cadastro. Acompanhar = Nao é inativo.
-  equipe: { aba: 'Regulatorio_Equipe', acrescentadas: 0, campos: [
+  // Genero e Titulacao (15/12): equipe e outros; o gênero do médico fica em "🩺 Médicos". Usados nos termos de sigilo.
+  equipe: { aba: 'Regulatorio_Equipe', acrescentadas: 2, campos: [
     ['id', 'Profissional_ID'], ['categoria', 'Categoria'], ['medicoId', 'Medico_ID'], ['userEmail', 'User_Email'], ['nome', 'Nome'], ['email', 'Email'],
     ['emailGcp', 'Email_GCP'], ['acompanhar', 'Acompanhar'], ['cvSituacao', 'CV_Situacao'], ['cvData', 'CV_Data'], ['gcpSituacao', 'GCP_Situacao'],
     ['gcpData', 'GCP_Data'], ['observacoes', 'Observacoes'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_) }
+  ].concat(REG_RASTRO_, [['genero', 'Genero'], ['titulacao', 'Titulacao']]) }
 };
 
 var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
@@ -607,7 +608,7 @@ function getRegulatorioPainel() {
   var medicos = regLerMedicos_(getCodexSpreadsheet_());
   painel.equipe = regEquipeCalculada_(dados.equipe, medicos, hoje, access.usuarios);
   if (access.regulatorioEdita) {
-    painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email }; });
+    painel.medicos = medicos.map(function(m) { return { id: m.id, nome: m.nome, especialidade: m.especialidade, cremers: m.cremers, email: m.email, genero: m.genero }; });
     painel.usuarios = regUsuariosEquipe_(access.usuarios);
     painel.especialidades = getConfigValues_('Médicos', 'Especialidade', []);
   }

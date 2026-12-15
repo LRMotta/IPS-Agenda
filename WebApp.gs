@@ -874,7 +874,35 @@ function codexBirthdayParts_(value) {
   };
 }
 
-function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope, includeRegulatorio) {
+// 15/12: Gênero (N) e Titulação (O) do perfil, usados nos termos de sigilo do Regulatório. Obrigatórios para usuário ativo
+// nas edições rápida e múltipla; inativo pode ficar sem (histórico). Leitura sem conferir cabeçalho: só valores da lista valem.
+var USERS_GENERO_COL_ = 14;
+var USERS_TITULACAO_COL_ = 15;
+var CODEX_TITULACOES_ = ['Ensino Médio', 'Graduação', 'Especialização', 'Mestrado', 'Doutorado'];
+
+function codexUserGeneroLido_(value) {
+  var genero = String(value == null ? '' : value).trim();
+  return CODEX_GENEROS_.indexOf(genero) >= 0 ? genero : '';
+}
+
+function codexUserTitulacaoLida_(value) {
+  var titulacao = String(value == null ? '' : value).trim();
+  return CODEX_TITULACOES_.indexOf(titulacao) >= 0 ? titulacao : '';
+}
+
+// Campo omitido (cliente antigo, gravações de outros fluxos) preserva a linha: grava = false. A tela atual sempre envia os dois.
+function codexUserGeneroTitulacao_(dados, ativo, complemento) {
+  dados = dados || {};
+  if (!Object.prototype.hasOwnProperty.call(dados, 'genero') && !Object.prototype.hasOwnProperty.call(dados, 'titulacao')) return { grava: false };
+  var genero = String(dados.genero == null ? '' : dados.genero).trim();
+  var titulacao = String(dados.titulacao == null ? '' : dados.titulacao).trim();
+  // Valor informado é sempre conferido, mesmo no inativo.
+  if (genero || ativo) genero = codexGeneroValido_(genero, complemento);
+  if ((titulacao || ativo) && CODEX_TITULACOES_.indexOf(titulacao) < 0) throw new Error('Selecione a titulação' + (complemento || '') + ': ' + CODEX_TITULACOES_.join(', ') + '.');
+  return { grava: true, genero: genero, titulacao: titulacao };
+}
+
+function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmaciaStudies, includeFarmaciaCommon, includeFarmaciaScope, includeRegulatorio, includeGenero) {
   if (!sheet) throw new Error('Aba Users não encontrada.');
   var specs = [
     { column: 5, letter: 'E', header: 'Aniversário (MM-DD)', aliases: ['anivers', 'birthday'] },
@@ -888,6 +916,11 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
   if (includeFarmaciaCommon) specs.push({ column: 11, letter: 'K', header: 'Acesso ao estoque comum da Farmácia', aliases: [] });
   if (includeFarmaciaScope) specs.push({ column: 12, letter: 'L', header: FARMACIA_SCOPE_HEADER_, aliases: [] });
   if (includeRegulatorio) specs.push({ column: 13, letter: 'M', header: REGULATORIO_ACCESS_HEADER_, aliases: [] });
+  if (includeGenero) {
+    // Aba estreita: abre N e O antes de ler os cabeçalhos (getRange fora da grade falha no Sheets).
+    if (sheet.getMaxColumns() < USERS_TITULACAO_COL_) sheet.insertColumnsAfter(sheet.getMaxColumns(), USERS_TITULACAO_COL_ - sheet.getMaxColumns());
+    specs.push({ column: USERS_GENERO_COL_, letter: 'N', header: 'Gênero', aliases: [] }, { column: USERS_TITULACAO_COL_, letter: 'O', header: 'Titulação', aliases: [] });
+  }
   specs.forEach(function(spec) {
     var current = String(sheet.getRange(1, spec.column).getValue() || '').trim();
     if (!current) {
@@ -895,7 +928,7 @@ function codexEnsureUsersProfileColumns_(sheet, includeFarmacia, includeFarmacia
           sheet.getRange(2, spec.column, sheet.getLastRow() - 1, 1).getValues().some(function(row) {
             return String(row[0] == null ? '' : row[0]).trim() !== '';
           })) {
-        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar ' + (spec.column === 13 ? 'o acesso ao Regulatório.' : 'o acesso à Farmácia.'));
+        throw new Error('A coluna ' + spec.letter + ' da aba Users contém dados sem cabeçalho. Revise-a antes de configurar ' + (spec.column >= USERS_GENERO_COL_ ? 'gênero e titulação.' : (spec.column === 13 ? 'o acesso ao Regulatório.' : 'o acesso à Farmácia.')));
       }
       missing.push(spec);
       return;
@@ -2105,6 +2138,7 @@ function salvarPerfisUsuariosAdmin(payload) {
       var podeSolicitarExames = codexNormalizeCanRequestExams_(update.podeSolicitarExames);
       if (!email) throw new Error('Usuário sem e-mail na linha ' + rowIndex + '.');
       if (!name) throw new Error('Informe o nome completo de ' + email + '.');
+      var perfil = codexUserGeneroTitulacao_(update, codexNormalizeActive_(rows[offset][3]), ' de ' + email);
       changes.push({
         rowIndex: rowIndex,
         email: email,
@@ -2113,6 +2147,11 @@ function salvarPerfisUsuariosAdmin(payload) {
         oldFormacao: rows[offset][5],
         oldRegistro: rows[offset][6],
         oldPodeSolicitar: codexNormalizeCanRequestExams_(rows[offset][7]),
+        oldGenero: String(rows[offset][USERS_GENERO_COL_ - 1] == null ? '' : rows[offset][USERS_GENERO_COL_ - 1]),
+        oldTitulacao: String(rows[offset][USERS_TITULACAO_COL_ - 1] == null ? '' : rows[offset][USERS_TITULACAO_COL_ - 1]),
+        gravaPerfil: perfil.grava,
+        genero: perfil.grava ? perfil.genero : String(rows[offset][USERS_GENERO_COL_ - 1] == null ? '' : rows[offset][USERS_GENERO_COL_ - 1]),
+        titulacao: perfil.grava ? perfil.titulacao : String(rows[offset][USERS_TITULACAO_COL_ - 1] == null ? '' : rows[offset][USERS_TITULACAO_COL_ - 1]),
         name: name,
         birthday: birthday,
         formacao: formacao,
@@ -2121,7 +2160,8 @@ function salvarPerfisUsuariosAdmin(payload) {
       });
     });
 
-    codexEnsureUsersProfileColumns_(sh);
+    var gravaPerfis = changes.some(function(change) { return change.gravaPerfil; });
+    codexEnsureUsersProfileColumns_(sh, false, false, false, false, false, gravaPerfis);
     // Grave apenas os perfis selecionados, agrupando linhas contíguas em lotes.
     // E-mail, papel e ativação pertencem à administração de acesso.
     var sortedChanges = changes.slice().sort(function(a, b) { return a.rowIndex - b.rowIndex; });
@@ -2136,6 +2176,8 @@ function salvarPerfisUsuariosAdmin(payload) {
       sh.getRange(startRow, 5, batch.length, 4).setValues(batch.map(function(change) {
         return [change.birthday, change.formacao, change.registroProfissional, change.podeSolicitarExames];
       }));
+      // Linha sem os campos no payload regrava o valor lido: o lote segue contíguo.
+      if (gravaPerfis) sh.getRange(startRow, USERS_GENERO_COL_, batch.length, 2).setValues(batch.map(function(change) { return [change.genero, change.titulacao]; }));
       start = end;
     }
     codexInvalidatePageLoadAclCache_();
@@ -2148,7 +2190,9 @@ function salvarPerfisUsuariosAdmin(payload) {
         { field: 'Usuário - Aniversário', oldValue: change.oldBirthday, newValue: change.birthday },
         { field: 'Usuário - Formação', oldValue: change.oldFormacao, newValue: change.formacao },
         { field: 'Usuário - Registro profissional', oldValue: change.oldRegistro, newValue: change.registroProfissional },
-        { field: 'Usuário - Pode solicitar exames', oldValue: change.oldPodeSolicitar, newValue: change.podeSolicitarExames }
+        { field: 'Usuário - Pode solicitar exames', oldValue: change.oldPodeSolicitar, newValue: change.podeSolicitarExames },
+        { field: 'Usuário - Gênero', oldValue: change.oldGenero, newValue: change.genero },
+        { field: 'Usuário - Titulação', oldValue: change.oldTitulacao, newValue: change.titulacao }
       ], note: 'Carga rápida de perfis' };
     }));
     return { ok: true, updated: changes.length, teamBirthdays: codexGetTeamBirthdays_() };
@@ -2184,6 +2228,8 @@ function getUsersAdminList() {
       formacao: String(r[5] || '').trim(),
       registroProfissional: String(r[6] || '').trim(),
       podeSolicitarExames: codexNormalizeCanRequestExams_(r[7]),
+      genero: codexUserGeneroLido_(r[USERS_GENERO_COL_ - 1]),
+      titulacao: codexUserTitulacaoLida_(r[USERS_TITULACAO_COL_ - 1]),
       farmaciaAccess: farmacia.farmaciaAccess,
       farmaciaCommonAccess: farmacia.farmaciaCommonAccess,
       farmaciaCommonOriginal: hasCommon ? String(r[10] || '') : '',
@@ -2231,6 +2277,7 @@ function salvarUsuarioAdmin(payload) {
     var ativo = codexNormalizeActive_(payload.ativo) ? 'Sim' : 'Não';
     if (!email) throw new Error('Informe o e-mail do usuário.');
     if (!name) throw new Error('Informe o nome completo do usuário.');
+    var perfil = codexUserGeneroTitulacao_(payload, ativo === 'Sim', ' do usuário');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-mail inválido.');
     var ss = getCodexSpreadsheet_();
     var sh = ss.getSheetByName(CODEX_ACL_SHEET_NAME_);
@@ -2312,12 +2359,15 @@ function salvarUsuarioAdmin(payload) {
     // A coluna M só é criada quando alguém recebe ou perde o acesso.
     var gravaRegulatorio = regulatorioEdita !== oldRegulatorio;
     // Valida E:M antes da primeira escrita.
-    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, gravaRegulatorio);
+    codexEnsureUsersProfileColumns_(sh, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, hasFarmaciaUpdate, gravaRegulatorio, perfil.grava);
     sh.getRange(rowIndex, 1, 1, 4).setValues([[email, name, role, ativo]]);
     codexSetUserBirthdaysAsText_(sh, rowIndex, [birthday]);
     sh.getRange(rowIndex, 6, 1, 3).setValues([[formacao, registroProfissional, podeSolicitarExames]]);
     if (hasFarmaciaUpdate) sh.getRange(rowIndex, 9, 1, 4).setValues([[farmaciaAccess, studiesJson, commonAccess, scopeValue]]);
     if (gravaRegulatorio) sh.getRange(rowIndex, 13).setValue(regulatorioEdita ? REGULATORIO_ACCESS_EDIT_ : '');
+    if (perfil.grava) sh.getRange(rowIndex, USERS_GENERO_COL_, 1, 2).setValues([[perfil.genero, perfil.titulacao]]);
+    var generoFinal = perfil.grava ? perfil.genero : codexUserGeneroLido_(rowAnterior[USERS_GENERO_COL_ - 1]);
+    var titulacaoFinal = perfil.grava ? perfil.titulacao : codexUserTitulacaoLida_(rowAnterior[USERS_TITULACAO_COL_ - 1]);
     codexInvalidatePageLoadAclCache_();
     codexWriteAuditLog_('salvarUsuarioAdmin', 'Sistema', email);
     codexWriteAuditChanges_('Sistema', 'salvarUsuarioAdmin', email, [
@@ -2333,9 +2383,11 @@ function salvarUsuarioAdmin(payload) {
       { field: 'Usuário - Estudos da Farmácia', oldValue: studiesOriginal, newValue: studiesJson },
       { field: 'Usuário - Estoque comum da Farmácia', oldValue: commonOriginal, newValue: commonAccess },
       { field: 'Usuário - Escopo dos estudos da Farmácia', oldValue: oldAllStudies ? 'Todos os estudos' : 'Selecionados', newValue: allStudies ? 'Todos os estudos' : 'Selecionados' },
-      { field: 'Usuário - Edita o Regulatório', oldValue: oldRegulatorio ? 'Sim' : 'Não', newValue: regulatorioEdita ? 'Sim' : 'Não' }
+      { field: 'Usuário - Edita o Regulatório', oldValue: oldRegulatorio ? 'Sim' : 'Não', newValue: regulatorioEdita ? 'Sim' : 'Não' },
+      { field: 'Usuário - Gênero', oldValue: rowAnterior[USERS_GENERO_COL_ - 1] == null ? '' : rowAnterior[USERS_GENERO_COL_ - 1], newValue: generoFinal },
+      { field: 'Usuário - Titulação', oldValue: rowAnterior[USERS_TITULACAO_COL_ - 1] == null ? '' : rowAnterior[USERS_TITULACAO_COL_ - 1], newValue: titulacaoFinal }
     ], rowAnterior[0] ? 'Alteração de usuário/permissão' : 'Cadastro de usuário/permissão');
-    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, regulatorioEdita: regulatorioEdita, teamBirthdays: codexGetTeamBirthdays_() };
+    return { ok: true, rowIndex: rowIndex, email: email, name: name, firstName: codexFirstName_(name, email), role: role, ativo: ativo, birthday: birthday, formacao: formacao, registroProfissional: registroProfissional, podeSolicitarExames: podeSolicitarExames, farmaciaAccess: allStudies ? 'manage' : 'none', farmaciaCommonAccess: allStudies ? 'manage' : 'none', farmaciaAllStudies: allStudies, regulatorioEdita: regulatorioEdita, genero: generoFinal, titulacao: titulacaoFinal, teamBirthdays: codexGetTeamBirthdays_() };
   });
 }
 
@@ -2482,6 +2534,8 @@ function codexGetAllowedUsers_() {
       farmaciaAllStudies: farmacia.farmaciaAllStudies,
       // Valor bruto da coluna M: o cabeçalho é conferido pelo próprio módulo (regAcesso_).
       regulatorioValor: String(row[12] == null ? '' : row[12]).trim().slice(0, 20),
+      genero: codexUserGeneroLido_(row[USERS_GENERO_COL_ - 1]),
+      titulacao: codexUserTitulacaoLida_(row[USERS_TITULACAO_COL_ - 1]),
       role: codexNormalizeRole_(row[2]),
       active: codexNormalizeActive_(row[3])
     };
@@ -3002,9 +3056,26 @@ function agendaTipoContatoTelefonicoServer_(tipo) {
 // ══════════════════════════════════════════════════════
 //  MÉDICO
 // ══════════════════════════════════════════════════════
+// 15/12: gênero de médicos e da equipe do Regulatório, obrigatório ao salvar. Define Dr./Dra./Dr(a). e
+// Pesquisador/Pesquisadora nos termos de sigilo; "Não informado" sai na forma neutra.
+var CODEX_GENEROS_ = ['Feminino', 'Masculino', 'Não informado'];
+var CODEX_MEDICO_GENERO_COL_ = 8;
+
+function codexGeneroValido_(valor, complemento) {
+  var genero = String(valor === null || valor === undefined ? '' : valor).trim();
+  if (CODEX_GENEROS_.indexOf(genero) < 0) throw new Error('Selecione o gênero' + (complemento || '') + ': Feminino, Masculino ou Não informado.');
+  return genero;
+}
+
+// A coluna H (Gênero) nasce na primeira gravação depois desta versão; a aba antiga é lida sem ela.
+function codexMedicosGarantirGenero_(sh) {
+  if (sh.getMaxColumns() < CODEX_MEDICO_GENERO_COL_) sh.insertColumnsAfter(sh.getMaxColumns(), CODEX_MEDICO_GENERO_COL_ - sh.getMaxColumns());
+  if (!String(sh.getRange(1, CODEX_MEDICO_GENERO_COL_).getValue() || '').trim()) sh.getRange(1, CODEX_MEDICO_GENERO_COL_).setValue('Gênero');
+}
+
 /**
  * Cria ou atualiza um médico na aba '🩺 Médicos'.
- * A=id | B=nome | C=especialidade | D=CPF | E=CREMERS | F=telefone | G=email
+ * A=id | B=nome | C=especialidade | D=CPF | E=CREMERS | F=telefone | G=email | H=gênero
  */
 function salvarDadosMedico(dados) {
   dados = dados || {};
@@ -3018,7 +3089,8 @@ function salvarDadosMedico(dados) {
     var sh = getCodexSpreadsheet_().getSheetByName('🩺 Médicos');
     if (!sh) throw new Error("Aba '🩺 Médicos' não encontrada.");
     var lastRow = sh.getLastRow();
-    var rows = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, 7).getValues() : [];
+    var largura = Math.min(Math.max(sh.getLastColumn(), 7), CODEX_MEDICO_GENERO_COL_);
+    var rows = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, largura).getValues() : [];
     var id = String(dados.id === null || dados.id === undefined ? '' : dados.id);
     var rowIndex = Math.max(2, lastRow + 1);
     var previous = [];
@@ -3035,17 +3107,20 @@ function salvarDadosMedico(dados) {
       var value = dados[field] === undefined ? previous[column - 1] : dados[field];
       return String(value === null || value === undefined ? '' : value);
     }
+    // Obrigatório também na edição: o cadastro antigo completa o gênero ao ser salvo.
+    var genero = codexGeneroValido_(fieldValue('genero', CODEX_MEDICO_GENERO_COL_), ' do médico');
     var values = [fieldValue('nome', 2), especialidade, fieldValue('cpf', 4),
-      fieldValue('cremers', 5), fieldValue('telefone', 6), fieldValue('email', 7)];
+      fieldValue('cremers', 5), fieldValue('telefone', 6), fieldValue('email', 7), genero];
+    codexMedicosGarantirGenero_(sh);
     // CPF e telefone são identificadores textuais; não reconstruir zeros antigos.
     sh.getRangeList(['D' + rowIndex, 'F' + rowIndex]).setNumberFormat('@');
     if (id) {
-      sh.getRange(rowIndex, 2, 1, 6).setValues([values]);
+      sh.getRange(rowIndex, 2, 1, 7).setValues([values]);
     } else {
       var idTimestamp = Date.now();
       // Mesmo sob lock, cadastros sequenciais podem ocorrer no mesmo milissegundo.
       while (rows.some(function(row) { return String(row[0]) === 'MED-' + idTimestamp; })) idTimestamp++;
-      sh.getRange(rowIndex, 1, 1, 7).setValues([['MED-' + idTimestamp].concat(values)]);
+      sh.getRange(rowIndex, 1, 1, 8).setValues([['MED-' + idTimestamp].concat(values)]);
     }
     clearCodexRuntimeCaches_(['medicos'], 'references');
     return id ? 'Médico atualizado com sucesso.' : 'Médico cadastrado com sucesso.';
@@ -3061,7 +3136,8 @@ function getMedicos() {
 function getMedicosDados_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('🩺 Médicos');
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues()
+  var largura = Math.min(Math.max(sh.getLastColumn(), 7), CODEX_MEDICO_GENERO_COL_);
+  return sh.getRange(2, 1, sh.getLastRow() - 1, largura).getValues()
     .filter(function(r) { return r[1] !== ''; })
     .map(function(r) {
       return {
@@ -3071,7 +3147,8 @@ function getMedicosDados_() {
         cpf: r[3],
         cremers: r[4],
         telefone: r[5],
-        email: r[6]
+        email: r[6],
+        genero: String(r[7] || '').trim()
       };
     });
 }

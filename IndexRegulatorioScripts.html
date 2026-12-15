@@ -2045,6 +2045,9 @@ var REG_GCP_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', '
 var REG_GCP_ESTADOS = { em_dia: ['Em dia', 'green', 'check_circle'], proximo: ['Próximo do vencimento', 'orange', 'schedule'], vencido: ['Vencido', 'red', 'priority_high'],
   assinatura: ['Em assinatura', 'blue', 'draw'], pendente: ['Pendente', 'orange', 'pending_actions'], nao_aplicavel: ['Não aplicável', 'gray', 'block'] };
 var REG_GCP_NOVO_MEDICO = '__novo';
+// Gênero (todas as categorias; o do médico fica em Cadastro | Médicos) e titulação (equipe e outros): usados nos termos de sigilo.
+var REG_GCP_GENEROS = [['', 'Selecione…'], ['Feminino', 'Feminino'], ['Masculino', 'Masculino'], ['Não informado', 'Não informado']];
+var REG_GCP_TITULACOES = [['', 'Selecione…'], ['Ensino Médio', 'Ensino Médio'], ['Graduação', 'Graduação'], ['Especialização', 'Especialização'], ['Mestrado', 'Mestrado'], ['Doutorado', 'Doutorado']];
 
 function regEquipe(d) { return d.equipe || []; }
 function regGcpRotulo(doc) { return (REG_GCP_ESTADOS[doc.estado] || REG_GCP_ESTADOS.pendente)[0]; }
@@ -2166,7 +2169,7 @@ function regAbrirProfissional(id, opts) {
   var d = REG.dados, r = id ? regAchar(regEquipe(d), id) : null;
   if (id && !r) return;
   var v = r || { categoria: opts.medicoId ? 'medico' : '', medicoId: opts.medicoId || '', userEmail: '', nome: '', email: '', emailGcp: '', acompanhar: 'Sim',
-    cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '', observacoes: '' };
+    cvSituacao: 'pendente', cvData: '', gcpSituacao: 'pendente', gcpData: '', observacoes: '', genero: '', titulacao: '' };
   var medicos = regGcpMedicosLivres(r ? r.id : '').map(regGcpOpcaoMedico).sort(regOrdenarNome);
   // Na consulta (sem lista de médicos), o vinculado aparece pelo próprio nome.
   if (v.medicoId && !medicos.some(function(m) { return m[0] === v.medicoId; })) medicos.unshift([v.medicoId, [v.nome, v.especialidade].filter(Boolean).join(' · ') || v.medicoId]);
@@ -2187,19 +2190,25 @@ function regAbrirProfissional(id, opts) {
       '</div><div class="form-grid" id="regGcpBlocoMedico">' +
       regCampo('regGcpMedico', 'Médico em Cadastro | Médicos', v.medicoId, { inteiro: true, obrigatorio: true, aoMudar: 'regMudarMedicoGcp()',
         opcoes: [['', 'Selecione…']].concat(podeCriar ? [[REG_GCP_NOVO_MEDICO, '+ Cadastrar novo médico em Cadastro | Médicos']] : []).concat(medicos),
-        dica: 'Nome, especialidade, CREMERS e e-mail vêm de Cadastro | Médicos.' }) +
+        dica: 'Nome, especialidade, CREMERS, e-mail e gênero vêm de Cadastro | Médicos.' }) +
+      '<p class="reg-nota reg-aviso full" id="regGcpMedicoSemGenero" hidden>Gênero ainda não informado em Cadastro | Médicos: complete lá antes de gerar o termo de sigilo.</p>' +
       '<div class="form-grid reg-gcp-novo full" id="regGcpNovoMedico" hidden>' +
       regCampo('regGcpNovoNome', 'Nome do médico', '', { max: 120, obrigatorio: true }) +
       regCampo('regGcpNovoEspecialidade', 'Especialidade', especialidades.some(function(e) { return e[0] === 'Pesquisa Clínica'; }) ? 'Pesquisa Clínica' : '',
         { opcoes: [['', 'Selecione…']].concat(especialidades), obrigatorio: true }) +
       regCampo('regGcpNovoCremers', 'CREMERS', '', { max: 40 }) +
       regCampo('regGcpNovoEmail', 'E-mail', '', { max: 120 }) +
+      regCampo('regGcpNovoGenero', 'Gênero', '', { opcoes: REG_GCP_GENEROS, obrigatorio: true, dica: 'Define Dr. ou Dra. no termo de sigilo; "Não informado" sai como Dr(a).' }) +
       '<p class="reg-dica full">O médico é criado em Cadastro | Médicos junto com este registro. CPF e telefone se completam depois, lá.</p></div>' +
       '</div><div class="form-grid" id="regGcpBlocoEquipe">' +
       '<div class="form-grid single full" id="regGcpBlocoUsuario">' + regCampo('regGcpUsuario', 'Usuário do app', v.userEmail, { inteiro: true, aoMudar: 'regMudarUsuarioGcp()',
         opcoes: [['', 'Sem login no app (histórico ou sem acesso)']].concat(usuarios), dica: 'Usuário desativado em Usuários sai do monitoramento.' }) + '</div>' +
       regCampo('regGcpNome', 'Nome', v.categoria !== 'medico' ? v.nome : '', { max: 120, obrigatorio: true }) +
       regCampo('regGcpEmail', 'E-mail', v.categoria !== 'medico' ? v.email : '', { max: 120 }) +
+      regCampo('regGcpGenero', 'Gênero', v.categoria !== 'medico' && !v.userEmail ? v.genero : '', { opcoes: REG_GCP_GENEROS, obrigatorio: true }) +
+      regCampo('regGcpTitulacao', 'Titulação', v.categoria !== 'medico' && !v.userEmail ? v.titulacao : '', { opcoes: REG_GCP_TITULACOES, obrigatorio: true,
+        dica: 'Mestrado sai como MSc. e Doutorado como Dr./Dra. na assinatura do termo de sigilo.' }) +
+      '<p class="reg-dica full" id="regGcpPerfilUsuario" aria-live="polite" hidden></p>' +
       '</div><div class="form-grid single">' +
       regCampo('regGcpEmailGcp', 'E-mail da conta GCP', v.emailGcp, { max: 120, dica: 'Só quando o certificado sai em outra conta (ex.: Global Health Training).' }) +
       '</div>' + regSecao('CV assinado') + '<div class="form-grid">' +
@@ -2228,14 +2237,31 @@ function regMudarCategoriaGcp(abrindo) {
   regEl('regGcpBlocoEquipe').hidden = categoria !== 'equipe' && categoria !== 'outros';
   regEl('regGcpBlocoUsuario').hidden = categoria !== 'equipe';
   regMudarMedicoGcp();
+  regMostrarPerfilUsuarioGcp();
+}
+
+// Equipe com login: gênero e titulação vêm de Usuários (edição rápida e múltipla); sem login, ficam neste registro.
+function regMostrarPerfilUsuarioGcp() {
+  var email = regValor('regGcpCategoria') === 'equipe' ? regValor('regGcpUsuario') : '';
+  var u = email ? (REG.dados.usuarios || []).find(function(x) { return x.email === email; }) : null;
+  ['regGcpGenero', 'regGcpTitulacao'].forEach(function(id) { regEl(id).closest('.field').hidden = !!email; });
+  var nota = regEl('regGcpPerfilUsuario');
+  nota.hidden = !email;
+  nota.textContent = !email ? '' : (u && u.genero && u.titulacao ? 'Gênero e titulação vêm de Usuários: ' + u.genero + ' · ' + u.titulacao + '.' :
+    'Gênero e titulação vêm de Usuários e ainda não foram informados: complete na edição do usuário antes de gerar o termo de sigilo.');
 }
 
 function regMudarMedicoGcp() {
-  regEl('regGcpNovoMedico').hidden = !(regValor('regGcpCategoria') === 'medico' && regValor('regGcpMedico') === REG_GCP_NOVO_MEDICO);
+  var medicoId = regValor('regGcpMedico'), ehMedico = regValor('regGcpCategoria') === 'medico';
+  regEl('regGcpNovoMedico').hidden = !(ehMedico && medicoId === REG_GCP_NOVO_MEDICO);
+  // Médico já cadastrado sem gênero: aviso para completar em Cadastro | Médicos (não impede salvar o CV e o GCP).
+  var medico = (REG.dados.medicos || []).find(function(m) { return m.id === medicoId; });
+  regEl('regGcpMedicoSemGenero').hidden = !(ehMedico && medico && !medico.genero);
 }
 
 // Usuário escolhido: preenche nome e e-mail ainda em branco.
 function regMudarUsuarioGcp() {
+  regMostrarPerfilUsuarioGcp();
   var u = (REG.dados.usuarios || []).find(function(x) { return x.email === regValor('regGcpUsuario'); });
   if (!u) return;
   if (!regValor('regGcpNome')) regEl('regGcpNome').value = u.nome;
@@ -2274,13 +2300,17 @@ function regSalvarProfissional() {
     var medicoId = regValor('regGcpMedico');
     if (!medicoId) return regErro('Selecione o médico de Cadastro | Médicos ou cadastre-o junto.');
     if (medicoId === REG_GCP_NOVO_MEDICO) {
-      payload.novoMedico = { nome: regValor('regGcpNovoNome'), especialidade: regValor('regGcpNovoEspecialidade'), cremers: regValor('regGcpNovoCremers'), email: regValor('regGcpNovoEmail') };
+      payload.novoMedico = { nome: regValor('regGcpNovoNome'), especialidade: regValor('regGcpNovoEspecialidade'), cremers: regValor('regGcpNovoCremers'), email: regValor('regGcpNovoEmail'), genero: regValor('regGcpNovoGenero') };
       if (!payload.novoMedico.nome) return regErro('Informe o nome do médico.');
       if (!payload.novoMedico.especialidade) return regErro('Selecione a especialidade do médico.');
+      if (!payload.novoMedico.genero) return regErro('Selecione o gênero do médico.');
     } else payload.medicoId = medicoId;
   } else {
-    Object.assign(payload, { userEmail: categoria === 'equipe' ? regValor('regGcpUsuario') : '', nome: regValor('regGcpNome'), email: regValor('regGcpEmail') });
+    Object.assign(payload, { userEmail: categoria === 'equipe' ? regValor('regGcpUsuario') : '', nome: regValor('regGcpNome'), email: regValor('regGcpEmail'),
+      genero: regValor('regGcpGenero'), titulacao: regValor('regGcpTitulacao') });
     if (!payload.nome) return regErro('Informe o nome do profissional.');
+    if (!payload.userEmail && !payload.genero) return regErro('Selecione o gênero do profissional.');
+    if (!payload.userEmail && !payload.titulacao) return regErro('Selecione a titulação do profissional.');
   }
   regGravar({ method: 'salvarRegulatorioProfissional', payload: payload });
 }

@@ -6,8 +6,8 @@ const { runFiles } = require('./helpers/load-app-script');
 const { FakeSheet, FakeSpreadsheet } = require('./helpers/fake-spreadsheet');
 const { fakeDocumentLock } = require('./helpers/fake-document-lock');
 
-const HEADERS = ['ID', 'Nome', 'Especialidade', 'CPF', 'CREMERS', 'Telefone', 'Email'];
-const RECORD = ['MED-1', 'Médico anterior', 'Cardiologia', '00123456789', '0123', '00551199999999', 'medico@example.invalid'];
+const HEADERS = ['ID', 'Nome', 'Especialidade', 'CPF', 'CREMERS', 'Telefone', 'Email', 'Gênero'];
+const RECORD = ['MED-1', 'Médico anterior', 'Cardiologia', '00123456789', '0123', '00551199999999', 'medico@example.invalid', 'Feminino'];
 
 function fixture(rows = [HEADERS, RECORD], context = {}) {
   const sheet = rows === null ? null : new FakeSheet('🩺 Médicos', rows);
@@ -61,10 +61,10 @@ test('edição/exclusão sem registros e aba ausente retornam erro de negócio s
 
 test('cadastro novo na aba só com cabeçalho grava uma linha e preserva zeros de CPF e telefone', () => {
   const { server, sheet, invalidations } = fixture([HEADERS]);
-  assert.match(server.salvarDadosMedico({ nome: 'Novo médico', especialidade: 'Cardiologia', cpf: '00123456789', telefone: '00551199999999' }), /cadastrado/);
+  assert.match(server.salvarDadosMedico({ nome: 'Novo médico', especialidade: 'Cardiologia', cpf: '00123456789', telefone: '00551199999999', genero: 'Masculino' }), /cadastrado/);
   assert.equal(sheet.writes, 1);
   assert.match(sheet.rows[1][0], /^MED-\d+$/);
-  assert.deepEqual(sheet.rows[1].slice(1), ['Novo médico', 'Cardiologia', '00123456789', '', '00551199999999', '']);
+  assert.deepEqual(sheet.rows[1].slice(1), ['Novo médico', 'Cardiologia', '00123456789', '', '00551199999999', '', 'Masculino']);
   assert.deepEqual(invalidations, [['medicos']]);
 });
 
@@ -91,7 +91,7 @@ for (const operation of ['save', 'delete']) {
     : server.excluirMedico('MED-1');
 
   test(operation + ' localiza ID após espera pelo lock, mesmo com linha deslocada', () => {
-    const other = ['MED-2', 'Outro médico', 'Cardiologia', '', '', '', ''];
+    const other = ['MED-2', 'Outro médico', 'Cardiologia', '', '', '', '', 'Masculino'];
     const { server, sheet, lock, invalidations } = fixture([HEADERS, RECORD, other]);
     lock.onAcquire = () => { [sheet.rows[1], sheet.rows[2]] = [sheet.rows[2], sheet.rows[1]]; };
     execute(server);
@@ -133,7 +133,38 @@ test('especialidade inválida, payload ausente e IDs inexistentes não causam es
 test('cadastros sequenciais no mesmo milissegundo não duplicam IDs', () => {
   class FixedDate extends Date { static now() { return 123; } }
   const { server, sheet } = fixture([HEADERS], { Date: FixedDate });
-  server.salvarDadosMedico({ nome: 'Um', especialidade: 'Cardiologia' });
-  server.salvarDadosMedico({ nome: 'Dois', especialidade: 'Cardiologia' });
+  server.salvarDadosMedico({ nome: 'Um', especialidade: 'Cardiologia', genero: 'Feminino' });
+  server.salvarDadosMedico({ nome: 'Dois', especialidade: 'Cardiologia', genero: 'Não informado' });
   assert.deepEqual(sheet.rows.slice(1).map(row => row[0]), ['MED-123', 'MED-124']);
+});
+
+// 15/12: gênero obrigatório (termos de sigilo: Dr./Dra./Dr(a).). Cadastro antigo, sem a coluna, completa ao ser salvo.
+test('gênero é obrigatório no cadastro novo e na edição, sem escrita quando falta ou é inválido', () => {
+  const { server, sheet } = fixture([HEADERS]);
+  for (const genero of [undefined, '', 'Outro']) {
+    assert.throws(() => server.salvarDadosMedico({ nome: 'Sem gênero', especialidade: 'Cardiologia', genero }), /Selecione o gênero do médico/);
+  }
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.numberFormats, []);
+});
+
+test('aba antiga sem a coluna Gênero exige completar na edição e cria o cabeçalho H', () => {
+  const legado = RECORD.slice(0, 7);
+  const { server, sheet } = fixture([HEADERS.slice(0, 7), legado]);
+  assert.throws(() => server.salvarDadosMedico({ id: 'MED-1', especialidade: 'Cardiologia' }), /Selecione o gênero do médico/);
+  assert.equal(sheet.writes, 0);
+  assert.match(server.salvarDadosMedico({ id: 'MED-1', especialidade: 'Cardiologia', genero: 'Masculino' }), /atualizado/);
+  assert.equal(sheet.rows[0][7], 'Gênero');
+  assert.deepEqual(sheet.rows[1], [...legado, 'Masculino']);
+});
+
+test('leitura dos médicos traz o gênero e aceita a aba antiga sem a coluna', () => {
+  for (const [rows, esperado] of [[[HEADERS, RECORD], 'Feminino'], [[HEADERS.slice(0, 7), RECORD.slice(0, 7)], '']]) {
+    const server = runFiles(['WebApp.gs'], {});
+    const ss = new FakeSpreadsheet({ '🩺 Médicos': new FakeSheet('🩺 Médicos', rows) });
+    server.SpreadsheetApp = { getActiveSpreadsheet: () => ss };
+    const medicos = server.getMedicosDados_();
+    assert.equal(medicos.length, 1);
+    assert.equal(medicos[0].genero, esperado);
+  }
 });

@@ -442,6 +442,65 @@ test('edicao administrativa grava aniversario como texto para evitar conversao d
   });
 });
 
+// 15/12: gênero (N) e titulação (O) para os termos de sigilo do Regulatório.
+test('edicao rapida e multipla de usuarios gravam genero e titulacao, obrigatorios para ativo', () => {
+  const { server, users } = profileServer([
+    PROFILE_HEADERS,
+    ['maria@example.invalid', 'Maria', 'user', 'Sim', '', '', '', 'Sim'],
+    ['rafael@example.invalid', 'Rafael', 'user', 'Não', '', '', '', 'Sim']
+  ]);
+  users.maxColumns = 8;
+  server.codexAssertAdmin_ = () => ({ ok: true, userEmail: 'admin@example.invalid', role: 'admin' });
+  const base = { rowIndex: 2, originalEmail: 'maria@example.invalid', email: 'maria@example.invalid', name: 'Maria', role: 'user', ativo: 'Sim' };
+  const writes = users.writes;
+  assert.throws(() => server.salvarUsuarioAdmin(Object.assign({}, base, { genero: '', titulacao: 'Mestrado' })), /gênero do usuário/);
+  assert.throws(() => server.salvarUsuarioAdmin(Object.assign({}, base, { genero: 'Feminino', titulacao: '' })), /titulação do usuário/);
+  assert.throws(() => server.salvarUsuarioAdmin(Object.assign({}, base, { genero: 'Outro', titulacao: 'Mestrado' })), /gênero do usuário/);
+  assert.equal(users.writes, writes, 'nada gravado nas recusas');
+
+  const res = server.salvarUsuarioAdmin(Object.assign({}, base, { genero: 'Feminino', titulacao: 'Mestrado' }));
+  assert.deepEqual([res.genero, res.titulacao], ['Feminino', 'Mestrado']);
+  assert.deepEqual([users.rows[0][13], users.rows[0][14]], ['Gênero', 'Titulação'], 'aba estreita ganha N e O');
+  assert.deepEqual(users.rows[1].slice(13, 15), ['Feminino', 'Mestrado']);
+  // Campo omitido (cliente antigo) preserva N e O.
+  server.salvarUsuarioAdmin(Object.assign({}, base, { name: 'Maria Souza' }));
+  assert.deepEqual(users.rows[1].slice(13, 15), ['Feminino', 'Mestrado']);
+  // Inativo pode ficar sem; valor inválido é recusado mesmo assim.
+  server.salvarUsuarioAdmin({ rowIndex: 3, originalEmail: 'rafael@example.invalid', email: 'rafael@example.invalid', name: 'Rafael', role: 'user', ativo: 'Não', genero: '', titulacao: '' });
+  assert.throws(() => server.salvarUsuarioAdmin({ rowIndex: 3, originalEmail: 'rafael@example.invalid', email: 'rafael@example.invalid', name: 'Rafael', role: 'user', ativo: 'Não', genero: '', titulacao: 'Pós-doc' }), /titulação do usuário/);
+
+  // Edição múltipla: valida todas as linhas antes de gravar; inativo sem os campos passa.
+  const antes = users.writes;
+  assert.throws(() => server.salvarPerfisUsuariosAdmin({ users: [
+    { rowIndex: 3, name: 'Rafael', genero: '', titulacao: '' },
+    { rowIndex: 2, name: 'Maria Souza', genero: 'Feminino', titulacao: '' }
+  ] }), /titulação de maria@example\.invalid/);
+  assert.equal(users.writes, antes);
+  server.salvarPerfisUsuariosAdmin({ users: [
+    { rowIndex: 2, name: 'Maria Souza', genero: 'Não informado', titulacao: 'Doutorado' },
+    { rowIndex: 3, name: 'Rafael', genero: 'Masculino', titulacao: 'Graduação' }
+  ] });
+  assert.deepEqual([users.rows[1].slice(13, 15), users.rows[2].slice(13, 15)], [['Não informado', 'Doutorado'], ['Masculino', 'Graduação']]);
+  const lista = server.getUsersAdminList();
+  assert.deepEqual(lista.map((u) => [u.email, u.genero, u.titulacao]), [
+    ['maria@example.invalid', 'Não informado', 'Doutorado'], ['rafael@example.invalid', 'Masculino', 'Graduação']]);
+  // Valor fora da lista digitado na planilha não é lido.
+  users.rows[2][14] = 'PhD';
+  assert.equal(server.getUsersAdminList()[1].titulacao, '');
+});
+
+test('tela de usuarios tem genero e titulacao na edicao rapida e na multipla', () => {
+  const content = readProjectFile('IndexContentAfterStock.html');
+  const core = readProjectFile('IndexCoreScripts.html');
+  assert.match(content, /id="userAdminGenero"[^>]*aria-required="true"/);
+  assert.match(content, /id="userAdminTitulacao"[^>]*aria-required="true"/);
+  assert.match(content, /<th>Gênero<\/th><th>Titulação<\/th>/);
+  assert.match(core, /bulkUserGenero-/);
+  assert.match(core, /bulkUserTitulacao-/);
+  assert.match(core, /genero: genero,\s*titulacao: titulacao,\s*podeSolicitarExames: document/);
+  assert.match(core, /u\.ativo === 'Sim' && \(!genero \|\| !titulacao\)/);
+});
+
 test('agenda trata aniversarios como faixa informativa fora dos eventos', () => {
   const agenda = readProjectFile('IndexAgendaScripts.html');
   assert.match(agenda, /function agendaBirthdayBannerHtml\(d, compact\)/);
