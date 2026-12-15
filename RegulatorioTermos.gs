@@ -94,8 +94,15 @@ function regTermoHtml_(termo, projeto, data, logoSrc) {
     '<div class="rodape"><b>CAMPUS SEDE</b><br>' + REG_RODAPE_.map(e).join('<br>') + '</div></body></html>';
 }
 
+// Nome de arquivo para anexar na Plataforma Brasil: só letras sem acento, números e underline; espaço, hífen, ponto e
+// outros símbolos viram um único "_". O ponto fica só na extensão.
+function regTermoArquivoBase_(texto) {
+  return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+// Ex.: ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado.pdf
 function regTermoArquivoNome_(projeto, termo, assinado) {
-  return ((projeto.codigo || projeto.nome) + '_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_' + termo.nome + (assinado ? '_assinado' : '')).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_') + '.pdf';
+  return regTermoArquivoBase_([projeto.codigo || projeto.nome, 'IPS_TERMO_CONFIDENCIALIDADE_SIGILO', termo.nome, assinado ? 'assinado' : ''].join('_')) + '.pdf';
 }
 
 // ── E-mail ───────────────────────────────────────────────────
@@ -190,7 +197,7 @@ function regTermoGuardarAssinado_(termo, projeto, bytes, hoje) {
   if (termo.assinadoArquivoId) {
     try {
       var antigo = DriveApp.getFileById(termo.assinadoArquivoId);
-      antigo.setName(antigo.getName().replace(/\.pdf$/i, '') + '_substituido_' + hoje + '.pdf');
+      antigo.setName(regTermoArquivoBase_(antigo.getName().replace(/\.pdf$/i, '') + '_substituido_' + hoje.replace(/-/g, '')) + '.pdf');
     } catch (erro) { /* arquivo anterior fora do alcance: o novo é guardado mesmo assim */ }
   }
   var arquivo = pasta.createFile(Utilities.newBlob(bytes, 'application/pdf', regTermoArquivoNome_(projeto, termo, true)));

@@ -2048,7 +2048,9 @@ test('termos de sigilo: um e-mail por pessoa com o PDF na pasta do projeto, sem 
   assert.match(estado.enviados[0].html, /<a href="https:\/\/assinador\.iti\.br">/);
   assert.match(estado.enviados[0].html, /Atenciosamente,<\/p><div>Assinatura Gmail<\/div><\/div>$/);
   assert.match(estado.enviados[0].texto, /Atenciosamente,\nPessoa\nRegulatório/);
-  assert.equal(estado.enviados[1].anexos[0].nome, 'ALF-001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste.pdf');
+  assert.equal(estado.enviados[1].anexos[0].nome, 'ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste.pdf');
+  // Plataforma Brasil: sem acento, espaço, hífen ou ponto fora da extensão.
+  assert.equal(server.regTermoArquivoNome_({ codigo: 'MK-3475/B.2', nome: 'X' }, { nome: 'João  da Conceição-Lima' }, true), 'MK_3475_B_2_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Joao_da_Conceicao_Lima_assinado.pdf');
   const html = estado.htmls[0];
   assert.match(html, /Eu, <b>ANA FICTÍCIA<\/b>, responsável pelo projeto de pesquisa intitulado <b>“Título de ALFA”<\/b>/);
   assert.match(html, /Lei nº 14\.874\/2024, o Decreto nº 12\.651\/2025/);
@@ -2107,7 +2109,7 @@ test('termos de sigilo: resposta assinada no e-mail, envio manual, substituiçã
   assert.throws(() => server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from('%PDF-1.7 nada').toString('base64') }), /não tem assinatura digital/);
   assert.throws(() => server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from('texto').toString('base64') }), /não é um PDF/);
   server.anexarRegulatorioTermoAssinado({ id: t.id, versao: t.versao, base64: Buffer.from(pdfAssinado).toString('base64') });
-  assert.match(estado.drive.arquivos[antigo].nome, /_substituido_2026-12-07\.pdf$/);
+  assert.match(estado.drive.arquivos[antigo].nome, /^ALF_001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste_assinado_substituido_20261207\.pdf$/);
   t = painel().termos.find((x) => x.id === id(941));
   assert.deepEqual([t.assinadoOrigem, t.assinadoArquivoId !== antigo], ['upload', true]);
   assert.throws(() => server.cancelarRegulatorioTermo({ id: t.id, versao: t.versao, motivo: 'x' }), /Só o termo enviado/);
