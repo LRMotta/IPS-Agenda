@@ -278,6 +278,18 @@ test('coluna de aniversario nao sobrescreve uma coluna E ja utilizada', () => {
   assert.equal(users.rows[0][4], 'Outro dado');
 });
 
+test('nome automatico de coluna da tabela do Sheets conta como cabecalho vazio', () => {
+  const server = runFile('WebApp.gs');
+  const cabecalho = ['Email', 'Nome', 'Perfil', 'Ativo', 'Aniversário (MM-DD)', 'Formação', 'Registro no Conselho Profissional', 'Pode solicitar exames',
+    'Acesso à Farmácia', 'Estudos da Farmácia (JSON)', 'Acesso ao estoque comum da Farmácia', server.FARMACIA_SCOPE_HEADER_, server.REGULATORIO_ACCESS_HEADER_, 'Column 14', 'Coluna 15'];
+  const users = new FakeSheet('Users', [cabecalho, ['a@example.invalid', 'A', 'user', 'Sim', '', '', '', '', '', '', '', '', '', '', '']]);
+  server.codexEnsureUsersProfileColumns_(users, true, true, true, true, true, true);
+  assert.deepEqual([users.rows[0][13], users.rows[0][14]], ['Gênero', 'Titulação']);
+  // Nome escolhido por alguém continua protegido.
+  users.rows[0][13] = 'Column 14 extra';
+  assert.throws(() => server.codexEnsureUsersProfileColumns_(users, true, true, true, true, true, true), /coluna N.*já está em uso/);
+});
+
 test('usuario altera somente o proprio nome e aniversario', () => {
   const { server, users } = profileServer([
     ['Email', 'Nome', 'Perfil', 'Ativo', 'Aniversário (MM-DD)'],

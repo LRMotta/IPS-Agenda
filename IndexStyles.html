@@ -651,16 +651,23 @@
     .profile-readonly-grid strong { display:block; color:var(--text-muted); font-size:12px; font-weight:600; overflow-wrap:anywhere; }
     .profile-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:8px; }
     .profile-actions .btn-save { width:auto; min-width:170px; margin-top:0; padding-left:18px; padding-right:18px; }
+    /* Edição múltipla: quase a tela toda, para caber as nove colunas sem cortar os selects (15/12). */
+    .profile-bulk-box { width:min(1680px, 96vw); max-width:min(1680px, 96vw); }
     .profile-bulk-box .modal-body { padding-top:16px; }
     .profile-bulk-intro { margin:0 0 12px; }
     .profile-bulk-table-wrap { max-height:55vh; overflow:auto; border:1px solid #e0e6f0; border-radius:var(--r-md); }
-    .profile-bulk-table { min-width:760px; }
+    .profile-bulk-table { min-width:1400px; }
     .profile-bulk-table thead th { position:sticky; top:0; z-index:2; background:#f6f8ff; }
     .profile-bulk-table td { vertical-align:middle; }
     .profile-bulk-email { max-width:220px; color:var(--text-muted); font-size:11.5px; overflow-wrap:anywhere; }
     .profile-bulk-name { min-width:260px; }
     .profile-bulk-day { width:82px; }
     .profile-bulk-month { min-width:150px; }
+    .profile-bulk-formation { min-width:170px; }
+    .profile-bulk-registration { min-width:150px; }
+    .profile-bulk-genero { min-width:150px; }
+    .profile-bulk-titulacao { min-width:160px; }
+    .profile-bulk-request { min-width:90px; }
     .profile-bulk-table .f-input { height:36px; font-size:12px; }
     @media(max-width:760px){
       .profile-modal-box { width:100%; max-width:none!important; max-height:100dvh; height:100dvh; border-radius:0; }
