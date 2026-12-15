@@ -1997,7 +1997,7 @@ function cenarioTermos(opts = {}) {
   server.GmailApp = {
     createDraft: (para, assunto, texto, extra) => {
       if (opts.falharEm === para) throw new Error('cota');
-      return { send: () => { const tid = 'TH-' + (estado.enviados.length + 1); estado.enviados.push({ para, assunto, texto, anexos: extra.attachments }); return { getThread: () => ({ getId: () => tid }) }; } };
+      return { send: () => { const tid = 'TH-' + (estado.enviados.length + 1); estado.enviados.push({ para, assunto, texto, html: extra.htmlBody, anexos: extra.attachments }); return { getThread: () => ({ getId: () => tid }) }; } };
     },
     getThreadById: (tid) => ({ getMessages: () => estado.respostas[tid] || [] }),
     search: (q) => { estado.busca = q; return []; }
@@ -2036,12 +2036,18 @@ test('termos de sigilo: tratamento e função pelo gênero e pela titulação', 
 
 test('termos de sigilo: um e-mail por pessoa com o PDF na pasta do projeto, sem repetir', () => {
   const { server, ss, estado, painel } = cenarioTermos();
+  // Assinatura padrão do Gmail de quem envia, como no transporte e na requisição de exames.
+  server.Gmail = { Users: { Settings: { SendAs: { list: () => ({ sendAs: [{ isDefault: false, signature: 'outra' }, { isDefault: true, signature: '<div>Assinatura Gmail</div>' }] }) } } } };
   const pessoas = [{ id: id(921), profissionalId: id(911), papel: 'responsavel' }, { id: id(922), profissionalId: id(913), papel: 'equipe' }];
   const res = server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas });
   assert.equal(res.enviados, 2);
   assert.deepEqual(estado.enviados.map((e) => e.para), ['ana@example.invalid', 'carla@example.invalid']);
   assert.match(estado.enviados[0].assunto, /^Termo de Confidencialidade e Sigilo – ALFA \[TS-ALF001-0921\]$/);
   assert.match(estado.enviados[1].texto, /assinador\.iti\.br/);
+  assert.match(estado.enviados[0].html, /<p[^>]*>Olá, Ana\.<\/p>/);
+  assert.match(estado.enviados[0].html, /<a href="https:\/\/assinador\.iti\.br">/);
+  assert.match(estado.enviados[0].html, /Atenciosamente,<\/p><div>Assinatura Gmail<\/div><\/div>$/);
+  assert.match(estado.enviados[0].texto, /Atenciosamente,\nPessoa\nRegulatório/);
   assert.equal(estado.enviados[1].anexos[0].nome, 'ALF-001_IPS_TERMO_CONFIDENCIALIDADE_SIGILO_Carla_Teste.pdf');
   const html = estado.htmls[0];
   assert.match(html, /Eu, <b>ANA FICTÍCIA<\/b>, responsável pelo projeto de pesquisa intitulado <b>“Título de ALFA”<\/b>/);
@@ -2059,7 +2065,10 @@ test('termos de sigilo: um e-mail por pessoa com o PDF na pasta do projeto, sem 
   assert.throws(() => server.enviarRegulatorioTermos({ projetoId: 'P1', pessoas: [{ id: id(923), profissionalId: id(913), papel: 'equipe' }] }), /já tem termo enviado ou assinado/);
   assert.equal(estado.enviados.length, 2);
   // Em outro projeto, a mesma pessoa recebe.
+  // Sem assinatura no Gmail (ou com falha na leitura), fecha com o nome e o setor.
+  server.Gmail = { Users: { Settings: { SendAs: { list: () => { throw new Error('sem permissão'); } } } } };
   assert.equal(server.enviarRegulatorioTermos({ projetoId: 'P2', pessoas: [{ id: id(924), profissionalId: id(913), papel: 'equipe' }] }).enviados, 1);
+  assert.match(estado.enviados.at(-1).html, /Atenciosamente,<br>Pessoa<br>Regulatório – Instituto de Pesquisas em Saúde \(IPS\/UCS\)<\/p><\/div>$/);
 });
 
 test('termos de sigilo: cadastro incompleto, pasta ausente e falha no meio do envio', () => {

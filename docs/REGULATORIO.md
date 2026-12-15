@@ -327,7 +327,7 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
 - **Envio:** "Enviar termos" abre a lista do projeto com caixas de marcar; quem já tem termo pendente ou assinado no projeto, ou tem cadastro
   incompleto, não pode ser marcado. O pesquisador responsável é sugerido pelo campo Investigador do Cadastro de Projetos e pode ser trocado.
   Depois da confirmação com os nomes, o servidor gera um PDF por pessoa, guarda em `<pasta>/<código do projeto>/Não assinados` e envia **um e-mail
-  por pessoa, direto** (não rascunho), pela conta de quem clicou. O assunto leva o código `[TS-<projeto>-<4 do ID>]`; o texto orienta a assinatura
+  por pessoa, direto** (não rascunho), pela conta de quem clicou, com a assinatura padrão do Gmail dessa pessoa (como no transporte e na requisição de exames); sem assinatura, fecha com o nome e o setor. O assunto leva o código `[TS-<projeto>-<4 do ID>]`; o texto orienta a assinatura
   no assinador do Gov.br (ou certificado ICP-Brasil) e a resposta com o PDF assinado. Até 25 por vez. Tudo é conferido antes do primeiro envio;
   se um envio falha no meio, os que saíram ficam registrados. O ID nasce no navegador: repetir após resposta perdida não reenvia.
 - **Texto:** no código (`regTermoHtml_`, versão `REG_TERMOS_MODELO_`), igual ao modelo do IPS, com a lei corrigida: Lei nº 14.874/2024 (os PDFs
