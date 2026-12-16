@@ -27,7 +27,7 @@ function farmaciaApplyCatalogAction_(ledger, record) {
     if (deleting && used) throw new Error('Este produto possui histórico de estoque e não pode ser excluído. Exclua antes os inventários iniciais sem movimentações.');
     if (!deleting) {
       var next = Object.assign({}, data.data);
-      ['category', 'storage', 'supplySource', 'productCode', 'barcode', 'dosageForm', 'strength', 'route', 'brand'].forEach(function(key) {
+      ['category', 'storage', 'supplySource', 'productCode', 'barcode', 'dosageForm', 'strength', 'route', 'brand', 'totvsCode'].forEach(function(key) {
         if (!Object.prototype.hasOwnProperty.call(next, key) && Object.prototype.hasOwnProperty.call(current.data, key)) next[key] = current.data[key];
       });
       // O uso só se preserva enquanto o produto continua material.

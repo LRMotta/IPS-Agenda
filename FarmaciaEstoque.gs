@@ -70,6 +70,8 @@ function farmaciaProductData_(value, allowLegacyCategory) {
     .forEach(function(field) {
       if (Object.prototype.hasOwnProperty.call(value, field[0])) result[field[0]] = farmaciaText_(value[field[0]], field[2], field[1], true);
     });
+  // Código do Produto no TOTVS RM (entrada fiscal da nota). Não faz parte da identidade do produto.
+  if (Object.prototype.hasOwnProperty.call(value, 'totvsCode')) result.totvsCode = codigoTotvsRmValido_(farmaciaText_(value.totvsCode, 'o Código do Produto (TOTVS RM)', 20, true));
   if ((category === 'medicine' && result.dosageForm && FARMACIA_PRODUCT_DOSAGE_FORMS_.indexOf(result.dosageForm) === -1) ||
       (category === 'material' && (result.dosageForm || result.strength || result.route))) {
     throw new Error('Revise os campos farmacêuticos conforme a categoria do produto.');
@@ -496,7 +498,7 @@ function getFarmaciaProdutos(studyId, restricted) {
     farmaciaAccess: access.farmaciaAccess, locationsConfigured: false, locationsCanManage: false,
     positions: [], movements: [], storageUnits: [], products: products.map(function(record) {
       var result = { id: record.id, revision: record.revision || record.id, hasStockHistory: stockHistoryUnknown || productsWithStockHistory[record.id] === true };
-      ['name','presentation','category','unit','control','productCode','barcode','dosageForm','strength','route','brand','storage','supplySource','materialUse'].forEach(function(key) {
+      ['name','presentation','category','unit','control','productCode','barcode','dosageForm','strength','route','brand','totvsCode','storage','supplySource','materialUse'].forEach(function(key) {
         if (record.data[key] !== undefined) result[key] = record.data[key];
       });
       return result;

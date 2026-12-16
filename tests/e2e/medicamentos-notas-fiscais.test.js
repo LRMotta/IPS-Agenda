@@ -166,7 +166,8 @@ test('notas fiscais de equipamentos: lista própria, série nos itens e tipo env
     for (const width of [1440, 390]) {
       const { page, errors } = await fixture(browser, width, 'page-equipamentos');
       const eqNotas = [
-        nota('901|F', 'rm_pendente', { movimentos: [], movimentoRm: '', rmPendente: true, itens: [{ descricao: 'Centrífuga', quantidade: 1, serie: 'SN-77' }] }),
+        nota('901|F', 'rm_pendente', { movimentos: [], movimentoRm: '', rmPendente: true, remetente: 'Distribuidora fictícia LTDA',
+          itens: [{ descricao: 'Centrífuga', quantidade: 2, serie: 'SN-77', estudo: 'Estudo fictício', codigoTotvs: '1.037.00167', valorUnitario: 14.85 }] }),
         nota('902|G', 'pronta', { pdfId: 'pdf-902', movimentos: ['950'], movimentoRm: '950', itens: [{ descricao: 'Freezer', quantidade: 1, serie: 'SN-78' }] })
       ];
       await page.locator('#page-equipamentos').getByRole('button', { name: /Notas fiscais/ }).click();
@@ -179,6 +180,11 @@ test('notas fiscais de equipamentos: lista própria, série nos itens e tipo env
 
       await page.getByRole('button', { name: 'Informar movimento RM da NF 901' }).click();
       assert.match(await page.locator('#medNfMovItens').innerText(), /série\s+SN-77/i);
+      assert.deepEqual(await page.locator('#medNfMovDistribuidora dd').allInnerTexts(), ['901', 'Distribuidora fictícia LTDA']);
+      const eqItem = page.locator('#medNfMovItens .med-nf-item');
+      assert.deepEqual(await eqItem.locator('dt').allInnerTexts(), ['QUANTIDADE', 'SÉRIE', 'ESTUDO', 'CÓDIGO DO PRODUTO (TOTVS RM)', 'VALOR UNITÁRIO', 'VALOR TOTAL']);
+      assert.deepEqual(await eqItem.locator('dd').allInnerTexts(), ['2', 'SN-77', 'Estudo fictício', '1.037.00167', 'R$ 14,85', 'R$ 29,70']);
+      await page.locator('#modalMedNfMovimento .modal-box').screenshot({ animations: 'disabled', path: path.join(process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'), 'equipamentos-nf-movimento-' + width + '.png') });
       await page.locator('#modalMedNfMovimento').getByLabel(/Movimento RM/).fill('951');
       await page.locator('#btnMedNfSalvarMov').click();
       const mov = await page.evaluate(() => window.pending.filter((p) => p.method === 'salvarMovimentoRmNotaFiscal').at(-1).args[0]);

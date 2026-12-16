@@ -515,7 +515,7 @@ function salvarProdutoFarmaciaApp(event) {
   event.preventDefault();
   var category = document.getElementById('farmaciaProductCategory').value;
   var product = { category:category, name:document.getElementById('farmaciaProductName').value, presentation:document.getElementById('farmaciaProductPresentation').value,
-    brand:document.getElementById('farmaciaProductBrand').value,
+    brand:document.getElementById('farmaciaProductBrand').value, totvsCode:document.getElementById('farmaciaProductTotvs').value.trim(),
     barcode:document.getElementById('farmaciaProductBarcode').value, dosageForm:document.getElementById('farmaciaProductDosageForm').value,
     strength:document.getElementById('farmaciaProductStrength').value, route:document.getElementById('farmaciaProductRoute').value,
     unit:document.getElementById('farmaciaProductUnit').value, control:document.getElementById('farmaciaProductControl').value, supplySource:document.getElementById('farmaciaProductSupply').value,

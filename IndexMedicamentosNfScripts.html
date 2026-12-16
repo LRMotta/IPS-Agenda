@@ -134,6 +134,7 @@ function medNfItemHtml(ctx, i) {
     ['Quantidade', medNfQuantidade(i)],
     [ctx.rotuloIdentificador.charAt(0).toUpperCase() + ctx.rotuloIdentificador.slice(1), identificador],
     ['Estudo', i.estudo || ''],
+    ['Código do Produto (TOTVS RM)', i.codigoTotvs || ''],
     ['Valor unitário', typeof i.valorUnitario === 'number' ? moeda(i.valorUnitario) : ''],
     ['Valor total', typeof i.valorUnitario === 'number' && temQtd && isFinite(qtdNum) ? moeda(Math.round(i.valorUnitario * qtdNum * 100) / 100) : '']
   ].filter(function(d) { return d[1]; });
@@ -240,6 +241,9 @@ function medNfAbrirMovimento(nota, tipo) {
   _medNfMovAtual = nota;
   _medNfMovCtx = ctx;
   document.getElementById('medNfMovSub').textContent = 'NF ' + nota.notaFiscal + ' · ' + (nota.remetente || 'sem remetente');
+  // No RM a distribuidora é o remetente da nota.
+  document.getElementById('medNfMovDistribuidora').innerHTML = '<div><dt>Nota fiscal</dt><dd>' + esc(nota.notaFiscal || '—') + '</dd></div>' +
+    '<div><dt>Distribuidora</dt><dd>' + esc(nota.remetente || 'Não informada') + '</dd></div>';
   document.getElementById('medNfMovItens').innerHTML = (nota.itens || []).map(function(i) { return medNfItemHtml(ctx, i); }).join('');
   document.getElementById('medNfMovAviso').textContent = nota.movimentosDivergentes
     ? 'Os itens têm movimentos diferentes (' + nota.movimentos.join(' / ') + '). O valor salvo substituirá todos.' : '';

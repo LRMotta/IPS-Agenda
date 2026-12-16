@@ -43,6 +43,7 @@
                 <div class="field" data-farmacia-material-field hidden><label class="field-label" for="farmaciaProductMaterialUse">Uso do material</label><select id="farmaciaProductMaterialUse" name="materialUse" class="f-input f-select" disabled><option value="">Selecione o uso</option></select></div>
                 <div class="field full"><label class="field-label" for="farmaciaProductName">Nome ou descrição do produto</label><input id="farmaciaProductName" class="f-input" maxlength="160" required></div>
                 <div class="field full"><label class="field-label" for="farmaciaProductBrand">Marca do produto (opcional)</label><input id="farmaciaProductBrand" class="f-input" maxlength="120"></div>
+                <div class="field full"><label class="field-label" for="farmaciaProductTotvs">Código do Produto (TOTVS RM) (opcional)</label><input class="f-input" id="farmaciaProductTotvs" maxlength="20" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Ex.: 1.023.00013" pattern="\d{1,2}\.\d{3}\.\d{5}" title="Formato: 1.023.00013" aria-describedby="farmaciaProductTotvsHelp"><div class="field-help" id="farmaciaProductTotvsHelp">Código do produto no TOTVS RM, usado na entrada fiscal da nota. Formato: 1.023.00013.</div></div>
                 <div class="field full"><label class="field-label" for="farmaciaProductBarcode">Código de barras do produto (opcional)</label><input class="f-input" id="farmaciaProductBarcode" maxlength="80" inputmode="numeric" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')event.preventDefault()" aria-describedby="farmaciaProductBarcodeHelp"><div class="field-help" id="farmaciaProductBarcodeHelp">Código geral da embalagem do produto; não use o número de um kit individualizado.</div></div>
                 <div class="field farmacia-medication-field" data-farmacia-medication-field><label class="field-label" for="farmaciaProductDosageForm">Forma farmacêutica (opcional)</label><select class="f-input f-select" id="farmaciaProductDosageForm"><option value="">Selecione</option><option>Comprimido</option><option>Cápsula</option><option>Solução oral</option><option>Suspensão oral</option><option>Solução injetável</option><option>Suspensão injetável</option><option>Pó para solução injetável</option><option>Ampola</option><option>Creme</option><option>Pomada</option><option>Gel</option><option>Colírio</option><option>Solução oftálmica</option><option>Spray</option><option>Spray nasal</option><option>Solução inalatória</option><option>Aerossol</option><option>Supositório</option><option>Adesivo transdérmico</option><option>Outro</option></select></div>
                 <div class="field farmacia-medication-field" data-farmacia-medication-field><label class="field-label" for="farmaciaProductStrength">Dosagem / concentração (opcional)</label><input class="f-input" id="farmaciaProductStrength" maxlength="120" placeholder="Ex.: 10 mg; 20 mg/mL; 100 mg/5 mL"></div>
@@ -1022,11 +1023,11 @@
         </div>
         <div class="field-row cols-2" style="margin-bottom:12px">
           <div><label class="field-label" for="eqMovimentoRm">N° do Movimento RM</label><input type="text" id="eqMovimentoRm" class="f-input"></div>
-          <div><label class="field-label" for="eqCodigoTotvs">Código TOTVS</label><input type="text" id="eqCodigoTotvs" class="f-input"></div>
+          <div><label class="field-label" for="eqCodigoTotvs">Código do Produto (TOTVS RM)</label><input type="text" id="eqCodigoTotvs" class="f-input" maxlength="20" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Ex.: 1.023.00013"></div>
         </div>
         <div class="field-row cols-2" style="margin-bottom:12px">
           <div><label class="field-label" for="eqDataDev">Data de devolução</label><input type="date" id="eqDataDev" class="f-input"></div>
-          <div></div>
+          <div><label class="field-label" for="eqValorUnitario">Valor unitário (R$)</label><input type="text" id="eqValorUnitario" class="f-input" maxlength="20" inputmode="decimal" autocomplete="off" placeholder="Ex.: 14,85"></div>
         </div>
         <label class="field-label" for="eqObs">Observações</label>
         <textarea id="eqObs" class="f-input" style="height:78px;padding-top:10px;resize:vertical" placeholder="Informações adicionais..."></textarea>
@@ -1126,6 +1127,7 @@
     <div class="modal-body">
       <div class="form-section">
         <div class="section-label"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Itens desta nota</div>
+        <dl class="med-nf-item-dados med-nf-nota-dados" id="medNfMovDistribuidora"></dl>
         <ul class="med-nf-itens" id="medNfMovItens"></ul>
         <div class="med-nf-alerta" id="medNfMovAviso"></div>
       </div>
