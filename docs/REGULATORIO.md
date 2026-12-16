@@ -225,7 +225,7 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
 ## Atas de ciência de SUSARs
 
 Controle operacional das atas periódicas em que o investigador registra ciência dos SUSARs recebidos do patrocinador.
-O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé está cada ciclo.
+O app registra em que pé está cada ciclo e, desde 16/12/2026, gera a ata (IPS - FG 170) em PDF; não colhe assinatura.
 
 - **Regras do projeto** (fim de `Regulatorio_Estudos`, `acrescentadas`): `SUSAR_Regime` (em branco = não configurado;
   `ata` = ata periódica; `aguardando` = aguardando modelo ou 1º SUSAR; `dispensado` = Note to File do patrocinador;
@@ -265,6 +265,25 @@ O app não gera o documento (FG-170) nem colhe assinatura: registra em que pé e
   pela versão 441. Concluída a carga, o botão "Carga inicial" e a RPC `importarCargaInicialRegulatorioSusars` foram removidos
   (14/12/2026): a partir daí, regras e ciclos são registrados manualmente no app.
 - **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura no apoio. Abre a aba SUSARs em Em andamento.
+- **Ata FG 170 (16/12/2026, `RegulatorioSusarAta.gs`):** sete colunas acrescentadas ao fim de `Regulatorio_Susars`: `Ata_Em` (data da
+  reunião; pode ser futura), `Contagens_JSON` (`{"aaaa-mm": n}`: meses seguidos que terminam no mês de referência, até 12, inteiros;
+  todos em branco = não informado; trocar o mês de referência exige refazer a contagem), `Ultimo_Susar_Em` (não futura),
+  `EAG_Centro` (total de EAGs no centro até a data da ata, inteiro), `Investigador` (como sai na ata, com Dr./Dra.),
+  `Participantes` (um por linha, até 12) e `Complemento_Ata` (até 600, vira o último parágrafo). Aba antiga é lida sem elas e
+  completada na próxima gravação. A janela do ciclo mostra uma caixa por mês, do mês seguinte ao ciclo anterior até o de
+  referência (sem anterior, a periodicidade); investigador e participantes vêm da ata anterior ou, sem ela, dos termos de sigilo
+  médicos ativos do projeto (responsável primeiro) ou do investigador do Cadastro de Projetos. Nada de EAG é sugerido: a dica
+  mostra o número da ata anterior.
+  "Gerar FG 170" grava o ciclo e baixa o PDF (`gerarRegulatorioSusarAta`, leitura do módulo); quem só consulta baixa a
+  ata já completa. Faltando dado (data da ata, SUSARs por mês, data do último SUSAR quando houve algum, EAGs, investigador,
+  participantes), a geração é recusada com a lista (`regSusarAtaFalta_` × `regSusarAtaFalta`). O texto é o padrão do setor:
+  "O PI"/"A PI" pelo tratamento ("Dra." = feminino); período com a quantidade de cada mês ("do ano de" quando é um ano só);
+  EAGs ("Não houve…" com 0); canal (com "mail" = "encaminhados por e-mail", senão "disponíveis na plataforma X"; subestudo sem
+  canal usa o do principal); sem SUSARs, "Não foram recebidos novos SUSARs no período."; o último relatório enviado ao CEP com
+  `Enviado_Em` até a data da ata (envio posterior não aparece). Protocolo "código (nome)"; arquivo
+  "IPS - FG 170 - <projeto>_<Mmmaa>.pdf" pelo mês da ata. Layout do formulário UCS (Revisão 00, Maio/2021): logo da UCS embutido,
+  faixas cinza por GIF (o conversor não imprime `background-color`), só o tópico de eventos adversos marcado. O cartão do ciclo
+  na grade mostra o total ("N SUSARs em M meses").
 
 ## Currículos e GCP E6(R3)
 
@@ -410,5 +429,5 @@ Os números do último relatório não estavam nas planilhas e são digitados no
 
 ## Fora desta etapa
 
-Geração do documento das atas de SUSAR (FG-170) em Word ou PDF e assinatura eletrônica delas, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
+Ata de SUSAR (FG 170) em Word e assinatura eletrônica dela, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
 Plataforma Brasil, senhas e assinatura eletrônica.
