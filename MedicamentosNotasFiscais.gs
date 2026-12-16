@@ -154,7 +154,7 @@ function medNfAgrupar_(rows, metaRows, cfg) {
         // Equipamentos: o RM pede estudo, código do produto e valor por item.
         if (c.codigoTotvs !== undefined) {
           item.estudo = medNfTexto_(r[c.projeto]);
-          item.codigoTotvs = medNfTexto_(r[c.codigoTotvs]);
+          item.codigoTotvs = codigoTotvsRmNormalizado_(r[c.codigoTotvs]);
           if (typeof r[c.valorUnitario] === 'number') item.valorUnitario = r[c.valorUnitario];
         }
         return item;

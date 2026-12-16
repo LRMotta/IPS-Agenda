@@ -13514,11 +13514,19 @@ var EQUIPAMENTOS_HEADERS_ = [
 // Coluna acrescentada em 16/12/2026: abas antigas têm 18 colunas e ganham a 19ª na primeira gravação.
 var EQUIPAMENTOS_COL_VALOR_UNITARIO_ = 19;
 
-// Código do Produto no TOTVS RM, no formato do RM (ex.: 1.023.00013). Vazio é permitido.
-var CODIGO_TOTVS_RM_FORMATO_ = /^\d{1,2}\.\d{3}\.\d{5}$/;
-function codigoTotvsRmValido_(valor) {
+// Código do Produto no TOTVS RM, no formato do RM: 1.000.00000 (ex.: 1.023.00013). Vazio é permitido.
+var CODIGO_TOTVS_RM_FORMATO_ = /^\d\.\d{3}\.\d{5}$/;
+// Os 9 dígitos do RM gravados sem pontos ou agrupados como milhar ("103.700.225", 103700225)
+// voltam ao formato do RM ("1.037.00225"). Outro texto fica como está.
+function codigoTotvsRmNormalizado_(valor) {
   var texto = String(valor == null ? '' : valor).trim();
-  if (texto && !CODIGO_TOTVS_RM_FORMATO_.test(texto)) throw new Error('O Código do Produto (TOTVS RM) deve seguir o formato 1.023.00013.');
+  var digitos = texto.replace(/\D/g, '');
+  if (digitos.length !== 9 || !/^[\d.\s]+$/.test(texto)) return texto;
+  return digitos.charAt(0) + '.' + digitos.slice(1, 4) + '.' + digitos.slice(4);
+}
+function codigoTotvsRmValido_(valor) {
+  var texto = codigoTotvsRmNormalizado_(valor);
+  if (texto && !CODIGO_TOTVS_RM_FORMATO_.test(texto)) throw new Error('O Código do Produto (TOTVS RM) deve seguir o formato 1.000.00000.');
   return texto;
 }
 
@@ -13631,7 +13639,7 @@ function getEquipamentosFornecidos() {
         notaFiscal: String(r[5] || ''),
         remetente: String(r[6] || ''),
         movimentoRm: String(r[7] || ''),
-        codigoTotvs: String(r[8] || ''),
+        codigoTotvs: codigoTotvsRmNormalizado_(r[8]),
         descricao: String(r[9] || ''),
         quantidade: r[10] !== '' && r[10] !== null ? Number(r[10]) : '',
         numeroSerie: String(r[11] || ''),
@@ -13663,7 +13671,7 @@ function salvarEquipamentoFornecido(payload) {
   // Campo omitido (página aberta antes da coluna existir) preserva o valor gravado.
   var informouValor = Object.prototype.hasOwnProperty.call(payload, 'valorUnitario');
   var valorUnitario = informouValor ? equipValorUnitario_(payload.valorUnitario) : '';
-  var codigoTotvs = String(payload.codigoTotvs || '').trim();
+  var codigoTotvs = codigoTotvsRmNormalizado_(payload.codigoTotvs);
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = getEquipamentosSheet_(ss);
@@ -13681,11 +13689,11 @@ function salvarEquipamentoFornecido(payload) {
     idRegistro = existing[0] || idRegistro;
     criadoEm = existing[16] || criadoEm;
     responsavelRegistro = existing[17] || responsavelRegistro;
-    codigoAnterior = String(existing[8] || '').trim();
+    codigoAnterior = codigoTotvsRmNormalizado_(existing[8]);
     if (!informouValor && existing[18] !== undefined) valorUnitario = existing[18];
   }
   // Código legado em outro formato continua aceito enquanto não for alterado.
-  if (codigoTotvs !== codigoAnterior) codigoTotvsRmValido_(codigoTotvs);
+  if (codigoTotvs !== codigoAnterior) codigoTotvs = codigoTotvsRmValido_(codigoTotvs);
   // Aba anterior à coluna de valor: acrescenta a coluna e o cabeçalho antes de gravar a linha.
   var semCabecalhoValor = sh.getLastColumn() < colunas;
   if (sh.getMaxColumns() < colunas) sh.insertColumnsAfter(sh.getMaxColumns(), colunas - sh.getMaxColumns());

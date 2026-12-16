@@ -134,12 +134,12 @@ function medNfItemHtml(ctx, i) {
     ['Quantidade', medNfQuantidade(i)],
     [ctx.rotuloIdentificador.charAt(0).toUpperCase() + ctx.rotuloIdentificador.slice(1), identificador],
     ['Estudo', i.estudo || ''],
-    ['Código do Produto (TOTVS RM)', i.codigoTotvs || ''],
+    ['Código do Produto (TOTVS RM)', i.codigoTotvs || '', 'med-nf-dado-largo'],
     ['Valor unitário', typeof i.valorUnitario === 'number' ? moeda(i.valorUnitario) : ''],
     ['Valor total', typeof i.valorUnitario === 'number' && temQtd && isFinite(qtdNum) ? moeda(Math.round(i.valorUnitario * qtdNum * 100) / 100) : '']
   ].filter(function(d) { return d[1]; });
   return '<li class="med-nf-item"><div class="med-nf-item-nome">' + esc(i.descricao || '—') + '</div>' +
-    (dados.length ? '<dl class="med-nf-item-dados">' + dados.map(function(d) { return '<div><dt>' + esc(d[0]) + '</dt><dd>' + esc(d[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</li>';
+    (dados.length ? '<dl class="med-nf-item-dados">' + dados.map(function(d) { return '<div' + (d[2] ? ' class="' + d[2] + '"' : '') + '><dt>' + esc(d[0]) + '</dt><dd>' + esc(d[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</li>';
 }
 
 function medNfVisiveis(ctx) {
@@ -241,9 +241,8 @@ function medNfAbrirMovimento(nota, tipo) {
   _medNfMovAtual = nota;
   _medNfMovCtx = ctx;
   document.getElementById('medNfMovSub').textContent = 'NF ' + nota.notaFiscal + ' · ' + (nota.remetente || 'sem remetente');
-  // No RM a distribuidora é o remetente da nota.
-  document.getElementById('medNfMovDistribuidora').innerHTML = '<div><dt>Nota fiscal</dt><dd>' + esc(nota.notaFiscal || '—') + '</dd></div>' +
-    '<div><dt>Distribuidora</dt><dd>' + esc(nota.remetente || 'Não informada') + '</dd></div>';
+  document.getElementById('medNfMovNota').innerHTML = '<div><dt>Nota fiscal</dt><dd>' + esc(nota.notaFiscal || '—') + '</dd></div>' +
+    '<div><dt>Remetente</dt><dd>' + esc(nota.remetente || 'Não informado') + '</dd></div>';
   document.getElementById('medNfMovItens').innerHTML = (nota.itens || []).map(function(i) { return medNfItemHtml(ctx, i); }).join('');
   document.getElementById('medNfMovAviso').textContent = nota.movimentosDivergentes
     ? 'Os itens têm movimentos diferentes (' + nota.movimentos.join(' / ') + '). O valor salvo substituirá todos.' : '';
