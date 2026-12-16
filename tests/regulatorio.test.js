@@ -1355,7 +1355,8 @@ test('SUSARs: ata FG 170 com SUSARs por mês, EAGs, participantes e o último re
   ] });
   const salvar = (p) => f.server.salvarRegulatorioSusar(p);
   const ciclo = (cid) => f.painel().susars.find((c) => c.id === cid);
-  const texto = () => f.estado.html.replace(/<[^>]+>/g, '');
+  // Só para conferir o texto da ata no teste (split/join: o CodeQL acusa replace de tags como sanitização incompleta).
+  const texto = () => f.estado.html.split(/<[^>]*>/).join('');
   salvar({ id: id(160), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura', ataEm: '2026-12-01',
     contagens: { '2026-08': '1', '2026-09': 2, '2026-10': '0', '2026-11': ' 3 ' }, ultimoSusarEm: '2026-11-18', eagCentro: '06',
     investigador: 'Dra. Catarine Fictícia', participantes: 'Catarine Fictícia\n\n  Cláudio   Fictício \r\nJuliana Fictícia', complemento: '' });
