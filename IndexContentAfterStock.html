@@ -1133,8 +1133,8 @@
       </div>
       <div class="form-section">
         <label class="field-label" for="medNfMovInput">N° do Movimento RM <span class="required-star">*</span></label>
-        <input type="text" id="medNfMovInput" class="f-input" maxlength="40" autocomplete="off" aria-required="true" onkeydown="if(event.key==='Enter'){event.preventDefault();medNfSalvarMovimento();}">
-        <div class="med-nf-hint">Vale para todos os itens da nota e marca o Registro no RM como “Sim”.</div>
+        <input type="text" id="medNfMovInput" class="f-input" maxlength="9" inputmode="numeric" autocomplete="off" aria-required="true" onkeydown="if(event.key==='Enter'){event.preventDefault();medNfSalvarMovimento();}">
+        <div class="med-nf-hint">Digite só o número, sem os zeros à esquerda: 790 vira 000000790. Vale para todos os itens da nota e marca o Registro no RM como “Sim”.</div>
       </div>
       <div class="status-msg" id="statusMedNfMov" role="status" aria-live="polite" aria-atomic="true"></div>
       <button class="btn-save" id="btnMedNfSalvarMov" type="button" onclick="medNfSalvarMovimento()">
