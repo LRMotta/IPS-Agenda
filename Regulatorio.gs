@@ -38,9 +38,12 @@ var REG_TABELAS_ = {
     // Ciência de SUSARs: regime, periodicidade da ata, canal de recebimento e regras fixas do estudo (docs/REGULATORIO.md).
     ['susarRegime', 'SUSAR_Regime'], ['susarPeriodicidade', 'SUSAR_Periodicidade_Meses'], ['susarCanal', 'SUSAR_Canal'], ['susarObservacoes', 'SUSAR_Observacoes']]) },
   // Ciclos periódicos da ata de ciência de SUSARs, um por projeto (ou subestudo) e mês de referência. Excluído fica na aba, fora da grade.
-  susars: { aba: 'Regulatorio_Susars', acrescentadas: 0, campos: [
+  // Dados da ata (FG 170, 16/12/2026): data da reunião, SUSARs recebidos por mês (JSON aaaa-mm → número), último SUSAR, EAGs no centro,
+  // investigador principal como sai no documento, participantes (um por linha) e complemento da descrição. RegulatorioSusarAta.gs.
+  susars: { aba: 'Regulatorio_Susars', acrescentadas: 7, campos: [
     ['id', 'Susar_ID'], ['projetoId', 'Projeto_ID'], ['competencia', 'Competencia'], ['situacao', 'Situacao'], ['concluidoEm', 'Concluido_Em'], ['observacoes', 'Observacoes']
-  ].concat(REG_RASTRO_) },
+  ].concat(REG_RASTRO_, [['ataEm', 'Ata_Em'], ['contagens', 'Contagens_JSON'], ['ultimoSusarEm', 'Ultimo_Susar_Em'], ['eagCentro', 'EAG_Centro'],
+    ['investigador', 'Investigador'], ['participantes', 'Participantes'], ['complemento', 'Complemento_Ata']]) },
   cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -614,7 +617,11 @@ function getRegulatorioPainel() {
         return out;
       }),
       emendas: calculo.emendas,
-      susars: dados.susars.map(regSemLinha_)
+      susars: dados.susars.map(function(c) {
+        var out = regSemLinha_(c);
+        out.contagens = regJson_(c.contagens, {});
+        return out;
+      })
     };
     // Currículos e GCP: nome, especialidade e CREMERS do médico vêm vivos de "🩺 Médicos"; as listas de escolha, só para quem edita.
     var medicos = medir('medicos', function() { return regLerMedicos_(getCodexSpreadsheet_()); });
@@ -1253,7 +1260,8 @@ function regCompetencia_(valor) {
 }
 
 function regSusarNovo_(id) {
-  return { id: id, projetoId: '', competencia: '', situacao: 'fazer', concluidoEm: '', observacoes: '' };
+  return { id: id, projetoId: '', competencia: '', situacao: 'fazer', concluidoEm: '', observacoes: '',
+    ataEm: '', contagens: '', ultimoSusarEm: '', eagCentro: '', investigador: '', participantes: '', complemento: '' };
 }
 
 // Um ciclo ativo por projeto (ou subestudo) e mês de referência.
@@ -1282,6 +1290,7 @@ function salvarRegulatorioSusar(payload) {
     if (regTem_(payload, 'concluidoEm')) ciclo.concluidoEm = regData_(payload.concluidoEm, 'Concluído em', ctx.hoje);
     if (regTem_(payload, 'observacoes')) ciclo.observacoes = regTexto_(payload.observacoes, 300, 'A observação');
     if (!regSusarConcluido_(ciclo)) ciclo.concluidoEm = '';
+    regAplicarSusarAta_(ciclo, payload, ctx.hoje);
     regConferirCompetenciaLivre_(susars, ciclo);
     regSalvar_(ctx, 'susars', ciclo, anterior);
     var mensagem = 'Ciclo de ' + regMesAbrev_(ciclo.competencia) + (anterior ? ' atualizado.' : ' registrado.');

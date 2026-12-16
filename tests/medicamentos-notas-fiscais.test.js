@@ -63,10 +63,10 @@ test('agrupa itens por NF + remetente, sem zeros à esquerda e com variações d
   const porChave = Object.fromEntries(notas.map((n) => [n.chave, n]));
   assert.equal(notas.length, 5, 'linha sem NF fica fora');
   assert.equal(porChave['192726|THERMO'].itens.length, 2);
-  assert.equal(porChave['192726|THERMO'].movimentoRm, '0094');
+  assert.equal(porChave['192726|THERMO'].movimentoRm, '000000094');
   assert.equal(porChave['192726|THERMO'].situacao, 'falta_pdf');
-  assert.equal(porChave['36510|PHARMACEUTICAL'].movimentoRm, '1677');
-  assert.equal(porChave['36510|INNOVATIVE'].movimentoRm, '605');
+  assert.equal(porChave['36510|PHARMACEUTICAL'].movimentoRm, '000001677');
+  assert.equal(porChave['36510|INNOVATIVE'].movimentoRm, '000000605');
   assert.equal(porChave['40562|INNOVATIVE'].itens.length, 2);
   assert.equal(porChave['96517|PRODUTOS'].situacao, 'rm_pendente');
   assert.equal(notas[0].chave, '96517|PRODUTOS', 'mais recentes primeiro');
@@ -103,12 +103,20 @@ test('movimento RM grava em todos os itens da nota e recusa lista desatualizada'
   assert.equal(r.itens, 2);
   for (const row of [6, 7]) {
     assert.equal(medSheet.rows[row - 1][3], 'Sim');
-    assert.equal(medSheet.rows[row - 1][6], '620');
+    assert.equal(medSheet.rows[row - 1][6], '000000620');
   }
   assert.equal(medSheet.rows[1][6], '0094', 'outras notas intactas');
   assert.deepEqual(effects.audit[0], ['salvarMovimentoRmNotaFiscal', 'Farmácia', '96517|PRODUTOS']);
   assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '96517|PRODUTOS', movimentoRm: '621', movimentosAtuais: '' }), /mudou/);
-  assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '96517|PRODUTOS', movimentoRm: ' ', movimentosAtuais: '620' }), /Informe/);
+  assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '96517|PRODUTOS', movimentoRm: ' ', movimentosAtuais: '000000620' }), /Informe/);
+  // O TOTVS usa 9 dígitos: só números, até 9 dígitos, completados com zeros à esquerda.
+  for (const invalido of ['MOV-1', '1234567890', '62 0']) {
+    assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '96517|PRODUTOS', movimentoRm: invalido, movimentosAtuais: '000000620' }), /até 9 dígitos/, invalido);
+  }
+  assert.equal(server.movimentoRmFormatado_(790), '000000790');
+  assert.equal(server.movimentoRmFormatado_('000000790'), '000000790');
+  assert.equal(server.movimentoRmFormatado_('Legado 12'), 'Legado 12', 'texto antigo fica como está');
+  assert.equal(server.movimentoRmFormatado_(''), '');
   assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '1|X', movimentoRm: '1', movimentosAtuais: '' }), /não foi encontrada/);
 });
 
@@ -173,7 +181,7 @@ test('preparar e-mail cria só rascunho, com cópia fixa, movimentos e PDFs, e m
   assert.equal(d.to, 'financeiro@ucs.br');
   assert.equal(d.options.cc, 'ips@ucs.br');
   assert.equal(d.subject, 'IPS - NOTAS FISCAIS - REMESSA MEDICAMENTOS');
-  assert.match(d.body, /NF 000192726 - Movimento 0094\nNF 36510 - Movimento 605/);
+  assert.match(d.body, /NF 000192726 - Movimento 000000094\nNF 36510 - Movimento 000000605/);
   assert.match(d.options.htmlBody, /<p>Olá,<\/p>/);
   assert.doesNotMatch(d.options.htmlBody + d.body, /Ester/);
   assert.match(d.options.htmlBody, /Assinatura/);
@@ -251,7 +259,7 @@ test('equipamentos: notas agrupadas da aba de equipamentos, com série nos itens
   assert.equal(notas[0].itens.length, 2);
   assert.equal(notas[0].itens[0].serie, 'SN-1');
   assert.equal(notas[0].situacao, 'rm_pendente');
-  assert.equal(notas[1].movimentoRm, '900');
+  assert.equal(notas[1].movimentoRm, '000000900');
   assert.equal(Array.from(server.getMedicamentosNotasFiscais().notas).length, 0, 'medicamentos não misturam equipamentos');
   assert.equal(ss.getSheetByName('Equipamentos_NF'), null, 'leitura não cria a aba de controle');
   assert.throws(() => server.marcarNotasFiscaisEnviadas({ tipo: 'outro', chaves: ['777|MARKEN'] }), /Tipo de nota fiscal inválido/);
@@ -263,7 +271,7 @@ test('equipamentos: movimento RM grava nas colunas de Registro no RM e Movimento
   assert.equal(r.itens, 2);
   for (const row of [2, 3]) {
     assert.equal(eqSheet.rows[row - 1][4], 'Sim');
-    assert.equal(eqSheet.rows[row - 1][7], '1200');
+    assert.equal(eqSheet.rows[row - 1][7], '000001200');
     assert.equal(eqSheet.rows[row - 1][3], 'Sim', 'Cadastro na UCS intacto');
   }
   assert.equal(eqSheet.rows[3][7], '900', 'outras notas intactas');
@@ -300,7 +308,7 @@ test('equipamentos: PDF vai para a pasta própria e o e-mail usa assunto e texto
   assert.equal(d.subject, 'IPS - NOTAS FISCAIS - REMESSA EQUIPAMENTOS');
   assert.equal(d.options.cc, 'ips@ucs.br');
   assert.match(d.body, /notas fiscais de equipamentos recebidos/);
-  assert.match(d.body, /NF 777 - Movimento 900/);
+  assert.match(d.body, /NF 777 - Movimento 000000900/);
   assert.equal(effects.props.EQP_NF_ULTIMOS_DESTINATARIOS, 'financeiro@ucs.br');
   assert.equal(effects.props.MED_NF_ULTIMOS_DESTINATARIOS, undefined);
   const nota = Array.from(server.getEquipamentosNotasFiscais().notas).find((n) => n.chave === '777|MARKEN');
@@ -337,14 +345,14 @@ test('farmácia: recebimentos com nota entram na lista, juntam com o Cadastro pe
   assert.equal(almac.projetos[0], 'Estudo Um'); assert.equal(almac.dataRecebimento, '20/11/2026');
   assert.equal(almac.situacao, 'rm_pendente'); assert.equal(almac.restrita, false);
   server.salvarMovimentoRmNotaFiscal({ chave: '777|MARKEN', movimentoRm: '5001', movimentosAtuais: '' });
-  assert.equal(medSheet.rows[1][6], '5001');
+  assert.equal(medSheet.rows[1][6], '000005001');
   const meta = ss.getSheetByName('Medicamentos_NF');
   assert.equal(meta.rows[0][12], 'Movimento_RM', 'aba antiga recebe o cabeçalho novo');
-  assert.equal(meta.rows[1][12], '5001');
+  assert.equal(meta.rows[1][12], '000005001');
   const depois = Array.from(server.getMedicamentosNotasFiscais().notas).find((n) => n.chave === '777|MARKEN');
-  assert.equal(depois.movimentoRm, '5001'); assert.equal(depois.situacao, 'falta_pdf');
+  assert.equal(depois.movimentoRm, '000005001'); assert.equal(depois.situacao, 'falta_pdf');
   server.salvarMovimentoRmNotaFiscal({ chave: '888|ALMAC', movimentoRm: '5002', movimentosAtuais: '' });
-  assert.equal(Array.from(server.getMedicamentosNotasFiscais().notas).find((n) => n.chave === '888|ALMAC').movimentoRm, '5002');
+  assert.equal(Array.from(server.getMedicamentosNotasFiscais().notas).find((n) => n.chave === '888|ALMAC').movimentoRm, '000005002');
   assert.throws(() => server.salvarMovimentoRmNotaFiscal({ chave: '888|ALMAC', movimentoRm: '5003', movimentosAtuais: '' }), /mudou/);
   assert.equal(effects.audit.at(-1)[1], 'Farmácia');
 });

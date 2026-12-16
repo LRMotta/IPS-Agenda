@@ -13524,6 +13524,13 @@ function codigoTotvsRmNormalizado_(valor) {
   if (digitos.length !== 9 || !/^[\d.\s]+$/.test(texto)) return texto;
   return digitos.charAt(0) + '.' + digitos.slice(1, 4) + '.' + digitos.slice(4);
 }
+// N° do Movimento RM: o TOTVS usa 9 dígitos com zeros à esquerda (790 → 000000790).
+// Só números de até 9 dígitos são completados; outro texto (legado) fica como está.
+function movimentoRmFormatado_(valor) {
+  var texto = String(valor == null ? '' : valor).trim();
+  return /^\d{1,9}$/.test(texto) ? ('000000000' + texto).slice(-9) : texto;
+}
+
 function codigoTotvsRmValido_(valor) {
   var texto = codigoTotvsRmNormalizado_(valor);
   if (texto && !CODIGO_TOTVS_RM_FORMATO_.test(texto)) throw new Error('O Código do Produto (TOTVS RM) deve seguir o formato 1.000.00000.');
@@ -13638,7 +13645,7 @@ function getEquipamentosFornecidos() {
         registroRm: String(r[4] || 'Não'),
         notaFiscal: String(r[5] || ''),
         remetente: String(r[6] || ''),
-        movimentoRm: String(r[7] || ''),
+        movimentoRm: movimentoRmFormatado_(r[7]),
         codigoTotvs: codigoTotvsRmNormalizado_(r[8]),
         descricao: String(r[9] || ''),
         quantidade: r[10] !== '' && r[10] !== null ? Number(r[10]) : '',
@@ -13707,7 +13714,7 @@ function salvarEquipamentoFornecido(payload) {
     String(payload.registroRm || 'Não'),
     String(payload.notaFiscal || '').trim(),
     String(payload.remetente || '').trim(),
-    String(payload.movimentoRm || '').trim(),
+    movimentoRmFormatado_(payload.movimentoRm),
     codigoTotvs,
     String(payload.descricao || '').trim(),
     payload.quantidade !== '' && payload.quantidade !== null && payload.quantidade !== undefined ? Number(payload.quantidade) : '',
@@ -13787,7 +13794,7 @@ function getMedicamentosRecebidos() {
         registroRm: String(r[3] || 'Não'),
         notaFiscal: String(r[4] || ''),
         remetente: String(r[5] || ''),
-        movimentoRm: String(r[6] || ''),
+        movimentoRm: movimentoRmFormatado_(r[6]),
         descricao: String(r[7] || ''),
         quantidade: r[8] !== '' && r[8] !== null ? Number(r[8]) : '',
         lote: String(r[9] || ''),
@@ -13842,7 +13849,7 @@ function salvarMedicamentoRecebido(payload) {
     String(payload.registroRm || 'Não'),
     String(payload.notaFiscal || '').trim(),
     String(payload.remetente || '').trim(),
-    String(payload.movimentoRm || '').trim(),
+    movimentoRmFormatado_(payload.movimentoRm),
     String(payload.descricao || '').trim(),
     payload.quantidade !== '' && payload.quantidade !== null && payload.quantidade !== undefined ? Number(payload.quantidade) : '',
     String(payload.lote || '').trim(),

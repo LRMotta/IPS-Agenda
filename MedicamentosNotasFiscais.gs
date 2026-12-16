@@ -135,7 +135,7 @@ function medNfAgrupar_(rows, metaRows, cfg) {
       if (data > dataAtual) maisRecente = linha;
       var projeto = medNfTexto_(r[c.projeto]);
       if (projeto && projetos.indexOf(projeto) < 0) projetos.push(projeto);
-      var movimento = medNfTexto_(r[c.movimento]);
+      var movimento = movimentoRmFormatado_(r[c.movimento]);
       if (!movimento) rmPendente = true;
       else if (movimentos.indexOf(movimento) < 0) movimentos.push(movimento);
     });
@@ -331,7 +331,7 @@ function medNfNotasFarmacia_(ss, access) {
   return Object.keys(porChave).filter(function(chave) { return !ocultas[chave]; }).map(function(chave) {
     var nota = porChave[chave];
     if (nota.itensFarmacia) {
-      var movimento = medNfTexto_((meta[chave] ? meta[chave].values : [])[MED_NF_COL_MOVIMENTO_]);
+      var movimento = movimentoRmFormatado_((meta[chave] ? meta[chave].values : [])[MED_NF_COL_MOVIMENTO_]);
       if (!movimento) nota.rmPendente = true;
       else if (nota.movimentos.indexOf(movimento) < 0) nota.movimentos.push(movimento);
     }
@@ -460,9 +460,9 @@ function salvarMovimentoRmNotaFiscal(payload) {
   var cfg = medNfTipo_(payload.tipo);
   var chave = medNfChavesPayload_({ chaves: [payload.chave] })[0];
   var access = medNfAutorizar_(cfg, 'salvarMovimentoRmNotaFiscal', chave);
-  var movimento = medNfTexto_(payload.movimentoRm);
+  var movimento = movimentoRmFormatado_(payload.movimentoRm);
   if (!movimento) throw new Error('Informe o número do movimento no RM.');
-  if (movimento.length > 40) throw new Error('O número do movimento deve ter no máximo 40 caracteres.');
+  if (!/^\d{9}$/.test(movimento)) throw new Error('O número do movimento tem só números, até 9 dígitos (ex.: 790 ou 000000790).');
   var esperado = medNfTexto_(payload.movimentosAtuais);
   return codexWithDocumentLock_('salvarMovimentoRmNotaFiscal', function() {
     var ss = getCodexSpreadsheet_();

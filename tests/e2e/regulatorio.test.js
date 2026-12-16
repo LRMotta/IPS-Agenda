@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, carregarRegulatorio, regAvisosTotais, regAbrirIndicadorDashboard, regAbrirMedicoNoRegulatorio, REG */
+/* global window, document, carregarRegulatorio, regAvisosTotais, regAbrirIndicadorDashboard, regAbrirMedicoNoRegulatorio, regBaixarSemJanela, REG */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -1172,7 +1172,7 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     await modal.getByRole('button', { name: 'Assinado, falta digitalizar' }).click();
     assert.equal(await page.locator('#regSusarObsCiclo').inputValue(), 'Assinado, falta digitalizar');
     await foto('susar-ciclo');
-    await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar' }).click();
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Salvar', exact: true }).click();
     const enviado = await ultima(page, 'salvarRegulatorioSusar');
     assert.deepEqual([enviado.id, enviado.versao, enviado.competencia, enviado.situacao, enviado.concluidoEm, enviado.observacoes],
       ['susar-ficticio-0002', '1', '2026-11', 'concluido', '2026-12-07', 'Assinado, falta digitalizar']);
@@ -1197,6 +1197,92 @@ test('Regulatório: aba SUSARs, ciclo em assinatura concluído e atalho do Dashb
     await page.evaluate((d) => { REG.dados = d; }, dados);
     await page.evaluate(() => regAbrirIndicadorDashboard('susars'));
     assert.equal(await page.locator('#regFiltros [aria-pressed="true"]').textContent(), 'Em andamento 1');
+    assert.deepEqual(erros, []);
+    await page.close();
+  }
+});
+
+// 16/12/2026: a janela do ciclo grava os dados da ata e baixa o FG 170 do que ficou gravado.
+test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendências e download', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const base = painel();
+  const ciclo = (id, competencia, situacao, extra) => Object.assign({ id, versao: '1', projetoId: 'P1', competencia, situacao, concluidoEm: '', observacoes: '', contagens: {} }, extra);
+  const anterior = ciclo('susar-ficticio-0001', '2026-08', 'concluido', { concluidoEm: '2026-09-03', ataEm: '2026-09-01', eagCentro: '2', investigador: 'Dra. Fictícia',
+    participantes: 'Fictícia\nOutro Fictício', contagens: { '2026-06': 1, '2026-07': 0, '2026-08': 4 } });
+  const dados = painel({
+    estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '' })],
+    susars: [anterior, ciclo('susar-ficticio-0002', '2026-11', 'assinatura')]
+  });
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const modal = page.locator('#modalRegulatorio');
+    await page.evaluate(() => carregarRegulatorio());
+    await responder(page, 'getRegulatorioPainel', dados);
+    await page.locator('#regTabSusars').click();
+    const linha = page.locator('#regLista tbody tr').first();
+    // O cartão do ciclo anterior mostra o total da contagem.
+    assert.match(await linha.innerText(), /ago\/2026[^]*5 SUSARs em 3 meses/);
+    await linha.getByRole('button', { name: /nov\/2026/ }).click();
+    // Período: do mês seguinte ao ciclo anterior (ago) até o de referência. Investigador e participantes da ata anterior; EAG só como dica.
+    const meses = () => page.locator('#regSusarContagens label').allInnerTexts();
+    assert.deepEqual((await meses()).map((m) => m.trim()), ['set/2026', 'out/2026', 'nov/2026']);
+    assert.equal(await page.locator('#regSusarInvestigador').inputValue(), 'Dra. Fictícia');
+    assert.equal(await page.locator('#regSusarParticipantes').inputValue(), 'Fictícia\nOutro Fictício');
+    assert.equal(await page.locator('#regSusarEag').inputValue(), '');
+    assert.equal(await page.locator('#regSusarEagDica').innerText(), 'Na ata de ago/2026: 2.');
+    assert.equal(await modal.getByRole('group', { name: 'SUSARs recebidos por mês' }).count(), 1);
+    // Faltando dados: nada é gravado.
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /Para gerar a ata, complete: data da ata, SUSARs por mês, EAGs no centro\.$/);
+    assert.equal(await ultima(page, 'salvarRegulatorioSusar'), undefined);
+    // Trocar o mês de referência refaz as caixas e mantém o que foi digitado nos meses que continuam.
+    await page.locator('#regSusarQtd_2026_10').fill('3');
+    await page.locator('#regSusarMes').fill('2026-12');
+    await page.locator('#regSusarMes').dispatchEvent('change');
+    assert.deepEqual((await meses()).map((m) => m.trim()), ['set/2026', 'out/2026', 'nov/2026', 'dez/2026']);
+    assert.equal(await page.locator('#regSusarQtd_2026_10').inputValue(), '3');
+    await page.locator('#regSusarMes').fill('2026-11');
+    await page.locator('#regSusarMes').dispatchEvent('change');
+    await page.locator('#regSusarQtd_2026_09').fill('0');
+    await page.locator('#regSusarQtd_2026_11').fill('1');
+    await page.locator('#regSusarAtaEm').fill('2026-12-01');
+    await page.locator('#regSusarEag').fill('2');
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /Para gerar a ata, complete: data do último SUSAR\.$/);
+    await page.locator('#regSusarUltimo').fill('2026-11-20');
+    await page.locator('#regSusarComplemento').fill('Todos com acknowledgement.');
+    await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-susar-ata-' + width + '.png') });
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).click();
+    const enviado = await ultima(page, 'salvarRegulatorioSusar');
+    assert.deepEqual([enviado.id, enviado.versao, enviado.ataEm, enviado.contagens, enviado.ultimoSusarEm, enviado.eagCentro, enviado.investigador, enviado.participantes, enviado.complemento],
+      ['susar-ficticio-0002', '1', '2026-12-01', { '2026-09': '0', '2026-10': '3', '2026-11': '1' }, '2026-11-20', '2', 'Dra. Fictícia', 'Fictícia\nOutro Fictício', 'Todos com acknowledgement.']);
+    // Gravado: a janela fecha, a lista recarrega e a ata é pedida do que ficou gravado.
+    await responder(page, 'salvarRegulatorioSusar', { ok: true, message: 'Ciclo de nov/2026 atualizado.' });
+    assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
+    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Ciclo de nov/2026 atualizado. Gerando a ata…');
+    assert.deepEqual(await page.evaluate(() => window.pending.filter((p) => p.method === 'gerarRegulatorioSusarAta').map((p) => p.args)), [['susar-ficticio-0002']]);
+    const baixado = page.waitForEvent('download');
+    await responder(page, 'gerarRegulatorioSusarAta', { ok: true, fileName: 'IPS - FG 170 - ALFA_Dez26.pdf', mimeType: 'application/pdf', base64: 'UERG' });
+    assert.equal((await baixado).suggestedFilename(), 'IPS - FG 170 - ALFA_Dez26.pdf');
+    // Falha na geração depois de gravar: aviso na tela.
+    await page.evaluate(() => regBaixarSemJanela('gerarRegulatorioSusarAta', 'susar-ficticio-0002'));
+    await falhar(page, 'gerarRegulatorioSusarAta', 'Para gerar a ata, complete: participantes.');
+    assert.equal(await page.evaluate(() => window.snacks.at(-1)), 'Para gerar a ata, complete: participantes.');
+
+    // Quem só consulta: "Baixar FG 170" no ciclo completo, sem "Gerar FG 170"; campos desabilitados.
+    const completo = Object.assign({}, dados.susars[1], { versao: '2', ataEm: '2026-12-01', contagens: { '2026-09': 0, '2026-10': 3, '2026-11': 1 }, ultimoSusarEm: '2026-11-20',
+      eagCentro: '2', investigador: 'Dra. Fictícia', participantes: 'Fictícia' });
+    await responder(page, 'getRegulatorioPainel', painel(Object.assign({}, dados, { podeEditar: false, susars: [anterior, completo] })));
+    await page.locator('#regLista tbody tr').first().getByRole('button', { name: /nov\/2026/ }).click();
+    assert.equal(await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).count(), 0);
+    assert.equal(await page.locator('#regSusarQtd_2026_10').isDisabled(), true);
+    assert.equal(await page.locator('#regSusarQtd_2026_10').inputValue(), '3');
+    await page.locator('#regModalAcoes').getByRole('button', { name: 'Baixar FG 170' }).click();
+    assert.deepEqual(await ultima(page, 'gerarRegulatorioSusarAta'), 'susar-ficticio-0002');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral na ata ' + width);
     assert.deepEqual(erros, []);
     await page.close();
   }
