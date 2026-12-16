@@ -1214,7 +1214,10 @@ test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendênci
     participantes: 'Fictícia\nOutro Fictício', contagens: { '2026-06': 1, '2026-07': 0, '2026-08': 4 } });
   const dados = painel({
     estudos: [Object.assign({}, base.estudos[0], { susarRegime: 'ata', susarPeriodicidade: '3', susarCanal: 'Investigator Space', susarObservacoes: '' })],
-    susars: [anterior, ciclo('susar-ficticio-0002', '2026-11', 'assinatura')]
+    susars: [anterior, ciclo('susar-ficticio-0002', '2026-11', 'assinatura')],
+    // Quem assina vem de Cadastros | Médicos; o gênero decide Dr./Dra.
+    medicos: [{ id: 'MED-F1', nome: 'Fictícia', especialidade: 'Oncologia', genero: 'Feminino' }, { id: 'MED-F2', nome: 'Outro Fictício', especialidade: '', genero: 'Masculino' },
+      { id: 'MED-F3', nome: 'Terceira Fictícia', especialidade: 'Cardiologia', genero: 'Feminino' }]
   });
   for (const width of [1280, 390]) {
     const { page, erros } = await abrir(browser, width);
@@ -1229,9 +1232,32 @@ test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendênci
     // Período: do mês seguinte ao ciclo anterior (ago) até o de referência. Investigador e participantes da ata anterior; EAG só como dica.
     const meses = () => page.locator('#regSusarContagens label').allInnerTexts();
     assert.deepEqual((await meses()).map((m) => m.trim()), ['set/2026', 'out/2026', 'nov/2026']);
-    assert.equal(await page.locator('#regSusarInvestigador').inputValue(), 'Dra. Fictícia');
-    assert.equal(await page.locator('#regSusarParticipantes').inputValue(), 'Fictícia\nOutro Fictício');
+    const participantes = async () => (await page.locator('#regSusarParticipantes .reg-susar-participante-nome').allInnerTexts()).map((n) => n.trim());
+    assert.equal(await page.locator('#regSusarInvestigador').inputValue(), 'MED-F1');
+    assert.equal(await page.locator('#regSusarInvestigadorAutocompleteInput').inputValue(), 'Fictícia');
+    assert.equal(await page.locator('#regSusarInvestigadorDica').innerText(), 'Sai na ata como Dra. Fictícia.');
+    assert.deepEqual(await participantes(), ['Fictícia', 'Outro Fictício']);
     assert.equal(await page.locator('#regSusarEag').inputValue(), '');
+    // A dica do mês de referência não encosta na Observação.
+    const folga = await page.evaluate(() => document.querySelector('label[for="regSusarObsCiclo"]').getBoundingClientRect().top - document.getElementById('regSusarMesDica').getBoundingClientRect().bottom);
+    assert.ok(folga >= 12, 'espaço entre a dica do mês e a Observação: ' + folga);
+    // Participante novo só do cadastro, pelo autocompletar (sem quem já está na lista); subir e remover reordenam.
+    const adicionar = page.locator('#regSusarAddParticipanteAutocompleteInput');
+    await adicionar.click();
+    assert.deepEqual((await page.locator('#regSusarAddParticipanteAutocompleteList .ac-item-main').allInnerTexts()).map((n) => n.trim()), ['Terceira Fictícia']);
+    await adicionar.fill('zé');
+    assert.equal(await page.locator('#regSusarAddParticipanteAutocompleteList .ac-empty').innerText(), 'Nenhum médico encontrado no cadastro.');
+    await adicionar.fill('terc');
+    await page.locator('#regSusarAddParticipanteAutocompleteList .ac-item').first().click();
+    assert.deepEqual(await participantes(), ['Fictícia', 'Outro Fictício', 'Terceira Fictícia']);
+    assert.equal(await adicionar.inputValue(), '');
+    await modal.getByRole('button', { name: 'Subir Terceira Fictícia na lista' }).click();
+    await modal.getByRole('button', { name: 'Remover Outro Fictício' }).click();
+    assert.deepEqual(await participantes(), ['Fictícia', 'Terceira Fictícia']);
+    // Investigador trocado pelo autocompletar: o tratamento vem do gênero.
+    await page.locator('#regSusarInvestigadorAutocompleteInput').fill('outro');
+    await page.locator('#regSusarInvestigadorAutocompleteList .ac-item').first().click();
+    assert.equal(await page.locator('#regSusarInvestigadorDica').innerText(), 'Sai na ata como Dr. Outro Fictício.');
     assert.equal(await page.locator('#regSusarEagDica').innerText(), 'Na ata de ago/2026: 2.');
     assert.equal(await modal.getByRole('group', { name: 'SUSARs recebidos por mês' }).count(), 1);
     // Faltando dados: nada é gravado.
@@ -1258,7 +1284,7 @@ test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendênci
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).click();
     const enviado = await ultima(page, 'salvarRegulatorioSusar');
     assert.deepEqual([enviado.id, enviado.versao, enviado.ataEm, enviado.contagens, enviado.ultimoSusarEm, enviado.eagCentro, enviado.investigador, enviado.participantes, enviado.complemento],
-      ['susar-ficticio-0002', '1', '2026-12-01', { '2026-09': '0', '2026-10': '3', '2026-11': '1' }, '2026-11-20', '2', 'Dra. Fictícia', 'Fictícia\nOutro Fictício', 'Todos com acknowledgement.']);
+      ['susar-ficticio-0002', '1', '2026-12-01', { '2026-09': '0', '2026-10': '3', '2026-11': '1' }, '2026-11-20', '2', 'Dr. Outro Fictício', 'Fictícia\nTerceira Fictícia', 'Todos com acknowledgement.']);
     // Gravado: a janela fecha, a lista recarrega e a ata é pedida do que ficou gravado.
     await responder(page, 'salvarRegulatorioSusar', { ok: true, message: 'Ciclo de nov/2026 atualizado.' });
     assert.equal(await modal.evaluate((el) => el.classList.contains('open')), false);
@@ -1280,6 +1306,12 @@ test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendênci
     assert.equal(await page.locator('#regModalAcoes').getByRole('button', { name: 'Gerar FG 170' }).count(), 0);
     assert.equal(await page.locator('#regSusarQtd_2026_10').isDisabled(), true);
     assert.equal(await page.locator('#regSusarQtd_2026_10').inputValue(), '3');
+    // Sem a lista de médicos (só leitura): nomes como gravados, sem botões nem autocompletar.
+    assert.equal(await page.locator('#regSusarInvestigador').inputValue(), 'Dra. Fictícia');
+    assert.equal(await page.locator('#regSusarInvestigador').isDisabled(), true);
+    assert.deepEqual(await participantes(), ['Fictícia']);
+    assert.equal(await modal.locator('#regSusarParticipantes button').count(), 0);
+    assert.equal(await page.locator('#regSusarAddParticipante').count(), 0);
     await page.locator('#regModalAcoes').getByRole('button', { name: 'Baixar FG 170' }).click();
     assert.deepEqual(await ultima(page, 'gerarRegulatorioSusarAta'), 'susar-ficticio-0002');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'rolagem lateral na ata ' + width);

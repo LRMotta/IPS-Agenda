@@ -56,6 +56,44 @@ function regSusarAtaNomes_(valor) {
   return nomes;
 }
 
+// Tratamento pelo gênero de "🩺 Médicos", como no termo de sigilo.
+function regSusarAtaTitulo_(genero) { return genero === 'Feminino' ? 'Dra.' : (genero === 'Masculino' ? 'Dr.' : 'Dr(a).'); }
+
+function regSusarAtaSemTitulo_(nome) { return String(nome || '').replace(/^(?:(?:dr|dra|dr\(a\)|prof|profa)\.?\s+)+/i, '').trim(); }
+
+// Quem assina vem de Cadastros | Médicos (16/12/2026): nome novo precisa existir lá e é gravado com a grafia do cadastro.
+// Comparação e gravação sem o tratamento que o cadastro tenha no nome ("Dra. Ana" vira "Ana" na lista; a ata põe "Dra." pelo gênero).
+// Nome que já estava gravado no ciclo passa como está (médico renomeado ou excluído depois não trava a edição).
+// medicos: função que lê "🩺 Médicos" só quando há nome novo.
+function regSusarAtaMedico_(nome, medicos, rotulo) {
+  var chave = regNorm_(regSusarAtaSemTitulo_(nome));
+  var medico = chave ? medicos().filter(function(m) { return regNorm_(regSusarAtaSemTitulo_(m.nome)) === chave; })[0] : null;
+  if (!medico) throw new Error(rotulo + ' "' + nome + '" não está em Cadastros | Médicos. Escolha da lista.');
+  return medico;
+}
+
+function regAplicarSusarPessoas_(ciclo, payload, anterior, medicos) {
+  if (regTem_(payload, 'investigador')) {
+    var investigador = regTexto_(payload.investigador, 120, 'O investigador principal');
+    if (investigador && investigador !== (anterior ? anterior.investigador : '')) {
+      var m = regSusarAtaMedico_(investigador, medicos, 'O investigador principal');
+      investigador = regSusarAtaTitulo_(m.genero) + ' ' + regSusarAtaSemTitulo_(m.nome);
+    }
+    ciclo.investigador = investigador;
+  }
+  if (regTem_(payload, 'participantes')) {
+    var antes = regSusarAtaNomes_(anterior ? anterior.participantes : ''), vistos = {};
+    ciclo.participantes = regSusarAtaNomes_(payload.participantes).map(function(nome) {
+      return antes.indexOf(nome) >= 0 ? nome : regSusarAtaSemTitulo_(regSusarAtaMedico_(nome, medicos, 'O participante').nome);
+    }).filter(function(nome) {
+      var chave = regNorm_(nome);
+      if (vistos[chave]) return false;
+      vistos[chave] = true;
+      return true;
+    }).join('\n');
+  }
+}
+
 // Campos da ata no ciclo. Campo omitido fica como está; a contagem é conferida de novo quando o mês de referência muda.
 function regAplicarSusarAta_(ciclo, payload, hoje) {
   if (regTem_(payload, 'ataEm')) ciclo.ataEm = regData_(payload.ataEm, 'Data da ata');
@@ -65,8 +103,6 @@ function regAplicarSusarAta_(ciclo, payload, hoje) {
     if (eag && !/^\d{1,4}$/.test(eag)) throw new Error('Informe o total de EAGs no centro como número inteiro.');
     ciclo.eagCentro = eag ? String(Number(eag)) : '';
   }
-  if (regTem_(payload, 'investigador')) ciclo.investigador = regTexto_(payload.investigador, 120, 'O investigador principal');
-  if (regTem_(payload, 'participantes')) ciclo.participantes = regSusarAtaNomes_(payload.participantes).join('\n');
   if (regTem_(payload, 'complemento')) ciclo.complemento = regTexto_(payload.complemento, 600, 'O complemento da descrição');
   if (regTem_(payload, 'contagens') || regTem_(payload, 'competencia')) {
     ciclo.contagens = regSusarAtaContagens_(regTem_(payload, 'contagens') ? payload.contagens : ciclo.contagens, ciclo.competencia);

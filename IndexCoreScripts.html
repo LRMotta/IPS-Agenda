@@ -8540,7 +8540,8 @@ function renderAutocompleteProjeto(selectId) {
   var options = opcoesAutocompleteProjeto(select).filter(function(option) { return !query || normSelectValue(option.nome).includes(query) || normSelectValue(option.codigo).includes(query); });
   _autocompleteProjetoAtivo[selectId] = { options: options, index: -1 };
   list.innerHTML = '';
-  if (!options.length) { var empty = document.createElement('div'); empty.className = 'ac-empty'; empty.textContent = 'Nenhum projeto cadastrado encontrado.'; list.appendChild(empty); }
+  // data-ac-vazio / data-ac-placeholder: o mesmo componente serve a outras listas (ex.: médicos da ata FG 170).
+  if (!options.length) { var empty = document.createElement('div'); empty.className = 'ac-empty'; empty.textContent = select.getAttribute('data-ac-vazio') || 'Nenhum projeto cadastrado encontrado.'; list.appendChild(empty); }
   options.forEach(function(option, index) {
     var item = document.createElement('div'); item.className = 'ac-item'; item.dataset.index = index; item.setAttribute('role', 'option');
     var main = document.createElement('div'); main.className = 'ac-item-main'; main.textContent = option.nome; item.appendChild(main);
@@ -8564,7 +8565,7 @@ function sincronizarAutocompleteProjeto(selectId) {
   input.classList.toggle('auto-fill', select.classList.contains('auto-fill'));
   input.placeholder = selectId === 'agProjeto' && select.disabled
     ? 'Preenchido pelo participante'
-    : 'Pesquise por nome ou código…';
+    : (select.getAttribute('data-ac-placeholder') || 'Pesquise por nome ou código…');
   input.title = select.title || '';
   if (list) list.classList.remove('open');
 }

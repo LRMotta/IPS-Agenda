@@ -274,6 +274,12 @@ O app registra em que pé está cada ciclo e, desde 16/12/2026, gera a ata (IPS 
   referência (sem anterior, a periodicidade); investigador e participantes vêm da ata anterior ou, sem ela, dos termos de sigilo
   médicos ativos do projeto (responsável primeiro) ou do investigador do Cadastro de Projetos. Nada de EAG é sugerido: a dica
   mostra o número da ata anterior.
+  Quem assina vem de Cadastros | Médicos (16/12/2026), para o nome sair padronizado: o investigador é escolhido no
+  autocompletar e sai com Dra./Dr. pelo gênero do cadastro (sem gênero, "Dr(a)."); os participantes formam uma lista
+  ordenada (subir/remover) e são acrescentados pelo autocompletar, sem repetir. O servidor (`regAplicarSusarPessoas_`) recusa
+  nome novo que não esteja no cadastro e grava a grafia de lá, sem tratamento; nome já gravado no ciclo continua aceito
+  enquanto não for trocado (médico renomeado depois) e aparece na janela como "fora do cadastro". Quem só consulta vê os nomes
+  como gravados.
   "Gerar FG 170" grava o ciclo e baixa o PDF (`gerarRegulatorioSusarAta`, leitura do módulo); quem só consulta baixa a
   ata já completa. Faltando dado (data da ata, SUSARs por mês, data do último SUSAR quando houve algum, EAGs, investigador,
   participantes), a geração é recusada com a lista (`regSusarAtaFalta_` × `regSusarAtaFalta`). O texto é o padrão do setor:
