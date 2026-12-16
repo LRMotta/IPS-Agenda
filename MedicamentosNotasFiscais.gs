@@ -45,8 +45,8 @@ var MED_NF_TIPOS_ = {
   equipamentos: {
     tipo: 'equipamentos',
     lerAba: function(ss) { return getEquipamentosSheet_(ss, true); },
-    totalColunas: 18,
-    col: { data: 1, projeto: 2, registroRm: 4, notaFiscal: 5, remetente: 6, movimento: 7, descricao: 9, quantidade: 10, identificador: 11 },
+    totalColunas: 19,
+    col: { data: 1, projeto: 2, registroRm: 4, notaFiscal: 5, remetente: 6, movimento: 7, codigoTotvs: 8, descricao: 9, quantidade: 10, identificador: 11, valorUnitario: 18 },
     campoIdentificador: 'serie',
     abaControle: EQP_NF_SHEET_NAME_,
     assunto: EQP_NF_ASSUNTO_,
@@ -151,6 +151,12 @@ function medNfAgrupar_(rows, metaRows, cfg) {
         var r = linha.values;
         var item = { descricao: medNfTexto_(r[c.descricao]), quantidade: r[c.quantidade] === '' || r[c.quantidade] === null ? '' : r[c.quantidade] };
         item[cfg.campoIdentificador] = medNfTexto_(r[c.identificador]);
+        // Equipamentos: o RM pede estudo, código do produto e valor por item.
+        if (c.codigoTotvs !== undefined) {
+          item.estudo = medNfTexto_(r[c.projeto]);
+          item.codigoTotvs = medNfTexto_(r[c.codigoTotvs]);
+          if (typeof r[c.valorUnitario] === 'number') item.valorUnitario = r[c.valorUnitario];
+        }
         return item;
       }),
       movimentos: movimentos,
@@ -177,7 +183,8 @@ function medNfAgrupar_(rows, metaRows, cfg) {
 function medNfLerItens_(ss, cfg) {
   var sh = cfg.lerAba(ss);
   if (!sh || sh.getLastRow() < 2) return { sheet: sh, rows: [] };
-  return { sheet: sh, rows: sh.getRange(2, 1, sh.getLastRow() - 1, cfg.totalColunas).getValues() };
+  // Abas antigas podem ter menos colunas (ex.: Equipamentos antes do valor unitário).
+  return { sheet: sh, rows: sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(cfg.totalColunas, sh.getLastColumn())).getValues() };
 }
 
 function medNfLerMeta_(ss, cfg) {
@@ -262,6 +269,7 @@ function medNfItensFarmacia_(ss) {
         descricao: [produto.name, produto.presentation].filter(Boolean).join(' · ') || 'Produto da Farmácia',
         // Inventário inicial pode trazer a quantidade da nota (menor que a contada); sem ela, vale a da entrada.
         quantidade: typeof nf.quantity === 'number' ? nf.quantity : d.physical, unidade: produto.unit || '', lote: medNfTexto_(d.lot), valorUnitario: nf.unitValue,
+        codigoTotvs: medNfTexto_(produto.totvsCode),
         dataRecebimentoISO: medNfTexto_(d.receivedOn || d.countedOn) });
     });
   });
@@ -318,7 +326,7 @@ function medNfNotasFarmacia_(ss, access) {
     if (item.restricted) nota.restrita = true;
     if (nota.projetos.indexOf(item.estudo) < 0) nota.projetos.push(item.estudo);
     if (item.dataRecebimentoISO > (nota.dataRecebimentoISO || '')) { nota.dataRecebimentoISO = item.dataRecebimentoISO; nota.dataRecebimento = medNfDataBr_(item.dataRecebimentoISO); }
-    nota.itens.push({ descricao: item.descricao, quantidade: item.quantidade, unidade: item.unidade, lote: item.lote, valorUnitario: item.valorUnitario, estudo: item.estudo, origem: 'farmacia' });
+    nota.itens.push({ descricao: item.descricao, quantidade: item.quantidade, unidade: item.unidade, lote: item.lote, valorUnitario: item.valorUnitario, estudo: item.estudo, codigoTotvs: item.codigoTotvs, origem: 'farmacia' });
   });
   return Object.keys(porChave).filter(function(chave) { return !ocultas[chave]; }).map(function(chave) {
     var nota = porChave[chave];

@@ -4647,12 +4647,18 @@ function projetoSivMaisCedo_(sivNome, sivCodigo, campo) {
 // dataSiv/dataSivInicio/dataSivFim: último bloco concluído, como a Agenda grava (Cadastro de Projetos).
 // primeiraSivInicio/primeiraSivFim (ISO): primeiro bloco concluído; proximaSiv (ISO): próxima SIV não concluída
 // nem cancelada. Os três servem ao Regulatório (treinamento da submissão inicial).
+// 15/12: 45 s logo depois do painel lento do Regulatório (normal 6–13 s); etapas medidas.
 function getProjetosSivDatas() {
-  codexAssertCanRead_();
-  var dados = getCodexSheetDataByName_('Projetos');
+  var OP = 'getProjetosSivDatas';
+  return codexMeasurePerformance_(OP, 'total', {}, function() { return getProjetosSivDatasMedido_(OP); });
+}
+
+function getProjetosSivDatasMedido_(OP) {
+  codexMeasurePerformance_(OP, 'acesso', {}, function() { return codexAssertCanRead_(); });
+  var dados = codexMeasurePerformance_(OP, 'projetos', {}, function() { return getCodexSheetDataByName_('Projetos'); });
   var out = {};
   if (dados.length < 2) return out;
-  var sivPorProjeto = getProjetosSivPorProjeto_();
+  var sivPorProjeto = codexMeasurePerformance_(OP, 'siv', {}, function() { return getProjetosSivPorProjeto_(); });
   for (var i = 1; i < dados.length; i++) {
     var r = dados[i];
     if (!r[0]) continue;
@@ -13503,8 +13509,27 @@ var EQUIPAMENTOS_HEADERS_ = [
   'N° da Nota Fiscal', 'Remetente', 'N° do Movimento RM', 'Código TOTVS',
   'Descrição do item', 'Quantidade', 'N° de série', 'Responsável pelo recebimento',
   'Localização', 'Observações', 'Data de devolução',
-  'Data e hora da criação do registro', 'Responsável pelo registro'
+  'Data e hora da criação do registro', 'Responsável pelo registro', 'Valor unitário'
 ];
+// Coluna acrescentada em 16/12/2026: abas antigas têm 18 colunas e ganham a 19ª na primeira gravação.
+var EQUIPAMENTOS_COL_VALOR_UNITARIO_ = 19;
+
+// Código do Produto no TOTVS RM, no formato do RM (ex.: 1.023.00013). Vazio é permitido.
+var CODIGO_TOTVS_RM_FORMATO_ = /^\d{1,2}\.\d{3}\.\d{5}$/;
+function codigoTotvsRmValido_(valor) {
+  var texto = String(valor == null ? '' : valor).trim();
+  if (texto && !CODIGO_TOTVS_RM_FORMATO_.test(texto)) throw new Error('O Código do Produto (TOTVS RM) deve seguir o formato 1.023.00013.');
+  return texto;
+}
+
+// Valor unitário do equipamento (o RM pede valor por item). Vazio é permitido; aceita "14,85" ou "1.234,50".
+function equipValorUnitario_(valor) {
+  if (valor === '' || valor === null || valor === undefined) return '';
+  var numero = typeof valor === 'number' ? valor
+    : Number(String(valor).replace(/\s|R\$/gi, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  if (!isFinite(numero) || numero < 0) throw new Error('Informe um valor unitário válido (ex.: 14,85).');
+  return Math.round(numero * 100) / 100;
+}
 
 function gerarCodigoRegistro_(prefixo) {
   return (prefixo || 'REG') + '-' + Utilities.getUuid().replace(/-/g, '').substring(0, 10).toUpperCase();
@@ -13591,10 +13616,11 @@ function getEquipamentosFornecidos() {
   var equipamentos = [];
 
   if (sh && sh.getLastRow() > 1) {
-    var data = sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(18, sh.getLastColumn())).getValues();
+    var data = sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(EQUIPAMENTOS_COL_VALOR_UNITARIO_, sh.getLastColumn())).getValues();
     data.forEach(function(r, idx) {
       if (!String(r[2] || r[9] || r[11] || '').trim()) return;
       equipamentos.push({
+        valorUnitario: typeof r[18] === 'number' ? r[18] : '',
         rowIndex: idx + 2,
         idEquipamentoRec: String(r[0] || ''),
         dataRecebimento: fmtEquipDate_(r[1]),
@@ -13634,6 +13660,10 @@ function salvarEquipamentoFornecido(payload) {
   payload = payload || {};
   if (!String(payload.projeto || '').trim()) throw new Error('Selecione um projeto.');
   if (!String(payload.descricao || '').trim()) throw new Error('Informe a descrição do equipamento.');
+  // Campo omitido (página aberta antes da coluna existir) preserva o valor gravado.
+  var informouValor = Object.prototype.hasOwnProperty.call(payload, 'valorUnitario');
+  var valorUnitario = informouValor ? equipValorUnitario_(payload.valorUnitario) : '';
+  var codigoTotvs = String(payload.codigoTotvs || '').trim();
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = getEquipamentosSheet_(ss);
@@ -13643,13 +13673,23 @@ function salvarEquipamentoFornecido(payload) {
   var idRegistro = gerarCodigoRegistro_('EQP');
   var criadoEm = new Date();
   var responsavelRegistro = usuario;
+  var colunas = EQUIPAMENTOS_COL_VALOR_UNITARIO_;
+  var codigoAnterior = '';
 
   if (rowIndex && rowIndex >= 2 && rowIndex <= sh.getLastRow()) {
-    var existing = sh.getRange(rowIndex, 1, 1, 18).getValues()[0];
+    var existing = sh.getRange(rowIndex, 1, 1, Math.min(colunas, sh.getLastColumn())).getValues()[0];
     idRegistro = existing[0] || idRegistro;
     criadoEm = existing[16] || criadoEm;
     responsavelRegistro = existing[17] || responsavelRegistro;
+    codigoAnterior = String(existing[8] || '').trim();
+    if (!informouValor && existing[18] !== undefined) valorUnitario = existing[18];
   }
+  // Código legado em outro formato continua aceito enquanto não for alterado.
+  if (codigoTotvs !== codigoAnterior) codigoTotvsRmValido_(codigoTotvs);
+  // Aba anterior à coluna de valor: acrescenta a coluna e o cabeçalho antes de gravar a linha.
+  var semCabecalhoValor = sh.getLastColumn() < colunas;
+  if (sh.getMaxColumns() < colunas) sh.insertColumnsAfter(sh.getMaxColumns(), colunas - sh.getMaxColumns());
+  if (semCabecalhoValor) sh.getRange(1, colunas).setValue(EQUIPAMENTOS_HEADERS_[colunas - 1]);
 
   var row = [
     idRegistro,
@@ -13660,7 +13700,7 @@ function salvarEquipamentoFornecido(payload) {
     String(payload.notaFiscal || '').trim(),
     String(payload.remetente || '').trim(),
     String(payload.movimentoRm || '').trim(),
-    String(payload.codigoTotvs || '').trim(),
+    codigoTotvs,
     String(payload.descricao || '').trim(),
     payload.quantidade !== '' && payload.quantidade !== null && payload.quantidade !== undefined ? Number(payload.quantidade) : '',
     String(payload.numeroSerie || '').trim(),
@@ -13669,11 +13709,12 @@ function salvarEquipamentoFornecido(payload) {
     String(payload.observacoes || '').trim(),
     parseEquipDate_(payload.dataDevolucao),
     criadoEm,
-    responsavelRegistro
+    responsavelRegistro,
+    valorUnitario
   ];
 
   if (rowIndex && rowIndex >= 2 && rowIndex <= sh.getLastRow()) {
-    sh.getRange(rowIndex, 1, 1, 18).setValues([row]);
+    sh.getRange(rowIndex, 1, 1, colunas).setValues([row]);
     return 'Equipamento atualizado com sucesso.';
   }
 

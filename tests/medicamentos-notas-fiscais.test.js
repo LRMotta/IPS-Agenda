@@ -432,3 +432,34 @@ test('farmácia: todos os ledgers são lidos numa única chamada em lote, com o 
   lote.server.Sheets.Spreadsheets.Values.batchGet = () => ({ valueRanges: [] });
   assert.throws(() => lote.server.getMedicamentosNotasFiscais(), /recebimentos da Farmácia/);
 });
+
+test('equipamentos: itens do movimento RM trazem estudo, Código do Produto (TOTVS RM) e valor unitário; aba antiga sem a coluna continua lendo', () => {
+  const comValor = equip('E5', '2026-11-12', 'SUNSCAPE-2', '1316', 'Icon Pesquisas Clínicas LTDA', '', 'Tablet Lenovo - K11', 'D014244');
+  comValor[8] = '1.037.00167'; comValor.push(1250.5);
+  const { server, eqSheet } = setupEq([...EQ_BASE, comValor]);
+  const tablet = Array.from(server.getEquipamentosNotasFiscais().notas).find((n) => n.chave === '1316|ICON').itens[0];
+  assert.equal(tablet.estudo, 'SUNSCAPE-2');
+  assert.equal(tablet.codigoTotvs, '1.037.00167');
+  assert.equal(tablet.valorUnitario, 1250.5);
+  assert.equal(tablet.serie, 'D014244');
+  eqSheet.rows = eqSheet.rows.map((r) => r.slice(0, 18));
+  const legado = Array.from(server.getEquipamentosNotasFiscais().notas).find((n) => n.chave === '1316|ICON').itens[0];
+  assert.equal(legado.codigoTotvs, '1.037.00167');
+  assert.equal(legado.valorUnitario, undefined, 'sem a coluna não inventa valor');
+});
+
+test('farmácia: item da nota traz o Código do Produto (TOTVS RM) do produto corrigido', () => {
+  const edicao = ledgerRow('FCA-1', 'PRODUCT_EDIT', 'P1', false, { entityId: 'FPR-1', revision: 'FPR-1', reason: 'TOTVS',
+    data: { name: 'Droga A', presentation: 'Comprimido 10 mg', unit: 'comprimido', totvsCode: '1.023.00013' } });
+  const { server } = setupFarmacia([], [edicao, receipt('FRC-2', false, '888', 'Almac')]);
+  const almac = Array.from(server.getMedicamentosNotasFiscais().notas).find((n) => n.chave === '888|ALMAC');
+  assert.equal(almac.itens[0].codigoTotvs, '1.023.00013');
+});
+
+test('modal do movimento RM mostra distribuidora (remetente) e o código TOTVS RM do item', () => {
+  const script = readProjectFile('IndexMedicamentosNfScripts.html');
+  const content = readProjectFile('IndexContentAfterStock.html');
+  assert.match(content, /id="medNfMovDistribuidora"/);
+  assert.match(script, /<dt>Distribuidora<\/dt>/);
+  assert.match(script, /\['Código do Produto \(TOTVS RM\)', i\.codigoTotvs/);
+});

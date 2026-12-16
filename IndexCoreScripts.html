@@ -3129,6 +3129,8 @@ function abrirFormEquipamento(e) {
   document.getElementById('eqRemetente').value = e.remetente || '';
   document.getElementById('eqMovimentoRm').value = e.movimentoRm || '';
   document.getElementById('eqCodigoTotvs').value = e.codigoTotvs || '';
+  document.getElementById('eqValorUnitario').value = typeof e.valorUnitario === 'number'
+    ? e.valorUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
   document.getElementById('eqDataDev').value = e.dataDevolucaoISO || '';
   document.getElementById('eqObs').value = e.observacoes || '';
   ['eqProjeto','eqDescricao'].forEach(function(id) { document.getElementById(id).classList.remove('invalid'); });
@@ -3174,6 +3176,7 @@ function salvarEquipamentoApp() {
     remetente: document.getElementById('eqRemetente').value.trim(),
     movimentoRm: document.getElementById('eqMovimentoRm').value.trim(),
     codigoTotvs: document.getElementById('eqCodigoTotvs').value.trim(),
+    valorUnitario: document.getElementById('eqValorUnitario').value.trim(),
     descricao: descricao,
     quantidade: document.getElementById('eqQuantidade').value,
     numeroSerie: document.getElementById('eqSerie').value.trim(),
