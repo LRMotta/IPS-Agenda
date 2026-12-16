@@ -1357,6 +1357,11 @@ test('SUSARs: ata FG 170 com SUSARs por mês, EAGs, participantes e o último re
   const ciclo = (cid) => f.painel().susars.find((c) => c.id === cid);
   // Só para conferir o texto da ata no teste (split/join: o CodeQL acusa replace de tags como sanitização incompleta).
   const texto = () => f.estado.html.split(/<[^>]*>/).join('');
+  // Quem assina vem de Cadastros | Médicos (com gênero, que decide Dr./Dra.).
+  const medicos = f.ss.sheets['🩺 Médicos'].rows;
+  medicos[0].push('Gênero'); medicos[1].push('Feminino'); medicos[2].push('Masculino');
+  medicos.push(['MED-3', 'Catarine Fictícia', 'Oncologia', '', '', '', '', 'Feminino'], ['MED-4', 'Cláudio Fictício', 'Oncologia', '', '', '', '', 'Masculino'],
+    ['MED-5', 'Juliana Fictícia', 'Oncologia', '', '', '', '', 'Feminino'], ['MED-6', 'Dario Fictício', 'Oncologia', '', '', '', '', '']);
   salvar({ id: id(160), projetoId: 'P1', competencia: '2026-11', situacao: 'assinatura', ataEm: '2026-12-01',
     contagens: { '2026-08': '1', '2026-09': 2, '2026-10': '0', '2026-11': ' 3 ' }, ultimoSusarEm: '2026-11-18', eagCentro: '06',
     investigador: 'Dra. Catarine Fictícia', participantes: 'Catarine Fictícia\n\n  Cláudio   Fictício \r\nJuliana Fictícia', complemento: '' });
@@ -1377,6 +1382,23 @@ test('SUSARs: ata FG 170 com SUSARs por mês, EAGs, participantes e o último re
   assert.equal((f.estado.html.match(/<div class="cx">X<\/div>/g) || []).length, 1, 'só o tópico de eventos adversos marcado');
   assert.match(f.estado.html, /<div class="cx">X<\/div><\/td><td class="tx">EVENTOS ADVERSOS \(EAs\) E EVENTOS ADVERSOS GRAVES \(EAGs\)<\/td>/);
   assert.deepEqual([...f.estado.html.matchAll(/<td class="nome">([^<]*)<\/td>/g)].map((m) => m[1]), ['Catarine Fictícia', 'Cláudio Fictício', 'Juliana Fictícia']);
+
+  // Nome novo fora do cadastro: recusado, nada gravado. Grafia livre do mesmo médico: gravada como no cadastro, sem tratamento e sem repetir.
+  const versao160 = () => ciclo(id(160)).versao;
+  assert.throws(() => salvar({ id: id(160), versao: versao160(), participantes: 'Catarine Fictícia\nZé Digitado' }), /O participante "Zé Digitado" não está em Cadastros \| Médicos/);
+  assert.throws(() => salvar({ id: id(160), versao: versao160(), investigador: 'Dr. Zé Digitado' }), /O investigador principal "Dr\. Zé Digitado" não está em Cadastros \| Médicos/);
+  assert.equal(ciclo(id(160)).participantes, 'Catarine Fictícia\nCláudio Fictício\nJuliana Fictícia');
+  salvar({ id: id(160), versao: versao160(), investigador: 'claudio ficticio', participantes: 'CATARINE FICTICIA\nDra. Ana Fictícia\ncatarine fictícia\nDario Fictício' });
+  assert.deepEqual([ciclo(id(160)).investigador, ciclo(id(160)).participantes], ['Dr. Cláudio Fictício', 'Catarine Fictícia\nAna Fictícia\nDario Fictício']);
+  // Sem gênero no cadastro: Dr(a).
+  salvar({ id: id(160), versao: versao160(), investigador: 'Dario Fictício' });
+  assert.equal(ciclo(id(160)).investigador, 'Dr(a). Dario Fictício');
+  // Nome já gravado que saiu do cadastro (renomeado): continua aceito enquanto não for trocado.
+  medicos[6][1] = 'Dario Renomeado'; medicos[4][1] = 'Cláudio Renomeado';
+  salvar({ id: id(160), versao: versao160(), investigador: 'Dr(a). Dario Fictício', participantes: 'Catarine Fictícia\nAna Fictícia\nDario Fictício', complemento: 'ok' });
+  assert.deepEqual([ciclo(id(160)).investigador, ciclo(id(160)).participantes], ['Dr(a). Dario Fictício', 'Catarine Fictícia\nAna Fictícia\nDario Fictício']);
+  assert.throws(() => salvar({ id: id(160), versao: versao160(), participantes: 'Catarine Fictícia\nCláudio Fictício' }), /"Cláudio Fictício" não está em Cadastros/);
+  salvar({ id: id(160), versao: versao160(), investigador: 'Dra. Catarine Fictícia', participantes: 'Catarine Fictícia\nCláudio Renomeado\nJuliana Fictícia', complemento: '' });
 
   // O que falta para gerar, e as validações dos campos da ata.
   salvar({ id: id(161), projetoId: 'P1', competencia: '2027-02', situacao: 'fazer' });
@@ -1469,6 +1491,19 @@ test('SUSARs: período e pendências da ata no navegador seguem as regras do ser
   assert.deepEqual({ ...context.regSusarAtaSugestao(p, { investigador: 'Dr. X', participantes: 'X\nY' }) }, { investigador: 'Dr. X', participantes: 'X\nY' });
   context.REG.dados = Object.assign({}, painel, { equipe: [], termos: [] });
   assert.deepEqual({ ...context.regSusarAtaSugestao(p, null) }, { investigador: 'Dra. Fictícia', participantes: 'Fictícia' });
+  // Escolha pelo cadastro de Médicos (16/12): nome sem acento nem tratamento acha o médico; opções sem quem já está na lista;
+  // tratamento pelo gênero, como o servidor grava.
+  context.normSelectValue = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  context.REG.dados = Object.assign({}, painel, { podeEditar: true, medicos: [
+    { id: 'MED-1', nome: 'Dra. Ana Fictícia', especialidade: 'Cardiologia', genero: 'Feminino' },
+    { id: 'MED-2', nome: 'Bruno Fictício', especialidade: '', genero: 'Masculino' }, { id: 'MED-3', nome: 'Caio Fictício', especialidade: 'Oncologia', genero: '' }] });
+  assert.equal(context.regSusarAtaMedicoPorNome('dra. ana ficticia').id, 'MED-1');
+  assert.equal(context.regSusarAtaMedicoPorNome('Zé Digitado'), null);
+  assert.deepEqual(context.regSusarAtaOpcoesMedicos(['Ana Fictícia']).map((o) => [...o]), [['MED-2', 'Bruno Fictício'], ['MED-3', 'Caio Fictício — Oncologia']]);
+  assert.deepEqual(['Feminino', 'Masculino', 'Não informado', ''].map(context.regSusarAtaTitulo), ['Dra.', 'Dr.', 'Dr(a).', 'Dr(a).']);
+  for (const m of context.REG.dados.medicos) {
+    assert.equal(context.regSusarAtaTitulo(m.genero) + ' ' + context.regSusarAtaNomeMedico(m), f.server.regSusarAtaTitulo_(m.genero) + ' ' + f.server.regSusarAtaSemTitulo_(m.nome));
+  }
 });
 
 function cenarioSusars() {

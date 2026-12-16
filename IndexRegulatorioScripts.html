@@ -1980,12 +1980,13 @@ function regAbrirSusar(id, projetoId, competencia) {
   regAbrirJanela({
     titulo: c ? 'Ata de SUSAR · ' + regSusarMes(c.competencia) : 'Registrar ata de SUSAR', sub: [p.nome, f.susarCanal].filter(Boolean).join(' · '), icone: 'fact_check',
     form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', projetoId: projetoId, proximoId: regNovoId(), ata: f.susarRegime === 'ata', meses: Number(f.susarPeriodicidade || 3) },
+    // Uma grade só: a Observação ganha o mesmo espaçamento dos outros campos (antes encostava na dica do mês).
     corpo: '<div class="form-grid">' +
       regCampo('regSusarMes', 'Mês de referência', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()', dica: 'O último mês do período coberto pela ata.' }) +
       regCampo('regSusarSituacao', 'Situação', v.situacao, { opcoes: REG_SUSAR_SITUACOES.map(function(s) { return [s[0], s[1]]; }), aoMudar: 'regMudarSusar()' }) +
       regCampo('regSusarConcluido', 'Concluído em', v.concluidoEm, { data: true }) +
-      '</div><div class="form-grid single">' +
-      regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300 }) +
+      regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300, inteiro: true }) +
+      '</div><div class="form-grid single reg-susar-depois">' +
       (d.podeEditar ? '<div class="reg-chips reg-susar-atalhos" role="group" aria-label="Observações frequentes">' + REG_SUSAR_ATALHOS.map(function(a) {
         return '<button type="button" class="chip chip-gray reg-susar-atalho" data-reg-acao="susar-atalho" data-reg-id="' + esc(a) + '">' + esc(a) + '</button>';
       }).join('') + '</div>' : '') +
@@ -1997,6 +1998,7 @@ function regAbrirSusar(id, projetoId, competencia) {
       (d.podeEditar ? regBotao('salvar-susar', '', c ? 'Salvar' : 'Registrar', 'btn-save') : '')
   });
   REG.form.contagens = Object.assign({}, v.contagens || {});
+  regIniciarPessoasAta(v, p, regSusarAtaAnterior(projetoId, v.competencia, c ? c.id : ''));
   regMudarSusar(true);
 }
 
@@ -2030,8 +2032,110 @@ function regSusarAtaSugestao(p, anterior) {
   var responsavel = termos.find(function(t) { return t.papel === 'responsavel'; });
   var nomes = termos.map(function(t) { return t.nome; }).filter(function(nome, i, todos) { return nome && todos.indexOf(nome) === i; });
   var investigador = responsavel ? responsavel.assinatura : (p.investigador || '');
-  if (!nomes.length && investigador) nomes = [investigador.replace(/^(?:(?:dr|dra|dr\(a\)|prof|profa)\.?\s+)+/i, '')];
+  if (!nomes.length && investigador) nomes = [regSusarAtaSemTitulo(investigador)];
   return { investigador: investigador, participantes: nomes.join('\n') };
+}
+
+// Investigador e participantes vêm de Cadastros | Médicos (nome padronizado, sem digitação). O servidor confere de novo.
+// Valor gravado que não está no cadastro (ex.: médico renomeado depois) continua aceito enquanto não for trocado.
+var REG_SUSAR_ATA_FORA = '__fora';
+
+// Tratamento pelo gênero do cadastro, como no termo de sigilo: sem gênero, "Dr(a).".
+function regSusarAtaTitulo(genero) { return genero === 'Feminino' ? 'Dra.' : (genero === 'Masculino' ? 'Dr.' : 'Dr(a).'); }
+
+function regSusarAtaSemTitulo(nome) { return String(nome || '').replace(/^(?:(?:dr|dra|dr\(a\)|prof|profa)\.?\s+)+/i, '').trim(); }
+
+function regSusarAtaMedicoPorNome(nome) {
+  var chave = normSelectValue(regSusarAtaSemTitulo(nome));
+  return chave ? (REG.dados.medicos || []).find(function(m) { return normSelectValue(regSusarAtaSemTitulo(m.nome)) === chave; }) || null : null;
+}
+
+// Nome do médico sem o tratamento que o cadastro tenha ("Dra. Ana" → "Ana"): a ata põe Dr./Dra. pelo gênero.
+function regSusarAtaNomeMedico(m) { return regSusarAtaSemTitulo(m.nome); }
+
+// Opções do autocompletar: "Nome — especialidade", sem quem já está na lista.
+function regSusarAtaOpcoesMedicos(fora) {
+  var usados = (fora || []).map(function(nome) { return normSelectValue(nome); });
+  return (REG.dados.medicos || []).filter(function(m) { return usados.indexOf(normSelectValue(regSusarAtaNomeMedico(m))) < 0; })
+    .map(function(m) { var nome = regSusarAtaNomeMedico(m); return [m.id, m.especialidade ? nome + ' — ' + m.especialidade : nome]; }).sort(regOrdenarNome);
+}
+
+function regSusarAtaSelect(id, opcoes, valor, extra) {
+  return '<select id="' + id + '" class="f-input f-select" data-reg-projeto="1" data-ac-vazio="Nenhum médico encontrado no cadastro."' + extra + '>' +
+    '<option value=""></option>' + opcoes.map(function(o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === valor ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+}
+
+function regSusarAtaCampoInvestigador(valor) {
+  if (!REG.dados.podeEditar) return regCampo('regSusarInvestigador', 'Investigador principal', valor, {});
+  var medico = regSusarAtaMedicoPorNome(valor), opcoes = regSusarAtaOpcoesMedicos([]);
+  if (valor && !medico) opcoes.unshift([REG_SUSAR_ATA_FORA, valor + ' — fora de Cadastros | Médicos']);
+  return '<div class="field"><label class="field-label" for="regSusarInvestigador">Investigador principal</label>' +
+    regSusarAtaSelect('regSusarInvestigador', opcoes, medico ? medico.id : (valor ? REG_SUSAR_ATA_FORA : ''),
+      ' data-ac-placeholder="Pesquise o médico pelo nome…" aria-describedby="regSusarInvestigadorDica" onchange="regMostrarInvestigadorAta()"') +
+    '<p class="reg-dica" id="regSusarInvestigadorDica"></p></div>';
+}
+
+function regMostrarInvestigadorAta() {
+  var dica = regEl('regSusarInvestigadorDica'), valor = regValor('regSusarInvestigador');
+  if (!dica) return;
+  var m = regAchar(REG.dados.medicos || [], valor);
+  if (m) dica.textContent = 'Sai na ata como ' + regSusarAtaTitulo(m.genero) + ' ' + regSusarAtaNomeMedico(m) + '.' +
+    (m.genero === 'Feminino' || m.genero === 'Masculino' ? '' : ' Informe o gênero em Cadastros | Médicos para sair Dr. ou Dra.');
+  else dica.textContent = valor === REG_SUSAR_ATA_FORA ? 'Nome gravado antes; escolha o médico do cadastro para padronizar.' : 'Escolha o médico em Cadastros | Médicos.';
+}
+
+// O que vai para a ata: tratamento + nome do cadastro; o valor antigo fora do cadastro volta como estava.
+function regSusarAtaInvestigadorTela() {
+  var valor = regValor('regSusarInvestigador');
+  if (!REG.dados.podeEditar || valor === REG_SUSAR_ATA_FORA) return REG.form.investigadorAtual || '';
+  var m = regAchar(REG.dados.medicos || [], valor);
+  return m ? regSusarAtaTitulo(m.genero) + ' ' + regSusarAtaNomeMedico(m) : '';
+}
+
+function regSusarAtaCampoParticipantes() {
+  return '<div class="field full"><span class="field-label" id="regSusarParticipantesRotulo">Participantes</span>' +
+    '<ol class="reg-susar-participantes" id="regSusarParticipantes" aria-labelledby="regSusarParticipantesRotulo"></ol>' +
+    (REG.dados.podeEditar ? '<div class="reg-susar-participante-add">' + regSusarAtaSelect('regSusarAddParticipante', [], '',
+      ' data-ac-placeholder="Adicionar participante: pesquise o médico pelo nome…" aria-label="Adicionar participante" onchange="regAddParticipanteAta()"') + '</div>' : '') +
+    '<p class="reg-dica">De Cadastros | Médicos, na ordem da lista de assinaturas.</p></div>';
+}
+
+function regRenderParticipantesAta() {
+  var lista = regEl('regSusarParticipantes'), nomes = REG.form.participantes || [], edita = REG.dados.podeEditar;
+  if (!lista) return;
+  lista.innerHTML = nomes.length ? nomes.map(function(nome, i) {
+    var fora = edita && !regSusarAtaMedicoPorNome(nome);
+    return '<li class="reg-susar-participante"><span class="reg-susar-participante-n">' + (i + 1) + '.</span>' +
+      '<span class="reg-susar-participante-nome">' + esc(nome) + (fora ? ' <span class="chip chip-orange">fora do cadastro</span>' : '') + '</span>' +
+      (edita ? (i ? '<button type="button" class="icon-btn" data-reg-acao="susar-part-subir" data-reg-id="' + i + '" title="Subir" aria-label="Subir ' + esc(nome) + ' na lista"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>' : '') +
+        '<button type="button" class="icon-btn del" data-reg-acao="susar-part-remover" data-reg-id="' + i + '" title="Remover" aria-label="Remover ' + esc(nome) + '"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>' : '') +
+      '</li>';
+  }).join('') : '<li class="reg-dica">Nenhum participante.</li>';
+  var add = regEl('regSusarAddParticipante');
+  if (!add) return;
+  add.innerHTML = '<option value=""></option>' + regSusarAtaOpcoesMedicos(nomes).map(function(o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('');
+  add.value = '';
+  if (typeof sincronizarAutocompleteProjeto === 'function') sincronizarAutocompleteProjeto('regSusarAddParticipante');
+}
+
+function regAddParticipanteAta() {
+  var m = regAchar(REG.dados.medicos || [], regValor('regSusarAddParticipante'));
+  if (!m) return;
+  REG.form.participantes.push(regSusarAtaNomeMedico(m));
+  appMarkUnsavedChanges('modalRegulatorio');
+  regRenderParticipantesAta();
+  var input = regEl('regSusarAddParticipanteAutocompleteInput');
+  if (input) input.focus();
+}
+
+function regMoverParticipanteAta(i, remover) {
+  var nomes = REG.form.participantes;
+  i = Number(i);
+  if (!(i >= 0 && i < nomes.length)) return;
+  if (remover) nomes.splice(i, 1);
+  else if (i > 0) nomes.splice(i - 1, 0, nomes.splice(i, 1)[0]);
+  appMarkUnsavedChanges('modalRegulatorio');
+  regRenderParticipantesAta();
 }
 
 function regCamposSusarAta(v, p, anterior) {
@@ -2043,10 +2147,19 @@ function regCamposSusarAta(v, p, anterior) {
     regCampo('regSusarAtaEm', 'Data da ata', v.ataEm, { data: true, futura: true }) +
     regCampo('regSusarUltimo', 'Último SUSAR recebido em', v.ultimoSusarEm, { data: true, dica: 'A ata cita os SUSARs até esta data.' }) +
     regCampo('regSusarEag', 'EAGs no centro', v.eagCentro, { max: 4, dica: eagAnterior }) +
-    regCampo('regSusarInvestigador', 'Investigador principal', v.investigador || sugestao.investigador, { max: 120, exemplo: 'Dra. Nome Sobrenome', dica: 'Como sai na ata, com Dr. ou Dra.' }) +
-    regCampo('regSusarParticipantes', 'Participantes', v.participantes || sugestao.participantes, { area: true, linhas: 4, max: 1500, inteiro: true, dica: 'Um nome por linha, na ordem da lista de assinaturas.' }) +
+    regSusarAtaCampoInvestigador(v.investigador || sugestao.investigador) +
+    regSusarAtaCampoParticipantes() +
     regCampo('regSusarComplemento', 'Complemento da descrição', v.complemento, { area: true, linhas: 2, max: 600, inteiro: true, dica: 'Opcional. Ex.: todos os SUSARs já receberam acknowledgement na plataforma.' }) +
     '</div>';
+}
+
+// Estado inicial da lista e do investigador, depois que a janela abriu (o autocompletar já existe).
+function regIniciarPessoasAta(v, p, anterior) {
+  var sugestao = regSusarAtaSugestao(p, anterior);
+  REG.form.investigadorAtual = v.investigador || sugestao.investigador || '';
+  REG.form.participantes = String(v.participantes || sugestao.participantes || '').split('\n').map(function(n) { return n.trim(); }).filter(Boolean);
+  regRenderParticipantesAta();
+  regMostrarInvestigadorAta();
 }
 
 // Uma caixa por mês do período; trocar o mês de referência mantém o que já foi digitado nos meses que continuam.
@@ -2126,7 +2239,7 @@ function regPayloadSusarCiclo() {
   var fim = situacao === 'concluido' || situacao === 'zero';
   var payload = { id: f.id, versao: f.versao, projetoId: f.projetoId, competencia: mes, situacao: situacao, concluidoEm: fim ? regValor('regSusarConcluido') : '', observacoes: regValor('regSusarObsCiclo'),
     ataEm: regValor('regSusarAtaEm'), contagens: regSusarContagensTela(), ultimoSusarEm: regValor('regSusarUltimo'), eagCentro: regValor('regSusarEag'),
-    investigador: regValor('regSusarInvestigador'), participantes: regValor('regSusarParticipantes'), complemento: regValor('regSusarComplemento') };
+    investigador: regSusarAtaInvestigadorTela(), participantes: (f.participantes || []).join('\n'), complemento: regValor('regSusarComplemento') };
   if (!regEl('regSusarProximoCampo').hidden && regEl('regSusarProximo').checked) payload.proximoId = f.proximoId;
   return payload;
 }
@@ -2755,7 +2868,8 @@ var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
   'limpar-status': function() { REG.status = REG.filtro = ''; if (regEl('regFiltroStatus')) regEl('regFiltroStatus').value = ''; regRenderLista(); },
   'ir-estudos': function() { regAba('estudos', 'incompleta'); }, 'imprimir-lista': regImprimirLista, 'copiar-caae': regCopiarCaae, 'filtrar-tempo': regFiltrarTempo, 'ranking-tempo': regMostrarRanking, 'imprimir-estudo': regImprimirEstudo,
-  'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar, 'ir-susars': regIrSusars,
+  'salvar-ficha': regSalvarFicha, 'salvar-susar': regSalvarSusar, 'salvar-susar-config': regSalvarSusarConfig, 'excluir-susar': regExcluirSusar, 'susar-atalho': regAtalhoSusar,
+  'susar-part-subir': function(i) { regMoverParticipanteAta(i, false); }, 'susar-part-remover': function(i) { regMoverParticipanteAta(i, true); }, 'ir-susars': regIrSusars,
   'susar-ata': regGerarSusarAta, 'baixar-susar-ata': function(id, botao) { regBaixar('gerarRegulatorioSusarAta', id, botao); },
   'salvar-profissional': regSalvarProfissional, 'gcp-atalho': regAtalhoGcp, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   'termos-buscar': regBuscarRespostasTermos, 'termos-enviar': regEnviarTermos, 'termos-marcar': regTermosMarcarVisiveis, 'termo-assinado-salvar': regSalvarTermoAssinado,

@@ -1291,6 +1291,8 @@ function salvarRegulatorioSusar(payload) {
     if (regTem_(payload, 'observacoes')) ciclo.observacoes = regTexto_(payload.observacoes, 300, 'A observação');
     if (!regSusarConcluido_(ciclo)) ciclo.concluidoEm = '';
     regAplicarSusarAta_(ciclo, payload, ctx.hoje);
+    var medicos = null;
+    regAplicarSusarPessoas_(ciclo, payload, anterior, function() { return medicos || (medicos = regLerMedicos_(ctx.ss)); });
     regConferirCompetenciaLivre_(susars, ciclo);
     regSalvar_(ctx, 'susars', ciclo, anterior);
     var mensagem = 'Ciclo de ' + regMesAbrev_(ciclo.competencia) + (anterior ? ' atualizado.' : ' registrado.');
