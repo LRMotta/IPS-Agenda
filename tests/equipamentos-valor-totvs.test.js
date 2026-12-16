@@ -68,13 +68,25 @@ test('Código do Produto (TOTVS RM): exige o formato do RM só quando informado 
   server.salvarEquipamentoFornecido(payload({ codigoTotvs: 'TOTVS antigo', observacoes: 'ok' }));
   assert.equal(sheet.rows[1][8], 'TOTVS antigo');
   const antes = JSON.stringify(sheet.rows);
-  assert.throws(() => server.salvarEquipamentoFornecido(payload({ codigoTotvs: '1023.00013' })), /formato 1\.023\.00013/);
-  assert.throws(() => server.salvarEquipamentoFornecido(payload({ codigoTotvs: '1.023.0013' })), /formato 1\.023\.00013/);
+  for (const invalido of ['1.023.0001', '1.023.0013', '12.345.67890', '1.023.00013A']) {
+    assert.throws(() => server.salvarEquipamentoFornecido(payload({ codigoTotvs: invalido })), /formato 1\.000\.00000/, invalido);
+  }
   assert.equal(JSON.stringify(sheet.rows), antes, 'nada gravado');
   server.salvarEquipamentoFornecido(payload({ codigoTotvs: ' 1.023.00326 ' }));
   assert.equal(sheet.rows[1][8], '1.023.00326');
+  // Os 9 dígitos sem pontos ou agrupados como milhar voltam ao formato do RM.
+  server.salvarEquipamentoFornecido(payload({ codigoTotvs: '103.700.225' }));
+  assert.equal(sheet.rows[1][8], '1.037.00225');
+  server.salvarEquipamentoFornecido(payload({ codigoTotvs: '103700225' }));
+  assert.equal(sheet.rows[1][8], '1.037.00225');
   server.salvarEquipamentoFornecido(payload({ codigoTotvs: '' }));
   assert.equal(sheet.rows[1][8], '');
+});
+
+test('leitura: código antigo com 9 dígitos agrupados como milhar aparece no formato do RM', () => {
+  const { server } = setup([legacyRow('EQP-1', '103.700.225'), legacyRow('EQP-2', 103700225), legacyRow('EQP-3', 'TOTVS antigo')]);
+  const lidos = Array.from(server.getEquipamentosFornecidos().equipamentos).map((e) => e.codigoTotvs).sort();
+  assert.deepEqual(lidos, ['1.037.00225', '1.037.00225', 'TOTVS antigo']);
 });
 
 test('Farmácia: produto aceita o Código do Produto (TOTVS RM), valida o formato e a correção preserva o código omitido', () => {
@@ -83,7 +95,9 @@ test('Farmácia: produto aceita o Código do Produto (TOTVS RM), valida o format
   assert.equal(server.farmaciaProductData_(Object.assign({ totvsCode: ' 1.023.00013 ' }, base)).totvsCode, '1.023.00013');
   assert.equal(server.farmaciaProductData_(Object.assign({ totvsCode: '' }, base)).totvsCode, '');
   assert.equal('totvsCode' in server.farmaciaProductData_(base), false, 'produto antigo sem a chave continua válido');
-  assert.throws(() => server.farmaciaProductData_(Object.assign({ totvsCode: '102300013' }, base)), /formato 1\.023\.00013/);
+  assert.equal(server.farmaciaProductData_(Object.assign({ totvsCode: '102300013' }, base)).totvsCode, '1.023.00013');
+  assert.throws(() => server.farmaciaProductData_(Object.assign({ totvsCode: '1.023.0001' }, base)), /formato 1\.000\.00000/);
+  assert.throws(() => server.farmaciaProductData_(Object.assign({ totvsCode: '12.345.67890' }, base)), /formato 1\.000\.00000/);
   assert.equal(server.farmaciaProductKey_(Object.assign({ totvsCode: '1.023.00013' }, base)), server.farmaciaProductKey_(base),
     'o código não muda a identidade do produto');
 

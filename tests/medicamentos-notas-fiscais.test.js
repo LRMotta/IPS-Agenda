@@ -435,7 +435,7 @@ test('farmácia: todos os ledgers são lidos numa única chamada em lote, com o 
 
 test('equipamentos: itens do movimento RM trazem estudo, Código do Produto (TOTVS RM) e valor unitário; aba antiga sem a coluna continua lendo', () => {
   const comValor = equip('E5', '2026-11-12', 'SUNSCAPE-2', '1316', 'Icon Pesquisas Clínicas LTDA', '', 'Tablet Lenovo - K11', 'D014244');
-  comValor[8] = '1.037.00167'; comValor.push(1250.5);
+  comValor[8] = '103.700.167'; comValor.push(1250.5);
   const { server, eqSheet } = setupEq([...EQ_BASE, comValor]);
   const tablet = Array.from(server.getEquipamentosNotasFiscais().notas).find((n) => n.chave === '1316|ICON').itens[0];
   assert.equal(tablet.estudo, 'SUNSCAPE-2');
@@ -456,10 +456,11 @@ test('farmácia: item da nota traz o Código do Produto (TOTVS RM) do produto co
   assert.equal(almac.itens[0].codigoTotvs, '1.023.00013');
 });
 
-test('modal do movimento RM mostra distribuidora (remetente) e o código TOTVS RM do item', () => {
+test('modal do movimento RM mostra nota fiscal, remetente e o código TOTVS RM do item', () => {
   const script = readProjectFile('IndexMedicamentosNfScripts.html');
   const content = readProjectFile('IndexContentAfterStock.html');
-  assert.match(content, /id="medNfMovDistribuidora"/);
-  assert.match(script, /<dt>Distribuidora<\/dt>/);
+  assert.match(content, /id="medNfMovNota"/);
+  assert.match(script, /<dt>Remetente<\/dt>/);
+  assert.doesNotMatch(content + script, /Distribuidora/);
   assert.match(script, /\['Código do Produto \(TOTVS RM\)', i\.codigoTotvs/);
 });
