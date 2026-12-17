@@ -443,3 +443,49 @@ test('contabilidade por participante: dispensações por visita, retornos por ti
     assert.deepEqual(errors,[]);await page.close();
   }finally{await browser.close();}
 });
+
+test('busca nas abas do ciclo e por kit nos formulários: texto visível, período, aba nova limpa e seleção única',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);
+    await page.evaluate(()=>{const d=FARMACIA_STOCK.data,base=d.positions[0];
+      d.positions.push({...base,id:'K1',revision:'K1',kit:'KIT-0042',physical:2,available:2,blocked:0});
+      d.movements.push({id:'DISP2',type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:'2026-10-20T12:00:00.000Z',data:{action:'dispense',positionId:'K1',quantity:1,participantId:'CAD-021',participantLabel:'DEMO-021',visit:'C3D1',platformReference:'IRT-777',occurredOn:'2026-10-20',document:'DOC-21'}});
+      renderFarmaciaEstoque(d);});
+    await page.locator('[data-pane="dispense"]').click();
+    const rows=page.locator('#farmaciaCyclePane tr[data-cycle-row]');
+    assert.equal(await rows.count(),2);assert.match(await rows.first().textContent(),/Kit KIT-0042/);assert.match(await rows.first().textContent(),/Visita C3D1/);
+    const search=page.locator('#farmaciaCycleSearch'),status=page.locator('#farmaciaCycleFilterStatus');
+    for(const [term,expected] of [['kit-0042','DEMO-021'],['irt-777','DEMO-021'],['c3d1 demo','DEMO-021'],['PRESC-DEMO-14','DEMO-014'],['prescricao','DEMO-014']]){
+      await search.fill(term);assert.equal(await rows.filter({visible:true}).count(),1,term);assert.match(await rows.filter({visible:true}).textContent(),new RegExp(expected),term);
+    }
+    assert.match(await status.textContent(),/1 de 2 registros/);
+    // ID interno da posição não aparece na linha: a busca não o encontra.
+    await search.fill('K1');assert.equal(await rows.filter({visible:true}).count(),0);assert.match(await status.textContent(),/Nenhum registro/);
+    await search.fill('');assert.equal(await status.textContent(),'');
+    await page.locator('#farmaciaCycleFrom').fill('2026-10-16');assert.equal(await rows.filter({visible:true}).count(),1);assert.match(await rows.filter({visible:true}).textContent(),/DEMO-021/);
+    await page.locator('#farmaciaCycleTo').fill('2026-10-10');assert.match(await status.textContent(),/data inicial é depois/);
+    await page.locator('[data-pane="return"]').click();await page.locator('[data-pane="dispense"]').click();
+    assert.equal(await search.inputValue(),'');assert.equal(await page.locator('#farmaciaCycleFrom').inputValue(),'');assert.equal(await rows.filter({visible:true}).count(),2);
+    await page.locator('[data-pane="destination"]').click();assert.equal(await page.locator('#farmaciaCycleSearch').count(),0);
+    // Formulário: participante pelo código e item pelo número do kit do IRT.
+    await page.locator('[data-pane="dispense"]').click();await page.getByRole('button',{name:'Registrar dispensação',exact:true}).click();
+    const participantSearch=page.getByRole('searchbox',{name:'Buscar em Participante no estudo'});await participantSearch.fill('021');
+    await page.evaluate(()=>window.pending.at(-1).success({participants:[{id:'CAD-014',label:'DEMO-014'},{id:'CAD-021',label:'DEMO-021'}]}));
+    assert.equal(await page.locator('[name="participantId"]').inputValue(),'CAD-021');
+    const kitSearch=page.getByRole('searchbox',{name:'Buscar lote ou kit do item'});
+    await kitSearch.fill('0042');assert.equal(await page.locator('[name="guidePosition"]').inputValue(),'K1');assert.equal(await page.locator('[name="guideQuantity"]').getAttribute('max'),'2');
+    assert.match(await page.locator('.farmacia-option-status').last().textContent(),/selecionada/);
+    const before=await page.evaluate(()=>window.pending.length);await kitSearch.press('Enter');assert.equal(await page.evaluate(()=>window.pending.length),before);
+    await kitSearch.fill('demo-001');assert.equal(await page.locator('[name="guidePosition"]').inputValue(),'K1','vários resultados mantêm a escolha que continua visível');
+    await kitSearch.fill('zzz');assert.equal(await page.locator('[name="guidePosition"]').inputValue(),'');assert.match(await page.locator('.farmacia-option-status').last().textContent(),/Nenhuma opção/);
+    await page.evaluate(()=>{FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;window.appClearUnsavedChanges('farmaciaCyclePane');});
+    await page.locator('[data-pane="return"]').click();await page.getByRole('button',{name:'Registrar retorno',exact:true}).click();
+    await page.getByRole('searchbox',{name:'Buscar em Dispensação de origem'}).fill('kit-0042');assert.equal(await page.locator('[name="dispenseId"]').inputValue(),'DISP2');
+    assert.deepEqual(errors,[]);await page.close();
+    const mobile=await cycleFixture(browser,390);await mobile.page.locator('[data-pane="dispense"]').click();
+    assert.equal(await mobile.page.locator('#farmaciaCycleSearch').isVisible(),true);await capture(mobile.page,'busca',390);
+    assert.equal(await mobile.page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    assert.deepEqual(mobile.errors,[]);
+  }finally{await browser.close();}
+});

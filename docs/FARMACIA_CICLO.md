@@ -63,6 +63,24 @@ treinamento ou a documentação exigida pelo estudo.
 - A referência de documento não representa upload, assinatura eletrônica ou substituição
   dos formulários e documentos originais do estudo.
 
+### Busca (17/12/2026)
+
+- Dispensações, Retornos, Transporte e Devolução e destruição têm campo de busca
+  e período De/Até acima da tabela. A busca ignora acentos e maiúsculas e exige
+  todas as palavras digitadas (`demo c3d1`). As linhas mostram kit, visita,
+  prescrição, IRT e trajeto para que esses dados sejam encontrados. Trocar de aba,
+  estudo ou classe limpa a busca; abrir e cancelar um formulário na mesma aba a mantém.
+- Nos formulários, as listas de participante, lote / kit (itens da guia, memorando e
+  saída para transporte) e dispensação de origem/vinculada têm busca própria. Com um
+  único resultado, a opção é selecionada (basta digitar o número de kit informado pelo
+  IRT); com vários, a escolha atual é mantida se continuar visível. Enter não envia o formulário.
+- Cegamento: a busca roda só no navegador, sobre o estoque já carregado do estudo e
+  da classe que a pessoa pode abrir. Procura apenas no texto visível das colunas (a
+  coluna Ações fica de fora) e nas opções já montadas; não chama o servidor, não
+  procura em campos ocultos ou IDs internos e não conta nem sugere registros da outra
+  classe. Busca de participante entre estudos não existe; exigiria agregação no
+  servidor respeitando cada concessão restrita.
+
 ## Operações
 
 ### Dispensação
