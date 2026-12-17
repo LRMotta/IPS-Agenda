@@ -437,10 +437,12 @@ function medNfGravarMeta_(ss, notas, campos, cfg) {
     row[0] = nota.chave;
     row[1] = nota.notaFiscal;
     row[2] = nota.remetente;
-    Object.keys(campos).forEach(function(header) {
+    // "campos" pode ser uma função da nota, para gravar valores diferentes por nota numa só escrita.
+    var valores = typeof campos === 'function' ? campos(nota) : campos;
+    Object.keys(valores).forEach(function(header) {
       var col = MED_NF_HEADERS_.indexOf(header);
       if (col < 3) throw new Error('Campo de nota fiscal desconhecido: ' + header);
-      row[col] = campos[header];
+      row[col] = valores[header];
     });
     if (!existente) {
       lidos.push(row);
@@ -511,15 +513,56 @@ function medNfLimparNomeArquivo_(texto) {
   return String(texto).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) + '.pdf';
 }
 
-// Medicamentos: "NF 00001 - Remetente.pdf"; equipamentos levam antes o projeto (vários separados por vírgula):
-// "PROJETO - NF 00001 - Remetente.pdf".
-function medNfNomeArquivo_(nota, cfg) {
+// Medicamentos e equipamentos: "PROJETO - NF 00001 - Remetente.pdf" (vários projetos separados por vírgula).
+function medNfNomeArquivo_(nota) {
   var nome = 'NF ' + nota.notaFiscal + ' - ' + nota.remetente;
-  if (cfg && cfg.tipo === 'equipamentos') {
-    var projetos = (nota.projetos || []).filter(Boolean).join(', ');
-    if (projetos) nome = projetos + ' - ' + nome;
-  }
+  var projetos = (nota.projetos || []).filter(Boolean).join(', ');
+  if (projetos) nome = projetos + ' - ' + nome;
   return medNfLimparNomeArquivo_(nome);
+}
+
+// Leva os PDFs já anexados ao padrão atual de nome e atualiza PDF_Nome. Sem "aplicar", só lista o que mudaria.
+// Idempotente: PDF cujo nome já está na planilha como o esperado não é tocado. Notas fora do acesso de quem executa ficam de fora.
+function medNfRenomearPdfs_(cfg, aplicar) {
+  var access = medNfAutorizar_(cfg, aplicar ? 'renomearPdfsNotasFiscais' : '', '');
+  var ss = getCodexSpreadsheet_();
+  var plano = medNfLerNotas_(ss, cfg, access).filter(function(nota) { return nota.pdfId; })
+    .map(function(nota) { return { nota: nota, nome: medNfNomeArquivo_(nota) }; })
+    .filter(function(item) { return item.nome !== item.nota.pdfNome; });
+  var resultado = { tipo: cfg.tipo, aplicado: !!aplicar, pendentes: plano.length, renomeados: 0, falhas: [],
+    plano: plano.map(function(item) { return { notaFiscal: item.nota.notaFiscal, de: item.nota.pdfNome, para: item.nome }; }) };
+  if (!aplicar || !plano.length) return resultado;
+  var feitos = [];
+  plano.forEach(function(item) {
+    try {
+      DriveApp.getFileById(item.nota.pdfId).setName(item.nome);
+      feitos.push(item);
+    } catch (e) {
+      resultado.falhas.push({ notaFiscal: item.nota.notaFiscal, erro: String(e && e.message || e) });
+    }
+  });
+  if (feitos.length) {
+    var nomes = {};
+    feitos.forEach(function(item) { nomes[item.nota.chave] = item.nome; });
+    codexWithDocumentLock_('renomearPdfsNotasFiscais', function() {
+      medNfGravarMeta_(ss, feitos.map(function(item) { return item.nota; }), function(nota) { return { PDF_Nome: nomes[nota.chave] }; }, cfg);
+    });
+  }
+  resultado.renomeados = feitos.length;
+  return resultado;
+}
+
+// Execução manual no editor do Apps Script: a primeira só simula; a segunda renomeia. Resultado no registro de execução.
+function renomearPdfsNotasFiscaisSimular() { return medNfRenomearPdfsTodos_(false); }
+function renomearPdfsNotasFiscaisAplicar() { return medNfRenomearPdfsTodos_(true); }
+
+function medNfRenomearPdfsTodos_(aplicar) {
+  var relatorio = Object.keys(MED_NF_TIPOS_).map(function(tipo) { return medNfRenomearPdfs_(MED_NF_TIPOS_[tipo], aplicar); });
+  relatorio.forEach(function(r) {
+    Logger.log(JSON.stringify({ tipo: r.tipo, aplicado: r.aplicado, pendentes: r.pendentes, renomeados: r.renomeados, falhas: r.falhas }));
+    if (!r.aplicado) r.plano.forEach(function(p) { Logger.log(p.notaFiscal + ': ' + p.de + ' -> ' + p.para); });
+  });
+  return relatorio;
 }
 
 function anexarPdfNotaFiscal(payload) {
@@ -535,7 +578,7 @@ function anexarPdfNotaFiscal(payload) {
   if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('O arquivo selecionado não é um PDF.');
   var ss = getCodexSpreadsheet_();
   var nota = medNfNotasSelecionadas_(medNfLerNotas_(ss, cfg, access), [chave])[0];
-  var arquivo = medNfPastaDestino_(cfg).createFile(Utilities.newBlob(bytes, 'application/pdf', medNfNomeArquivo_(nota, cfg)));
+  var arquivo = medNfPastaDestino_(cfg).createFile(Utilities.newBlob(bytes, 'application/pdf', medNfNomeArquivo_(nota)));
   var usuario = getUsuarioEmail();
   return codexWithDocumentLock_('anexarPdfNotaFiscal', function() {
     medNfGravarMeta_(ss, [nota], {
@@ -622,8 +665,7 @@ function prepararEmailNotasFiscais(payload) {
       throw new Error('Não foi possível abrir o PDF da NF ' + nota.notaFiscal + '. Confira o acesso ao arquivo ou anexe-o novamente.', { cause: e });
     }
     total += blob.getBytes().length;
-    if (cfg.tipo === 'equipamentos') return blob.setName(medNfNomeArquivo_(nota, cfg));
-    return blob.setName(('NF ' + nota.notaFiscal).replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf');
+    return blob.setName(medNfNomeArquivo_(nota));
   });
   if (total > MED_NF_EMAIL_MAX_BYTES_) {
     throw new Error('Os PDFs somam ' + Math.ceil(total / 1048576) + ' MB e passam do limite do Gmail. Prepare o e-mail em duas partes.');
