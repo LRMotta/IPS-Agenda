@@ -194,17 +194,39 @@
     .reg-susar-proximo { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .reg-susar-proximo[hidden] { display: none; }
     /* Ata (FG 170): uma caixa curta por mês do período. */
-    .reg-susar-contagens { display: flex; flex-wrap: wrap; gap: 8px 12px; }
-    .reg-susar-contagem { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
-    .reg-susar-contagem .f-input { width: 72px; text-align: right; }
+    .reg-susar-bandeja { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; border: 1px solid #e0e6f0; border-radius: var(--r-sm); background: var(--surface); }
+    .reg-susar-contagens { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+    .reg-susar-contagem { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-muted); text-align: center; }
+    .reg-susar-contagem .f-input { width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+    .reg-susar-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-left: auto; font-size: 12px; color: var(--text-muted); }
+    .reg-susar-total:empty { display: none; }
+    .reg-susar-total strong { font-size: 18px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+    .reg-susar-total-aviso { flex-basis: 100%; color: #b06000; }
+    /* Moldura da ata (FG 170): o documento oficial separado do controle interno. */
+    .reg-susar-ata { margin-top: 18px; padding: 4px 16px 16px; border: 1px solid #e0e6f0; border-radius: var(--r-md); background: #f8faff; }
+    .reg-susar-ata > .reg-secao.section-label { margin-top: 14px; }
+    /* Atalhos dentro do campo Observação: contorno de ação clicável, preenchido quando selecionado. */
+    .reg-susar-atalhos-campo { margin-top: 8px; }
+    .reg-susar-atalho-btn { padding: 3px 10px; border: 1px solid #c9d3e6; border-radius: 12px; background: var(--surface); color: var(--text-muted); font: inherit; font-size: 12px; line-height: 16px; cursor: pointer; }
+    .reg-susar-atalho-btn:hover { border-color: #9ab8f7; background: #f4f8ff; color: var(--primary); }
+    .reg-susar-atalho-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .reg-susar-atalho-btn[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-light); color: var(--primary); font-weight: 500; }
     /* Atalhos da observação: mesmo espaço da grade acima (14px). */
     .reg-susar-depois { margin-top: 14px; }
     /* Participantes da ata: lista ordenada de médicos do cadastro, com subir e remover. */
-    .reg-susar-participantes { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-    .reg-susar-participante { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border: 1px solid #e0e6f0; border-radius: var(--r-sm); background: var(--surface); }
-    .reg-susar-participante-n { color: var(--text-muted); font-size: 13px; min-width: 18px; }
-    .reg-susar-participante-nome { flex: 1 1 auto; min-width: 0; font-size: 14px; }
-    .reg-susar-participante-add { display: flex; }
+    .reg-susar-participantes-caixa { border: 1px solid #e0e6f0; border-radius: var(--r-sm); background: var(--surface); overflow: hidden; }
+    .reg-susar-participantes { list-style: none; margin: 0; padding: 0; }
+    .reg-susar-participante { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 3px 6px 3px 10px; border-bottom: 1px solid #eef1f8; }
+    .reg-susar-participante:hover { background: #fafbff; }
+    .reg-susar-participante-n { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 10px; background: #eef2fb; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .reg-susar-participante-nome { flex: 1 1 auto; min-width: 0; font-size: 13px; }
+    .reg-susar-participante .icon-btn { width: 28px; height: 28px; border-color: transparent; background: transparent; opacity: .55; }
+    .reg-susar-participante:hover .icon-btn, .reg-susar-participante .icon-btn:focus-visible { opacity: 1; }
+    .reg-susar-participante .icon-btn:hover { transform: none; border-color: #c5d5fb; }
+    .reg-susar-participantes > .reg-dica { padding: 8px 10px; margin: 0; }
+    .reg-susar-participante-add { display: flex; padding: 4px; background: #fafbfd; }
+    .reg-susar-participante-add .f-input { border-color: transparent; background: transparent; }
+    .reg-susar-participante-add .f-input:focus { border-color: var(--primary); background: #fff; }
     @media (min-width: 761px) {
       .reg-tabela-fazer th:nth-child(1) { width: 156px; }
       .reg-tabela-fazer th:nth-child(2) { width: 28%; }
