@@ -507,8 +507,19 @@ function medNfPastaDestino_(cfg) {
   return pastas.hasNext() ? pastas.next() : root.createFolder(cfg.pastaPadrao);
 }
 
-function medNfNomeArquivo_(nota) {
-  return ('NF ' + nota.notaFiscal + ' - ' + nota.remetente).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) + '.pdf';
+function medNfLimparNomeArquivo_(texto) {
+  return String(texto).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) + '.pdf';
+}
+
+// Medicamentos: "NF 00001 - Remetente.pdf"; equipamentos levam antes o projeto (vários separados por vírgula):
+// "PROJETO - NF 00001 - Remetente.pdf".
+function medNfNomeArquivo_(nota, cfg) {
+  var nome = 'NF ' + nota.notaFiscal + ' - ' + nota.remetente;
+  if (cfg && cfg.tipo === 'equipamentos') {
+    var projetos = (nota.projetos || []).filter(Boolean).join(', ');
+    if (projetos) nome = projetos + ' - ' + nome;
+  }
+  return medNfLimparNomeArquivo_(nome);
 }
 
 function anexarPdfNotaFiscal(payload) {
@@ -524,7 +535,7 @@ function anexarPdfNotaFiscal(payload) {
   if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('O arquivo selecionado não é um PDF.');
   var ss = getCodexSpreadsheet_();
   var nota = medNfNotasSelecionadas_(medNfLerNotas_(ss, cfg, access), [chave])[0];
-  var arquivo = medNfPastaDestino_(cfg).createFile(Utilities.newBlob(bytes, 'application/pdf', medNfNomeArquivo_(nota)));
+  var arquivo = medNfPastaDestino_(cfg).createFile(Utilities.newBlob(bytes, 'application/pdf', medNfNomeArquivo_(nota, cfg)));
   var usuario = getUsuarioEmail();
   return codexWithDocumentLock_('anexarPdfNotaFiscal', function() {
     medNfGravarMeta_(ss, [nota], {
@@ -611,6 +622,7 @@ function prepararEmailNotasFiscais(payload) {
       throw new Error('Não foi possível abrir o PDF da NF ' + nota.notaFiscal + '. Confira o acesso ao arquivo ou anexe-o novamente.', { cause: e });
     }
     total += blob.getBytes().length;
+    if (cfg.tipo === 'equipamentos') return blob.setName(medNfNomeArquivo_(nota, cfg));
     return blob.setName(('NF ' + nota.notaFiscal).replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf');
   });
   if (total > MED_NF_EMAIL_MAX_BYTES_) {

@@ -1282,7 +1282,7 @@ function irPara(pagina, options) {
   document.querySelectorAll('.nav-item').forEach(function(el) {
     if (el.getAttribute('data-page') === pagina) el.classList.add('active');
   });
-  var cadastros = ['participantes', 'medicos', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'solicitantes', 'equipamentos', 'medicamentos'];
+  var cadastros = ['medicos', 'projetos', 'monitores', 'prestadores', 'labcentral', 'couriers', 'solicitantes', 'equipamentos', 'medicamentos'];
   if (cadastros.indexOf(pagina) !== -1) {
     document.getElementById('navCadastrosToggle').classList.add('open');
     document.getElementById('navCadastrosBody').classList.add('open');

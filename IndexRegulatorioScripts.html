@@ -22,6 +22,8 @@ var REG_SUSAR_SITUACOES = [['fazer', 'A fazer', 'orange'], ['assinatura', 'Em as
 var REG_SUSAR_REGIMES = [['', 'Não configurado'], ['ata', 'Ata periódica (padrão)'], ['aguardando', 'Aguardando modelo / 1º SUSAR'], ['dispensado', 'Dispensado de ata (Note to File)'], ['encerrado', 'Não aplicável / finalizado']];
 var REG_SUSAR_FAIXAS = { aguardando: 'Aguardando modelo / 1º SUSAR', dispensado: 'Dispensado de ata (Note to File)', encerrado: 'Não aplicável / finalizado' };
 var REG_SUSAR_PERIODOS = [['3', 'Trimestral (padrão do centro)'], ['6', 'Semestral'], ['2', 'Bimestral']];
+// Formato da ata FG 170 (17/12/2026): por mês (contagem) ou pelos relatórios que o patrocinador envia (ex.: CROSSING).
+var REG_SUSAR_FORMATOS = [['', 'SUSARs por mês (padrão)'], ['relatorios', 'Relatórios do patrocinador (nome do arquivo)']];
 var REG_SUSAR_CANAIS = ['Investigator Space', 'PSI Site Room', 'Veeva Vault', 'Advarra', 'Firecrest', 'Safran', 'E-mail / Servidor', 'E-mail direto'];
 var REG_SUSAR_ATALHOS = ['Na pasta para assinar', 'Assinado, falta digitalizar', 'Imprimir', 'Falta anterior'];
 var REG_MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -521,8 +523,8 @@ function regSusarCicloHtml(c) {
 
 // Total da contagem por mês da ata, quando informada.
 function regSusarTotalTexto(c) {
-  var meses = Object.keys(c.contagens || {});
-  if (!meses.length) return '';
+  var meses = Object.keys(c.contagens || {}), relatorios = regSusarAtaRelatoriosLista(c.relatoriosPatrocinador);
+  if (!meses.length) return relatorios.length ? regQtd(relatorios.length, 'relatório', 'relatórios') : '';
   var total = meses.reduce(function(soma, m) { return soma + (Number(c.contagens[m]) || 0); }, 0);
   return regQtd(total, 'SUSAR', 'SUSARs') + ' em ' + regQtd(meses.length, 'mês', 'meses');
 }
@@ -1937,18 +1939,32 @@ function regCamposSusar(f) {
   return regCampo('regSusarRegime', 'Como registra a ciência', f.susarRegime, { opcoes: REG_SUSAR_REGIMES, aoMudar: 'regMostrarSusarPeriodo()',
       dica: 'Ata periódica gera os ciclos e entra no cruzamento com o relatório parcial ao CEP.' }) +
     regCampo('regSusarPeriodo', 'Periodicidade da ata', f.susarPeriodicidade || '3', { opcoes: REG_SUSAR_PERIODOS }) +
+    regCampo('regSusarFormato', 'Formato da ata FG 170', f.susarFormato || '', { opcoes: REG_SUSAR_FORMATOS,
+      dica: 'Relatórios do patrocinador: a ata lista os arquivos recebidos (ex.: PSLL, SAE Listing) no lugar dos SUSARs por mês.' }) +
     regCampo('regSusarCanal', 'Onde chegam os SUSARs', f.susarCanal, { max: 120, lista: REG_SUSAR_CANAIS, exemplo: 'Investigator Space' }) +
     regCampo('regSusarObs', 'Regras do projeto', f.susarObservacoes, { area: true, max: 600, inteiro: true, dica: 'Ex.: Note to File do patrocinador, quem assina, onde arquivar.' });
 }
 
+// Periodicidade e formato da ata só valem para ata periódica ou aguardando o 1º SUSAR.
 function regMostrarSusarPeriodo() {
-  var campo = regEl('regSusarPeriodo');
-  if (campo) campo.closest('.field').style.display = ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0 ? '' : 'none';
+  var mostrar = ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0;
+  ['regSusarPeriodo', 'regSusarFormato'].forEach(function(id) {
+    var campo = regEl(id);
+    if (campo) campo.closest('.field').style.display = mostrar ? '' : 'none';
+  });
 }
 
 function regPayloadSusar() {
-  return { susarRegime: regValor('regSusarRegime'), susarPeriodicidade: ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0 ? regValor('regSusarPeriodo') : '',
-    susarCanal: regValor('regSusarCanal'), susarObservacoes: regValor('regSusarObs') };
+  var comAta = ['ata', 'aguardando'].indexOf(regValor('regSusarRegime')) >= 0;
+  return { susarRegime: regValor('regSusarRegime'), susarPeriodicidade: comAta ? regValor('regSusarPeriodo') : '',
+    susarFormato: comAta ? regValor('regSusarFormato') : '', susarCanal: regValor('regSusarCanal'), susarObservacoes: regValor('regSusarObs') };
+}
+
+// Formato da ata do projeto; subestudo sem formato próprio segue o principal (como no servidor).
+function regSusarFormatoProjeto(projetoId) {
+  var f = regAchar(REG.dados.estudos, projetoId) || {};
+  var principal = f.principalId ? regAchar(REG.dados.estudos, f.principalId) || {} : {};
+  return f.susarFormato || principal.susarFormato || '';
 }
 
 // Sem cadastro, as regras entram no cadastro completo do projeto.
@@ -1977,12 +1993,13 @@ function regAbrirSusar(id, projetoId, competencia) {
   if (!p) return;
   var v = c || { competencia: competencia || d.hoje.slice(0, 7), situacao: 'fazer', concluidoEm: '', observacoes: '' };
   var excluir = c && d.podeEditar ? regMaisAcoes(regBotao('excluir-susar', c.id, 'Excluir ciclo', 'reg-mais-item', 'delete')) : '';
+  var formato = regSusarFormatoProjeto(projetoId), anterior = regSusarAtaAnterior(projetoId, v.competencia, c ? c.id : '');
   regAbrirJanela({
     titulo: c ? 'Ata de SUSAR · ' + regSusarMes(c.competencia) : 'Registrar ata de SUSAR', sub: [p.nome, f.susarCanal].filter(Boolean).join(' · '), icone: 'fact_check',
-    form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', projetoId: projetoId, proximoId: regNovoId(), ata: f.susarRegime === 'ata', meses: Number(f.susarPeriodicidade || 3) },
+    form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', projetoId: projetoId, proximoId: regNovoId(), ata: f.susarRegime === 'ata', meses: Number(f.susarPeriodicidade || 3), formato: formato },
     // Uma grade só: a Observação ganha o mesmo espaçamento dos outros campos (antes encostava na dica do mês).
     corpo: '<div class="form-grid">' +
-      regCampo('regSusarMes', 'Mês de referência', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()', dica: 'O último mês do período coberto pela ata.' }) +
+      regCampo('regSusarMes', 'Mês da ata', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()', dica: 'O mês em que a ata é feita, como na planilha de controle.' }) +
       regCampo('regSusarSituacao', 'Situação', v.situacao, { opcoes: REG_SUSAR_SITUACOES.map(function(s) { return [s[0], s[1]]; }), aoMudar: 'regMudarSusar()' }) +
       regCampo('regSusarConcluido', 'Concluído em', v.concluidoEm, { data: true }) +
       regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300, inteiro: true }) +
@@ -1992,13 +2009,15 @@ function regAbrirSusar(id, projetoId, competencia) {
       }).join('') + '</div>' : '') +
       '<label class="reg-susar-proximo" id="regSusarProximoCampo"><input type="checkbox" id="regSusarProximo" checked> <span id="regSusarProximoTexto"></span></label>' +
       (REG_SUSAR_FAIXAS[f.susarRegime] ? '<p class="reg-nota">' + esc(REG_SUSAR_FAIXAS[f.susarRegime]) + (f.susarObservacoes ? ': ' + esc(f.susarObservacoes) : '') + '</p>' : '') + '</div>' +
-      regCamposSusarAta(v, p, regSusarAtaAnterior(projetoId, v.competencia, c ? c.id : '')),
+      regCamposSusarAta(v, p, anterior, formato),
     acoes: excluir + (c ? regBotao('estudo', projetoId, 'Abrir projeto') : '') +
-      (d.podeEditar ? regBotao('susar-ata', '', 'Gerar FG 170', 'tc-acao', 'description') : (c && !regSusarAtaFalta(c).length ? regBotao('baixar-susar-ata', c.id, 'Baixar FG 170', 'tc-acao', 'description') : '')) +
+      (d.podeEditar ? regBotao('susar-ata', '', 'Gerar FG 170', 'tc-acao', 'description') : (c && !regSusarAtaFalta(c, formato).length ? regBotao('baixar-susar-ata', c.id, 'Baixar FG 170', 'tc-acao', 'description') : '')) +
       (d.podeEditar ? regBotao('salvar-susar', '', c ? 'Salvar' : 'Registrar', 'btn-save') : '')
   });
   REG.form.contagens = Object.assign({}, v.contagens || {});
-  regIniciarPessoasAta(v, p, regSusarAtaAnterior(projetoId, v.competencia, c ? c.id : ''));
+  // Período sugerido acompanha o mês da ata até alguém mexer em De ou Até; o gravado nunca muda sozinho.
+  REG.form.periodoAuto = !(v.periodoDe || v.periodoAte || Object.keys(v.contagens || {}).length);
+  regIniciarPessoasAta(v, p, anterior);
   regMudarSusar(true);
 }
 
@@ -2009,17 +2028,31 @@ function regSusarAtaAnterior(projetoId, competencia, id) {
   return regSusarCiclosDe(projetoId).filter(function(c) { return c.id !== id && c.competencia < competencia; }).pop() || null;
 }
 
-// Meses cobertos pela ata: do mês seguinte ao do ciclo anterior até o mês de referência; sem anterior, a periodicidade. Até 12.
-function regSusarAtaMeses(competencia) {
-  var anterior = regSusarAtaAnterior(REG.form.projetoId, competencia, REG.form.id);
-  var quantos = REG.form.meses || 3;
-  if (anterior) {
-    quantos = (Number(competencia.slice(0, 4)) - Number(anterior.competencia.slice(0, 4))) * 12 + Number(competencia.slice(5, 7)) - Number(anterior.competencia.slice(5, 7));
-  }
-  quantos = Math.max(1, Math.min(12, quantos));
+// Período coberto pela ata (17/12/2026): De e Até gravados no ciclo. O mês do ciclo é o da ata (planilha de controle), e o intervalo
+// entre atas varia (atraso, mudança de fase), por isso o período não sai do mês nem da periodicidade.
+// Fim do período de um ciclo: o gravado; o último mês da contagem (16/12); senão o mês anterior ao da ata.
+function regSusarAtaFimPeriodo(c) {
+  var meses = Object.keys(c.contagens || {}).sort();
+  return c.periodoAte || meses[meses.length - 1] || regSomarMesesCompetencia(c.competencia, -1);
+}
+
+// Sugestão para ciclo sem período: Até = mês anterior ao da ata; De = mês seguinte ao fim da ata anterior. Sem anterior, De fica para escolher.
+function regSusarAtaPeriodoSugerido(c, anterior) {
+  var meses = Object.keys(c.contagens || {}).sort();
+  if (c.periodoDe || c.periodoAte) return { de: c.periodoDe || '', ate: c.periodoAte || '' };
+  if (meses.length) return { de: meses[0], ate: meses[meses.length - 1] };
+  var ate = /^\d{4}-\d{2}$/.test(c.competencia || '') ? regSomarMesesCompetencia(c.competencia, -1) : '';
+  return { de: anterior ? regSomarMesesCompetencia(regSusarAtaFimPeriodo(anterior), 1) : '', ate: ate };
+}
+
+// Meses de De a Até; null com o motivo quando o período não serve (mesmas regras do servidor).
+function regSusarAtaMesesPeriodo(de, ate, competencia) {
+  if (!/^\d{4}-\d{2}$/.test(de || '') || !/^\d{4}-\d{2}$/.test(ate || '')) return { erro: 'Informe o período coberto: De e Até.' };
+  if (de > ate) return { erro: 'O período começa depois de terminar.' };
+  if (competencia && ate > competencia) return { erro: 'O período termina depois do mês da ata.' };
   var meses = [];
-  for (var i = quantos - 1; i >= 0; i--) meses.push(regSomarMesesCompetencia(competencia, -i));
-  return meses;
+  for (var m = de; m <= ate && meses.length <= 12; m = regSomarMesesCompetencia(m, 1)) meses.push(m);
+  return meses.length > 12 ? { erro: 'A ata cobre no máximo 12 meses.' } : { meses: meses };
 }
 
 // Investigador e participantes sugeridos: os da ata anterior; sem ela, os termos de sigilo médicos do projeto (responsável primeiro), ou o do cadastro.
@@ -2138,14 +2171,23 @@ function regMoverParticipanteAta(i, remover) {
   regRenderParticipantesAta();
 }
 
-function regCamposSusarAta(v, p, anterior) {
-  var sugestao = regSusarAtaSugestao(p, anterior);
+// Por mês: período De/Até e uma caixa por mês. Por relatórios do patrocinador: a lista de arquivos, sem período nem contagem.
+function regCamposSusarAta(v, p, anterior, formato) {
+  var sugestao = regSusarAtaSugestao(p, anterior), porRelatorio = formato === 'relatorios';
   var eagAnterior = anterior && anterior.eagCentro !== '' && anterior.eagCentro !== undefined ? 'Na ata de ' + regSusarMes(anterior.competencia) + ': ' + anterior.eagCentro + '.' : 'Total no centro até a data da ata; 0 se não houve.';
-  return regSecao('Ata de reunião (FG 170)') + '<div class="form-grid">' +
-    '<div class="field full"><span class="field-label" id="regSusarContagensRotulo">SUSARs recebidos por mês</span><div class="reg-susar-contagens" id="regSusarContagens" role="group" aria-labelledby="regSusarContagensRotulo"></div>' +
-    '<p class="reg-dica">Do mês seguinte ao ciclo anterior até o mês de referência. 0 quando não chegou nenhum.</p></div>' +
+  var periodo = regSusarAtaPeriodoSugerido(v, anterior);
+  var dicaDe = anterior ? 'Mês seguinte ao fim da ata de ' + regSusarMes(anterior.competencia) + '.' : 'Sem ata anterior registrada: escolha o primeiro mês.';
+  var conteudo = porRelatorio
+    ? regCampo('regSusarRelatorios', 'Relatórios do patrocinador', v.relatoriosPatrocinador, { area: true, linhas: 3, max: 2600, inteiro: true,
+        exemplo: 'SAE Listing 02Oct2025 - 01Apr2026', dica: 'Um por linha, como o nome do arquivo. Saem na ata entre parênteses, nesta ordem.' })
+    : regCampo('regSusarDe', 'Período coberto: de', periodo.de, { mes: true, aoMudar: 'regMudarPeriodoSusar()', dica: dicaDe }) +
+      regCampo('regSusarAte', 'Até', periodo.ate, { mes: true, aoMudar: 'regMudarPeriodoSusar()', dica: 'Em geral, o mês anterior ao da ata.' }) +
+      '<div class="field full"><span class="field-label" id="regSusarContagensRotulo">SUSARs recebidos por mês</span><div class="reg-susar-contagens" id="regSusarContagens" role="group" aria-labelledby="regSusarContagensRotulo"></div>' +
+      '<p class="reg-dica">Uma caixa por mês do período. 0 quando não chegou nenhum.</p></div>';
+  return regSecao('Ata de reunião (FG 170)') + '<div class="form-grid">' + conteudo +
     regCampo('regSusarAtaEm', 'Data da ata', v.ataEm, { data: true, futura: true }) +
-    regCampo('regSusarUltimo', 'Último SUSAR recebido em', v.ultimoSusarEm, { data: true, dica: 'A ata cita os SUSARs até esta data.' }) +
+    regCampo('regSusarUltimo', 'Último SUSAR recebido em', v.ultimoSusarEm, { data: true,
+      dica: porRelatorio ? 'Opcional: com a data, a ata cita os SUSARs recebidos até ela.' : 'A ata cita os SUSARs até esta data.' }) +
     regCampo('regSusarEag', 'EAGs no centro', v.eagCentro, { max: 4, dica: eagAnterior }) +
     regSusarAtaCampoInvestigador(v.investigador || sugestao.investigador) +
     regSusarAtaCampoParticipantes() +
@@ -2162,14 +2204,15 @@ function regIniciarPessoasAta(v, p, anterior) {
   regMostrarInvestigadorAta();
 }
 
-// Uma caixa por mês do período; trocar o mês de referência mantém o que já foi digitado nos meses que continuam.
+// Uma caixa por mês do período; mudar o período mantém o que já foi digitado nos meses que continuam.
 function regRenderSusarContagens() {
-  var caixa = regEl('regSusarContagens'), mes = regValor('regSusarMes');
+  var caixa = regEl('regSusarContagens');
   if (!caixa) return;
   caixa.querySelectorAll('input[data-reg-mes]').forEach(function(input) { REG.form.contagens[input.getAttribute('data-reg-mes')] = input.value.trim(); });
-  if (!/^\d{4}-\d{2}$/.test(mes)) { caixa.innerHTML = '<span class="reg-dica">Informe o mês de referência.</span>'; return; }
-  caixa.innerHTML = regSusarAtaMeses(mes).map(function(m) {
-    var id = 'regSusarQtd_' + m.replace('-', '_'), valor = REG.form.contagens[m];
+  var periodo = regSusarAtaMesesPeriodo(regValor('regSusarDe'), regValor('regSusarAte'), regValor('regSusarMes'));
+  if (periodo.erro) { caixa.innerHTML = '<span class="reg-dica">' + esc(periodo.erro) + '</span>'; return; }
+  caixa.innerHTML = periodo.meses.map(function(m) {
+    var id = esc('regSusarQtd_' + m.replace('-', '_')), valor = REG.form.contagens[m];
     return '<label class="reg-susar-contagem" for="' + id + '"><span>' + esc(regSusarMes(m)) + '</span><input type="text" inputmode="numeric" maxlength="4" autocomplete="off" class="f-input" id="' + id + '" data-reg-mes="' + esc(m) + '" value="' + esc(regNum(valor)) + '"' +
       (REG.dados.podeEditar ? '' : ' disabled') + '></label>';
   }).join('');
@@ -2185,12 +2228,18 @@ function regSusarContagensTela() {
   return algum ? contagens : {};
 }
 
+function regSusarAtaRelatoriosLista(texto) {
+  return String(texto || '').split(/\r\n?|\n/).map(function(n) { return n.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+}
+
 // O que falta para gerar a ata: mesma lista de regSusarAtaFalta_ no servidor.
-function regSusarAtaFalta(c) {
+function regSusarAtaFalta(c, formato) {
   var contagens = c.contagens || {}, meses = Object.keys(contagens), falta = [];
   var total = meses.reduce(function(soma, m) { return soma + (Number(contagens[m]) || 0); }, 0);
   if (!c.ataEm) falta.push('data da ata');
-  if (!meses.length || meses.some(function(m) { return !/^\d+$/.test(String(contagens[m])); })) falta.push('SUSARs por mês');
+  if (formato === 'relatorios') {
+    if (!regSusarAtaRelatoriosLista(c.relatoriosPatrocinador).length) falta.push('relatórios do patrocinador');
+  } else if (!meses.length || meses.some(function(m) { return !/^\d+$/.test(String(contagens[m])); })) falta.push('SUSARs por mês');
   else if (total > 0 && !c.ultimoSusarEm) falta.push('data do último SUSAR');
   if (c.eagCentro === '' || c.eagCentro === undefined) falta.push('EAGs no centro');
   if (!c.investigador) falta.push('investigador principal');
@@ -2202,7 +2251,7 @@ function regSusarAtaFalta(c) {
 function regGerarSusarAta() {
   var payload = regPayloadSusarCiclo();
   if (!payload) return;
-  var falta = regSusarAtaFalta(payload);
+  var falta = regSusarAtaFalta(payload, REG.form.formato);
   if (falta.length) return regErro('Para gerar a ata, complete: ' + falta.join(', ') + '.');
   regGravar({ method: 'salvarRegulatorioSusar', payload: payload, mensagem: 'Salvando…' }, function(res) {
     appClearUnsavedChanges('modalRegulatorio');
@@ -2223,6 +2272,18 @@ function regMudarSusar(abrindo) {
   var mostrar = REG.dados.podeEditar && REG.form.ata && fim && proximo && !existe;
   regEl('regSusarProximoCampo').hidden = !mostrar;
   if (mostrar) regEl('regSusarProximoTexto').textContent = 'Prever o próximo ciclo em ' + regSusarMes(proximo);
+  // Período ainda sugerido: acompanha o mês da ata (e a ata anterior a ele).
+  if (REG.form.periodoAuto && regEl('regSusarDe') && /^\d{4}-\d{2}$/.test(mes)) {
+    var sugerido = regSusarAtaPeriodoSugerido({ competencia: mes }, regSusarAtaAnterior(REG.form.projetoId, mes, REG.form.id));
+    regEl('regSusarDe').value = sugerido.de;
+    regEl('regSusarAte').value = sugerido.ate;
+  }
+  regRenderSusarContagens();
+}
+
+// De ou Até mexido à mão: o período deixa de acompanhar o mês da ata.
+function regMudarPeriodoSusar() {
+  REG.form.periodoAuto = false;
   regRenderSusarContagens();
 }
 
@@ -2235,11 +2296,14 @@ function regAtalhoSusar(texto) {
 
 function regPayloadSusarCiclo() {
   var f = REG.form, mes = regValor('regSusarMes'), situacao = regValor('regSusarSituacao');
-  if (!/^\d{4}-\d{2}$/.test(mes)) { regErro('Informe o mês de referência (aaaa-mm).'); return null; }
+  if (!/^\d{4}-\d{2}$/.test(mes)) { regErro('Informe o mês da ata (aaaa-mm).'); return null; }
   var fim = situacao === 'concluido' || situacao === 'zero';
   var payload = { id: f.id, versao: f.versao, projetoId: f.projetoId, competencia: mes, situacao: situacao, concluidoEm: fim ? regValor('regSusarConcluido') : '', observacoes: regValor('regSusarObsCiclo'),
-    ataEm: regValor('regSusarAtaEm'), contagens: regSusarContagensTela(), ultimoSusarEm: regValor('regSusarUltimo'), eagCentro: regValor('regSusarEag'),
+    ataEm: regValor('regSusarAtaEm'), ultimoSusarEm: regValor('regSusarUltimo'), eagCentro: regValor('regSusarEag'),
     investigador: regSusarAtaInvestigadorTela(), participantes: (f.participantes || []).join('\n'), complemento: regValor('regSusarComplemento') };
+  // Só os campos do formato do projeto: o do outro formato fica como está gravado.
+  if (f.formato === 'relatorios') payload.relatoriosPatrocinador = regValor('regSusarRelatorios');
+  else Object.assign(payload, { periodoDe: regValor('regSusarDe'), periodoAte: regValor('regSusarAte'), contagens: regSusarContagensTela() });
   if (!regEl('regSusarProximoCampo').hidden && regEl('regSusarProximo').checked) payload.proximoId = f.proximoId;
   return payload;
 }
