@@ -16,6 +16,7 @@ function setup(rows, metaRows, extra) {
   const server = runFiles(['WebApp.gs', 'FarmaciaEstoque.gs', 'MedicamentosNotasFiscais.gs'], Object.assign({
     Date,
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
+    Logger: { log: () => {} },
     Utilities: {
       formatDate: (date) => date.toISOString().slice(0, 10),
       base64Decode: (text) => Array.from(Buffer.from(text, 'base64')),
@@ -131,7 +132,7 @@ test('anexar PDF valida o conteúdo e registra o arquivo da nota', () => {
   const r = server.anexarPdfNotaFiscal({ chave: '192726|THERMO', conteudoBase64: Buffer.from('%PDF-1.4 teste').toString('base64') });
   assert.equal(r.pdfId, 'file-1');
   assert.equal(created[0].mime, 'application/pdf');
-  assert.match(created[0].name, /^NF 000192726 - Thermo Fisher/);
+  assert.equal(created[0].name, 'STAR-121 - NF 000192726 - Thermo Fisher Brasil - Logistica.pdf', 'medicamentos: projeto antes da NF e do remetente');
   const meta = ss.getSheetByName('Medicamentos_NF').rows;
   assert.deepEqual(meta[0], Array.from(server.MED_NF_HEADERS_));
   assert.equal(meta[1][0], '192726|THERMO');
@@ -185,7 +186,7 @@ test('preparar e-mail cria só rascunho, com cópia fixa, movimentos e PDFs, e m
   assert.match(d.options.htmlBody, /<p>Olá,<\/p>/);
   assert.doesNotMatch(d.options.htmlBody + d.body, /Ester/);
   assert.match(d.options.htmlBody, /Assinatura/);
-  assert.deepEqual(d.options.attachments.map((a) => [a.id, a.name]), [['pdf-a', 'NF 000192726.pdf'], ['pdf-b', 'NF 36510.pdf']]);
+  assert.deepEqual(d.options.attachments.map((a) => [a.id, a.name]), [['pdf-a', 'STAR-121 - NF 000192726 - Thermo Fisher Brasil - Logistica.pdf'], ['pdf-b', 'P2 - NF 36510 - ISP- Innovative Solutions Pharma LTDA.pdf']]);
   assert.equal(effects.props.MED_NF_ULTIMOS_DESTINATARIOS, 'financeiro@ucs.br');
   const rows = ss.getSheetByName('Medicamentos_NF').rows;
   assert.equal(rows.length, 3);
@@ -193,6 +194,49 @@ test('preparar e-mail cria só rascunho, com cópia fixa, movimentos e PDFs, e m
   assert.equal(rows[1][9], 'draft-1');
   const notas = Object.fromEntries(Array.from(server.getMedicamentosNotasFiscais().notas).map((n) => [n.chave, n]));
   assert.equal(notas['192726|THERMO'].situacao, 'concluida');
+});
+
+test('renomear PDFs já anexados: simulação não altera nada; aplicar renomeia, atualiza PDF_Nome e é idempotente', () => {
+  const meta = [
+    ['192726|THERMO', '192726', 'Thermo', 'pdf-a', 'NF 000192726 - Thermo.pdf', new Date(), 'x', '', '', '', '', ''],
+    ['36510|INNOVATIVE', '36510', 'ISP', 'pdf-b', 'P2 - NF 36510 - ISP- Innovative Solutions Pharma LTDA.pdf', new Date(), 'x', '', '', '', '', '']
+  ];
+  const renomeados = [];
+  const { server, ss, effects } = setup(BASE, meta, {
+    DriveApp: { getFileById: (id) => ({ setName: (nome) => { renomeados.push([id, nome]); } }) }
+  });
+  const simulado = server.renomearPdfsNotasFiscaisSimular();
+  const med = Array.from(simulado).find((r) => r.tipo === 'medicamentos');
+  assert.equal(med.pendentes, 1, 'só a nota com nome fora do padrão');
+  assert.deepEqual(renomeados, []);
+  assert.equal(ss.getSheetByName('Medicamentos_NF').rows[1][4], 'NF 000192726 - Thermo.pdf');
+
+  const aplicado = Array.from(server.renomearPdfsNotasFiscaisAplicar()).find((r) => r.tipo === 'medicamentos');
+  assert.equal(aplicado.renomeados, 1);
+  assert.deepEqual(renomeados, [['pdf-a', 'STAR-121 - NF 000192726 - Thermo Fisher Brasil - Logistica.pdf']]);
+  const rows = ss.getSheetByName('Medicamentos_NF').rows;
+  assert.equal(rows[1][4], 'STAR-121 - NF 000192726 - Thermo Fisher Brasil - Logistica.pdf');
+  assert.equal(rows[2][4], 'P2 - NF 36510 - ISP- Innovative Solutions Pharma LTDA.pdf', 'nome já correto fica intacto');
+  assert.ok(effects.audit.some((a) => a[0] === 'renomearPdfsNotasFiscais'), 'aplicar fica na trilha de auditoria');
+
+  server.renomearPdfsNotasFiscaisAplicar();
+  assert.equal(renomeados.length, 1, 'segunda execução não renomeia de novo');
+});
+
+test('renomear PDFs: falha em um arquivo não impede os demais nem a gravação dos renomeados', () => {
+  const meta = [
+    ['192726|THERMO', '192726', 'Thermo', 'pdf-a', 'velho-a.pdf', new Date(), 'x', '', '', '', '', ''],
+    ['36510|INNOVATIVE', '36510', 'ISP', 'pdf-b', 'velho-b.pdf', new Date(), 'x', '', '', '', '', '']
+  ];
+  const { server, ss } = setup(BASE, meta, {
+    DriveApp: { getFileById: (id) => ({ setName: () => { if (id === 'pdf-a') throw new Error('sem acesso'); } }) }
+  });
+  const r = Array.from(server.renomearPdfsNotasFiscaisAplicar()).find((x) => x.tipo === 'medicamentos');
+  assert.equal(r.renomeados, 1);
+  assert.deepEqual(Array.from(r.falhas).map((f) => [f.notaFiscal, f.erro]), [['000192726', 'sem acesso']]);
+  const rows = ss.getSheetByName('Medicamentos_NF').rows;
+  assert.equal(rows[1][4], 'velho-a.pdf');
+  assert.equal(rows[2][4], 'P2 - NF 36510 - ISP- Innovative Solutions Pharma LTDA.pdf');
 });
 
 test('preparar e-mail recusa anexos acima do limite do Gmail antes de criar o rascunho', () => {
@@ -265,13 +309,12 @@ test('equipamentos: notas agrupadas da aba de equipamentos, com série nos itens
   assert.throws(() => server.marcarNotasFiscaisEnviadas({ tipo: 'outro', chaves: ['777|MARKEN'] }), /Tipo de nota fiscal inválido/);
 });
 
-test('equipamentos: nome do PDF leva os projetos antes de NF e remetente; medicamentos sem projeto', () => {
+test('nome do PDF leva os projetos antes de NF e remetente, em medicamentos e equipamentos', () => {
   const { server } = setupEq(EQ_BASE);
-  const eq = server.medNfTipo_('equipamentos');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '00001', remetente: 'Fisher', projetos: ['CROSSING'] }, eq), 'CROSSING - NF 00001 - Fisher.pdf');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: ['A/1', 'B'] }, eq), 'A 1, B - NF 12 - X.pdf');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: [] }, eq), 'NF 12 - X.pdf');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'Thermo', projetos: ['A'] }, server.medNfTipo_('medicamentos')), 'NF 12 - Thermo.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '00001', remetente: 'Fisher', projetos: ['CROSSING'] }), 'CROSSING - NF 00001 - Fisher.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: ['A/1', 'B'] }), 'A 1, B - NF 12 - X.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: [] }), 'NF 12 - X.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'Thermo', projetos: ['A'] }), 'A - NF 12 - Thermo.pdf');
 });
 
 test('equipamentos: movimento RM grava nas colunas de Registro no RM e Movimento da aba de equipamentos', () => {
