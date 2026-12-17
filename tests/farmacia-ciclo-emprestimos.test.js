@@ -13,6 +13,14 @@ function funcao(arquivo, nome) {
   return fonte.slice(inicio, inicio + fim.index + fim[0].length);
 }
 
+// Auxiliar de uma linha só (participante e visita nas linhas do ciclo).
+function linha(arquivo, nome) {
+  const fonte = readProjectFile(arquivo);
+  const inicio = fonte.indexOf('function ' + nome + '(');
+  assert.ok(inicio >= 0, nome);
+  return fonte.slice(inicio, fonte.indexOf('\n', inicio));
+}
+
 function cliente({ operate = true, outstanding = {} } = {}) {
   const positions = { 'POS-LOAN': { id: 'POS-LOAN', productId: 'MOCHILA' }, 'POS-MED': { id: 'POS-MED', productId: 'MED' } };
   const products = { MOCHILA: { name: 'Mochila térmica', unit: 'unidade', category: 'material', materialUse: 'loan' }, MED: { name: 'Medicamento', unit: 'caixa', category: 'medicine' } };
@@ -36,6 +44,7 @@ function cliente({ operate = true, outstanding = {} } = {}) {
     farmaciaTable: (headers, rows, label) => '<table aria-label="' + label + '"><tr>' + headers.map((h) => '<th>' + h + '</th>').join('') + '</tr>' + rows + '</table>'
   });
   vm.runInContext(funcao('IndexFarmaciaScripts.html', 'farmaciaStockQuantity'), ctx);
+  vm.runInContext(['farmaciaCycleParticipantSubs', 'farmaciaCycleSubs'].map((nome) => linha('IndexFarmaciaCiclo.html', nome)).join('\n'), ctx);
   vm.runInContext(funcao('IndexFarmaciaCiclo.html', 'farmaciaCycleLoansHtml'), ctx);
   return ctx;
 }

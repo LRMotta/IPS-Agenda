@@ -16,7 +16,7 @@ test('ciclo visual filtra sem somar unidades e mostra contabilidade de origem e 
     const {page,errors}=await cycleFixture(browser,width);
     assert.equal(await page.locator('#farmaciaLifecycleSummary .farmacia-life-card').count(),7);
     assert.equal(await page.locator('#farmaciaSummary').isVisible(),false);
-    assert.match(await page.locator('[data-filter="all"]').textContent(),/1 lote/);
+    assert.equal(await page.locator('[data-filter="all"] .stat-value').textContent(),'1');assert.equal(await page.locator('[data-filter="all"] .proj-stat-sub').textContent(),'lote / kit');
     await capture(page,'estoque',width);
     await page.locator('[data-filter="available"]').click();assert.equal(await page.locator('#farmaciaInventoryResults tr[data-farmacia-row]:visible').count(),1);
     await page.locator('[data-filter="blocked"]').click();assert.equal(await page.locator('#farmaciaInventoryResults tr[data-farmacia-row]:visible').count(),2);
@@ -217,7 +217,7 @@ test('memorando de devolução / destruição: vários lotes, campos por destina
   try{for(const width of [1536,390]){
     const {page,errors}=await cycleFixture(browser,width);
     await page.locator('[data-pane="destination"]').click();
-    assert.match(await page.locator('#farmaciaCyclePane h2').first().textContent(),/Devolução e destruição/);
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Devolução e destruição');assert.equal(await page.locator('#farmaciaCyclePane h2').count(),0);
     await page.getByRole('button',{name:'Novo memorando',exact:true}).click();
     assert.match(await page.locator('[name="guidePosition"] option[value="RET1"]').textContent(),/5 comprimidos em quarentena · retornado/);
     assert.equal(await page.locator('#farmaciaCycleMemoSponsor').isVisible(),true);assert.equal(await page.locator('#farmaciaCycleMemoDisposal').isVisible(),false);
@@ -374,7 +374,7 @@ test('contabilidade do estudo: saldo por lote / kit no período, retornos por ti
     data.positions.push({id:'FRV-1',revision:'FRV-1',productId:'PR1',lot:'DEMO-002',expiry:'2028-02-29',physical:113,available:103,pending:0,blocked:10,origin:'revalidation',location:'IPS AF-01 → Gaveta 12'});
     await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
     await page.locator('[data-pane="report"]').click();
-    assert.match(await page.locator('#farmaciaCyclePane h2').textContent(),/Contabilidade do estudo/);
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Contabilidade do estudo');assert.equal(await page.locator('#farmaciaCyclePane h2').count(),0);
     assert.equal(await page.locator('#farmaciaAccountFrom').inputValue(),'2026-10-12');
     const rows=()=>page.evaluate(()=>farmaciaAccountRows(farmaciaAccountPeriod()).map(r=>({lot:r.lot,initial:r.initial,received:r.received,dispensed:r.dispensed,used:r.returnedUsed,stock:r.returnedStock,sponsor:r.sponsor,relot:r.relot,final:r.final})));
     // DEMO-001: 140 − 30 + 5 + 3 − 2 = 116; a revalidação leva ao DEMO-002 o saldo da entrada original (140 − 30 + 3 = 113).
@@ -416,7 +416,7 @@ test('contabilidade por participante: dispensações por visita, retornos por ti
     await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
     await page.locator('[data-pane="report"]').click();
     await page.locator('#farmaciaAccountView').selectOption('participant');
-    assert.match(await page.locator('#farmaciaCyclePane .farmacia-cycle-heading p').textContent(),/Por participante/);
+    assert.match(await page.locator('#farmaciaCyclePane .farmacia-cycle-nota').textContent(),/Por participante/);
     const rows=()=>page.evaluate(()=>farmaciaAccountParticipantRows(FARMACIA_CYCLE.accountability).map(r=>[r.participant,r.visit,r.date,r.dispensed,r.used,r.back,r.outstanding,r.adherence,r.returnedOn]));
     assert.deepEqual(await rows(),[['DEMO-014','','2026-10-15',30,5,3,22,100,'2026-10-26'],['DEMO-099','C1D1','2026-10-20',10,2,0,8,75,'2026-10-24']]);
     // Um grupo por participante; adesão fora de 80–120% em destaque.
@@ -488,4 +488,62 @@ test('busca nas abas do ciclo e por kit nos formulários: texto visível, perío
     assert.equal(await mobile.page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
     assert.deepEqual(mobile.errors,[]);
   }finally{await browser.close();}
+});
+
+test('retorno mostra participante e dispensação de origem; abas por teclado; topo com Atualizar e horário',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);
+    assert.equal(await page.locator('#farmaciaContext #farmaciaRefreshAction').isVisible(),true);
+    assert.equal(await page.locator('.farmacia-view-toolbar button[aria-label="Atualizar estoque"]').count(),0);
+    assert.equal(await page.locator('#farmaciaCycleNav').getAttribute('role'),'tablist');
+    await page.locator('[data-pane="dispense"]').click();
+    const tab=page.locator('#farmaciaCycleNav [aria-selected="true"]');
+    assert.equal(await tab.textContent(),'Dispensações');assert.equal(await tab.getAttribute('tabindex'),'0');
+    await tab.focus();await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Retornos do participante');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.pane),'return');
+    const row=page.locator('#farmaciaCyclePane tr[data-cycle-row]').first();
+    assert.equal(await page.locator('#farmaciaCyclePane thead th').nth(2).textContent(),'Participante / Visita');
+    assert.equal(await row.locator('td').nth(2).innerText(),'DEMO-014\nDispensado em 15/10/2026 · Prescrição PRESC-DEMO-14');
+    await page.locator('#farmaciaCycleSearch').fill('presc-demo-14');assert.equal(await row.isVisible(),true);
+    await page.locator('#farmaciaCycleSearch').fill('assignment_return');assert.equal(await row.isVisible(),false,'nome do ícone não entra na busca');
+    await page.locator('#farmaciaCycleSearch').fill('DISP1');assert.equal(await row.isVisible(),false,'identificador interno não entra na busca');
+    await page.keyboard.press('Home');assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Retornos do participante','Home só vale nas abas');
+    await page.locator('#farmaciaCycleNav [aria-selected="true"]').focus();await page.keyboard.press('Home');
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Estoque');
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+});
+
+test('estoque agrupado por produto: linha-mãe soma lotes, recolhe, abre na busca e recalcula no filtro',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1280,390]){
+    const {page,errors}=await cycleFixture(browser,width);
+    const grupo=page.locator('#farmaciaInventoryResults tr[data-farmacia-grupo="PR1"]'),toggle=grupo.locator('.farmacia-grupo-toggle');
+    assert.equal(await grupo.isVisible(),true);
+    assert.match(await grupo.innerText(),/Medicamento fictício\s*2 lotes/);
+    assert.match(await grupo.innerText(),/115 comprimidos.*100 comprimidos.*15 comprimidos/s);
+    assert.equal(await page.locator('#farmaciaInventoryResults tr.farmacia-lote-filho').count(),2);
+    assert.match(await page.locator('[data-farmacia-position="RET1"] .farmacia-lote-id').innerText(),/DEMO-001\nRetorno do participante$/);
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(await page.locator('#farmaciaInventoryResults tr.farmacia-lote-filho:visible').count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement.classList.contains('farmacia-grupo-toggle')),true);
+    assert.match(await grupo.getAttribute('class'),/reg-linha-semana|farmacia-grupo-fechado/);
+    await page.locator('#farmaciaSearch').fill('segregada');
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');assert.equal(await toggle.isDisabled(),true);
+    assert.equal(await page.locator('[data-farmacia-position="RET1"]').isVisible(),true);assert.equal(await page.locator('[data-farmacia-position="IN1"]').isVisible(),false);
+    assert.match(await grupo.innerText(),/1 lote\b/);
+    await page.locator('#farmaciaSearch').fill('Medicamento fictício');
+    assert.equal(await page.locator('#farmaciaInventoryResults tr.farmacia-lote-filho:visible').count(),2);
+    await page.locator('#farmaciaSearch').fill('');
+    assert.equal(await page.locator('#farmaciaInventoryResults tr.farmacia-lote-filho:visible').count(),0);
+    await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    await page.locator('[data-filter="available"]').click();
+    assert.match(await grupo.innerText(),/1 lote\b/);assert.match(await grupo.innerText(),/110 comprimidos/);
+    await page.locator('[data-filter="all"]').click();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
 });

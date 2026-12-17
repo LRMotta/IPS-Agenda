@@ -68,6 +68,7 @@ function farmaciaEstoqueReset() {
   FARMACIA_STOCK.productToken = FARMACIA_STOCK.initialToken = '';
   FARMACIA_STOCK.receiptToken = FARMACIA_STOCK.movementToken = FARMACIA_STOCK.invoiceToken = '';
   FARMACIA_STOCK.positionId = '';
+  farmaciaRefreshStamp('');
   FARMACIA_STOCK.positionSnapshot = null;
   document.getElementById('farmaciaReceiptForm').reset();
   document.getElementById('farmaciaPositionDetail').textContent = '';
@@ -117,9 +118,11 @@ function carregarFarmaciaEstoque(studyId, restrictedAllowed, restricted) {
   ['farmaciaProductsResults','farmaciaInventoryResults','farmaciaLocationsResults','farmaciaProbesResults'].forEach(function(id) { document.getElementById(id).textContent = ''; });
   document.getElementById('farmaciaLocationsResults').textContent = '';
   document.getElementById('farmaciaStockStatus').textContent = productsOnly ? 'Carregando produtos…' : 'Carregando estoque…';
+  farmaciaRefreshStamp('Carregando…');
   var request = google.script.run.withSuccessHandler(function(result) {
     if (productsOnly !== (FARMACIA_VIEW === 'products') || !farmaciaStockCurrent(epoch, studyId, restricted) || readId !== FARMACIA_STOCK.readId) return;
     FARMACIA_STOCK.data = result;
+    farmaciaRefreshStamp('Atualizado: ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }));
     if (productsOnly) {
       FARMACIA_STOCK.restrictedAllowed = result.restrictedAllowed === true;
       document.getElementById('farmaciaRestrictedLabel').hidden = !FARMACIA_STOCK.restrictedAllowed;
@@ -129,6 +132,7 @@ function carregarFarmaciaEstoque(studyId, restrictedAllowed, restricted) {
   }).withFailureHandler(function(error) {
     if (productsOnly !== (FARMACIA_VIEW === 'products') || !farmaciaStockCurrent(epoch, studyId, restricted) || readId !== FARMACIA_STOCK.readId) return;
     farmaciaUpdateSummary();
+    farmaciaRefreshStamp('Falha na leitura');
     document.getElementById('farmaciaStockStatus').textContent = appErrorMessage(error);
     if (FARMACIA_STOCK.restoreFocus) {
       FARMACIA_STOCK.restoreFocus = null;
@@ -137,6 +141,12 @@ function carregarFarmaciaEstoque(studyId, restrictedAllowed, restricted) {
   });
   if (productsOnly) request.getFarmaciaProdutos(studyId, restricted);
   else request.getFarmaciaEstoque(studyId, restricted);
+}
+
+// Horário da última leitura do estoque, ao lado de "Atualizar" (como no Regulatório).
+function farmaciaRefreshStamp(text) {
+  var node = document.getElementById('farmaciaRefreshTs');
+  if (node) node.textContent = text;
 }
 
 function farmaciaStockRefresh(confirmed) {
