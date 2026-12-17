@@ -30,7 +30,7 @@ async function fixture(browser, width) {
   // Capturas podem usar cópia local da fonte do app; a fixture continua sem rede.
   const iconStyle = iconFont ? '<style>@font-face{font-family:"Material Symbols Outlined";src:url(data:font/ttf;base64,' + fs.readFileSync(iconFont).toString('base64') + ') format("truetype");}.material-symbols-outlined{font-family:"Material Symbols Outlined";font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;font-feature-settings:"liga";}</style>' : '<style>.material-symbols-outlined{font-size:0!important}</style>';
   await page.setContent('<!doctype html><html lang="pt-BR"><head><title>IPS | Farmácia — estoque local</title>' + readProjectFile('IndexStyles.html') +
-    readProjectFile('IndexStylesAfterDashboard.html') + iconStyle + '</head><body>' + html +
+    readProjectFile('IndexStylesAfterDashboard.html') + readProjectFile('IndexTransporteCentralStyles.html') + readProjectFile('IndexRegulatorioStyles.html') + iconStyle + '</head><body>' + html +
     readProjectFile('IndexContentAfterDashboard.html') + readProjectFile('IndexContentAfterStock.html') + '</body></html>');
   const initialNavigation=await page.evaluate(()=>({sectionDisplay:window.getComputedStyle(document.getElementById('navFarmaciaSection')).display,
     toggleDisplay:window.getComputedStyle(document.getElementById('navFarmacia')).display,

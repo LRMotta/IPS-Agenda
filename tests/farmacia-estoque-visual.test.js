@@ -38,7 +38,9 @@ test('estoque: unidade concorda com a quantidade; abreviaturas não variam', () 
 
 test('estoque: zero apagado; conservação compatível sem nota; incompatível e indisponível em destaque', () => {
   const c = cliente();
-  assert.match(c.farmaciaStockQuantityCell(0, 'caixa'), /farmacia-quantity farmacia-quantity-zero">0 caixas</);
+  // Zero é um traço silencioso; o valor fica para leitor de tela e para a busca do estoque.
+  assert.equal(c.farmaciaStockQuantityCell(0, 'caixa'), '<td class="farmacia-quantity farmacia-quantity-zero"><span aria-hidden="true">—</span><span class="sr-only">0 caixas</span></td>');
+  assert.equal(c.farmaciaStockQuantityCell(8, 'caixa'), '<td class="farmacia-quantity">8 <span class="farmacia-un">caixas</span></td>');
   assert.doesNotMatch(c.farmaciaStockQuantityCell(8, 'caixa'), /quantity-zero/);
   assert.equal(c.farmaciaStorageNote({ status: 'compatible', message: 'Faixas cadastradas compatíveis.' }), '');
   assert.match(c.farmaciaStorageNote({ status: 'incompatible', message: 'Faixa incompatível.' }), /class="farmacia-storage-alert">⚠ Faixa incompatível\./);
@@ -48,10 +50,11 @@ test('estoque: zero apagado; conservação compatível sem nota; incompatível e
   assert.match(c.farmaciaStorageNote({ status: 'incompatible', message: '<b>x</b>' }), /&#60;b&#62;/);
 });
 
-test('ciclo do lote: aguardando avaliação é um card do grid, com o filtro pending, sem o link solto', () => {
+test('ciclo do lote: aguardando avaliação é um indicador da faixa, com o filtro pending, sem o link solto', () => {
   const fonte = readProjectFile('IndexFarmaciaCiclo.html');
-  assert.match(fonte, /\['pending','hourglass_top','Aguardando avaliação',lots\(function\(p\)\{return p\.pending>0;\}\),'lotes \/ kits','amber'\]/);
-  assert.match(fonte, /\.farmacia-life-grid\{display:grid;grid-template-columns:repeat\(7,/);
+  assert.match(fonte, /\['pending','hourglass_top','Aguardando avaliação',lots\(function\(p\)\{return p\.pending>0;\}\),'lot','amber',''\]/);
+  // Faixa de 7 indicadores no padrão do Regulatório.
+  assert.match(readProjectFile('IndexContentAfterStock.html'), /id="farmaciaLifecycleSummary" class="stats-row content-stats-row content-stats-cols-7 reg-indicadores farmacia-indicadores"/);
   assert.doesNotMatch(fonte, /Aguardando avaliação: '\+/);
   assert.match(fonte, /filter==='pending'&&p\.pending>0/);
 });
@@ -78,7 +81,7 @@ test('estoque: "Ver ciclo" fica na mesma linha dos ícones de ação', () => {
   assert.match(html, /^<div class="action-btns"><button class="farmacia-cycle-link">Ver ciclo<\/button><button type="button" class="icon-btn"/);
   assert.match(ctx.farmaciaRecordActions('position', { id: 'POS-1', lot: 'L1' }, { farmaciaAccess: 'view' }), /^<div class="action-btns"><button type="button" class="icon-btn"/);
   const view = readProjectFile('IndexFarmaciaViewScripts.html');
-  assert.match(view, /farmaciaRecordActions\('position',position,data,typeof farmaciaCycleOpen === 'function' \? '<button type="button" class="btn-txt farmacia-cycle-link"/);
+  assert.match(view, /farmaciaRecordActions\('position',position,data,typeof farmaciaCycleOpen === 'function' \? '<button type="button" class="tc-acao farmacia-cycle-link"/);
 });
 
 test('estoque: a tabela usa o aviso de validade', () => {

@@ -1,7 +1,8 @@
 <script>
 // Documentos de leitura: usam apenas o escopo já autorizado e carregado na Farmácia.
-function farmaciaDocumentButton(id,lot,label) {
-  return '<button type="button" class="btn-txt" data-document-id="'+esc(id)+'" data-document-lot="'+(lot?'true':'false')+'" onclick="farmaciaDocumentOpen(this.dataset.documentId,this.dataset.documentLot===\'true\')">'+farmaciaCycleIcon('print')+esc(label||(lot?'Imprimir ficha do lote / kit':'Imprimir registro'))+'</button>';
+// cls (opcional): classe do botão; nas listas do ciclo, o contorno .tc-acao do Regulatório.
+function farmaciaDocumentButton(id,lot,label,cls) {
+  return '<button type="button" class="'+(cls||'btn-txt')+'" data-document-id="'+esc(id)+'" data-document-lot="'+(lot?'true':'false')+'" onclick="farmaciaDocumentOpen(this.dataset.documentId,this.dataset.documentLot===\'true\')">'+farmaciaCycleIcon('print')+esc(label||(lot?'Imprimir ficha do lote / kit':'Imprimir registro'))+'</button>';
 }
 function farmaciaDocumentFields(rows) {
   return '<dl>'+rows.map(function(row){var value=row[1];return '<div><dt>'+esc(row[0])+'</dt><dd>'+esc(value===undefined||value===null||value===''?'Não informado':String(value))+'</dd></div>';}).join('')+'</dl>';

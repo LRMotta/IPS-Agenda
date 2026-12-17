@@ -1,9 +1,12 @@
 
     <div class="page" id="page-farmacia">
-      <div id="farmaciaContext" class="farmacia-context">
+      <div id="farmaciaContext" class="farmacia-context tc-head">
         <div id="farmaciaStockSelector" class="farmacia-context-select"><label class="field-label" for="farmaciaStudy">Estoque</label><select id="farmaciaStudy" class="f-input f-select" onchange="selecionarFarmaciaStudy()" disabled><option value="">Nenhum estoque autorizado</option></select></div>
         <label id="farmaciaRestrictedLabel" hidden class="farmacia-restricted"><input type="checkbox" id="farmaciaStockRestricted" onchange="farmaciaStockChangeClass()"> Informações restritas</label>
-        <button class="icon-btn" type="button" onclick="carregarFarmacia()" aria-label="Revalidar acesso" title="Revalidar acesso"><span class="material-symbols-outlined" aria-hidden="true">verified_user</span></button>
+        <div class="farmacia-context-actions">
+          <button id="farmaciaRefreshAction" class="btn-refresh" type="button" onclick="farmaciaStockRefresh()" aria-label="Atualizar estoque" aria-describedby="farmaciaRefreshTs"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span class="btn-label">Atualizar</span><span class="dash-ts" id="farmaciaRefreshTs"></span></button>
+          <button class="icon-btn" type="button" onclick="carregarFarmacia()" aria-label="Revalidar acesso" title="Revalidar acesso"><span class="material-symbols-outlined" aria-hidden="true">verified_user</span></button>
+        </div>
         <p id="farmaciaStudyDetail" class="sr-only" role="status" aria-live="polite"></p><p id="farmaciaStatus" class="sr-only" role="status" aria-live="polite"></p>
       </div>
       <div class="stats-row content-stats-row content-stats-cols-3" id="farmaciaSummary">
@@ -11,12 +14,11 @@
         <div class="stat-card stat-accent-teal"><div class="stat-value" id="farmaciaMetric1">—</div><div class="stat-label" id="farmaciaMetricLabel1">Entradas de estoque</div><div class="stat-icon"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span></div></div>
         <div class="stat-card stat-accent-orange stat-corner-right"><div class="stat-value" id="farmaciaMetric2">—</div><div class="stat-label" id="farmaciaMetricLabel2">Entradas com pendência / bloqueio</div><div class="stat-icon"><span class="material-symbols-outlined" aria-hidden="true">shield</span></div></div>
       </div>
-      <div id="farmaciaLifecycleSummary" hidden></div>
-      <nav id="farmaciaCycleNav" hidden aria-label="Ciclo de vida dos medicamentos"></nav>
+      <div id="farmaciaLifecycleSummary" class="stats-row content-stats-row content-stats-cols-7 reg-indicadores farmacia-indicadores" hidden></div>
+      <div id="farmaciaCycleNav" class="tc-tabs reg-abas farmacia-abas" role="tablist" aria-label="Ciclo de vida dos medicamentos" hidden onkeydown="farmaciaCycleTabsKey(event)"></div>
       <div class="toolbar-card farmacia-view-toolbar">
         <h2 id="farmaciaViewTitle" hidden></h2>
         <div class="search-wrap"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="farmaciaSearch" placeholder="Buscar produto, lote ou localização..." aria-label="Buscar na Farmácia" oninput="farmaciaApplySearch()"></div>
-        <button id="farmaciaRefreshAction" class="btn-txt" type="button" onclick="farmaciaStockRefresh()" aria-label="Atualizar estoque"><span class="material-symbols-outlined" aria-hidden="true">refresh</span> Atualizar</button>
         <button id="farmaciaReceiptAction" class="btn-txt" type="button" hidden onclick="farmaciaOpenReceipt()"><span class="material-symbols-outlined" aria-hidden="true">move_to_inbox</span> Registrar recebimento</button>
         <button id="farmaciaPrimaryAction" class="btn-new" type="button" hidden onclick="farmaciaOpenPrimary()"><span class="material-symbols-outlined" aria-hidden="true">add</span><span id="farmaciaPrimaryLabel">Registrar inventário</span></button>
       </div>
@@ -29,6 +31,7 @@
           <section id="farmaciaCyclePane" hidden aria-label="Ciclo de vida do medicamento"></section>
           <div id="farmaciaLocationsResults" hidden></div><div id="farmaciaProbesResults" hidden></div>
           <p id="farmaciaSearchEmpty" class="farmacia-empty" hidden>Nenhum registro corresponde à busca.</p>
+          <p id="farmaciaLifecycleNote" class="farmacia-cycle-nota" hidden>Um lote pode ter saldos em mais de uma situação. Quantidades na unidade de cada produto. Filete vermelho: lote vencido; âmbar: vence em até 30 dias ou conservação a conferir.</p>
         </section>
       </div>
     </div>
