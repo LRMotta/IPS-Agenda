@@ -1134,7 +1134,7 @@ function regCampo(id, rotulo, valor, opts) {
   else if (opts.data) campo = '<input type="date"' + attrs + (opts.futura ? '' : ' max="' + esc(REG.dados.hoje) + '"') + ' value="' + esc(valor) + '">';
   else campo = '<input type="text" autocomplete="off"' + attrs + ' value="' + esc(valor) + '">';
   return '<div class="field' + (opts.inteiro ? ' full' : '') + '"><label class="field-label" for="' + id + '">' + esc(rotulo) +
-    (opts.obrigatorio ? ' <span class="required-star">*</span>' : '') + '</label>' + campo + (opts.dica ? '<p class="reg-dica" id="' + id + 'Dica">' + esc(opts.dica) + '</p>' : '') + '</div>';
+    (opts.obrigatorio ? ' <span class="required-star">*</span>' : '') + '</label>' + campo + (opts.dica ? '<p class="reg-dica" id="' + id + 'Dica">' + esc(opts.dica) + '</p>' : '') + (opts.depois || '') + '</div>';
 }
 
 function regCampoTotal(campo, valor) {
@@ -1997,24 +1997,30 @@ function regAbrirSusar(id, projetoId, competencia) {
   regAbrirJanela({
     titulo: c ? 'Ata de SUSAR · ' + regSusarMes(c.competencia) : 'Registrar ata de SUSAR', sub: [p.nome, f.susarCanal].filter(Boolean).join(' · '), icone: 'fact_check',
     form: { id: c ? c.id : regNovoId(), versao: c ? c.versao : '', projetoId: projetoId, proximoId: regNovoId(), ata: f.susarRegime === 'ata', meses: Number(f.susarPeriodicidade || 3), formato: formato },
-    // Uma grade só: a Observação ganha o mesmo espaçamento dos outros campos (antes encostava na dica do mês).
+    // Controle interno (mês, situação, observação) fora da moldura da ata; os atalhos ficam dentro do campo Observação.
+    // Mês da ata sem legenda (o rótulo basta); o espaço até a Observação vem da grade.
     corpo: '<div class="form-grid">' +
-      regCampo('regSusarMes', 'Mês da ata', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()', dica: 'O mês em que a ata é feita, como na planilha de controle.' }) +
+      regCampo('regSusarMes', 'Mês da ata', v.competencia, { mes: true, obrigatorio: true, aoMudar: 'regMudarSusar()' }) +
       regCampo('regSusarSituacao', 'Situação', v.situacao, { opcoes: REG_SUSAR_SITUACOES.map(function(s) { return [s[0], s[1]]; }), aoMudar: 'regMudarSusar()' }) +
       regCampo('regSusarConcluido', 'Concluído em', v.concluidoEm, { data: true }) +
-      regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300, inteiro: true }) +
+      regCampo('regSusarObsCiclo', 'Observação', v.observacoes, { max: 300, inteiro: true,
+        depois: d.podeEditar ? '<div class="reg-chips reg-susar-atalhos-campo" role="group" aria-label="Observações frequentes">' + REG_SUSAR_ATALHOS.map(function(a) {
+          return '<button type="button" class="reg-susar-atalho-btn" aria-pressed="false" data-reg-acao="susar-atalho" data-reg-id="' + esc(a) + '">' + esc(a) + '</button>';
+        }).join('') + '</div>' : '' }) +
       '</div><div class="form-grid single reg-susar-depois">' +
-      (d.podeEditar ? '<div class="reg-chips reg-susar-atalhos" role="group" aria-label="Observações frequentes">' + REG_SUSAR_ATALHOS.map(function(a) {
-        return '<button type="button" class="chip chip-gray reg-susar-atalho" data-reg-acao="susar-atalho" data-reg-id="' + esc(a) + '">' + esc(a) + '</button>';
-      }).join('') + '</div>' : '') +
       '<label class="reg-susar-proximo" id="regSusarProximoCampo"><input type="checkbox" id="regSusarProximo" checked> <span id="regSusarProximoTexto"></span></label>' +
       (REG_SUSAR_FAIXAS[f.susarRegime] ? '<p class="reg-nota">' + esc(REG_SUSAR_FAIXAS[f.susarRegime]) + (f.susarObservacoes ? ': ' + esc(f.susarObservacoes) : '') + '</p>' : '') + '</div>' +
       regCamposSusarAta(v, p, anterior, formato),
-    acoes: excluir + (c ? regBotao('estudo', projetoId, 'Abrir projeto') : '') +
-      (d.podeEditar ? regBotao('susar-ata', '', 'Gerar FG 170', 'tc-acao', 'description') : (c && !regSusarAtaFalta(c, formato).length ? regBotao('baixar-susar-ata', c.id, 'Baixar FG 170', 'tc-acao', 'description') : '')) +
+    // Abrir projeto no cabeçalho (como Imprimir na janela do estudo): o rodapé fica com Mais ações, Gerar FG 170 e Salvar.
+    topo: c ? regBotao('estudo', projetoId, 'Abrir projeto', 'reg-topo-botao', 'open_in_new') : '',
+    acoes: excluir +
+      (d.podeEditar ? regBotao('susar-ata', '', 'Gerar FG 170', 'tc-acao reg-acao-primaria', 'description') : (c && !regSusarAtaFalta(c, formato).length ? regBotao('baixar-susar-ata', c.id, 'Baixar FG 170', 'tc-acao', 'description') : '')) +
       (d.podeEditar ? regBotao('salvar-susar', '', c ? 'Salvar' : 'Registrar', 'btn-save') : '')
   });
   REG.form.contagens = Object.assign({}, v.contagens || {});
+  var obs = regEl('regSusarObsCiclo');
+  if (obs) obs.addEventListener('input', regSincronizarAtalhosSusar);
+  regSincronizarAtalhosSusar();
   // Período sugerido acompanha o mês da ata até alguém mexer em De ou Até; o gravado nunca muda sozinho.
   REG.form.periodoAuto = !(v.periodoDe || v.periodoAte || Object.keys(v.contagens || {}).length);
   regIniciarPessoasAta(v, p, anterior);
@@ -2127,9 +2133,9 @@ function regSusarAtaInvestigadorTela() {
 
 function regSusarAtaCampoParticipantes() {
   return '<div class="field full"><span class="field-label" id="regSusarParticipantesRotulo">Participantes</span>' +
-    '<ol class="reg-susar-participantes" id="regSusarParticipantes" aria-labelledby="regSusarParticipantesRotulo"></ol>' +
+    '<div class="reg-susar-participantes-caixa"><ol class="reg-susar-participantes" id="regSusarParticipantes" aria-labelledby="regSusarParticipantesRotulo"></ol>' +
     (REG.dados.podeEditar ? '<div class="reg-susar-participante-add">' + regSusarAtaSelect('regSusarAddParticipante', [], '',
-      ' data-ac-placeholder="Adicionar participante: pesquise o médico pelo nome…" aria-label="Adicionar participante" onchange="regAddParticipanteAta()"') + '</div>' : '') +
+      ' data-ac-placeholder="+ Adicionar participante…" aria-label="Adicionar participante" onchange="regAddParticipanteAta()"') + '</div>' : '') + '</div>' +
     '<p class="reg-dica">De Cadastros | Médicos, na ordem da lista de assinaturas.</p></div>';
 }
 
@@ -2138,7 +2144,7 @@ function regRenderParticipantesAta() {
   if (!lista) return;
   lista.innerHTML = nomes.length ? nomes.map(function(nome, i) {
     var fora = edita && !regSusarAtaMedicoPorNome(nome);
-    return '<li class="reg-susar-participante"><span class="reg-susar-participante-n">' + (i + 1) + '.</span>' +
+    return '<li class="reg-susar-participante"><span class="reg-susar-participante-n" aria-hidden="true">' + (i + 1) + '</span>' +
       '<span class="reg-susar-participante-nome">' + esc(nome) + (fora ? ' <span class="chip chip-orange">fora do cadastro</span>' : '') + '</span>' +
       (edita ? (i ? '<button type="button" class="icon-btn" data-reg-acao="susar-part-subir" data-reg-id="' + i + '" title="Subir" aria-label="Subir ' + esc(nome) + ' na lista"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>' : '') +
         '<button type="button" class="icon-btn del" data-reg-acao="susar-part-remover" data-reg-id="' + i + '" title="Remover" aria-label="Remover ' + esc(nome) + '"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>' : '') +
@@ -2174,25 +2180,27 @@ function regMoverParticipanteAta(i, remover) {
 // Por mês: período De/Até e uma caixa por mês. Por relatórios do patrocinador: a lista de arquivos, sem período nem contagem.
 function regCamposSusarAta(v, p, anterior, formato) {
   var sugestao = regSusarAtaSugestao(p, anterior), porRelatorio = formato === 'relatorios';
-  var eagAnterior = anterior && anterior.eagCentro !== '' && anterior.eagCentro !== undefined ? 'Na ata de ' + regSusarMes(anterior.competencia) + ': ' + anterior.eagCentro + '.' : 'Total no centro até a data da ata; 0 se não houve.';
+  // Legenda só onde há regra ou dado dinâmico; exemplos e zeros óbvios vão para o placeholder.
+  var eagAnterior = anterior && anterior.eagCentro !== '' && anterior.eagCentro !== undefined ? 'Na ata de ' + regSusarMes(anterior.competencia) + ': ' + anterior.eagCentro + '.' : '';
   var periodo = regSusarAtaPeriodoSugerido(v, anterior);
   var dicaDe = anterior ? 'Mês seguinte ao fim da ata de ' + regSusarMes(anterior.competencia) + '.' : 'Sem ata anterior registrada: escolha o primeiro mês.';
   var conteudo = porRelatorio
     ? regCampo('regSusarRelatorios', 'Relatórios do patrocinador', v.relatoriosPatrocinador, { area: true, linhas: 3, max: 2600, inteiro: true,
         exemplo: 'SAE Listing 02Oct2025 - 01Apr2026', dica: 'Um por linha, como o nome do arquivo. Saem na ata entre parênteses, nesta ordem.' })
     : regCampo('regSusarDe', 'Período coberto: de', periodo.de, { mes: true, aoMudar: 'regMudarPeriodoSusar()', dica: dicaDe }) +
-      regCampo('regSusarAte', 'Até', periodo.ate, { mes: true, aoMudar: 'regMudarPeriodoSusar()', dica: 'Em geral, o mês anterior ao da ata.' }) +
-      '<div class="field full"><span class="field-label" id="regSusarContagensRotulo">SUSARs recebidos por mês</span><div class="reg-susar-contagens" id="regSusarContagens" role="group" aria-labelledby="regSusarContagensRotulo"></div>' +
-      '<p class="reg-dica">Uma caixa por mês do período. 0 quando não chegou nenhum.</p></div>';
-  return regSecao('Ata de reunião (FG 170)') + '<div class="form-grid">' + conteudo +
+      regCampo('regSusarAte', 'Até', periodo.ate, { mes: true, aoMudar: 'regMudarPeriodoSusar()' }) +
+      '<div class="field full"><span class="field-label" id="regSusarContagensRotulo">SUSARs recebidos por mês</span><div class="reg-susar-bandeja"><div class="reg-susar-contagens" id="regSusarContagens" role="group" aria-labelledby="regSusarContagensRotulo"></div>' +
+      '<div class="reg-susar-total" id="regSusarTotal" aria-live="polite"></div></div></div>';
+  // Moldura suave: o que sai na ata (documento oficial) fica separado do controle interno acima.
+  return '<div class="reg-susar-ata">' + regSecao('Ata de reunião (FG 170)') + '<div class="form-grid">' + conteudo +
     regCampo('regSusarAtaEm', 'Data da ata', v.ataEm, { data: true, futura: true }) +
-    regCampo('regSusarUltimo', 'Último SUSAR recebido em', v.ultimoSusarEm, { data: true,
-      dica: porRelatorio ? 'Opcional: com a data, a ata cita os SUSARs recebidos até ela.' : 'A ata cita os SUSARs até esta data.' }) +
-    regCampo('regSusarEag', 'EAGs no centro', v.eagCentro, { max: 4, dica: eagAnterior }) +
+    regCampo('regSusarUltimo', 'Último SUSAR recebido em', v.ultimoSusarEm, { data: true, aoMudar: 'regAtualizarTotalSusar()',
+      dica: porRelatorio ? 'Opcional: com a data, a ata cita os SUSARs recebidos até ela.' : '' }) +
+    regCampo('regSusarEag', 'EAGs no centro', v.eagCentro, { max: 4, exemplo: '0', dica: eagAnterior }) +
     regSusarAtaCampoInvestigador(v.investigador || sugestao.investigador) +
     regSusarAtaCampoParticipantes() +
-    regCampo('regSusarComplemento', 'Complemento da descrição', v.complemento, { area: true, linhas: 2, max: 600, inteiro: true, dica: 'Opcional. Ex.: todos os SUSARs já receberam acknowledgement na plataforma.' }) +
-    '</div>';
+    regCampo('regSusarComplemento', 'Complemento da descrição', v.complemento, { area: true, linhas: 2, max: 600, inteiro: true, exemplo: 'Opcional. Ex.: todos os SUSARs já receberam acknowledgement na plataforma.' }) +
+    '</div></div>';
 }
 
 // Estado inicial da lista e do investigador, depois que a janela abriu (o autocompletar já existe).
@@ -2210,12 +2218,29 @@ function regRenderSusarContagens() {
   if (!caixa) return;
   caixa.querySelectorAll('input[data-reg-mes]').forEach(function(input) { REG.form.contagens[input.getAttribute('data-reg-mes')] = input.value.trim(); });
   var periodo = regSusarAtaMesesPeriodo(regValor('regSusarDe'), regValor('regSusarAte'), regValor('regSusarMes'));
-  if (periodo.erro) { caixa.innerHTML = '<span class="reg-dica">' + esc(periodo.erro) + '</span>'; return; }
+  if (periodo.erro) { caixa.innerHTML = '<span class="reg-dica">' + esc(periodo.erro) + '</span>'; regAtualizarTotalSusar(); return; }
   caixa.innerHTML = periodo.meses.map(function(m) {
     var id = esc('regSusarQtd_' + m.replace('-', '_')), valor = REG.form.contagens[m];
-    return '<label class="reg-susar-contagem" for="' + id + '"><span>' + esc(regSusarMes(m)) + '</span><input type="text" inputmode="numeric" maxlength="4" autocomplete="off" class="f-input" id="' + id + '" data-reg-mes="' + esc(m) + '" value="' + esc(regNum(valor)) + '"' +
+    return '<label class="reg-susar-contagem" for="' + id + '"><span>' + esc(regSusarMes(m)) + '</span><input type="text" inputmode="numeric" maxlength="4" autocomplete="off" class="f-input" placeholder="0" oninput="regAtualizarTotalSusar()" id="' + id + '" data-reg-mes="' + esc(m) + '" value="' + esc(regNum(valor)) + '"' +
       (REG.dados.podeEditar ? '' : ' disabled') + '></label>';
   }).join('');
+  regAtualizarTotalSusar();
+}
+
+// Total do período ao lado da bandeja; com algum SUSAR e sem a data do último, avisa que ela passa a ser obrigatória (mesma regra de regSusarAtaFalta).
+function regAtualizarTotalSusar() {
+  var el = regEl('regSusarTotal');
+  if (!el) return;
+  var inputs = document.querySelectorAll('#regSusarContagens input[data-reg-mes]'), total = 0, algum = false;
+  inputs.forEach(function(input) {
+    var n = input.value.trim();
+    if (n) algum = true;
+    if (/^\d+$/.test(n)) total += Number(n);
+  });
+  if (!algum) { el.innerHTML = ''; return; }
+  var ultimo = regEl('regSusarUltimo'), aviso = total > 0 && ultimo && !ultimo.value;
+  el.innerHTML = '<span class="reg-susar-total-rotulo">Total no período</span><strong>' + total + '</strong>' +
+    (aviso ? '<span class="reg-susar-total-aviso">Informe a data do último SUSAR.</span>' : '');
 }
 
 // Todos em branco: contagem não informada. Algum preenchido: vão todos, e o servidor recusa o mês em branco.
@@ -2292,6 +2317,15 @@ function regAtalhoSusar(texto) {
   campo.value = texto;
   campo.dispatchEvent(new Event('input', { bubbles: true }));
   campo.focus();
+}
+
+// Atalho ativo: o texto da Observação é exatamente o do botão.
+function regSincronizarAtalhosSusar() {
+  var campo = regEl('regSusarObsCiclo');
+  if (!campo) return;
+  document.querySelectorAll('.reg-susar-atalhos-campo .reg-susar-atalho-btn').forEach(function(b) {
+    b.setAttribute('aria-pressed', campo.value === b.getAttribute('data-reg-id') ? 'true' : 'false');
+  });
 }
 
 function regPayloadSusarCiclo() {

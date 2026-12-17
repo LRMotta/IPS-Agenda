@@ -1240,9 +1240,19 @@ test('Regulatório: ata FG 170 do ciclo de SUSAR, com SUSARs por mês, pendênci
     assert.equal(await page.locator('#regSusarInvestigadorDica').innerText(), 'Sai na ata como Dra. Fictícia.');
     assert.deepEqual(await participantes(), ['Fictícia', 'Outro Fictício']);
     assert.equal(await page.locator('#regSusarEag').inputValue(), '');
-    // A dica do mês de referência não encosta na Observação.
-    const folga = await page.evaluate(() => document.querySelector('label[for="regSusarObsCiclo"]').getBoundingClientRect().top - document.getElementById('regSusarMesDica').getBoundingClientRect().bottom);
-    assert.ok(folga >= 12, 'espaço entre a dica do mês e a Observação: ' + folga);
+    // O campo do mês não encosta na Observação; "Abrir projeto" fica no cabeçalho, não no rodapé.
+    const folga = await page.evaluate(() => document.querySelector('label[for="regSusarObsCiclo"]').getBoundingClientRect().top - document.getElementById('regSusarMes').getBoundingClientRect().bottom);
+    assert.ok(folga >= 12, 'espaço entre o mês e a Observação: ' + folga);
+    assert.equal(await page.locator('#regModalTopo').getByRole('button', { name: 'Abrir projeto' }).count(), 1);
+    assert.equal(await page.locator('#regModalAcoes').getByRole('button', { name: 'Abrir projeto' }).count(), 0);
+    // Atalho da Observação: fica ativo enquanto o texto é o dele; a bandeja soma o período e avisa do último SUSAR.
+    const atalho = modal.getByRole('button', { name: 'Na pasta para assinar' });
+    await atalho.click();
+    assert.equal(await atalho.getAttribute('aria-pressed'), 'true');
+    await page.locator('#regSusarObsCiclo').fill('Outro texto');
+    assert.equal(await atalho.getAttribute('aria-pressed'), 'false');
+    await page.locator('#regSusarQtd_2026_09').fill('2');
+    assert.match(await page.locator('#regSusarTotal').innerText(), /Total no período\s*2\s*Informe a data do último SUSAR\./);
     // Participante novo só do cadastro, pelo autocompletar (sem quem já está na lista); subir e remover reordenam.
     const adicionar = page.locator('#regSusarAddParticipanteAutocompleteInput');
     await adicionar.click();
