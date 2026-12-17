@@ -74,6 +74,8 @@ test('estoque agrupado: kit conta kits; linha filha destaca lote e kit sem repet
   const c = cliente();
   const alfa = produtos[1];
   assert.match(c.farmaciaStockGroupCells(alfa, [posicoes[1], { ...posicoes[1], id: 'A2', kit: 'K-8' }], true, false, true), /2 kits/);
+  // Mesmo lote em dois locais conta uma vez.
+  assert.match(c.farmaciaStockGroupCells(produtos[0], [posicoes[0], { ...posicoes[0], id: 'B2b', location: 'Área segregada' }], true, false, true), /1 lote<\/span>/);
   const filho = c.farmaciaStockPositionRow(posicoes[2], produtos[0], {}, true, true, false);
   assert.match(filho, /class="reg-filho farmacia-lote-filho"/);
   assert.match(filho, /data-farmacia-grupo-de="PB"/);

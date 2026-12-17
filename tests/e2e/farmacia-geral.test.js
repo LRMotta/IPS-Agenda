@@ -66,12 +66,19 @@ test('estoque Geral: dispensação para participante de qualquer estudo, retorno
     assert.deepEqual(rows,[['Dipirona fictícia',28,9.333,231],['Seringa fictícia',10,3.333,360]]);
     // Unidade concorda com a quantidade e a validade não quebra em duas linhas na coluna estreita.
     const first=page.locator('#farmaciaCyclePane tbody tr').first();
-    assert.equal((await first.locator('td').nth(1).textContent()).trim(),'72 comprimidos');
+    assert.equal((await first.locator('td').nth(1).textContent()).trim(),'72');assert.match(await first.locator('td.farmacia-cycle-report-product').textContent(),/em comprimidos/);
     assert.equal(await first.locator('td').nth(1).locator('.farmacia-cycle-report-nowrap').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).whiteSpace),'nowrap');
     assert.equal(await first.locator('td.farmacia-cycle-report-product').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).overflowWrap),'normal');
     const date=first.locator('td.farmacia-cycle-report-date');
-    assert.equal((await date.textContent()).trim(),'31/05/2027');
+    assert.equal((await date.textContent()).trim(),'31/05/2027Vence antes de acabar');
     assert.equal(await date.evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).whiteSpace),'nowrap');
+    // Zero vira travessão (com 0 para leitor de tela); o filtro de atenção mostra só a Dipirona (vence antes de acabar).
+    assert.equal(await first.locator('td').nth(2).textContent(),'—0');
+    await page.check('#farmaciaCycleReportAttention');
+    assert.deepEqual(await page.locator('#farmaciaCyclePane tbody td.farmacia-cycle-report-product strong').allTextContents(),['Dipirona fictícia']);
+    await page.selectOption('#farmaciaCycleReportSort','coverage');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaCycleReportSort');
+    await page.uncheck('#farmaciaCycleReportAttention');
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar planilha'}).click()]);
     assert.equal(download.suggestedFilename(),'relatorio-consumo-geral-2026-07-29-a-2026-10-26.csv');
     const csv=fs.readFileSync(await download.path(),'utf8');

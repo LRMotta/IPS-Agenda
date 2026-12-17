@@ -253,7 +253,8 @@ function farmaciaStockPositionRow(position, product, data, lifecycle, child, col
 // Células da linha-mãe sobre os lotes / kits informados (os que passam na busca e no filtro de situação).
 // Validade: a próxima pelo FEFO entre os que têm saldo disponível; o alerta considera todo lote com saldo físico.
 function farmaciaStockGroupCells(product, positions, open, searching, lifecycle) {
-  var kits = product.control === 'kit', n = positions.length;
+  // Conta lotes / kits distintos: o mesmo lote em dois locais (ex.: retorno segregado) é um lote só.
+  var kits = product.control === 'kit', n = positions.map(function(p) { return p.lot || p.kit ? String(p.lot || '') + '|' + String(p.kit || '') : 'id:' + p.id; }).filter(function(key, i, all) { return all.indexOf(key) === i; }).length;
   var count = n + ' ' + (kits ? (n === 1 ? 'kit' : 'kits') : (n === 1 ? 'lote' : 'lotes'));
   var withStock = positions.filter(function(p) { return Number(p.physical) > 0; });
   var next = positions.filter(function(p) { return Number(p.available) > 0; })[0] || withStock[0] || positions[0] || {};

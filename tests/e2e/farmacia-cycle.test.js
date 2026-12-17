@@ -522,7 +522,7 @@ test('estoque agrupado por produto: linha-mãe soma lotes, recolhe, abre na busc
     const {page,errors}=await cycleFixture(browser,width);
     const grupo=page.locator('#farmaciaInventoryResults tr[data-farmacia-grupo="PR1"]'),toggle=grupo.locator('.farmacia-grupo-toggle');
     assert.equal(await grupo.isVisible(),true);
-    assert.match(await grupo.innerText(),/Medicamento fictício\s*2 lotes/);
+    assert.match(await grupo.innerText(),/Medicamento fictício\s*1 lote\b/);
     assert.match(await grupo.innerText(),/115 comprimidos.*100 comprimidos.*15 comprimidos/s);
     assert.equal(await page.locator('#farmaciaInventoryResults tr.farmacia-lote-filho').count(),2);
     assert.match(await page.locator('[data-farmacia-position="RET1"] .farmacia-lote-id').innerText(),/DEMO-001\nRetorno do participante$/);
