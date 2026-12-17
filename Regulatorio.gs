@@ -1616,12 +1616,29 @@ function regDestinatario_(relatorio) {
   return relatorio && regTermosAntigos_(relatorio) ? [[REG_COMITE_ANTIGO_, true], ['CEP/UCS', false]] : [['Ao', false], [REG_COMITE_ + ' – CEP-UCS', true]];
 }
 
-// [rótulo, texto] de cada linha da referência: título, CAAE e o que mais foi escrito.
+// [rótulo, texto] de cada linha da referência: título, estudo, CAAE e o que mais foi escrito.
 function regLinhasReferencia_(referencia) {
   return String(referencia || '').split(/\r\n?|\n/).filter(function(linha) { return linha.trim(); }).map(function(linha, i) {
-    var caae = /^\s*CAAE:\s*(.*)$/i.exec(linha);
-    return caae ? ['CAAE:', caae[1]] : [i ? '' : 'Ref.:', linha.trim()];
+    var rotulo = /^\s*(CAAE|Estudo):\s*(.*)$/i.exec(linha);
+    return rotulo ? [rotulo[1].toUpperCase() === 'CAAE' ? 'CAAE:' : 'Estudo:', rotulo[2]] : [i ? '' : 'Ref.:', linha.trim()];
   });
+}
+
+// Nome abreviado e código do Cadastro de Projetos no cabeçalho das cartas (Regulatório, 17/12/2026). Subestudo: os do principal e o subestudo.
+function regLinhaEstudo_(projeto, projetos) {
+  var principal = projeto && projeto.principalId ? regAchar_(projetos, projeto.principalId) : projeto;
+  if (!principal) return '';
+  return principal.nome + (principal.codigo && principal.codigo !== principal.nome ? ' – ' + principal.codigo : '') +
+    (projeto.principalId ? ' · Subestudo ' + projeto.codigo : '');
+}
+
+// A linha do estudo entra antes do CAAE; referência que já tem uma fica como está.
+function regReferenciaComEstudo_(referencia, estudo) {
+  var linhas = String(referencia || '').split(/\r\n?|\n/);
+  if (!estudo || linhas.some(function(linha) { return /^\s*Estudo:/i.test(linha); })) return referencia;
+  var caae = linhas.findIndex(function(linha) { return /^\s*CAAE:/i.test(linha); });
+  linhas.splice(caae < 0 ? linhas.length : caae, 0, 'Estudo: ' + estudo);
+  return linhas.join('\n');
 }
 
 // Texto do modelo do Regulatório (TEMPLATE_Rel_Parcial). O relatório final usa o mesmo, com óbitos (Regulatório, 08/12/2026).
@@ -1658,7 +1675,9 @@ function gerarRegulatorioRelatorio(id) {
   var carta = relatorio && relatorio.cartaId ? regAchar_(regLer_(ss, 'cartas'), relatorio.cartaId) : null;
   if (!carta) throw new Error('Numere o relatório antes de gerar o documento.');
   if (relatorio.situacao !== 'enviado') regConferirCompleto_(relatorio);
-  var projeto = regAchar_(regComSubestudos_(regProjetos_(), regLer_(ss, 'estudos')), relatorio.projetoId);
+  var projetos = regProjetos_(), projeto = regAchar_(regComSubestudos_(projetos, regLer_(ss, 'estudos')), relatorio.projetoId);
+  // O já enviado sai como foi ao CEP.
+  if (relatorio.situacao !== 'enviado') relatorio.referencia = regReferenciaComEstudo_(relatorio.referencia, regLinhaEstudo_(projeto, projetos));
   var word = relatorio.eagOpcao === 'anexos' && (relatorio.situacao !== 'enviado' || !!relatorio.consolidado);
   var nome = ((relatorio.tipo === 'final' ? 'Rel_Final_' : 'Rel_Parcial_') + (projeto ? projeto.nome : 'estudo') + (word ? '_EAG' : '') + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + (word ? '.docx' : '.pdf');
   var blob = word ? regWordBlob_(regWordRelatorio_(relatorio, carta), reqExamesLogoSrc_(), nome)
@@ -1674,9 +1693,9 @@ function gerarRegulatorioCarta(id) {
   var modelo = carta && carta.situacao !== 'cancelada' ? regAchar_(REG_MODELOS_CARTA_, carta.modelo) : null;
   if (!modelo) throw new Error('Esta carta não tem modelo de documento.');
   var fichas = regLer_(ss, 'estudos'), ficha = regAchar_(fichas, carta.projetoId);
-  var projeto = regAchar_(regComSubestudos_(regProjetos_(), fichas), carta.projetoId);
+  var projetos = regProjetos_(), projeto = regAchar_(regComSubestudos_(projetos, fichas), carta.projetoId);
   if (!projeto) throw new Error('O projeto desta carta não está mais no Cadastro de Projetos.');
-  var referencia = (projeto.titulo || projeto.nome) + (ficha && ficha.caae ? '\nCAAE: ' + ficha.caae : '');
+  var referencia = regReferenciaComEstudo_((projeto.titulo || projeto.nome) + (ficha && ficha.caae ? '\nCAAE: ' + ficha.caae : ''), regLinhaEstudo_(projeto, projetos));
   var nome = (modelo.arquivo + '_' + projeto.nome + '_' + carta.numero + '-' + carta.ano).replace(/[^\w.-]+/g, '_') + '.docx';
   var blob = regWordBlob_(regWordCarta_(carta, referencia), reqExamesLogoSrc_(), nome);
   return { ok: true, fileName: nome, mimeType: REG_WORD_MIME_, base64: Utilities.base64Encode(blob.getBytes()) };

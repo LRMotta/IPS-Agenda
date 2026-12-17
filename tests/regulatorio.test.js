@@ -663,7 +663,7 @@ test('cartas com modelo: Word de EAG, desvio, violação e submissão com númer
   assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', projetoId: '' })), /Selecione o projeto/);
   assert.throws(() => server.salvarRegulatorioCarta(carta(1, { modelo: 'eag', de: '' })), /pesquisador responsável/);
   assert.deepEqual(painel().cartas, [], 'número não é gasto');
-  const casos = [['eag', 'Rel_EAG', />Ref\.:<[^]*>Título de ALFA<[^]*>CAAE:<[^]*>12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
+  const casos = [['eag', 'Rel_EAG', />Ref\.:<[^]*>Título de ALFA<[^]*>Estudo:<[^]*>ALFA – ALF-001<[^]*>CAAE:<[^]*>12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
     ['desvio', 'Rel_Desvio', /o seguinte desvio de protocolo ocorrido no centro de pesquisa:/],
     ['violacao', 'Rel_Violacao', /a seguinte violação do protocolo de pesquisa ocorrida no centro de pesquisa:[^]*\[Descrever a violação,/],
     ['submissao', 'Carta_Submissao', />Título de ALFA<[^]*Prezado Comitê,[^]*registro, ciência e acompanhamento local[^]*\[Inserir o cronograma\]/]];
@@ -690,6 +690,25 @@ test('cartas com modelo: Word de EAG, desvio, violação e submissão com númer
   assert.equal(painel().cartas.find((c) => c.id === id(2)).modelo, '');
   server.salvarRegulatorioCarta({ id: id(2), versao: '1', modelo: 'desvio' });
   assert.equal(aba.rows[0].at(-1), 'Modelo');
+});
+
+test('cabeçalho dos documentos: nome abreviado e código do projeto antes do CAAE; o relatório enviado não muda', () => {
+  const { server, estado } = comFicha();
+  const projetos = [{ id: 'P1', nome: 'ALFA', codigo: 'ALF-001' }, { id: 'P9', nome: 'SEM-COD', codigo: '' }, { id: 'P8', nome: 'X-1', codigo: 'X-1' }];
+  assert.deepEqual(projetos.map((p) => server.regLinhaEstudo_(p, projetos)), ['ALFA – ALF-001', 'SEM-COD', 'X-1']);
+  assert.equal(server.regLinhaEstudo_({ id: 'S1', principalId: 'P1', nome: 'ALFA · SUB001', codigo: 'SUB001' }, projetos), 'ALFA – ALF-001 · Subestudo SUB001');
+  assert.equal(server.regReferenciaComEstudo_('Título\nCAAE: 1', 'ALFA – ALF-001'), 'Título\nEstudo: ALFA – ALF-001\nCAAE: 1');
+  assert.equal(server.regReferenciaComEstudo_('Título', 'ALFA'), 'Título\nEstudo: ALFA');
+  assert.equal(server.regReferenciaComEstudo_('Título\nestudo: outro', 'ALFA'), 'Título\nestudo: outro', 'o que foi escrito fica');
+  assert.deepEqual(plain(server.regLinhasReferencia_('Título\nEstudo: ALFA – ALF-001\nCAAE: 1')), [['Ref.:', 'Título'], ['Estudo:', 'ALFA – ALF-001'], ['CAAE:', '1']]);
+
+  server.salvarRegulatorioRelatorio(Object.assign({}, RELATORIO, { id: id(1), eagOpcao: 'nao_houve', totais: Object.assign({}, TOTAIS, { eagTotal: 0, eagPeriodo: 0 }), referencia: 'Título de ALFA\nCAAE: 12345678.9.0000.1234' }));
+  server.numerarRegulatorioRelatorio({ id: id(1), versao: '1', cartaId: id(50), data: HOJE, numero: '310' });
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.match(estado.html, />Ref\.:<\/td><td class="j">Título de ALFA<\/td><\/tr><tr><td class="r">Estudo:<\/td><td class="j">ALFA – ALF-001<\/td><\/tr><tr><td class="r">CAAE:</);
+  server.registrarRegulatorioEnvio({ id: id(1), versao: '2', enviadoEm: HOJE });
+  server.gerarRegulatorioRelatorio(id(1));
+  assert.doesNotMatch(estado.html, /ALF-001/, 'o enviado sai como foi ao CEP');
 });
 
 test('cancelar a carta de um relatório não enviado devolve o rascunho', () => {
