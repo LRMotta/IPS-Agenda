@@ -230,11 +230,12 @@ O app registra em que pé está cada ciclo e, desde 16/12/2026, gera a ata (IPS 
 - **Regras do projeto** (fim de `Regulatorio_Estudos`, `acrescentadas`): `SUSAR_Regime` (em branco = não configurado;
   `ata` = ata periódica; `aguardando` = aguardando modelo ou 1º SUSAR; `dispensado` = Note to File do patrocinador;
   `encerrado` = não aplicável ou finalizado), `SUSAR_Periodicidade_Meses` (3 = trimestral, padrão; 6 = semestral; 2 = bimestral;
-  gravada como 3 quando a ata periódica ou a espera não informam), `SUSAR_Canal` (até 120 caracteres: Investigator Space, PSI Site Room etc.)
-  e `SUSAR_Observacoes` (até 600). Editadas na seção "Ciência de SUSARs" do cadastro ou em "Configurar" na aba SUSARs; projeto sem
-  cadastro abre o cadastro completo. Como nos demais campos, o omitido não apaga o valor; o cadastro novo começa sem regime.
-- **Ciclos** (`Regulatorio_Susars`): `Susar_ID`, `Projeto_ID` (projeto ou subestudo), `Competencia` (`aaaa-mm`, o último mês do
-  período), `Situacao` (`previsto`, `fazer`, `assinatura`, `zero` = sem novos SUSARs, `conferir`, `concluido`), `Concluido_Em`
+  gravada como 3 quando a ata periódica ou a espera não informam), `SUSAR_Canal` (até 120 caracteres: Investigator Space, PSI Site Room etc.),
+  `SUSAR_Observacoes` (até 600) e `SUSAR_Formato_Ata` (17/12/2026: em branco = SUSARs por mês; `relatorios` = relatórios do
+  patrocinador; só com ata periódica ou aguardando; subestudo sem formato usa o do principal). Editadas na seção "Ciência de
+  SUSARs" do cadastro ou em "Configurar" na aba SUSARs; projeto sem cadastro abre o cadastro completo. Como nos demais campos, o omitido não apaga o valor; o cadastro novo começa sem regime.
+- **Ciclos** (`Regulatorio_Susars`): `Susar_ID`, `Projeto_ID` (projeto ou subestudo), `Competencia` (`aaaa-mm`, o mês da ata,
+  como na planilha de controle; até 16/12/2026 era o último mês do período), `Situacao` (`previsto`, `fazer`, `assinatura`, `zero` = sem novos SUSARs, `conferir`, `concluido`), `Concluido_Em`
   (não futura; só em concluído ou sem novos SUSARs, senão é limpa; a tela sugere hoje) e `Observacoes` (até 300), mais o rastro.
   Um ciclo ativo por projeto e mês. RPCs `salvarRegulatorioSusar` e `excluirRegulatorioSusar`: a exclusão grava `excluido` na linha,
   que sai da grade e das contas e fica com o rastro do Audit_Log; o mês volta a ficar livre.
@@ -266,12 +267,11 @@ O app registra em que pé está cada ciclo e, desde 16/12/2026, gera a ata (IPS 
   (14/12/2026): a partir daí, regras e ciclos são registrados manualmente no app.
 - **Cartão "Atas SUSAR em aberto":** ciclos em aberto, com os em assinatura no apoio. Abre a aba SUSARs em Em andamento.
 - **Ata FG 170 (16/12/2026, `RegulatorioSusarAta.gs`):** sete colunas acrescentadas ao fim de `Regulatorio_Susars`: `Ata_Em` (data da
-  reunião; pode ser futura), `Contagens_JSON` (`{"aaaa-mm": n}`: meses seguidos que terminam no mês de referência, até 12, inteiros;
-  todos em branco = não informado; trocar o mês de referência exige refazer a contagem), `Ultimo_Susar_Em` (não futura),
+  reunião; pode ser futura), `Contagens_JSON` (`{"aaaa-mm": n}`: os meses do período coberto, até 12, inteiros;
+  todos em branco = não informado; veja o período abaixo), `Ultimo_Susar_Em` (não futura),
   `EAG_Centro` (total de EAGs no centro até a data da ata, inteiro), `Investigador` (como sai na ata, com Dr./Dra.),
   `Participantes` (um por linha, até 12) e `Complemento_Ata` (até 600, vira o último parágrafo). Aba antiga é lida sem elas e
-  completada na próxima gravação. A janela do ciclo mostra uma caixa por mês, do mês seguinte ao ciclo anterior até o de
-  referência (sem anterior, a periodicidade); investigador e participantes vêm da ata anterior ou, sem ela, dos termos de sigilo
+  completada na próxima gravação. Investigador e participantes vêm da ata anterior ou, sem ela, dos termos de sigilo
   médicos ativos do projeto (responsável primeiro) ou do investigador do Cadastro de Projetos. Nada de EAG é sugerido: a dica
   mostra o número da ata anterior.
   Quem assina vem de Cadastros | Médicos (16/12/2026), para o nome sair padronizado: o investigador é escolhido no
@@ -289,7 +289,17 @@ O app registra em que pé está cada ciclo e, desde 16/12/2026, gera a ata (IPS 
   `Enviado_Em` até a data da ata (envio posterior não aparece). Protocolo "código (nome)"; arquivo
   "IPS - FG 170 - <projeto>_<Mmmaa>.pdf" pelo mês da ata. Layout do formulário UCS (Revisão 00, Maio/2021): logo da UCS embutido,
   faixas cinza por GIF (o conversor não imprime `background-color`), só o tópico de eventos adversos marcado. O cartão do ciclo
-  na grade mostra o total ("N SUSARs em M meses").
+  na grade mostra o total ("N SUSARs em M meses"; "N relatórios" no outro formato).
+- **Período coberto e formato da ata (17/12/2026):** as janelas não fecham nas mesmas datas (na planilha de controle, CROSSING
+  com intervalos de 8, 4 e 2 meses; atas de recuperação de 7–8 meses), então o período deixou de ser amarrado ao mês do ciclo e à
+  periodicidade. Três colunas acrescentadas ao fim de Regulatorio_Susars: Periodo_De e Periodo_Ate (aaa-mm, os dois ou
+  nenhum, De ≤ Até, até 12 meses, Até não passa do mês da ata) e Relatorios_Patrocinador (um nome de arquivo por linha, até 12,
+  até 200 caracteres cada). A contagem por mês tem de cobrir exatamente o período; contagem gravada sem período (antes de 17/12)
+  tem o período tirado dos próprios meses. A tela sugere Até = mês anterior ao da ata e De = mês seguinte ao fim da ata anterior
+  (sem anterior, De em branco); enquanto ninguém mexe em De/Até, a sugestão acompanha o mês da ata. No formato
+  elatorios, a janela pede só a lista de arquivos (sem período nem contagem; a data do último SUSAR fica opcional) e a ata diz
+  "relatórios de segurança recebidos (A; B; C)"; a frase do canal só sai com a data do último SUSAR. Cada formato envia só os
+  seus campos, e o do outro fica como gravado.
 
 ## Currículos e GCP E6(R3)
 

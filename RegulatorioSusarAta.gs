@@ -1,10 +1,12 @@
 // Ata de reunião da equipe de pesquisa (IPS - FG 170) do ciclo de SUSAR (Regulatório, 16/12/2026).
-// Texto e layout do formulário do setor, preenchidos com os dados do ciclo (SUSARs por mês, último SUSAR, EAGs no centro,
+// Texto e layout do formulário do setor, preenchidos com os dados do ciclo (SUSARs por mês ou relatórios do patrocinador, conforme
+// o formato do projeto, 17/12/2026; último SUSAR, EAGs no centro,
 // investigador e participantes), o canal dos SUSARs do cadastro e o último relatório enviado ao CEP até a data da ata.
 // O PDF é refeito a cada geração a partir do que está gravado; nada é salvo no Drive. O assinado segue na Rede UCS.
 
 var REG_SUSAR_ATA_MAX_MESES_ = 12;
 var REG_SUSAR_ATA_MAX_PARTICIPANTES_ = 12;
+var REG_SUSAR_ATA_MAX_RELATORIOS_ = 12;
 var REG_SUSAR_ATA_MESES_ = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 var REG_SUSAR_ATA_MESES_ABREV_ = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 // Tópicos do formulário, em duas colunas, na ordem do modelo. A ata de SUSAR marca sempre o de eventos adversos.
@@ -29,23 +31,67 @@ function regSusarAtaMes_(competencia, deslocamento) {
   return regSomarMeses_(competencia + '-01', deslocamento).slice(0, 7);
 }
 
-// SUSARs recebidos por mês: meses seguidos que terminam no mês de referência, até 12, cada um com um número inteiro.
-// Devolve o JSON gravado; vazio quando nada foi informado.
-function regSusarAtaContagens_(valor, competencia) {
+// Período coberto pela ata (17/12/2026): De e Até (aaaa-mm), gravados no ciclo. O mês do ciclo é o da ata, como na planilha
+// de controle do setor, e o intervalo entre atas varia (atraso, mudança de fase): o período não é deduzido do mês nem da periodicidade.
+function regSusarAtaMesPeriodo_(valor, rotulo) {
+  var texto = regTexto_(valor);
+  if (texto && !/^\d{4}-(0[1-9]|1[0-2])$/.test(texto)) throw new Error('Informe o mês "' + rotulo + '" do período coberto (mês e ano).');
+  return texto;
+}
+
+// Meses de De a Até, inclusive.
+function regSusarAtaMesesPeriodo_(de, ate) {
+  var meses = [];
+  for (var mes = de; mes <= ate && meses.length <= REG_SUSAR_ATA_MAX_MESES_; mes = regSusarAtaMes_(mes, 1)) meses.push(mes);
+  return meses;
+}
+
+function regSusarAtaConferirPeriodo_(ciclo) {
+  var de = ciclo.periodoDe, ate = ciclo.periodoAte;
+  if (!de && !ate) return;
+  if (!de || !ate) throw new Error('Informe o período coberto pela ata: De e Até.');
+  if (de > ate) throw new Error('O período coberto começa depois de terminar (' + regMesAbrev_(de) + ' a ' + regMesAbrev_(ate) + ').');
+  if (regSusarAtaMesesPeriodo_(de, ate).length > REG_SUSAR_ATA_MAX_MESES_) throw new Error('A ata cobre no máximo ' + REG_SUSAR_ATA_MAX_MESES_ + ' meses.');
+  if (ate > ciclo.competencia) throw new Error('O período coberto termina depois do mês do ciclo (' + regMesAbrev_(ciclo.competencia) + ').');
+}
+
+// Objeto aaaa-mm → quantidade, do payload ou do JSON gravado; null quando nada foi informado.
+function regSusarAtaContagensBrutas_(valor) {
   var bruto = typeof valor === 'string' ? (regTexto_(valor) ? regJson_(valor, null) : null) : valor;
-  if (bruto == null) return '';
+  if (bruto == null) return null;
   if (typeof bruto !== 'object' || Array.isArray(bruto)) throw new Error('Informe os SUSARs recebidos em cada mês.');
+  return Object.keys(bruto).length ? bruto : null;
+}
+
+// SUSARs recebidos por mês: exatamente os meses do período coberto, cada um com um número inteiro.
+// Devolve o JSON gravado; vazio quando nada foi informado.
+function regSusarAtaContagens_(bruto, de, ate) {
+  if (!bruto) return '';
   var meses = Object.keys(bruto).sort();
-  if (!meses.length) return '';
   if (meses.length > REG_SUSAR_ATA_MAX_MESES_) throw new Error('A ata cobre no máximo ' + REG_SUSAR_ATA_MAX_MESES_ + ' meses.');
+  if (meses.join() !== regSusarAtaMesesPeriodo_(de, ate).join()) {
+    throw new Error('Os meses da contagem devem ser os do período coberto (' + regMesAbrev_(de) + ' a ' + regMesAbrev_(ate) + ').');
+  }
   var contagens = {};
-  meses.forEach(function(mes, i) {
-    if (mes !== regSusarAtaMes_(competencia, i - meses.length + 1)) throw new Error('Os meses da contagem devem ser seguidos e terminar no mês de referência (' + regMesAbrev_(competencia) + ').');
+  meses.forEach(function(mes) {
     var n = regTexto_(bruto[mes]);
     if (!/^\d{1,4}$/.test(n)) throw new Error('Informe quantos SUSARs chegaram em ' + regMesAbrev_(mes) + ' (número inteiro).');
     contagens[mes] = Number(n);
   });
   return JSON.stringify(contagens);
+}
+
+// Relatórios de segurança enviados pelo patrocinador, como o nome do arquivo, um por linha, na ordem da ata.
+function regSusarAtaRelatorios_(valor) {
+  var nomes = String(valor == null ? '' : valor).split(/\r\n?|\n/).map(function(nome) { return nome.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  if (nomes.length > REG_SUSAR_ATA_MAX_RELATORIOS_) throw new Error('A ata aceita até ' + REG_SUSAR_ATA_MAX_RELATORIOS_ + ' relatórios do patrocinador.');
+  nomes.forEach(function(nome) { regTexto_(nome, 200, 'Cada relatório do patrocinador'); });
+  return nomes;
+}
+
+// Formato da ata do projeto; subestudo sem formato próprio segue o principal. '' = SUSARs por mês.
+function regSusarAtaFormato_(ficha, principal) {
+  return (ficha && ficha.susarFormato) || (principal && principal.susarFormato) || '';
 }
 
 // Um nome por linha, sem linhas vazias.
@@ -94,8 +140,22 @@ function regAplicarSusarPessoas_(ciclo, payload, anterior, medicos) {
   }
 }
 
-// Campos da ata no ciclo. Campo omitido fica como está; a contagem é conferida de novo quando o mês de referência muda.
+// Campos da ata no ciclo. Campo omitido fica como está; período e contagem são conferidos de novo quando um deles ou o mês muda.
+// Contagem gravada antes do período (16/12) define o período pelos próprios meses.
 function regAplicarSusarAta_(ciclo, payload, hoje) {
+  if (regTem_(payload, 'periodoDe')) ciclo.periodoDe = regSusarAtaMesPeriodo_(payload.periodoDe, 'De');
+  if (regTem_(payload, 'periodoAte')) ciclo.periodoAte = regSusarAtaMesPeriodo_(payload.periodoAte, 'Até');
+  if (['periodoDe', 'periodoAte', 'contagens', 'competencia'].some(function(campo) { return regTem_(payload, campo); })) {
+    var bruto = regSusarAtaContagensBrutas_(regTem_(payload, 'contagens') ? payload.contagens : ciclo.contagens);
+    if (bruto && !ciclo.periodoDe && !ciclo.periodoAte) {
+      var meses = Object.keys(bruto).sort();
+      ciclo.periodoDe = meses[0];
+      ciclo.periodoAte = meses[meses.length - 1];
+    }
+    regSusarAtaConferirPeriodo_(ciclo);
+    ciclo.contagens = regSusarAtaContagens_(bruto, ciclo.periodoDe, ciclo.periodoAte);
+  }
+  if (regTem_(payload, 'relatoriosPatrocinador')) ciclo.relatoriosPatrocinador = regSusarAtaRelatorios_(payload.relatoriosPatrocinador).join('\n');
   if (regTem_(payload, 'ataEm')) ciclo.ataEm = regData_(payload.ataEm, 'Data da ata');
   if (regTem_(payload, 'ultimoSusarEm')) ciclo.ultimoSusarEm = regData_(payload.ultimoSusarEm, 'Último SUSAR recebido em', hoje);
   if (regTem_(payload, 'eagCentro')) {
@@ -104,9 +164,6 @@ function regAplicarSusarAta_(ciclo, payload, hoje) {
     ciclo.eagCentro = eag ? String(Number(eag)) : '';
   }
   if (regTem_(payload, 'complemento')) ciclo.complemento = regTexto_(payload.complemento, 600, 'O complemento da descrição');
-  if (regTem_(payload, 'contagens') || regTem_(payload, 'competencia')) {
-    ciclo.contagens = regSusarAtaContagens_(regTem_(payload, 'contagens') ? payload.contagens : ciclo.contagens, ciclo.competencia);
-  }
 }
 
 function regSusarAtaTotal_(contagens) {
@@ -114,11 +171,14 @@ function regSusarAtaTotal_(contagens) {
 }
 
 // O que falta gravar para gerar a ata; vazio quando está completa. Mesma lista de regSusarAtaFalta no navegador.
-function regSusarAtaFalta_(ciclo) {
+// formato 'relatorios': lista de relatórios no lugar da contagem; a data do último SUSAR é opcional (sem ela, a frase sai).
+function regSusarAtaFalta_(ciclo, formato) {
   var contagens = regJson_(ciclo.contagens, {});
   var falta = [];
   if (!ciclo.ataEm) falta.push('data da ata');
-  if (!Object.keys(contagens).length) falta.push('SUSARs por mês');
+  if (formato === 'relatorios') {
+    if (!regSusarAtaRelatorios_(ciclo.relatoriosPatrocinador).length) falta.push('relatórios do patrocinador');
+  } else if (!Object.keys(contagens).length) falta.push('SUSARs por mês');
   else if (regSusarAtaTotal_(contagens) > 0 && !ciclo.ultimoSusarEm) falta.push('data do último SUSAR');
   if (ciclo.eagCentro === '') falta.push('EAGs no centro');
   if (!ciclo.investigador) falta.push('investigador principal');
@@ -174,18 +234,21 @@ function regSusarAtaCanal_(canal) {
   return /e-?mail/i.test(canal) ? 'encaminhados por e-mail' : 'disponíveis na plataforma ' + canal;
 }
 
-// Parágrafos da descrição (HTML já escapado), no texto padrão do setor.
+// Parágrafos da descrição (HTML já escapado), no texto padrão do setor. Por relatórios do patrocinador (ata do CROSSING):
+// os nomes dos arquivos entre parênteses no lugar do período, e a frase do último SUSAR só quando a data foi informada.
 function regSusarAtaDescricao_(d) {
   var e = codexEscapeHtml_;
   var ciclo = d.ciclo, contagens = regJson_(ciclo.contagens, {}), pi = regSusarAtaPi_(ciclo.investigador);
-  var eag = Number(ciclo.eagCentro || 0), total = regSusarAtaTotal_(contagens);
+  var eag = Number(ciclo.eagCentro || 0), total = regSusarAtaTotal_(contagens), porRelatorio = d.formato === 'relatorios';
+  var recebidos = porRelatorio ? '(' + e(regSusarAtaRelatorios_(ciclo.relatoriosPatrocinador).join('; ')) + ')' : 'no período de ' + regSusarAtaPeriodo_(contagens);
   var paragrafos = [
     'Reunião sobre <b>Gerenciamento de Relatórios de Segurança (Eventos Adversos)</b>: ' + pi.artigo + ' realiza esta reunião com os sub-investigadores para ' +
-      'discussão/revisão dos relatórios de segurança recebidos no período de ' + regSusarAtaPeriodo_(contagens) + '.',
+      'discussão/revisão dos relatórios de segurança recebidos ' + recebidos + '.',
     eag ? 'Houve a ocorrência de ' + e(regSusarAtaQtd_(eag, 'EAG')) + ' no centro até o momento.' : 'Não houve ocorrência de EAGs no centro até o momento.'
   ];
-  paragrafos.push(total ? pi.artigo + ' comentou sobre os SUSARs ' + e(regSusarAtaCanal_(d.canal)) + ', até a data de ' + e(regDataExtenso_(ciclo.ultimoSusarEm)) +
-    ', os quais estão todos salvos no servidor do IPS para acesso da equipe a qualquer momento, na pasta restrita ao estudo.' : 'Não foram recebidos novos SUSARs no período.');
+  var comentou = pi.artigo + ' comentou sobre os SUSARs ' + e(regSusarAtaCanal_(d.canal)) + ', até a data de ' + e(regDataExtenso_(ciclo.ultimoSusarEm)) +
+    ', os quais estão todos salvos no servidor do IPS para acesso da equipe a qualquer momento, na pasta restrita ao estudo.';
+  if (porRelatorio) { if (ciclo.ultimoSusarEm) paragrafos.push(comentou); } else paragrafos.push(total ? comentou : 'Não foram recebidos novos SUSARs no período.');
   if (d.relatorio) {
     paragrafos.push('O relatório ' + e(d.relatorio.tipo) + ' foi gerado pela coordenadora de regulatórios, preenchido pela coordenadora de estudo, revisado e assinado ' +
       pi.por + ' e notificado ao CEP/UCS na data de ' + e(regDataExtenso_(d.relatorio.enviadoEm)) + '.');
@@ -228,7 +291,7 @@ function regSusarAtaCabecalho_(logoHtml) {
     linhas.map(function(l) { return '<tr>' + l + '</tr>'; }).join('') + '</table>';
 }
 
-// d: { ciclo, protocolo, canal, relatorio }. logoSrc vazio: sem a imagem (testes).
+// d: { ciclo, formato, protocolo, canal, relatorio }. logoSrc vazio: sem a imagem (testes).
 function regSusarAtaHtml_(d, logoSrc) {
   var e = codexEscapeHtml_, ciclo = d.ciclo;
   var participantes = regSusarAtaNomes_(ciclo.participantes).map(function(nome) {
@@ -277,11 +340,12 @@ function gerarRegulatorioSusarAta(id) {
   var projetos = regComSubestudos_(regProjetos_(), fichas);
   var projeto = regAchar_(projetos, ciclo.projetoId);
   if (!projeto) throw new Error('O projeto deste ciclo não está mais no Cadastro de Projetos.');
-  var falta = regSusarAtaFalta_(ciclo);
-  if (falta.length) throw new Error('Para gerar a ata, complete: ' + falta.join(', ') + '.');
-  // Subestudo sem canal próprio: o do projeto principal.
+  // Subestudo sem canal ou formato próprio: os do projeto principal.
   var ficha = regAchar_(fichas, ciclo.projetoId) || {}, principal = projeto.principalId ? regAchar_(fichas, projeto.principalId) || {} : {};
-  var dados = { ciclo: ciclo, protocolo: regSusarAtaProtocolo_(projeto, projetos), canal: ficha.susarCanal || principal.susarCanal || '',
+  var formato = regSusarAtaFormato_(ficha, principal);
+  var falta = regSusarAtaFalta_(ciclo, formato);
+  if (falta.length) throw new Error('Para gerar a ata, complete: ' + falta.join(', ') + '.');
+  var dados = { ciclo: ciclo, formato: formato, protocolo: regSusarAtaProtocolo_(projeto, projetos), canal: ficha.susarCanal || principal.susarCanal || '',
     relatorio: regSusarAtaRelatorio_(regLer_(ss, 'relatorios'), ciclo) };
   var blob = HtmlService.createHtmlOutput(regSusarAtaHtml_(dados, REG_SUSAR_ATA_LOGO_)).getBlob().getAs(MimeType.PDF);
   return { ok: true, fileName: regSusarAtaArquivo_(projeto, ciclo), mimeType: 'application/pdf', base64: Utilities.base64Encode(blob.getBytes()) };

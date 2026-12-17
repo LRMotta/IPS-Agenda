@@ -22,7 +22,7 @@ var REG_TABELAS_ = {
   // Um cadastro por projeto: o ID é o ID do Cadastro de Projetos. Subestudo (CAAE e prazos próprios): ID próprio e principalId = projeto.
   // acrescentadas: colunas finais criadas depois da 1ª publicação; a aba antiga é lida sem elas e completada na próxima gravação.
   // Periodicidade_Meses é legado: o prazo é sempre de 6 meses, e a coluna fica só para não mudar a aba publicada.
-  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 12, campos: [
+  estudos: { aba: 'Regulatorio_Estudos', acrescentadas: 13, campos: [
     ['id', 'Projeto_ID'], ['caae', 'CAAE'], ['papel', 'Papel_IPS'], ['cepResponsavel', 'CEP_Responsavel'],
     ['dataAprovacao', 'Data_Aprovacao'], ['dataAnuencia', 'Data_Anuencia'], ['dataSubmissao', 'Data_Submissao_CEP_UCS'],
     ['basePrimeiroRelatorio', 'Base_Primeiro_Relatorio'], ['periodicidade', 'Periodicidade_Meses'],
@@ -36,14 +36,18 @@ var REG_TABELAS_ = {
     // Base do ciclo prorrogado para 12 meses. Vale só enquanto for a base do prazo: o próximo envio muda a base e o ciclo volta a 6 meses.
     ['prorrogadoBase', 'Prorrogado_Base'],
     // Ciência de SUSARs: regime, periodicidade da ata, canal de recebimento e regras fixas do estudo (docs/REGULATORIO.md).
-    ['susarRegime', 'SUSAR_Regime'], ['susarPeriodicidade', 'SUSAR_Periodicidade_Meses'], ['susarCanal', 'SUSAR_Canal'], ['susarObservacoes', 'SUSAR_Observacoes']]) },
+    // Formato da ata FG 170 (17/12/2026): em branco = SUSARs por mês; relatorios = pelos relatórios do patrocinador (nome do arquivo).
+    ['susarRegime', 'SUSAR_Regime'], ['susarPeriodicidade', 'SUSAR_Periodicidade_Meses'], ['susarCanal', 'SUSAR_Canal'], ['susarObservacoes', 'SUSAR_Observacoes'],
+    ['susarFormato', 'SUSAR_Formato_Ata']]) },
   // Ciclos periódicos da ata de ciência de SUSARs, um por projeto (ou subestudo) e mês de referência. Excluído fica na aba, fora da grade.
   // Dados da ata (FG 170, 16/12/2026): data da reunião, SUSARs recebidos por mês (JSON aaaa-mm → número), último SUSAR, EAGs no centro,
   // investigador principal como sai no documento, participantes (um por linha) e complemento da descrição. RegulatorioSusarAta.gs.
-  susars: { aba: 'Regulatorio_Susars', acrescentadas: 7, campos: [
+  // 17/12/2026: período coberto (De/Até, aaaa-mm), que não depende do mês do ciclo, e relatórios do patrocinador (um por linha).
+  susars: { aba: 'Regulatorio_Susars', acrescentadas: 10, campos: [
     ['id', 'Susar_ID'], ['projetoId', 'Projeto_ID'], ['competencia', 'Competencia'], ['situacao', 'Situacao'], ['concluidoEm', 'Concluido_Em'], ['observacoes', 'Observacoes']
   ].concat(REG_RASTRO_, [['ataEm', 'Ata_Em'], ['contagens', 'Contagens_JSON'], ['ultimoSusarEm', 'Ultimo_Susar_Em'], ['eagCentro', 'EAG_Centro'],
-    ['investigador', 'Investigador'], ['participantes', 'Participantes'], ['complemento', 'Complemento_Ata']]) },
+    ['investigador', 'Investigador'], ['participantes', 'Participantes'], ['complemento', 'Complemento_Ata'],
+    ['periodoDe', 'Periodo_De'], ['periodoAte', 'Periodo_Ate'], ['relatoriosPatrocinador', 'Relatorios_Patrocinador']]) },
   cartas: { aba: 'Regulatorio_Cartas', acrescentadas: 1, campos: [
     ['id', 'Carta_ID'], ['numero', 'Numero'], ['ano', 'Ano'], ['data', 'Data'], ['de', 'De'], ['para', 'Para'],
     ['projetoId', 'Projeto_ID'], ['estudoTexto', 'Estudo_Texto'], ['assunto', 'Assunto'], ['enviadaEm', 'Enviada_Em'],
@@ -84,6 +88,7 @@ var REG_ANVISA_OPCOES_ = ['', 'sim', 'nao', 'pendente'];
 // Atas de ciência de SUSARs. Regime vazio = não configurado. Periodicidade em meses: trimestral é o padrão do centro.
 var REG_SUSAR_REGIMES_ = ['', 'ata', 'aguardando', 'dispensado', 'encerrado'];
 var REG_SUSAR_PERIODICIDADES_ = ['3', '6', '2'];
+var REG_SUSAR_FORMATOS_ = ['', 'relatorios'];
 var REG_SUSAR_SITUACOES_ = ['previsto', 'fazer', 'assinatura', 'zero', 'conferir', 'concluido'];
 var REG_SUSAR_PADRAO_MESES_ = '3';
 
@@ -972,7 +977,7 @@ function regFichaNova_(projetoId) {
   return { id: projetoId, caae: '', papel: 'participante', cepResponsavel: '', dataAprovacao: '', dataAnuencia: '', dataSubmissao: '',
     basePrimeiroRelatorio: '', periodicidade: '', apelidos: '[]', acompanhar: 'Sim', observacoes: '', finalDesde: '', finalMotivo: '',
     principalId: '', subestudo: '', titulo: '', dataTreinamento: '', pendenciaInicialEm: '', prorrogadoBase: '',
-    susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '' };
+    susarRegime: '', susarPeriodicidade: '', susarCanal: '', susarObservacoes: '', susarFormato: '' };
 }
 
 // Ciência de SUSARs no cadastro. Ata periódica ou aguardando o 1º SUSAR sem periodicidade: vale a trimestral, padrão do centro.
@@ -981,6 +986,7 @@ function regAplicarSusarFicha_(ficha, payload) {
   if (regTem_(payload, 'susarPeriodicidade')) ficha.susarPeriodicidade = regOpcao_(payload.susarPeriodicidade, [''].concat(REG_SUSAR_PERIODICIDADES_), 'Selecione a periodicidade da ata de SUSAR.');
   if (regTem_(payload, 'susarCanal')) ficha.susarCanal = regTexto_(payload.susarCanal, 120, 'O canal dos SUSARs');
   if (regTem_(payload, 'susarObservacoes')) ficha.susarObservacoes = regTexto_(payload.susarObservacoes, 600, 'As regras dos SUSARs');
+  if (regTem_(payload, 'susarFormato')) ficha.susarFormato = regOpcao_(payload.susarFormato, REG_SUSAR_FORMATOS_, 'Selecione o formato da ata FG 170.');
   if ((ficha.susarRegime === 'ata' || ficha.susarRegime === 'aguardando') && !ficha.susarPeriodicidade) ficha.susarPeriodicidade = REG_SUSAR_PADRAO_MESES_;
 }
 
@@ -1261,7 +1267,8 @@ function regCompetencia_(valor) {
 
 function regSusarNovo_(id) {
   return { id: id, projetoId: '', competencia: '', situacao: 'fazer', concluidoEm: '', observacoes: '',
-    ataEm: '', contagens: '', ultimoSusarEm: '', eagCentro: '', investigador: '', participantes: '', complemento: '' };
+    ataEm: '', contagens: '', ultimoSusarEm: '', eagCentro: '', investigador: '', participantes: '', complemento: '',
+    periodoDe: '', periodoAte: '', relatoriosPatrocinador: '' };
 }
 
 // Um ciclo ativo por projeto (ou subestudo) e mês de referência.
