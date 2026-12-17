@@ -1692,7 +1692,7 @@ function gerarRegulatorioRelatorio(id) {
   return { ok: true, fileName: nome, mimeType: word ? REG_WORD_MIME_ : 'application/pdf', base64: Utilities.base64Encode(blob.getBytes()) };
 }
 
-// Word do modelo escolhido na carta, com título e CAAE do cadastro. O que falta completar sai realçado.
+// Word do modelo escolhido na carta, com título, estudo (nome abreviado e código) e CAAE do cadastro. O que falta completar sai realçado.
 function gerarRegulatorioCarta(id) {
   regAcesso_();
   var ss = getCodexSpreadsheet_();
