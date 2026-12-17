@@ -914,7 +914,9 @@ test('produto cadastra Caixa sem código de estudo e corrige forma, dosagem e vi
       data.products.push({...first.data,id:'PR2'});
       await page.evaluate(result=>window.pending.at(-1).success(result),data);
       assert.match(await page.locator('#farmaciaProductsResults').innerText(),/Medicamento/);
-      assert.equal(await page.locator('#farmaciaProductsResults .farmacia-product-heading .chip-blue').count(),2);
+      // Medicamento é o tipo comum: sem etiqueta na linha (só para leitor de tela e busca); o cartão filtra por tipo.
+      assert.equal(await page.locator('#farmaciaProductsResults .farmacia-product-heading .chip').count(),0);
+      assert.equal(await page.locator('#farmaciaProductSummary [data-filter="medicine"] .stat-value').textContent(),'2');
       await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-produtos-tabela-'+width+'.png')});
       await page.locator('#farmaciaSearch').fill('7891234567890');
       assert.equal(await page.locator('#farmaciaProductsResults [data-farmacia-row]:visible').count(),1);

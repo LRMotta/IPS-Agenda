@@ -160,8 +160,7 @@ function regWordCarta_(carta, referencia) {
   var corpo = regWordAbertura_(carta, referencia) + texto('Prezado Comitê,');
   if (submissao) {
     corpo += texto('Gostaríamos de solicitar o registro, ciência e acompanhamento local do estudo supracitado. Para tanto, encaminhamos os seguintes documentos incluídos na Plataforma Brasil pelo centro coordenador ou pelo nosso centro de pesquisa:') +
-      completar('Listar os documentos') + completar('Inserir o cronograma') +
-      texto('OBS: as datas inseridas no cronograma de execução são fornecidas pelo patrocinador e se baseiam nos períodos de recrutamento em múltiplos centros, por isso, podem anteceder as datas de aprovação nas instituições regulatórias locais (Ex. CEP).') +
+      completar('Listar os documentos') +
       texto('Coloco-me à disposição para quaisquer eventuais dúvidas.');
   } else {
     var ocorrencia = REG_WORD_OCORRENCIAS_[carta.modelo];
