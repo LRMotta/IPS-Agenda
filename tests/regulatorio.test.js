@@ -666,7 +666,7 @@ test('cartas com modelo: Word de EAG, desvio, violação e submissão com númer
   const casos = [['eag', 'Rel_EAG', />Ref\.:<[^]*>Título de ALFA<[^]*>Estudo:<[^]*>ALFA – ALF-001<[^]*>CAAE:<[^]*>12345678\.9\.0000\.1234[^]*o seguinte Evento Adverso Grave \(EAG\) ocorrido no centro de pesquisa:/],
     ['desvio', 'Rel_Desvio', /o seguinte desvio de protocolo ocorrido no centro de pesquisa:/],
     ['violacao', 'Rel_Violacao', /a seguinte violação do protocolo de pesquisa ocorrida no centro de pesquisa:[^]*\[Descrever a violação,/],
-    ['submissao', 'Carta_Submissao', />Título de ALFA<[^]*Prezado Comitê,[^]*registro, ciência e acompanhamento local[^]*\[Inserir o cronograma\]/]];
+    ['submissao', 'Carta_Submissao', />Título de ALFA<[^]*Prezado Comitê,[^]*registro, ciência e acompanhamento local[^]*\[Listar os documentos\][^]*Coloco-me à disposição/]];
   casos.forEach(([modelo, arquivo, texto], i) => {
     assert.match(server.salvarRegulatorioCarta(carta(i + 1, { modelo })).message, /baixar o Word/);
     assert.equal(server.gerarRegulatorioCarta(id(i + 1)).fileName, arquivo + '_ALFA_' + (301 + i) + '-2026.docx');
