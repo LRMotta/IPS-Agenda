@@ -511,13 +511,15 @@ function medNfLimparNomeArquivo_(texto) {
   return String(texto).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) + '.pdf';
 }
 
-// Equipamentos: "PROJETO - NF 00001.pdf" (vários projetos separados por vírgula); medicamentos: "NF 00001 - Remetente.pdf".
+// Medicamentos: "NF 00001 - Remetente.pdf"; equipamentos levam antes o projeto (vários separados por vírgula):
+// "PROJETO - NF 00001 - Remetente.pdf".
 function medNfNomeArquivo_(nota, cfg) {
+  var nome = 'NF ' + nota.notaFiscal + ' - ' + nota.remetente;
   if (cfg && cfg.tipo === 'equipamentos') {
     var projetos = (nota.projetos || []).filter(Boolean).join(', ');
-    return medNfLimparNomeArquivo_((projetos ? projetos + ' - ' : '') + 'NF ' + nota.notaFiscal);
+    if (projetos) nome = projetos + ' - ' + nome;
   }
-  return medNfLimparNomeArquivo_('NF ' + nota.notaFiscal + ' - ' + nota.remetente);
+  return medNfLimparNomeArquivo_(nome);
 }
 
 function anexarPdfNotaFiscal(payload) {

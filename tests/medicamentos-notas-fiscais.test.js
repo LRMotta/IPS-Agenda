@@ -265,12 +265,12 @@ test('equipamentos: notas agrupadas da aba de equipamentos, com série nos itens
   assert.throws(() => server.marcarNotasFiscaisEnviadas({ tipo: 'outro', chaves: ['777|MARKEN'] }), /Tipo de nota fiscal inválido/);
 });
 
-test('equipamentos: nome do PDF leva os projetos da nota; medicamentos mantêm NF e remetente', () => {
+test('equipamentos: nome do PDF leva os projetos antes de NF e remetente; medicamentos sem projeto', () => {
   const { server } = setupEq(EQ_BASE);
   const eq = server.medNfTipo_('equipamentos');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '00001', remetente: 'X', projetos: ['CROSSING'] }, eq), 'CROSSING - NF 00001.pdf');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: ['A/1', 'B'] }, eq), 'A 1, B - NF 12.pdf');
-  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: [] }, eq), 'NF 12.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '00001', remetente: 'Fisher', projetos: ['CROSSING'] }, eq), 'CROSSING - NF 00001 - Fisher.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: ['A/1', 'B'] }, eq), 'A 1, B - NF 12 - X.pdf');
+  assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'X', projetos: [] }, eq), 'NF 12 - X.pdf');
   assert.equal(server.medNfNomeArquivo_({ notaFiscal: '12', remetente: 'Thermo', projetos: ['A'] }, server.medNfTipo_('medicamentos')), 'NF 12 - Thermo.pdf');
 });
 
@@ -306,7 +306,7 @@ test('equipamentos: PDF vai para a pasta própria e o e-mail usa assunto e texto
   server.anexarPdfNotaFiscal({ tipo: 'equipamentos', chave: '777|MARKEN', conteudoBase64: Buffer.from('%PDF-1.4').toString('base64') });
   assert.deepEqual(abertas, ['1OmuqRoLrEiOeQfuh5DHokFreMuTVTguX']);
   assert.deepEqual(grupos, ['Equipamentos']);
-  assert.equal(created[0].name, 'P1 - NF 777.pdf', 'equipamentos: projeto antes do número da NF');
+  assert.equal(created[0].name, 'P1 - NF 777 - Marken.pdf', 'equipamentos: projeto antes da NF e do remetente');
   assert.equal(ss.getSheetByName('Medicamentos_NF'), null);
   const meta = ss.getSheetByName('Equipamentos_NF').rows;
   assert.deepEqual(meta[0], Array.from(server.MED_NF_HEADERS_));
@@ -318,7 +318,7 @@ test('equipamentos: PDF vai para a pasta própria e o e-mail usa assunto e texto
   assert.equal(d.options.cc, 'ips@ucs.br');
   assert.match(d.body, /notas fiscais de equipamentos recebidos/);
   assert.match(d.body, /NF 777 - Movimento 000000900/);
-  assert.deepEqual(d.options.attachments.map((a) => a.name), ['P1 - NF 777.pdf']);
+  assert.deepEqual(d.options.attachments.map((a) => a.name), ['P1 - NF 777 - Marken.pdf']);
   assert.equal(effects.props.EQP_NF_ULTIMOS_DESTINATARIOS, 'financeiro@ucs.br');
   assert.equal(effects.props.MED_NF_ULTIMOS_DESTINATARIOS, undefined);
   const nota = Array.from(server.getEquipamentosNotasFiscais().notas).find((n) => n.chave === '777|MARKEN');
