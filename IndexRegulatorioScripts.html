@@ -2212,7 +2212,7 @@ function regRenderSusarContagens() {
   var periodo = regSusarAtaMesesPeriodo(regValor('regSusarDe'), regValor('regSusarAte'), regValor('regSusarMes'));
   if (periodo.erro) { caixa.innerHTML = '<span class="reg-dica">' + esc(periodo.erro) + '</span>'; return; }
   caixa.innerHTML = periodo.meses.map(function(m) {
-    var id = 'regSusarQtd_' + m.replace('-', '_'), valor = REG.form.contagens[m];
+    var id = esc('regSusarQtd_' + m.replace('-', '_')), valor = REG.form.contagens[m];
     return '<label class="reg-susar-contagem" for="' + id + '"><span>' + esc(regSusarMes(m)) + '</span><input type="text" inputmode="numeric" maxlength="4" autocomplete="off" class="f-input" id="' + id + '" data-reg-mes="' + esc(m) + '" value="' + esc(regNum(valor)) + '"' +
       (REG.dados.podeEditar ? '' : ' disabled') + '></label>';
   }).join('');
