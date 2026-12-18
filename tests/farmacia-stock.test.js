@@ -325,6 +325,9 @@ test('conservação valida faixas e instruções sem referência documental', ()
   assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:semFaixa},ref,units).status,'compatible');
   assert.equal(f.server.farmaciaStorageCheck_({category:'medicine',storage:semFaixa},ref,units).status,'pending');
   assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:storage},ref,units).status,'pending');
+  // A mensagem aponta o lado sem faixa: produto com faixa em armário sem faixa fala do equipamento.
+  assert.match(f.server.farmaciaStorageCheck_({category:'material',storage:storage},ref,units).message,/não definida no equipamento/);
+  assert.match(f.server.farmaciaStorageCheck_({category:'medicine',storage:semFaixa},ref,units).message,/não definida no produto/);
   assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:semFaixa},ref,units.map(unit=>({...unit,status:'maintenance'}))).status,'unavailable');
 });
 
