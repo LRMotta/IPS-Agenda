@@ -327,7 +327,10 @@ precisam de revisão humana, nunca de novo inventário para ajustar o saldo.
 O servidor sinaliza faixa incompatível, faixa pendente, vínculo histórico e equipamento
 indisponível. O cliente antecipa os avisos na seleção. Uma faixa do equipamento só é
 compatível se estiver integralmente dentro da faixa do produto. Isso não representa
-medição nem verifica condições adicionais (luz, umidade etc.). Esses avisos não
+medição nem verifica condições adicionais (luz, umidade etc.). Material sem faixa
+de temperatura (bolsa de transporte, coletor) em equipamento ativo não gera aviso,
+mesmo em armário sem faixa (decisão de 18/12/2026); medicamento sem faixa continua
+com faixa pendente. Esses avisos não
 alteram físico, disponível ou bloqueado e não realizam liberação/quarentena clínica.
 
 ## Estoque mínimo (Geral, 18/12/2026)

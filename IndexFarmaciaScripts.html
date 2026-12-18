@@ -293,6 +293,7 @@ function farmaciaStorageCheckMessage(unitId, productId) {
   var storage = product && product.storage, message = 'Selecione produto, equipamento e posição. Condições adicionais exigem conferência.';
   if (unit && product) {
     if (unit.status !== 'active') message = 'Equipamento em manutenção ou indisponível. Revisar armazenamento.';
+    else if (product.category === 'material' && storage && storage.min === null) message = 'Material sem exigência de temperatura.';
     else if (!storage || storage.min === null || unit.min === null) message = 'Faixa de temperatura não definida. Conferir condições de conservação.';
     else if (unit.min < storage.min || unit.max > storage.max) message = 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.';
     else message = 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.';
