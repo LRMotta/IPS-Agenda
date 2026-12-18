@@ -577,10 +577,10 @@ function farmaciaCycleSelectionChanged(select) {
   if(formEl&&form.action==='transport_departure'){var storage=(farmaciaCycleProduct(p)||{}).storage||{};formEl.elements.min.value=storage.min===null||storage.min===undefined?'':storage.min;formEl.elements.max.value=storage.max===null||storage.max===undefined?'':storage.max;}
 }
 function farmaciaCycleLocationFields(destination) {
-  var units=((FARMACIA_STOCK.data||{}).storageUnits||[]).filter(function(u){return !u.deleted&&u.status==='active';});
+  var units=farmaciaUnitsSorted(((FARMACIA_STOCK.data||{}).storageUnits||[]).filter(function(u){return !u.deleted&&u.status==='active';}));
   return farmaciaCycleSelect('unitId',destination?'Equipamento de destino':'Equipamento de quarentena / segregação','<option value="">Selecione</option>'+units.map(function(u){return '<option value="'+esc(u.id)+'">'+esc(u.code)+'</option>';}).join(''),false,'farmaciaCycleLocationChanged()')+farmaciaCycleSelect('position',destination?'Posição de destino':'Posição segregada','<option value="">Selecione o equipamento</option>');
 }
-function farmaciaCycleLocationChanged(){var f=document.getElementById('farmaciaCycleForm'),u=((FARMACIA_STOCK.data||{}).storageUnits||[]).find(function(x){return x.id===f.elements.unitId.value;});f.elements.position.innerHTML='<option value="">Selecione</option>'+(u?u.positions:[]).map(function(p){return '<option value="'+esc(p)+'">'+esc(p)+'</option>';}).join('');}
+function farmaciaCycleLocationChanged(){var f=document.getElementById('farmaciaCycleForm'),u=((FARMACIA_STOCK.data||{}).storageUnits||[]).find(function(x){return x.id===f.elements.unitId.value;});f.elements.position.innerHTML=farmaciaPositionOptionsHtml(u,'Selecione');}
 function farmaciaCycleFormHtml(snapshot) {
   var a=snapshot.action,p=farmaciaCyclePosition(snapshot.positionId),product=farmaciaCycleProduct(p)||{},today=farmaciaCycleToday(),reference=farmaciaCycleRecords().find(function(r){return r.id===snapshot.reference;}),fields='';
   var title=({dispense:'Registrar dispensação',return:'Retorno do participante e adesão',transport_departure:'Registrar saída para transporte',transport_arrival:'Registrar chegada',destination:'Memorando de devolução / destruição'})[a];

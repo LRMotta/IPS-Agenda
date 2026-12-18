@@ -1797,3 +1797,40 @@ test('prateleiras numeradas geram "Prateleira N", reabrem no mesmo modo e não r
     }
   } finally {await browser.close();}
 });
+
+test('equipamentos e sondas em ordem natural; posições agrupadas por coluna no recebimento', async () => {
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  const artifacts=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(artifacts,{recursive:true});
+  try {
+    for (const width of [1440,390]) {
+      const {page,errors}=await fixture(browser,width), data=lifecycleData();
+      const base=data.storageUnits[0], probe=(id,code)=>({id,code,serial:'S-'+id,model:'Sonda fictícia',calibrationStatus:'current',calibration:{status:'current',calibratedOn:'2026-01-01',validUntil:'2027-01-01'}});
+      data.storageUnits=[
+        {...base,id:'UNIT-10',code:'IPS FR-10',probes:[probe('P40','IPS STU-40')]},
+        {...base,id:'UNIT-1',code:'IPS FM-01',type:'cabinet',positions:Array.from({length:25},(_,i)=>String(i+1)),layout:{columns:5,drawersPerColumn:5},probes:[probe('P9','IPS STU-9')]},
+        {...base,id:'UNIT-2',code:'IPS FR-2',probes:[probe('P13','IPS STU-13')]}];
+      await openStock(page,data);
+      await chooseView(page,'equipment');
+      assert.deepEqual(await page.locator('#farmaciaLocationsResults tr[data-farmacia-row] strong').allInnerTexts(),['IPS FM-01','IPS FR-2','IPS FR-10']);
+      await chooseView(page,'probes');
+      assert.deepEqual(await page.locator('#farmaciaProbesResults tr[data-farmacia-row] .farmacia-probe-heading strong').allInnerTexts(),['IPS STU-9','IPS STU-13','IPS STU-40']);
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-ordem-sondas-'+width+'.png')});
+      await chooseView(page,'stock');
+      await page.locator('#farmaciaReceiptAction').click();
+      assert.deepEqual(await page.locator('#farmaciaReceiptUnit option').allInnerTexts(),['Selecione o equipamento','IPS FM-01','IPS FR-2','IPS FR-10']);
+      await page.locator('#farmaciaReceiptUnit').selectOption('UNIT-1');
+      const groups=page.locator('#farmaciaReceiptLocation optgroup');
+      assert.equal(await groups.count(),5);
+      assert.equal(await groups.nth(1).getAttribute('label'),'Coluna 2 · 6 a 10');
+      assert.deepEqual(await groups.nth(1).locator('option').evaluateAll(o=>o.map(x=>x.value)),['6','7','8','9','10']);
+      await page.locator('#farmaciaReceiptLocation').selectOption('7');
+      assert.equal(await page.locator('#farmaciaReceiptLocation').inputValue(),'7');
+      // Sem layout de várias colunas a lista continua simples.
+      await page.locator('#farmaciaReceiptUnit').selectOption('UNIT-2');
+      assert.equal(await page.locator('#farmaciaReceiptLocation optgroup').count(),0);
+      await page.locator('#farmaciaReceiptUnit').selectOption('UNIT-1');
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-posicoes-coluna-'+width+'.png')});
+      assert.deepEqual(errors,[]); await page.close();
+    }
+  } finally {await browser.close();}
+});

@@ -373,7 +373,8 @@ function farmaciaStockGroupToggle(id) {
 }
 
 function farmaciaRenderCatalog(data) {
-  var units = (data.storageUnits || []).filter(function(unit) { return !unit.deleted; }), statuses = {active:'Ativo',maintenance:'Em manutenção',unavailable:'Indisponível'};
+  // Ordem natural pelo código (IPS FR-2 antes de IPS FR-10), nas tabelas e nos seletores de equipamento.
+  var units = farmaciaUnitsSorted((data.storageUnits || []).filter(function(unit) { return !unit.deleted; })), statuses = {active:'Ativo',maintenance:'Em manutenção',unavailable:'Indisponível'};
   var types = {cabinet:'Armário',refrigerator:'Refrigerador',freezer:'Freezer',other:'Outro'};
   var icons = {cabinet:'shelves',refrigerator:'kitchen',freezer:'ac_unit',other:'inventory_2'};
   // Como no Regulatório, medalhão do tipo antes do código; como em Produtos, o tipo em linha secundária e o não informado em cinza.
@@ -384,8 +385,12 @@ function farmaciaRenderCatalog(data) {
     return '<tr data-farmacia-row><td><div class="farmacia-unit-heading">' + farmaciaUnitProjectsToggleHtml(unit) + medalhao(unit.type) + '<div><strong>' + esc(unit.code) + '</strong>' + (types[unit.type] ? '<small>' + types[unit.type] + '</small>' : '') + '</div></div></td><td>' + (unit.model ? esc(unit.model) : vazio('Não informado')) + '</td><td>' + esc(unit.room) + '</td><td>' + (temFaixa ? esc(farmaciaRangeLabel(unit)) : vazio('Faixa não definida')) + '</td><td><span class="chip ' + (unit.status === 'active' ? 'chip-green' : 'chip-orange') + '">' + esc(statuses[unit.status]) + '</span></td><td>' + unit.positions.length + '</td><td>' + farmaciaCatalogActions(unit,null,data.locationsCanManage) + '</td></tr>' +
       farmaciaUnitProjectsRowHtml(unit, 7);
   }).join('');
-  var probes = units.map(function(unit) {
-    return (unit.probes || []).filter(function(probe) { return !probe.deleted; }).map(function(probe) {
+  var probeRows = [];
+  units.forEach(function(unit) { (unit.probes || []).forEach(function(probe) { if (!probe.deleted) probeRows.push({unit:unit, probe:probe}); }); });
+  probeRows.sort(function(a, b) { return farmaciaNaturalCompare(a.probe.code, b.probe.code) || farmaciaNaturalCompare(a.unit.code, b.unit.code); });
+  var probes = probeRows.map(function(row) {
+    var unit = row.unit;
+    return [row.probe].map(function(probe) {
       var calibration = probe.calibration || {}, status = probe.calibrationStatus;
       // Medalhão da sonda na cor da calibração, como o tipo nos equipamentos.
       var tone = status === 'current' ? 'ok' : status === 'expired' ? 'expired' : status === 'out_of_service' ? 'off' : 'pending';
