@@ -531,6 +531,9 @@ function salvarProdutoFarmaciaApp(event) {
     unit:document.getElementById('farmaciaProductUnit').value, control:document.getElementById('farmaciaProductControl').value, supplySource:document.getElementById('farmaciaProductSupply').value,
     storage:{ min:farmaciaInputTemperature('farmaciaProductMin'), max:farmaciaInputTemperature('farmaciaProductMax'), instructions:document.getElementById('farmaciaProductInstructions').value } };
   if (category === 'material') product.materialUse = document.getElementById('farmaciaProductMaterialUse').value;
+  // Estoque mínimo: só no Geral (o servidor recusa nos estudos).
+  var minimum = document.getElementById('farmaciaProductMinimum');
+  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') product.minimumStock = minimum.value === '' ? null : minimum.valueAsNumber;
   farmaciaStockSave('product', product);
   return false;
 }
@@ -604,6 +607,7 @@ function farmaciaReceiptProductChanged() {
   input.min = input.step;
   if (kit) input.value = '1';
   else document.getElementById('farmaciaReceiptKit').value = '';
+  if (typeof farmaciaReceiptOrderOptions === 'function') farmaciaReceiptOrderOptions();
   farmaciaApplyLastLocation('receipt', product ? product.id : '', 'farmaciaReceiptUnit', 'farmaciaReceiptLocation', 'farmaciaReceiptLastLocation', function() {
     farmaciaPositionOptions('farmaciaReceiptUnit', 'farmaciaReceiptLocation');
   });
@@ -663,6 +667,7 @@ function salvarRecebimentoFarmaciaApp(event) {
     location:'Catálogo', locationRef:{unitId:document.getElementById('farmaciaReceiptUnit').value,position:document.getElementById('farmaciaReceiptLocation').value},
     kit:document.getElementById('farmaciaReceiptKit').value, physical:document.getElementById('farmaciaReceiptPhysical').valueAsNumber,
     receivedOn:document.getElementById('farmaciaReceiptReceivedOn').value, document:document.getElementById('farmaciaReceiptDocument').value, note:document.getElementById('farmaciaReceiptNote').value,
+    purchaseOrderId:FARMACIA_STOCK.studyId === '@IPS_COMMON' ? document.getElementById('farmaciaReceiptOrder').value : '',
     invoice:{number:document.getElementById('farmaciaReceiptInvoiceNumber').value, sender:document.getElementById('farmaciaReceiptSender').value,
       unitValue:document.getElementById('farmaciaReceiptUnitValue').value === '' ? null : document.getElementById('farmaciaReceiptUnitValue').valueAsNumber}});
   return false;
@@ -707,7 +712,7 @@ function farmaciaOpenPosition(id) {
       var departure = (data.movements || []).find(function(item) { return item.id === event.departureId; });
       quantity = departure ? departure.data.quantity : undefined;
     }
-    return '<tr><td>' + esc(labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
+    return '<tr><td>' + esc(labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + (event.purchaseOrderId ? '<small>' + esc(farmaciaReceiptOrderLabel(event.purchaseOrderId, data)) + '</small>' : '') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
   }).join('');
   if (!history.length) rows = '<tr><td>Saldo inicial</td><td>' + esc(farmaciaStockQuantity(position.physical, product.unit)) + '</td><td>Registro anterior</td><td>' + esc(position.author) + '<small>' + esc(farmaciaStockDate(position.registeredAt, true)) + '</small></td></tr>';
   var html = farmaciaPositionSummaryHtml(position, product);
@@ -736,6 +741,12 @@ function farmaciaOpenPosition(id) {
   document.querySelector('#farmaciaModal-positionDetail .farmacia-dialog-status').textContent = '';
   if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('farmaciaModal-positionDetail');
   abrirOverlay('farmaciaModal-positionDetail');
+}
+
+// Pedido de compra atendido pelo recebimento (só no Geral).
+function farmaciaReceiptOrderLabel(orderId, data) {
+  var order = ((data || {}).purchaseOrders || []).find(function(item) { return item.id === orderId; });
+  return order ? 'Pedido de compra: OC ' + order.orderNumber + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
 }
 
 function farmaciaInvoiceLabel(invoice) {

@@ -330,6 +330,14 @@ compatível se estiver integralmente dentro da faixa do produto. Isso não repre
 medição nem verifica condições adicionais (luz, umidade etc.). Esses avisos não
 alteram físico, disponível ou bloqueado e não realizam liberação/quarentena clínica.
 
+## Estoque mínimo (Geral, 18/12/2026)
+
+Produtos do estoque Geral têm o campo opcional **Estoque mínimo** (na unidade do produto; fração só
+em mL e g), no cadastro e na edição. Vazio ou zero limpa o valor (`minimumStock: null`); omitido na
+edição, preserva. Quando o disponível somado dos lotes chega ao mínimo ou fica abaixo, o Estoque mostra
+"Abaixo do mínimo" no produto e o Relatório de consumo pinta a linha de vermelho. Estudos não aceitam
+mínimo (o servidor e o replay recusam). A Farmácia digita os mínimos da planilha antiga: não há importação.
+
 ## Características do produto
 
 Cadastro, edição e visualização incluem forma farmacêutica (`dosageForm`, até 80), dosagem/concentração

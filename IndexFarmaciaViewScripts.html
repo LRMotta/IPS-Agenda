@@ -315,7 +315,7 @@ function farmaciaStockPositionRow(position, product, data, lifecycle, child, col
   var origin = position.origin === 'return' || position.origin === 'transport' || position.origin === 'revalidation' ? '<span class="reg-sub">' + esc(farmaciaStockOriginLabel(position.origin)) + '</span>' : '';
   var first = child
     ? '<td class="farmacia-lote-id" colspan="2"><span class="sr-only">' + esc(product.name) + ' · </span><strong>' + esc(farmaciaLotLabel(position.lot)) + '</strong>' + (position.kit ? ' <span class="farmacia-kit">Kit ' + esc(position.kit) + '</span>' : '') + origin + '</td>'
-    : '<td class="farmacia-cycle-product"><strong>' + esc(product.name) + '</strong><span class="reg-sub">' + esc(farmaciaProductBrief(product)) + '</span></td><td class="farmacia-lote">' + lot + '</td>';
+    : '<td class="farmacia-cycle-product"><strong>' + esc(product.name) + '</strong>' + (typeof farmaciaMinimumChip === 'function' ? farmaciaMinimumChip(product, [position]) : '') + '<span class="reg-sub">' + esc(farmaciaProductBrief(product)) + '</span></td><td class="farmacia-lote">' + lot + '</td>';
   return '<tr data-farmacia-row data-farmacia-position="' + esc(position.id) + '"' + (child ? ' data-farmacia-grupo-de="' + esc(position.productId) + '"' : '') + (classes ? ' class="' + classes + '"' : '') + (collapsed ? ' hidden' : '') + '>' + first + '<td class="farmacia-validade">' + esc(farmaciaExpiryLabel(position.expiry)) + farmaciaExpiryChip(position) + '</td><td class="farmacia-cell-detail">' + esc(position.location) + farmaciaStorageNote(position.storageCheck) + '</td>' +
     ['physical', 'available', 'pending', 'blocked'].map(function(key) { return farmaciaStockQuantityCell(position[key] || 0, product.unit); }).join('') +
     (lifecycle ? '' : '<td>' + farmaciaStockOriginLabel(position.origin) + '<small>' + esc(farmaciaStockDate(position.receivedOn || position.countedOn || position.occurredOn)) + '</small><small>' + esc(position.author) + '</small></td>') + '<td>' + farmaciaRecordActions('position',position,data,typeof farmaciaCycleOpen === 'function' ? '<button type="button" class="tc-acao farmacia-cycle-link" data-position-id="' + esc(position.id) + '" onclick="farmaciaCycleOpen(this.dataset.positionId)">Ver ciclo</button>' : '') + '</td></tr>';
@@ -336,7 +336,7 @@ function farmaciaStockGroupCells(product, positions, open, searching, lifecycle)
   var alerts = positions.filter(function(p) { return p.storageCheck && (p.storageCheck.status === 'incompatible' || p.storageCheck.status === 'unavailable'); }).length;
   var label = (open ? 'Recolher ' : 'Mostrar ') + count + ' de ' + (product.name || 'produto');
   var toggle = '<button type="button" class="farmacia-grupo-toggle" data-grupo="' + esc(product.id || '') + '" aria-expanded="' + open + '" aria-label="' + esc(label) + '" title="' + esc(searching ? 'Limpe a busca para recolher' : label) + '"' + (searching ? ' disabled' : '') + ' onclick="farmaciaStockGroupToggle(this.dataset.grupo)"><span class="material-symbols-outlined" aria-hidden="true">expand_more</span></button>';
-  return '<td class="farmacia-cycle-product farmacia-grupo-produto" colspan="2"><div class="farmacia-grupo-titulo">' + toggle + '<div><strong>' + esc(product.name) + '</strong> <span class="farmacia-grupo-contagem">' + esc(count) + '</span><span class="reg-sub">' + esc(farmaciaProductBrief(product)) + '</span></div></div></td>' +
+  return '<td class="farmacia-cycle-product farmacia-grupo-produto" colspan="2"><div class="farmacia-grupo-titulo">' + toggle + '<div><strong>' + esc(product.name) + '</strong> <span class="farmacia-grupo-contagem">' + esc(count) + '</span>' + (typeof farmaciaMinimumChip === 'function' ? farmaciaMinimumChip(product, positions) : '') + '<span class="reg-sub">' + esc(farmaciaProductBrief(product)) + '</span></div></div></td>' +
     '<td class="farmacia-validade">' + (next.expiry ? esc(farmaciaExpiryLabel(next.expiry)) + '<small class="farmacia-grupo-nota">próxima validade</small>' : '—') + chip + '</td>' +
     '<td class="farmacia-cell-detail">' + (places.length === 1 ? esc(places[0]) : places.length + ' localizações') + (alerts ? '<small class="farmacia-storage-alert">⚠ Conservação a conferir em ' + alerts + (alerts === 1 ? ' entrada' : ' entradas') + '</small>' : '') + '</td>' +
     ['physical', 'available', 'pending', 'blocked'].map(function(key) { return farmaciaStockQuantityCell(positions.reduce(function(sum, p) { return sum + (Number(p[key]) || 0); }, 0), product.unit); }).join('') +
@@ -500,6 +500,7 @@ function farmaciaOpenPrimary() {
     farmaciaProductControlChanged();
     var supply = document.getElementById('farmaciaProductSupply');
     supply.querySelector('[value="sponsor"]').disabled = FARMACIA_STOCK.studyId === '@IPS_COMMON';
+    document.getElementById('farmaciaProductMinimumField').hidden = FARMACIA_STOCK.studyId !== '@IPS_COMMON';
   }
   document.getElementById(id).querySelector('.farmacia-dialog-status').textContent = '';
   abrirOverlay(id);

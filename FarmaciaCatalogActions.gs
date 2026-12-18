@@ -25,9 +25,10 @@ function farmaciaApplyCatalogAction_(ledger, record) {
   if (productAction) {
     var used = farmaciaProductsWithStock_(ledger.records)[current.id] === true;
     if (deleting && used) throw new Error('Este produto possui histórico de estoque e não pode ser excluído. Exclua antes os inventários iniciais sem movimentações.');
+    if (deleting && (ledger.purchaseOrders || []).some(function(order) { return order.productId === current.id; })) throw new Error('Este produto tem pedidos de compra registrados e não pode ser excluído.');
     if (!deleting) {
       var next = Object.assign({}, data.data);
-      ['category', 'storage', 'supplySource', 'productCode', 'barcode', 'dosageForm', 'strength', 'route', 'brand', 'totvsCode'].forEach(function(key) {
+      ['category', 'storage', 'supplySource', 'productCode', 'barcode', 'dosageForm', 'strength', 'route', 'brand', 'totvsCode', 'minimumStock'].forEach(function(key) {
         if (!Object.prototype.hasOwnProperty.call(next, key) && Object.prototype.hasOwnProperty.call(current.data, key)) next[key] = current.data[key];
       });
       // O uso só se preserva enquanto o produto continua material.
@@ -81,6 +82,7 @@ function alterarRegistroFarmacia(payload) {
     var record = { id: 'FCA-' + Utilities.getUuid(), type: type, data: data };
     if (ledger.records.some(function(item) { return item.id === record.id; })) throw new Error('Não foi possível gerar um identificador único. Tente novamente.');
     if (type === 'PRODUCT_EDIT' && context.studyId === FARMACIA_COMMON_SCOPE_ && data.data.supplySource === 'sponsor') throw new Error('Produtos do patrocinador devem pertencer ao estoque do estudo.');
+    if (type === 'PRODUCT_EDIT' && context.studyId !== FARMACIA_COMMON_SCOPE_ && data.data.minimumStock) throw new Error('O estoque mínimo é exclusivo do estoque Geral (Farmácia).');
     if (type === 'INITIAL_EDIT') {
       var position = ledger.positions.find(function(item) { return item.id === data.entityId; });
       if (position && farmaciaExpiredOn_(data.data.expiry, farmaciaToday_()) && position.blocked !== position.physical) throw new Error('Material vencido deve permanecer integralmente bloqueado.');
