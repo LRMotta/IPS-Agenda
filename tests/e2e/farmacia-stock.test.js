@@ -55,7 +55,7 @@ async function fixture(browser, width) {
       return (...args)=>pending.push({method,args,success,failure});
     }});}
     var google={script:{run:runner()}};
-    ${contentAccessibilitySource(['farmaciaAccessLabel','selecionarFarmaciaStudy','renderFarmaciaStudies','farmaciaStudyLabel','abrirFarmaciaView','toggleNavFarmacia','appSyncNavAccessibility','setMobileNav','closeMobileNav','toggleMobileNav','appDialogFocusable','appFocusDialog','appSyncContentFieldAccessibility','appSyncAccessibleDialogs','appAccessibleDialogKeydown','appInitContentAccessibility','appHasUnsavedChanges','appMarkUnsavedChanges','appClearUnsavedChanges','appEditableDirtyScope','appConfirmNavigationIfDirty','appOpenUnsavedConfirm','fecharConfirmUnsaved','fecharOverlay','appSetStatus','appSetInlineStatusMessage'])}
+    ${contentAccessibilitySource(['appFilePickerSync','farmaciaAccessLabel','selecionarFarmaciaStudy','renderFarmaciaStudies','farmaciaStudyLabel','abrirFarmaciaView','toggleNavFarmacia','appSyncNavAccessibility','setMobileNav','closeMobileNav','toggleMobileNav','appDialogFocusable','appFocusDialog','appSyncContentFieldAccessibility','appSyncAccessibleDialogs','appAccessibleDialogKeydown','appInitContentAccessibility','appHasUnsavedChanges','appMarkUnsavedChanges','appClearUnsavedChanges','appEditableDirtyScope','appConfirmNavigationIfDirty','appOpenUnsavedConfirm','fecharConfirmUnsaved','fecharOverlay','appSetStatus','appSetInlineStatusMessage'])}
     document.addEventListener('input',event=>{const id=appEditableDirtyScope(event.target);if(id)appMarkUnsavedChanges(id);},true);
     document.addEventListener('change',event=>{const id=appEditableDirtyScope(event.target);if(id)appMarkUnsavedChanges(id);},true);
     appInitContentAccessibility();
@@ -710,6 +710,8 @@ test('setup vazio cadastra primeiro equipamento sem estoque configurado, sonda e
       await page.locator('#farmaciaProbeForm').getByRole('button',{name:'Cadastrar sonda',exact:true}).click();
       const saved=await page.evaluate(()=>window.pending.at(-1));
       assert.equal(saved.method,'cadastrarSondaFarmacia'); assert.equal(saved.args[0].data.serial,'SERIE-01');
+      assert.equal(saved.args[0].data.calibration.operation,'in_use');
+      assert.equal(Object.hasOwn(saved.args[0].data.calibration,'certificateFile'),false);
       assert.equal(Object.hasOwn(saved.args[0],'studyId'),false);
       await page.evaluate(()=>window.pending.at(-1).success({ok:true}));
       data.storageUnits[0].probes=[{...saved.args[0].data,id:'PROBE-1',revision:1,calibrationStatus:'expired'}];
@@ -721,10 +723,27 @@ test('setup vazio cadastra primeiro equipamento sem estoque configurado, sonda e
       const calibration=probe.locator('form');
       await calibration.locator('[name=validUntil]').fill('2027-04-15');
       await calibration.locator('[name=certificate]').fill('CERT-02');
+      await calibration.locator('[name=operation]').selectOption('out_of_service');
+      await calibration.locator('[name=certificateFile]').setInputFiles({name:'certificado.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 ficticio')});
       await calibration.getByRole('button',{name:'Atualizar calibração'}).click();
+      await page.waitForFunction(()=>window.pending.at(-1).method==='enviarCertificadoCalibracaoFarmacia');
+      const upload=await page.evaluate(()=>window.pending.at(-1));
+      assert.equal(upload.args[0].probeId,'PROBE-1'); assert.equal(upload.args[0].certificate,'CERT-02');
+      assert.equal(Buffer.from(upload.args[0].base64,'base64').toString(),'%PDF-1.7 ficticio');
+      await page.evaluate(()=>window.pending.at(-1).success({ok:true,file:{id:'FILE-ficticio-123',name:'IPS AF-02 - SONDA-01 - Certificado CERT-02.pdf'}}));
       const update=await page.evaluate(()=>window.pending.at(-1));
       assert.equal(update.method,'atualizarCalibracaoSondaFarmacia'); assert.equal(update.args[0].data.revision,1);
       assert.equal(update.args[0].data.probeId,'PROBE-1');
+      assert.equal(update.args[0].data.calibration.operation,'out_of_service');
+      assert.equal(update.args[0].data.calibration.certificateFile.id,'FILE-ficticio-123');
+      await page.evaluate(()=>window.pending.at(-1).failure({message:'A sonda mudou. Atualize o estoque.'}));
+      const pendingBeforeRetry=await page.evaluate(()=>window.pending.length);
+      await calibration.getByRole('button',{name:'Atualizar calibração'}).click();
+      await page.waitForFunction(count=>window.pending.length>count,pendingBeforeRetry);
+      const retry=await page.evaluate(()=>window.pending.at(-1));
+      assert.equal(retry.method,'atualizarCalibracaoSondaFarmacia');
+      assert.equal(retry.args[0].requestId,update.args[0].requestId);
+      assert.equal(retry.args[0].data.calibration.certificateFile.id,'FILE-ficticio-123');
       await page.evaluate(()=>window.pending.at(-1).failure({message:'A sonda mudou. Atualize o estoque.'}));
       assert.equal(await calibration.locator('[name=certificate]').inputValue(),'CERT-02');
       assert.equal(await calibration.locator('[name=validUntil]').inputValue(),'2027-04-15');

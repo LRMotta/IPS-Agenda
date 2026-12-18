@@ -98,8 +98,9 @@ function farmaciaUpdateSummary() {
     labels = ['Equipamentos', 'Posições cadastradas', 'Equipamentos indisponíveis'];
     values = [units.length, units.reduce(function(sum, unit) { return sum + unit.positions.length; }, 0), units.filter(function(unit) { return unit.status !== 'active'; }).length];
   } else if (FARMACIA_VIEW === 'probes') {
-    labels = ['Sondas', 'Calibrações em dia', 'Calibrações a revisar'];
-    values = [probes.length, probes.filter(function(probe) { return probe.calibrationStatus === 'current'; }).length, probes.filter(function(probe) { return probe.calibrationStatus !== 'current'; }).length];
+    var probesInUse = probes.filter(function(probe) { return probe.calibrationStatus !== 'out_of_service'; });
+    labels = ['Sondas em operação', 'Calibrações em dia', 'Calibrações a revisar'];
+    values = [probesInUse.length, probesInUse.filter(function(probe) { return probe.calibrationStatus === 'current'; }).length, probesInUse.filter(function(probe) { return probe.calibrationStatus !== 'current'; }).length];
   }
   labels.forEach(function(label, i) {
     document.getElementById('farmaciaMetricLabel' + i).textContent = label;
@@ -452,8 +453,8 @@ function farmaciaProductBrief(product) {
 }
 
 function farmaciaCalibrationBadge(status, historical) {
-  var labels = {current:historical ? 'Calibrada' : 'Em dia',pending:'Pendente',expired:'Vencida',out_of_service:'Fora de uso'};
-  return '<span class="chip ' + (status === 'current' ? 'chip-green' : status === 'expired' ? 'chip-red' : 'chip-orange') + '">' + esc(labels[status] || labels.pending) + '</span>';
+  var labels = {current:historical ? 'Calibrada' : 'Em dia',pending:'Pendente',expired:'Vencida',out_of_service:'Fora de operação'};
+  return '<span class="chip ' + (status === 'current' ? 'chip-green' : status === 'expired' ? 'chip-red' : status === 'out_of_service' ? 'chip-gray' : 'chip-orange') + '">' + esc(labels[status] || labels.pending) + '</span>';
 }
 
 function farmaciaApplySearch() {

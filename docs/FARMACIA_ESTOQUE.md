@@ -365,9 +365,22 @@ O IPS informou duas sondas por equipamento: cadastre ambas, sem inventar identid
 Não há limite fixo de duas, para permitir outros arranjos físicos. Identificador simples
 de sensor de registro anterior não é convertido em sonda automaticamente.
 
-Calibração pode ser pendente/não informada, calibrada conforme certificado ou fora
-de uso. Para declarar calibrada, o servidor exige data realizada não futura, validade
-documentada igual ou posterior e referência do certificado. Não há prazo padrão.
+A sonda tem operação **Em operação** ou **Fora de operação** (`calibration.operation`).
+Sonda fora de operação aparece como **Fora de operação** e não entra nos cartões
+"Calibrações em dia" e "a revisar". Registros antigos sem `operation` e com situação
+`out_of_service` (o antigo "Fora de uso") são lidos como fora de operação; com
+`operation` presente, a calibração só aceita pendente/não informada ou calibrada.
+Para declarar calibrada, o servidor exige data realizada não futura, validade
+documentada igual ou posterior e o nº do certificado de calibração. Não há prazo padrão.
+
+O arquivo do certificado (PDF, JPG ou PNG, até 10 MB, opcional) é enviado por
+`enviarCertificadoCalibracaoFarmacia` antes da gravação, fora do lock, para a pasta da
+propriedade do script `FARMACIA_CALIBRACAO_PASTA_ID` (ID ou link), com o nome
+`<equipamento> - <sonda> - Certificado <nº> - <data>`. A calibração guarda só
+`certificateFile` (`id` e `name`); o envio exige o mesmo perfil de escrita, e quem
+envia precisa de acesso de edição à pasta. Uma nova tentativa do mesmo arquivo na
+mesma tela reaproveita o envio anterior. Ao atualizar sem arquivo novo, o anexo
+anterior só é mantido se o nº do certificado não mudou.
 Após a validade civil em America/Sao_Paulo, a consulta exibe **Vencida**, sem escrever
 no arquivo. Datas opcionais em registros pendentes também são validadas.
 
@@ -375,7 +388,7 @@ A calibração pode ser atualizada com revisão do registro, referência e obser
 o valor anterior permanece no ledger. Cadastro, situação e calibração usam o mesmo
 document lock, a autorização do perfil geral (`admin` e `user`; `readonly` só consulta, independentemente do nível de Farmácia) e requestId persistido para idempotência.
 Cada linha inclui autor e instante. Arquivo é append-only pela aplicação, sem garantir
-imutabilidade contra edição direta. Não há importação de leituras, certificado PDF,
+imutabilidade contra edição direta. Não há importação de leituras,
 integração com sondas, alarmes automáticos ou bloqueio de estoque por calibração.
 
 RPCs adicionais: `cadastrarLocalFarmacia`, `atualizarSituacaoLocalFarmacia`,
