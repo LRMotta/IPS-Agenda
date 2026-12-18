@@ -81,11 +81,13 @@ test('com operação informada, situação "fora de uso" e arquivo inválido sã
 test('certificado vai para a pasta configurada com nome do equipamento, sonda e número', () => {
   const f = fixture();
   const probe = f.server.cadastrarSondaFarmacia(probePayload(f.unitId, { status:'pending', operation:'in_use', calibratedOn:'', validUntil:'', certificate:'', note:'' }));
-  const sent = f.server.enviarCertificadoCalibracaoFarmacia({ unitId:f.unitId, probeId:probe.id, certificate:'CAL/2026-55', base64:pdf });
-  assert.equal(sent.file.name, 'GEL-01 - S1 - Certificado CAL-2026-55 - 2026-12-18.pdf');
+  const sent = f.server.enviarCertificadoCalibracaoFarmacia({ unitId:f.unitId, probeId:probe.id, certificate:'CAL/2026-55', calibratedOn:'2026-03-10', base64:pdf });
+  // Data da calibração, não a do envio (farmaciaToday_ = 2026-12-18).
+  assert.equal(sent.file.name, 'GEL-01 - S1 - Certificado CAL-2026-55 - 2026-03-10.pdf');
   assert.equal(f.state.created[0].mime, 'application/pdf');
   const newProbe = f.server.enviarCertificadoCalibracaoFarmacia({ unitId:f.unitId, probeCode:'S2', certificate:'', base64:Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64') });
-  assert.equal(newProbe.file.name, 'GEL-01 - S2 - Certificado - 2026-12-18.jpg');
+  assert.equal(newProbe.file.name, 'GEL-01 - S2 - Certificado.jpg');
+  assert.throws(() => f.server.enviarCertificadoCalibracaoFarmacia({ unitId:f.unitId, probeId:probe.id, certificate:'1', calibratedOn:'10/03/2026', base64:pdf }), /data da calibração/);
 });
 
 test('envio do certificado exige permissão, pasta configurada e PDF/imagem', () => {

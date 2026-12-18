@@ -1001,7 +1001,7 @@ function farmaciaComCertificado(type, input, info, done) {
   var status = document.getElementById(farmaciaDialogId(type)).querySelector('.farmacia-dialog-status');
   if (file.size > 10 * 1024 * 1024) return appSetStatus(status, 'O certificado deve ter no máximo 10 MB.', '#b3261e');
   if (FARMACIA_STOCK.saving || FARMACIA_STOCK.certificateUploading) return;
-  var key = [info.unitId, info.probeId || info.probeCode, info.certificate, file.name, file.size, file.lastModified].join('|');
+  var key = [info.unitId, info.probeId || info.probeCode, info.certificate, info.calibratedOn || '', file.name, file.size, file.lastModified].join('|');
   FARMACIA_STOCK.certificateUploads = FARMACIA_STOCK.certificateUploads || {};
   if (FARMACIA_STOCK.certificateUploads[key]) return done(FARMACIA_STOCK.certificateUploads[key]);
   var epoch = FARMACIA_STOCK.epoch;
@@ -1021,7 +1021,7 @@ function farmaciaComCertificado(type, input, info, done) {
       done(result.file);
     }).withFailureHandler(function(error) {
       fail(appErrorMessage(error) + ' Nada foi salvo; o formulário foi preservado.');
-    }).enviarCertificadoCalibracaoFarmacia({unitId:info.unitId,probeId:info.probeId || '',probeCode:info.probeCode || '',certificate:info.certificate,base64:String(reader.result).split(',')[1] || ''});
+    }).enviarCertificadoCalibracaoFarmacia({unitId:info.unitId,probeId:info.probeId || '',probeCode:info.probeCode || '',certificate:info.certificate,calibratedOn:info.calibratedOn || '',base64:String(reader.result).split(',')[1] || ''});
   };
   reader.onerror = function() { fail('Não foi possível ler o arquivo do certificado.'); };
   reader.readAsDataURL(file);
@@ -1033,7 +1033,7 @@ function salvarSondaFarmaciaApp(event) {
     serial:document.getElementById('farmaciaProbeSerial').value,model:document.getElementById('farmaciaProbeModel').value,
     calibration:{status:document.getElementById('farmaciaProbeCalibrationStatus').value,operation:document.getElementById('farmaciaProbeOperation').value,calibratedOn:document.getElementById('farmaciaProbeCalibratedOn').value,
       validUntil:document.getElementById('farmaciaProbeValidUntil').value,certificate:document.getElementById('farmaciaProbeCertificate').value,note:document.getElementById('farmaciaProbeCalibrationNote').value}};
-  farmaciaComCertificado('probe', document.getElementById('farmaciaProbeCertificateFile'), {unitId:data.unitId,probeCode:data.code,certificate:data.calibration.certificate}, function(file) {
+  farmaciaComCertificado('probe', document.getElementById('farmaciaProbeCertificateFile'), {unitId:data.unitId,probeCode:data.code,certificate:data.calibration.certificate,calibratedOn:data.calibration.calibratedOn}, function(file) {
     if (file) data.calibration.certificateFile = file;
     farmaciaStockSave('probe', data);
   });
@@ -1048,7 +1048,7 @@ function salvarCalibracaoSondaFarmaciaApp(event, form) {
   var previous = probe.calibration || {};
   var calibration = {status:form.elements.calibrationStatus.value,operation:form.elements.operation.value,
     calibratedOn:form.elements.calibratedOn.value,validUntil:form.elements.validUntil.value,certificate:form.elements.certificate.value,note:form.elements.note.value};
-  farmaciaComCertificado('calibration', form.elements.certificateFile, {unitId:unit.id,probeId:probe.id,certificate:calibration.certificate}, function(file) {
+  farmaciaComCertificado('calibration', form.elements.certificateFile, {unitId:unit.id,probeId:probe.id,certificate:calibration.certificate,calibratedOn:calibration.calibratedOn}, function(file) {
     // Sem arquivo novo, o anexo anterior só acompanha o mesmo nº de certificado.
     if (file) calibration.certificateFile = file;
     else if (previous.certificateFile && String(previous.certificate || '').trim() === calibration.certificate.trim()) calibration.certificateFile = previous.certificateFile;

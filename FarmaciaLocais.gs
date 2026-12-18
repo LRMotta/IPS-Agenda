@@ -55,7 +55,7 @@ function farmaciaLocationData_(value) {
       var layout = value.layout;
       if (!layout || !Number.isInteger(layout.columns) || !Number.isInteger(layout.drawersPerColumn) ||
           layout.columns < 1 || layout.drawersPerColumn < 1 || layout.columns * layout.drawersPerColumn !== positions.length) {
-        throw new Error('Confira as colunas e gavetas por coluna: o total deve corresponder às posições cadastradas (até 100).');
+        throw new Error('Confira as colunas e gavetas/prateleiras por coluna: o total deve corresponder às posições cadastradas (até 100).');
       }
       result.layout = { columns: layout.columns, drawersPerColumn: layout.drawersPerColumn };
     }
@@ -304,13 +304,15 @@ function enviarCertificadoCalibracaoFarmacia(payload) {
   if (!unit) throw new Error('Equipamento da sonda não encontrado.');
   var codigo = probe ? probe.code : farmaciaText_(payload.probeCode, 'o número interno da sonda', 80);
   var numero = farmaciaText_(payload.certificate, 'o número do certificado de calibração', 250, true);
+  // Decisão de 18/12/2026: o nome leva a data da calibração (não a do envio); sem data informada, fica sem data.
+  var calibradaEm = payload.calibratedOn ? farmaciaDate_(payload.calibratedOn, 'a data da calibração') : '';
   var base64 = String(payload.base64 || '');
   if (!base64) throw new Error('Escolha o arquivo do certificado.');
   if (base64.length > Math.ceil(FARMACIA_CALIBRACAO_MAX_BYTES_ / 3) * 4) throw new Error('O certificado deve ter no máximo 10 MB.');
   var bytes = Utilities.base64Decode(base64);
   var tipo = farmaciaCalibracaoTipoArquivo_(bytes);
   if (!tipo) throw new Error('Envie o certificado em PDF, JPG ou PNG.');
-  var nome = [unit.code, codigo, numero ? 'Certificado ' + numero : 'Certificado', farmaciaToday_()].join(' - ')
+  var nome = [unit.code, codigo, numero ? 'Certificado ' + numero : 'Certificado', calibradaEm].filter(Boolean).join(' - ')
     .replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 190) + '.' + tipo.ext;
   var arquivo = farmaciaCalibracaoPasta_().createFile(Utilities.newBlob(bytes, tipo.mime, nome));
   return { ok: true, file: { id: arquivo.getId(), name: nome } };

@@ -728,7 +728,7 @@ test('setup vazio cadastra primeiro equipamento sem estoque configurado, sonda e
       await calibration.getByRole('button',{name:'Atualizar calibração'}).click();
       await page.waitForFunction(()=>window.pending.at(-1).method==='enviarCertificadoCalibracaoFarmacia');
       const upload=await page.evaluate(()=>window.pending.at(-1));
-      assert.equal(upload.args[0].probeId,'PROBE-1'); assert.equal(upload.args[0].certificate,'CERT-02');
+      assert.equal(upload.args[0].probeId,'PROBE-1'); assert.equal(upload.args[0].certificate,'CERT-02'); assert.equal(upload.args[0].calibratedOn,'2026-01-01');
       assert.equal(Buffer.from(upload.args[0].base64,'base64').toString(),'%PDF-1.7 ficticio');
       await page.evaluate(()=>window.pending.at(-1).success({ok:true,file:{id:'FILE-ficticio-123',name:'IPS AF-02 - SONDA-01 - Certificado CERT-02.pdf'}}));
       const update=await page.evaluate(()=>window.pending.at(-1));
@@ -1752,4 +1752,48 @@ test('sondas mostram download do certificado na tabela e no detalhe; envio usa a
       await page.close();
     }
   } finally { await browser.close(); }
+});
+
+test('prateleiras numeradas geram "Prateleira N", reabrem no mesmo modo e não renomeiam gavetas existentes', async () => {
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  const artifacts=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(artifacts,{recursive:true});
+  try {
+    for (const width of [1440,390]) {
+      const {page,errors}=await fixture(browser,width), data=stockData({locationsCanManage:true});
+      data.storageUnits[0].positions=['1','2','3','4'];
+      data.storageUnits[0].layout={columns:2,drawersPerColumn:2};
+      await openStock(page,data);
+      await openForm(page,'equipment');
+      await page.locator('#farmaciaLocationCode').fill('ARM-02');
+      await page.locator('#farmaciaLocationType').selectOption('cabinet');
+      await page.locator('#farmaciaLocationRoom').fill('Farmácia');
+      await page.getByLabel('Organização',{exact:true}).selectOption('shelves');
+      assert.equal(await page.getByLabel('Gavetas por coluna',{exact:true}).count(),0);
+      await page.getByLabel('Colunas',{exact:true}).fill('2');
+      await page.getByLabel('Prateleiras por coluna',{exact:true}).fill('3');
+      assert.match(await page.locator('#farmaciaModal-location [data-position-summary]').innerText(),/Total: 6 prateleiras.*Prateleira 1, Prateleira 2/);
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-prateleiras-'+width+'.png')});
+      await page.getByRole('button',{name:'Cadastrar equipamento',exact:true}).click();
+      const created=await page.evaluate(()=>window.pending.at(-1).args[0].data);
+      assert.deepEqual(created.layout,{columns:2,drawersPerColumn:3});
+      assert.deepEqual(created.positions,Array.from({length:6},(_,i)=>'Prateleira '+(i+1)));
+      await page.evaluate(()=>window.pending.at(-1).success({ok:true}));
+      data.storageUnits.push({...data.storageUnits[0],id:'UNIT-2',code:'ARM-02',type:'cabinet',positions:created.positions,layout:created.layout});
+      await page.evaluate(result=>window.pending.at(-1).success(result),data);
+      await page.getByRole('button',{name:'Editar equipamento ARM-02',exact:true}).click();
+      const modal=page.locator('#farmaciaModal-unitDetail');
+      assert.equal(await modal.getByLabel('Organização',{exact:true}).inputValue(),'shelves');
+      assert.equal(await modal.getByLabel('Prateleiras por coluna',{exact:true}).inputValue(),'3');
+      await modal.getByRole('button',{name:'Cancelar',exact:true}).click();
+      // Trocar gavetas já cadastradas por prateleiras renomearia as posições e romperia vínculos.
+      await page.getByRole('button',{name:'Editar equipamento IPS AF-01',exact:true}).click();
+      assert.equal(await modal.getByLabel('Organização',{exact:true}).inputValue(),'numbered');
+      await modal.getByLabel('Organização',{exact:true}).selectOption('shelves');
+      const count=await page.evaluate(()=>window.pending.length);
+      await modal.getByRole('button',{name:'Salvar alterações',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.pending.length),count);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+      assert.deepEqual(errors,[]); await page.close();
+    }
+  } finally {await browser.close();}
 });
