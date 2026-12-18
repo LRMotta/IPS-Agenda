@@ -42,7 +42,21 @@ test('Farmácia: busca estoque por código, preserva ID e sincroniza revalidaç�
     await input.fill('Geral (Farmácia)');
     await page.locator('.ac-item').click();
     assert.equal(await page.locator('#farmaciaStudy').inputValue(), '@IPS_COMMON');
+    // X apaga só a busca e reabre a lista inteira; a seleção muda ao escolher outro estoque.
+    const clear = page.locator('#farmaciaStudyAutocompleteClear');
+    assert.equal(await clear.isVisible(), true);
+    assert.equal(await clear.getAttribute('aria-label'), 'Limpar busca');
+    await clear.click();
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await clear.isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'farmaciaStudyAutocompleteInput');
+    assert.equal(await page.locator('.ac-item').count(), 2);
+    assert.equal(await page.locator('#farmaciaStudy').inputValue(), '@IPS_COMMON');
+    await page.locator('.ac-item').nth(1).click();
+    assert.equal(await page.locator('#farmaciaStudy').inputValue(), 'P1');
+    assert.equal(await clear.isVisible(), true);
     await page.evaluate(() => window.renderFarmaciaStudies([]));
+    assert.equal(await clear.isVisible(), false);
     assert.equal(await input.isDisabled(), true);
     assert.equal(await input.inputValue(), '');
     assert.equal(await page.locator('#farmaciaStudyAutocomplete').count(), 1);
