@@ -251,3 +251,79 @@ test('marcar como enviada: grava Enviado e audita; recusa antes da data, com sta
   assert.match(fonte, /^function marcarTransporteConfirmadoEnviado\(agendaId, slot, awb\) \{\n  transporteAssertOperador_\(\);\n  codexAssertCanWrite_\(/m);
   assert.ok(readProjectFile('IndexTransporteCentralScripts.html').includes('.marcarTransporteConfirmadoEnviado('));
 });
+
+// Agenda: cancelar o transporte pela edição do agendamento (ou cancelar a visita) não pode deixar a coleta pedida.
+function aplicarAgenda(c, statusNovo, agendamentoCancelando, decisoes) {
+  const preparo = c.s.agendaTransporteCancelamentoPreparar_('ag1', decisoes);
+  if (preparo.erro) return plano(preparo);
+  const row = c.row.slice();
+  return plano(c.s.agendaTransporteCancelamentoAplicar_(c.s.getAgendaSheet_(), 2, row, (slot) => (slot === '1' ? statusNovo : row[c.i['c' + slot].status]), agendamentoCancelando, preparo));
+}
+
+test('Agenda: transporte com coleta pedida passando a Cancelado sem decisão devolve a pendência, sem e-mail', () => {
+  const c = cenario();
+  const r = aplicarAgenda(c, 'Cancelado', false);
+  assert.match(r.erro, /coleta pedida à courier/);
+  assert.deepEqual(r.transporteCancelamentoPendente.map((p) => [p.slot, p.slotRotulo, p.courier, p.awb, p.data]), [['1', 'Transporte I', 'MARKEN', '123456', '06/10/2026']]);
+  assert.equal(c.enviados.length, 0);
+  // Visita cancelada com o transporte ainda Confirmado: mesma pendência.
+  assert.equal(aplicarAgenda(c, 'Confirmado', true).transporteCancelamentoPendente.length, 1);
+  // Sem mudança no transporte nem na visita: nada a decidir e nada lido.
+  assert.deepEqual(aplicarAgenda(c, 'Confirmado', false), { cancelar: [], nota: '' });
+});
+
+test('Agenda: sem coleta a cancelar (data passada, Coletado, visita já cancelada) não pede decisão', () => {
+  [({ row, i }) => { row[i.data] = '01/10/2026'; }, ({ row, i }) => { row[i.c1.status] = 'Coletado'; }, ({ row, i }) => { row[i.status] = 'Cancelado'; }]
+    .forEach((ajuste) => {
+      const c = cenario(ajuste);
+      assert.deepEqual(aplicarAgenda(c, 'Cancelado', true), { cancelar: [], nota: '' });
+    });
+});
+
+test('Agenda: com o envio confirmado, responde a todos na conversa uma vez e marca o transporte para Cancelado', () => {
+  const c = cenario();
+  const r = aplicarAgenda(c, 'Cancelado', false, [{ slot: '1', enviar: true, mensagemId: 'm2' }]);
+  assert.deepEqual(r.cancelar, ['1']);
+  assert.match(r.nota, /Transporte I: cancelamento pedido à courier por e-mail \(resposta à mensagem m2\)/);
+  assert.equal(c.enviados.length, 1);
+  assert.equal(c.enviados[0].id, 'm2');
+  assert.match(c.enviados[0].corpo, /Solicitamos o cancelamento da coleta agendada[\s\S]*Cancelamento IPS: ag1:1/);
+});
+
+test('Agenda: "Já avisei a courier" cancela sem e-mail e registra na nota', () => {
+  const c = cenario();
+  const r = aplicarAgenda(c, 'Confirmado', true, [{ slot: '1', semEmail: true }]);
+  assert.deepEqual(r.cancelar, ['1']);
+  assert.match(r.nota, /Transporte I: sem e-mail pelo app/);
+  assert.equal(c.enviados.length, 0);
+});
+
+test('Agenda: mensagem nova na conversa ou transporte alterado depois da prévia não envia', () => {
+  const nova = cenario(({ mensagens, thread }) => {
+    mensagens.push(mensagem('m3', { from: 'coleta@marken.example', to: 'eu@ucs.example', corpo: 'AWB 123456', data: new Date(2026, 9, 2, 9), thread }));
+  });
+  assert.match(aplicarAgenda(nova, 'Cancelado', false, [{ slot: '1', enviar: true, mensagemId: 'm2' }]).erro, /chegou um e-mail novo/);
+  assert.equal(nova.enviados.length, 0);
+  const alterado = cenario();
+  const preparo = alterado.s.agendaTransporteCancelamentoPreparar_('ag1', [{ slot: '1', enviar: true, mensagemId: 'm2' }]);
+  alterado.row[alterado.i.c1.status] = 'Agendado';
+  const r = plano(alterado.s.agendaTransporteCancelamentoAplicar_(alterado.s.getAgendaSheet_(), 2, alterado.row.slice(), () => 'Cancelado', false, preparo));
+  assert.match(r.erro, /o transporte mudou/);
+  assert.equal(alterado.enviados.length, 0);
+});
+
+test('contratos da Agenda: edição e cancelamento da visita pedem a decisão antes de gravar', () => {
+  const web = readProjectFile('WebApp.gs');
+  const edicao = web.slice(web.indexOf('function atualizarAgendaEventoCompleto('), web.indexOf('function cancelarAgendaEvento('));
+  assert.ok(edicao.indexOf('agendaTransporteCancelamentoPreparar_(') < edicao.indexOf('codexWithDocumentLock_('), 'Gmail fora do lock');
+  assert.ok(edicao.indexOf('agendaTransporteCancelamentoAplicar_(') > -1 && edicao.indexOf('agendaTransporteCancelamentoAplicar_(') < edicao.indexOf('.setValues([['), 'decisão antes da primeira escrita');
+  const cancelar = web.slice(web.indexOf('function cancelarAgendaEvento('), web.indexOf('function atualizarStatusRequisicaoAgenda('));
+  assert.ok(cancelar.indexOf('agendaTransporteCancelamentoAplicar_(') > -1 && cancelar.indexOf('agendaTransporteCancelamentoAplicar_(') < cancelar.indexOf(".setValue('Cancelado')"));
+  const agenda = readProjectFile('IndexAgendaScripts.html');
+  assert.match(agenda, /payload\.transporteCancelamentos = opts\.transporteCancelamentos/);
+  assert.match(agenda, /res\.transporteCancelamentoPendente[\s\S]*transpCentralCancelamentoPelaAgenda\(/);
+  assert.match(agenda, /\.cancelarAgendaEvento\(id, motivo, decisoes \|\| null\)/);
+  const tc = readProjectFile('IndexTransporteCentralScripts.html');
+  assert.match(tc, /function transpCentralCancelamentoPelaAgenda\(itens, aoDecidir\)/);
+  assert.match(readProjectFile('IndexExtraModals.html'), /id="tcCancSemEmail" onclick="transpCentralCancelamentoSemEmail\(\)" hidden>Já avisei a courier/);
+});
