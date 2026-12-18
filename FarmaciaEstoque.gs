@@ -524,7 +524,8 @@ function getFarmaciaProdutos(studyId, restricted) {
     farmaciaAccess: access.farmaciaAccess, locationsConfigured: false, locationsCanManage: false,
     positions: [], movements: [], storageUnits: [], products: products.map(function(record) {
       var result = { id: record.id, revision: record.revision || record.id, hasStockHistory: stockHistoryUnknown || productsWithStockHistory[record.id] === true };
-      ['name','presentation','category','unit','control','productCode','barcode','dosageForm','strength','route','brand','totvsCode','storage','supplySource','materialUse'].forEach(function(key) {
+      // Mínimo e sob demanda vão junto: a correção pela tela Produtos parte deste catálogo e reenviaria os campos vazios.
+      ['name','presentation','category','unit','control','productCode','barcode','dosageForm','strength','route','brand','totvsCode','storage','supplySource','materialUse','minimumStock','onDemand'].forEach(function(key) {
         if (record.data[key] !== undefined) result[key] = record.data[key];
       });
       return result;
