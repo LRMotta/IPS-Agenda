@@ -128,7 +128,7 @@ function farmaciaTable(headers, rows, label, state) {
 }
 
 function farmaciaCatalogTable(view, rows, loading) {
-  var headers = view === 'equipment' ? ['Equipamento', 'Fabricante / Modelo', 'Sala', 'Faixa operacional', 'Situação', 'Posições', 'Ações'] : ['Sonda / Série', 'Equipamento', 'Fabricante / Modelo', 'Calibração', 'Válida até', 'Ações'];
+  var headers = view === 'equipment' ? ['Equipamento', 'Fabricante / Modelo', 'Sala', 'Faixa operacional', 'Situação', 'Posições', 'Ações'] : ['Sonda / Série', 'Equipamento', 'Fabricante / Modelo', 'Calibração', 'Válida até', 'Certificado', 'Ações'];
   var empty = view === 'equipment' ? 'Nenhum equipamento cadastrado' : 'Nenhuma sonda cadastrada';
   var state = '<tr class="' + (loading ? 'loading-row' : 'empty-row') + '"><td colspan="' + headers.length + '"' + (loading ? ' role="status"' : '') + '>' + (loading ? '<div class="spinner"></div>Carregando…' : empty) + '</td></tr>';
   return farmaciaTable(headers, rows || state, view === 'equipment' ? 'Equipamentos e posições' : 'Sondas e calibração', !rows);
@@ -386,7 +386,15 @@ function farmaciaRenderCatalog(data) {
   }).join('');
   var probes = units.map(function(unit) {
     return (unit.probes || []).filter(function(probe) { return !probe.deleted; }).map(function(probe) {
-      return '<tr data-farmacia-row><td><strong>' + esc(probe.code) + '</strong><small>' + esc(probe.serial) + '</small></td><td>' + esc(unit.code) + '</td><td>' + esc(probe.model) + '</td><td>' + farmaciaCalibrationBadge(probe.calibrationStatus) + '</td><td>' + esc((probe.calibration || {}).validUntil ? farmaciaStockDate(probe.calibration.validUntil) : 'Não informada') + '</td><td>' + farmaciaCatalogActions(unit,probe,data.locationsCanManage) + '</td></tr>';
+      var calibration = probe.calibration || {}, status = probe.calibrationStatus;
+      // Medalhão da sonda na cor da calibração, como o tipo nos equipamentos.
+      var tone = status === 'current' ? 'ok' : status === 'expired' ? 'expired' : status === 'out_of_service' ? 'off' : 'pending';
+      return '<tr data-farmacia-row' + (status === 'out_of_service' ? ' class="farmacia-probe-off"' : '') + '><td><div class="farmacia-unit-heading farmacia-probe-heading"><span class="farmacia-unit-medal farmacia-probe-medal-' + tone + '" aria-hidden="true"><span class="material-symbols-outlined">device_thermostat</span></span><div><strong>' + esc(probe.code) + '</strong><small>Série ' + esc(probe.serial) + '</small></div></div></td>' +
+        '<td><strong>' + esc(unit.code) + '</strong>' + (types[unit.type] ? '<small>' + types[unit.type] + '</small>' : '') + '</td><td>' + (probe.model ? esc(probe.model) : vazio('Não informado')) + '</td>' +
+        '<td>' + farmaciaCalibrationBadge(status) + (calibration.calibratedOn ? '<small>Calibrada em ' + esc(farmaciaStockDate(calibration.calibratedOn)) + '</small>' : '') + '</td>' +
+        '<td>' + (calibration.validUntil ? '<span class="farmacia-quantity">' + esc(farmaciaStockDate(calibration.validUntil)) + '</span>' : vazio('Não informada')) + '</td>' +
+        '<td><div class="farmacia-cert-cell">' + farmaciaCertificateDownload(calibration.certificateFile, 'Baixar certificado da sonda ' + probe.code, calibration.certificate ? 'Sem arquivo' : 'Não anexado') + (calibration.certificate ? '<small>Nº ' + esc(calibration.certificate) + '</small>' : '') + '</div></td>' +
+        '<td>' + farmaciaCatalogActions(unit,probe,data.locationsCanManage) + '</td></tr>';
     }).join('');
   }).join('');
   var missing = farmaciaEmpty('Catálogo de equipamentos ainda não configurado', 'O administrador precisa vincular o arquivo do catálogo físico antes dos cadastros.', 'settings');
