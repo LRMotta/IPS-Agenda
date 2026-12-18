@@ -3732,13 +3732,32 @@ function ensureReqExamesPreloadSheet_(sh) {
   return metadataColumns;
 }
 
-function getReqExamesCcEmails_() {
+/**
+ * Cópia da requisição, lida do Config_App. Com a ACL de Users (já lida na
+ * autorização), remove quem está cadastrado e inativo; endereços fora de
+ * Users (caixas compartilhadas, externos) continuam em cópia.
+ */
+function getReqExamesCcEmails_(users) {
   var vals = getConfigAppValuesByKeys_(
     ['Requisição de Exames', 'Requisicao de Exames'],
     ['E-mails em cópia', 'Emails em copia', 'CC', 'Cópia'],
     []
   );
-  return vals.join(', ');
+  if (!users) return vals.join(', ');
+  var vistos = {};
+  var emails = [];
+  vals.forEach(function(valor) {
+    String(valor == null ? '' : valor).split(/[,;\n]+/).forEach(function(parte) {
+      var bruto = String(parte || '').trim();
+      var email = codexNormalizeEmail_(bruto);
+      if (!email || vistos[email]) return;
+      vistos[email] = true;
+      var user = users[email];
+      if (user && !user.active) return;
+      emails.push(bruto);
+    });
+  });
+  return emails.join(', ');
 }
 
 /**
@@ -3784,7 +3803,8 @@ function gerarRequisicaoPDF(dados) {
     preferHtml: true,
     htmlModoCompatibilidade: usarPdfCompatibilidade,
     snapshot: campos,
-    authorized: true
+    authorized: true,
+    users: authSnapshot.users || null
   });
 
   var statusResult = null;
@@ -3993,7 +4013,8 @@ function _exportarPDFWebApp(sheet, ss, options) {
     signature: signature
   });
 
-  var ccEmails = getReqExamesCcEmails_();
+  // options.users: ACL lida na autorização da RPC; sem ela (token de API), lê Users uma vez.
+  var ccEmails = getReqExamesCcEmails_(options.users || codexGetAllowedUsers_());
 
   var draftOptions = { htmlBody: corpoEmail, attachments: [pdfBlob] };
   if (ccEmails) draftOptions.cc = ccEmails;
