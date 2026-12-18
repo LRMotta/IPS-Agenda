@@ -229,13 +229,17 @@ function regTem_(payload, campo) {
 // ── Acesso ───────────────────────────────────────────────────
 
 // O valor vem da mesma leitura de Users que autorizou a chamada; o cabeçalho da coluna é conferido só aqui.
-function regAcesso_() {
-  var leitura = {};
+// medir (opcional): o painel passa a sua telemetria para separar identidade, planilha, Users e cabeçalho.
+function regAcesso_(medir) {
+  medir = typeof medir === 'function' ? medir : function(etapa, fn) { return fn(); };
+  var leitura = { medir: medir };
   var access = codexAssertCanRead_(leitura);
   var usuario = (leitura.users || {})[access.userEmail] || {};
   access.regulatorioEdita = (access.role === 'admin' || access.role === 'user') &&
     codexReadRegulatorioEdita_(usuario.regulatorioValor) &&
-    codexUsersHasRegulatorioColumn_(getCodexSpreadsheet_().getSheetByName(CODEX_ACL_SHEET_NAME_));
+    medir('acesso_cabecalho', function() {
+      return codexUsersHasRegulatorioColumn_(getCodexSpreadsheet_().getSheetByName(CODEX_ACL_SHEET_NAME_));
+    });
   // A mesma leitura de Users serve ao vínculo da equipe em Currículos e GCP, sem reler a aba.
   access.usuarios = leitura.users || {};
   return access;
@@ -605,7 +609,7 @@ function getRegulatorioPainel() {
   var OP = 'getRegulatorioPainel';
   var medir = function(etapa, fn) { return codexMeasurePerformance_(OP, etapa, {}, fn); };
   return medir('total', function() {
-    var access = medir('acesso', regAcesso_);
+    var access = medir('acesso', function() { return regAcesso_(medir); });
     var hoje = regHoje_();
     var dados = medir('abas', function() { return regLerTudo_(getCodexSpreadsheet_()); });
     var calculo = medir('calculo', function() { return regCalcular_(dados, hoje); });

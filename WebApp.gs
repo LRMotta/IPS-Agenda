@@ -666,7 +666,9 @@ function codexLoggerSummary_(label, payload) {
 }
 
 function codexAuthorizeWebAppRequest_(e, readSnapshot, pageLoadOptions) {
-  var userEmail = codexNormalizeEmail_(codexGetActiveUserEmail_());
+  // readSnapshot.medir (opcional): telemetria por sub-etapa; 17/12 uma autorização do Regulatório ficou 1166 s parada.
+  var medir = readSnapshot && typeof readSnapshot.medir === 'function' ? readSnapshot.medir : function(etapa, fn) { return fn(); };
+  var userEmail = codexNormalizeEmail_(medir('acesso_identidade', codexGetActiveUserEmail_));
   if (!userEmail) {
     return {
       ok: false,
@@ -692,7 +694,9 @@ function codexAuthorizeWebAppRequest_(e, readSnapshot, pageLoadOptions) {
       codexPageLoadAclCachePut_(users);
     }
   } else {
-    users = codexGetAllowedUsers_();
+    // A planilha fica memorizada na execução: abri-la à parte separa o tempo de abertura da leitura de Users.
+    if (readSnapshot && readSnapshot.medir) medir('acesso_planilha', getCodexSpreadsheet_);
+    users = medir('acesso_users', codexGetAllowedUsers_);
   }
   // Parâmetro de saída privado: não aceita uma ACL anterior como autorização.
   if (readSnapshot) readSnapshot.users = users;
@@ -4675,7 +4679,8 @@ function getProjetosSivDatas() {
 }
 
 function getProjetosSivDatasMedido_(OP) {
-  codexMeasurePerformance_(OP, 'acesso', {}, function() { return codexAssertCanRead_(); });
+  var medirSiv = function(etapa, fn) { return codexMeasurePerformance_(OP, etapa, {}, fn); };
+  medirSiv('acesso', function() { return codexAssertCanRead_({ medir: medirSiv }); });
   var dados = codexMeasurePerformance_(OP, 'projetos', {}, function() { return getCodexSheetDataByName_('Projetos'); });
   var out = {};
   if (dados.length < 2) return out;
