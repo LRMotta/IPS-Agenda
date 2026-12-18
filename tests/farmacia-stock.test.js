@@ -1090,9 +1090,10 @@ test('sugestões de remetente vêm do Cadastro de Medicamentos, sem repetição 
   const f=fixture();
   f.app.sheets['💊 Medicamentos']=new FakeSheet('💊 Medicamentos',[
     ['ID','Data','Projeto','RM','NF','Remetente'],
-    ['M1','','P1','Sim','1','Marken Ltda'],['M2','','P1','Sim','2','marken ltda'],['M3','','P1','Sim','3','  Almac   Group '],['M4','','P1','Sim','4','']
+    ['M1','','P1','Sim','1','Marken Ltda'],['M2','','P1','Sim','2','marken ltda'],['M3','','P1','Sim','3','  Almac   Group '],['M4','','P1','Sim','4',''],
+    ['M5','','P1','Sim','5','THERMO FISHER S BRASIL'],['M6','','P1','Sim','6','Thermo Fisher Brasil'],['M7','','P1','Sim','7','Thermo Fisher Brasil'],['M8','','P1','Sim','8','ISP- Innovative Pharma']
   ]);
-  assert.equal(JSON.stringify(f.server.getFarmaciaRemetentesNotas().remetentes),JSON.stringify(['Almac Group','Marken Ltda']));
+  assert.equal(JSON.stringify(f.server.getFarmaciaRemetentesNotas().remetentes),JSON.stringify(['Almac Group','ISP- Innovative Pharma','Marken Ltda','Thermo Fisher Brasil']));
   f.users.rows[1][11]='';
   assert.throws(()=>f.server.getFarmaciaRemetentesNotas(),/permissão/);
 });

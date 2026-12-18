@@ -688,18 +688,44 @@ function farmaciaOpenReceipt() {
 
 // Com número de NF, remetente e valor unitário passam a ser obrigatórios (o RM pede o valor por item).
 function farmaciaReceiptInvoiceChanged() {
-  var informed = !!document.getElementById('farmaciaReceiptInvoiceNumber').value.trim();
-  document.getElementById('farmaciaReceiptSender').required = informed;
+  var informed = !!document.getElementById('farmaciaReceiptInvoiceNumber').value.trim(), choice = document.getElementById('farmaciaReceiptSenderChoice'), other = document.getElementById('farmaciaReceiptSender');
+  choice.required = informed && !choice.hidden;
+  other.required = informed && !other.hidden;
   document.getElementById('farmaciaReceiptUnitValue').required = informed;
 }
 
-// Remetentes: os já usados no Cadastro de Medicamentos (uma leitura por sessão) e nos recebimentos carregados.
+// Mesma chave das notas fiscais no servidor (medNfRemetenteChave_): primeira palavra, sem acentos e sem sigla inicial.
+function farmaciaSenderKey(name) {
+  var text = String(name == null ? '' : name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/^\s*[A-Z]{2,5}\s*-\s*(?=[A-Z])/, '');
+  return text.replace(/[^A-Z0-9]+/g, ' ').trim().split(' ')[0] || '';
+}
+
+// Remetentes: os das notas fiscais de medicamentos (uma leitura por sessão, já um nome por remetente) e os dos recebimentos carregados.
 function farmaciaReceiptRenderSenders() {
-  var names = (FARMACIA_STOCK.senders || []).slice(), seen = {};
-  ((FARMACIA_STOCK.data || {}).positions || []).forEach(function(position) { if (position.invoice && position.invoice.sender) names.push(position.invoice.sender); });
-  names = names.filter(function(name) { var key = String(name).trim().toLowerCase(); if (!key || seen[key]) return false; seen[key] = true; return true; });
+  var names = [], seen = {};
+  (FARMACIA_STOCK.senders || []).concat(((FARMACIA_STOCK.data || {}).positions || []).map(function(position) { return position.invoice && position.invoice.sender; })).forEach(function(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim();
+    var key = farmaciaSenderKey(name);
+    if (name && key && !seen[key]) { seen[key] = true; names.push(name); }
+  });
   names.sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); });
   document.getElementById('farmaciaReceiptSenders').innerHTML = names.map(function(name) { return '<option value="' + esc(name) + '"></option>'; }).join('');
+  var choice = document.getElementById('farmaciaReceiptSenderChoice'), current = choice.value;
+  choice.innerHTML = '<option value="">Selecione o remetente</option>' + names.map(function(name) { return '<option value="' + esc(name) + '">' + esc(name) + '</option>'; }).join('') + '<option value="__outro">Outro remetente…</option>';
+  if (current && (current === '__outro' || names.indexOf(current) !== -1)) choice.value = current;
+  // Sem nenhum nome conhecido, só o campo de texto.
+  choice.hidden = !names.length;
+  farmaciaReceiptSenderChoiceChanged(true);
+}
+
+function farmaciaReceiptSenderChoiceChanged(keepText) {
+  var choice = document.getElementById('farmaciaReceiptSenderChoice'), other = document.getElementById('farmaciaReceiptSender');
+  var typing = choice.hidden || choice.value === '__outro';
+  if (!typing) other.value = choice.value;
+  else if (keepText !== true && !choice.hidden) other.value = '';
+  other.hidden = !typing;
+  farmaciaReceiptInvoiceChanged();
+  if (typing && keepText !== true && !choice.hidden) other.focus();
 }
 
 function farmaciaReceiptLoadSenders() {

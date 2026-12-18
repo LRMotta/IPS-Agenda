@@ -1144,15 +1144,23 @@ test('ciclo de vida: recebimento preserva formulário e operação após falha e
       await page.locator('#farmaciaReceiptAction').click();
       assert.equal(await page.locator('#farmaciaModal-receipt').getAttribute('inert'),null);
       assert.equal(await page.evaluate(()=>window.pending.at(-1).method),'getFarmaciaRemetentesNotas');
-      await page.evaluate(()=>window.pending.at(-1).success({remetentes:['Marken Ltda','Almac Group']}));
+      await page.evaluate(()=>window.pending.at(-1).success({remetentes:['Marken Ltda','Almac Group','MARKEN LTDA']}));
       assert.equal(await page.locator('#farmaciaReceiptSenders option').count(),2);
+      assert.deepEqual(await page.locator('#farmaciaReceiptSenderChoice option').allInnerTexts(),['Selecione o remetente','Almac Group','Marken Ltda','Outro remetente…']);
+      assert.equal(await page.locator('#farmaciaReceiptSender').isVisible(),false);
       assert.equal(await page.locator('#farmaciaReceiptSectionTitle').textContent(),'Novo recebimento do patrocinador');
       await fillReceipt(page);
       assert.equal(await page.locator('#farmaciaReceiptSender').evaluate(el=>el.required),false);
       await page.locator('#farmaciaReceiptInvoiceNumber').fill('000123');
-      assert.equal(await page.locator('#farmaciaReceiptSender').evaluate(el=>el.required),true);
+      assert.equal(await page.locator('#farmaciaReceiptSenderChoice').evaluate(el=>el.required),true);
+      await page.locator('#farmaciaReceiptSenderChoice').selectOption('__outro');
+      assert.equal(await page.locator('#farmaciaReceiptSender').isVisible(),true);
+      assert.equal(await page.locator('#farmaciaReceiptSender').evaluate(el=>el.required&&document.activeElement===el),true);
       assert.equal(await page.locator('#farmaciaReceiptUnitValue').evaluate(el=>el.required),true);
-      await page.locator('#farmaciaReceiptSender').fill('Marken Ltda');
+      await page.locator('#farmaciaReceiptSender').fill('Remetente novo');
+      await page.locator('#farmaciaReceiptSenderChoice').selectOption('Marken Ltda');
+      assert.equal(await page.locator('#farmaciaReceiptSender').inputValue(),'Marken Ltda');
+      assert.equal(await page.locator('#farmaciaReceiptSender').isVisible(),false);
       await page.locator('#farmaciaReceiptUnitValue').fill('12.50');
       { const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(dir,{recursive:true}); await page.locator('#farmaciaModal-receipt .modal-box').screenshot({animations:'disabled',path:path.join(dir,'farmacia-recebimento-nf-'+width+'.png')}); }
       await page.locator('#farmaciaReceiptForm button[type=submit]').click();
