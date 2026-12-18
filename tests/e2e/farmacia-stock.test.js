@@ -1703,3 +1703,53 @@ test('recebimento e inventário mostram a última localização fixa, pré-selec
     }
   } finally { await browser.close(); }
 });
+
+test('sondas mostram download do certificado na tabela e no detalhe; envio usa aviso com spinner', async () => {
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  const artifacts=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(artifacts,{recursive:true});
+  try {
+    for (const width of [1440,390]) {
+      const {page,errors}=await fixture(browser,width);
+      const data=stockData({locationsCanManage:true});
+      const file={id:'FILE-ficticio-123',name:'Certificado SONDA-01.pdf'};
+      data.storageUnits[0].probes=[
+        {id:'PROBE-1',unitId:'UNIT-1',code:'SONDA-01',serial:'SERIE-01',model:'Modelo teste',revision:2,calibrationStatus:'current',
+          calibration:{status:'current',calibratedOn:'2026-10-01',validUntil:'2027-10-01',certificate:'CERT-02',note:'',certificateFile:file},
+          calibrationHistory:[{calibration:{status:'current',calibratedOn:'2025-10-01',validUntil:'2026-10-01',certificate:'CERT-01',note:'',certificateFile:{id:'FILE-antigo-1',name:'Antigo.pdf'}},author:'admin@example.invalid',registeredAt:'2025-10-01T15:00:00.000Z'}]},
+        {id:'PROBE-2',unitId:'UNIT-1',code:'SONDA-02',serial:'SERIE-02',model:'',revision:1,calibrationStatus:'pending',calibration:{status:'pending',calibratedOn:'',validUntil:'',certificate:'',note:''}}];
+      await openStock(page,data);
+      await page.evaluate(()=>window.farmaciaSetView('probes'));
+      const download=page.getByRole('link',{name:'Baixar certificado da sonda SONDA-01',exact:true});
+      assert.equal(await download.getAttribute('href'),'https://drive.google.com/uc?export=download&id=FILE-ficticio-123');
+      assert.match(await page.locator('#farmaciaProbesResults').innerText(),/Nº CERT-02/);
+      assert.equal(await page.getByRole('link',{name:'Baixar certificado da sonda SONDA-02',exact:true}).count(),0);
+      assert.match(await page.locator('#farmaciaProbesResults tbody tr').nth(1).innerText(),/Não anexado/);
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-sondas-certificado-'+width+'.png')});
+      await page.getByRole('button',{name:'Ver sonda SONDA-01',exact:true}).click();
+      const card=page.locator('#farmaciaProbeDetail .farmacia-cert-card');
+      assert.match(await card.innerText(),/Certificado nº CERT-02/);
+      assert.equal(await card.getByRole('link',{name:'Baixar certificado da sonda SONDA-01',exact:true}).getAttribute('href'),'https://drive.google.com/uc?export=download&id=FILE-ficticio-123');
+      assert.equal(await card.getByRole('link',{name:'Abrir certificado da sonda SONDA-01',exact:true}).getAttribute('href'),'https://drive.google.com/file/d/FILE-ficticio-123/view');
+      assert.equal(await page.getByRole('link',{name:'Baixar certificado nº CERT-01 da sonda SONDA-01',exact:true}).getAttribute('href'),'https://drive.google.com/uc?export=download&id=FILE-antigo-1');
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-sonda-detalhe-certificado-'+width+'.png')});
+      await page.locator('#farmaciaModal-probeDetail').getByRole('button',{name:'Fechar janela'}).click();
+      await page.getByRole('button',{name:'Ver sonda SONDA-02',exact:true}).click();
+      assert.match(await page.locator('#farmaciaProbeDetail .farmacia-cert-card-empty').innerText(),/Nenhum arquivo anexado/);
+      await page.locator('#farmaciaModal-probeDetail').getByRole('button',{name:'Fechar janela'}).click();
+      await page.getByRole('button',{name:'Editar sonda SONDA-01',exact:true}).click();
+      await page.locator('#farmaciaModal-unitDetail').getByRole('button',{name:'Atualizar calibração',exact:true}).click();
+      const form=page.locator('#farmaciaProbeDetail form');
+      await form.locator('[name=certificateFile]').setInputFiles({name:'certificado.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 ficticio')});
+      await form.getByRole('button',{name:'Atualizar calibração',exact:true}).click();
+      await page.waitForFunction(()=>window.pending.some(call=>call.method==='enviarCertificadoCalibracaoFarmacia'));
+      const status=page.locator('#farmaciaModal-probeDetail .farmacia-dialog-status');
+      await status.scrollIntoViewIfNeeded();
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-sonda-enviando-certificado-'+width+'.png')});
+      assert.equal(await status.locator('.app-inline-notice--loading .app-inline-notice-spinner').count(),1);
+      assert.match(await status.innerText(),/Enviando o certificado ao Drive/);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

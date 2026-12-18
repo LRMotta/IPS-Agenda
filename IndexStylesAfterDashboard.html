@@ -44,6 +44,32 @@
     .farmacia-unit-medal-cabinet { background:#fef7e0; color:#b06000; }
     .farmacia-unit-medal-refrigerator { background:#e8f0fe; color:var(--primary); }
     .farmacia-unit-medal-freezer { background:#e0f2f1; color:#00695c; }
+    /* Sondas: medalhão na cor da calibração e certificado com download visível. */
+    .farmacia-probe-heading { margin-left:0; }
+    .farmacia-probe-medal-ok { background:#e6f4ea; color:#137333; }
+    .farmacia-probe-medal-pending { background:#fef7e0; color:#b06000; }
+    .farmacia-probe-medal-expired { background:#fce8e6; color:#b3261e; }
+    .farmacia-stock-scroll tr.farmacia-probe-off > td:not(:last-child) { opacity:.6; }
+    .farmacia-cert-cell { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+    .farmacia-cert-cell small { margin-top:0; }
+    .farmacia-cert-download { display:inline-flex; align-items:center; gap:4px; min-height:30px; padding:0 12px 0 9px; border-radius:16px; border:1px solid #c5d5fb; background:var(--primary-light); color:var(--primary); font-size:12px; font-weight:600; text-decoration:none; white-space:nowrap; transition:background .15s, border-color .15s; }
+    .farmacia-cert-download .material-symbols-outlined { font-size:17px; }
+    .farmacia-cert-download:hover { background:#dbe6fd; border-color:#a8c0f8; }
+    .farmacia-cert-download:focus-visible, .farmacia-cert-card a:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+    .farmacia-cert-history { margin:6px 0 2px; }
+    .farmacia-cert-card { display:flex; align-items:center; flex-wrap:wrap; gap:12px 14px; margin-top:18px; padding:14px 16px; border:1px solid #c5d5fb; border-radius:12px; background:var(--primary-light); }
+    .farmacia-cert-card-icon { flex:none; width:40px; height:40px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; background:#fff; color:var(--primary); }
+    .farmacia-cert-card-icon .material-symbols-outlined { font-size:22px; }
+    .farmacia-cert-card-copy { flex:1 1 180px; min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .farmacia-cert-card-copy strong { font-size:14px; overflow-wrap:anywhere; }
+    .farmacia-cert-card-copy small { color:var(--text-muted); font-size:12px; overflow-wrap:anywhere; }
+    .farmacia-cert-card-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-left:auto; }
+    .farmacia-cert-card-actions .btn-txt { display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+    .farmacia-cert-card-actions .material-symbols-outlined { font-size:18px; }
+    .farmacia-cert-card-download { display:inline-flex; align-items:center; gap:6px; min-height:38px; padding:0 16px; border-radius:20px; background:var(--primary); color:#fff; font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap; }
+    .farmacia-cert-card-download:hover { filter:brightness(1.08); }
+    .farmacia-cert-card-empty { border-style:dashed; border-color:var(--border, #dadce0); background:#f8f9fa; }
+    .farmacia-cert-card-empty .farmacia-cert-card-icon { color:#80868b; }
     .farmacia-unit-projects-toggle .material-symbols-outlined { font-size:20px; }
     .farmacia-stock-scroll tr.farmacia-unit-projects-row > td { background:#f6f8fc; padding-top:10px; padding-bottom:12px; }
     .farmacia-unit-projects { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-start; gap:8px 10px; color:var(--text-muted); font-size:13px; }
