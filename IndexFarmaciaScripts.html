@@ -245,21 +245,35 @@ function farmaciaConservationHtml(storage) {
   return storage ? esc(farmaciaRangeLabel(storage)) + (storage.instructions ? '<br>' + esc(storage.instructions) : '') : 'Conservação não cadastrada.';
 }
 
+var FARMACIA_PROBE_OPERATION_LABELS = {in_use:'Em operação',out_of_service:'Fora de operação'};
 
+// Registros antigos marcavam a sonda fora de uso na própria situação da calibração.
+function farmaciaProbeOperationOf(calibration) {
+  if (!calibration) return 'in_use';
+  return calibration.operation || (calibration.status === 'out_of_service' ? 'out_of_service' : 'in_use');
+}
+
+function farmaciaCertificateLink(file, empty) {
+  if (!file || !/^[A-Za-z0-9_-]+$/.test(String(file.id || ''))) return esc(empty || '');
+  return '<a href="https://drive.google.com/file/d/' + encodeURIComponent(file.id) + '/view" target="_blank" rel="noopener noreferrer">' + esc(file.name || 'Abrir certificado') + '</a>';
+}
 
 function farmaciaProbeHtml(unit, probe, canManage) {
   var calibration = probe.calibration || {status:'pending',calibratedOn:'',validUntil:'',certificate:'',note:''};
+  var operation = probe.operationStatus || farmaciaProbeOperationOf(calibration);
   var html = '<div class="form-section"><div class="section-label">' + esc(probe.code) + ' · ' + esc(unit.code) + '</div><dl class="farmacia-detail-grid">' +
-    '<div><dt>Número de série</dt><dd>' + esc(probe.serial) + '</dd></div><div><dt>Fabricante / Modelo</dt><dd>' + esc(probe.model) + '</dd></div><div><dt>Calibração</dt><dd>' + farmaciaCalibrationBadge(probe.calibrationStatus) + '</dd></div><div><dt>Calibrada em</dt><dd>' + esc(calibration.calibratedOn ? farmaciaStockDate(calibration.calibratedOn) : 'Não informada') + '</dd></div><div><dt>Válida até</dt><dd>' + esc(calibration.validUntil ? farmaciaStockDate(calibration.validUntil) : 'Não informada') + '</dd></div><div class="full"><dt>Certificado</dt><dd>' + esc(calibration.certificate || 'Não informado') + '</dd></div><div class="full"><dt>Observação</dt><dd>' + esc(calibration.note || 'Não informada') + '</dd></div></dl></div>';
+    '<div><dt>Número de série</dt><dd>' + esc(probe.serial) + '</dd></div><div><dt>Fabricante / Modelo</dt><dd>' + esc(probe.model) + '</dd></div><div><dt>Operação</dt><dd>' + esc(FARMACIA_PROBE_OPERATION_LABELS[operation]) + '</dd></div><div><dt>Calibração</dt><dd>' + farmaciaCalibrationBadge(probe.calibrationStatus) + '</dd></div><div><dt>Calibrada em</dt><dd>' + esc(calibration.calibratedOn ? farmaciaStockDate(calibration.calibratedOn) : 'Não informada') + '</dd></div><div><dt>Válida até</dt><dd>' + esc(calibration.validUntil ? farmaciaStockDate(calibration.validUntil) : 'Não informada') + '</dd></div><div class="full"><dt>Nº do certificado</dt><dd>' + esc(calibration.certificate || 'Não informado') + '</dd></div><div class="full"><dt>Arquivo do certificado</dt><dd>' + farmaciaCertificateLink(calibration.certificateFile, 'Não anexado') + '</dd></div><div class="full"><dt>Observação</dt><dd>' + esc(calibration.note || 'Não informada') + '</dd></div></dl></div>';
   html += '<div class="form-section participant-participations-section"><div class="section-label">Calibrações anteriores</div><div class="participant-participations-list">' + ((probe.calibrationHistory || []).map(function(entry) {
     var c = entry.calibration;
-    return '<div class="participant-participation-row"><div><div class="participant-participation-title">' + esc(c.certificate || 'Sem certificado informado') + '</div><div class="participant-participation-meta">' + esc(c.calibratedOn ? farmaciaStockDate(c.calibratedOn) : 'Data não informada') + ' · Validade: ' + esc(c.validUntil ? farmaciaStockDate(c.validUntil) : 'Não informada') + '</div><div class="participant-participation-meta">' + esc(entry.author) + ' · ' + esc(farmaciaStockDate(entry.registeredAt,true)) + '</div><div>' + esc(c.note || '') + '</div></div><div>' + farmaciaCalibrationBadge(c.status,true) + '</div></div>';
+    return '<div class="participant-participation-row"><div><div class="participant-participation-title">' + esc(c.certificate ? 'Certificado nº ' + c.certificate : 'Sem certificado informado') + '</div><div class="participant-participation-meta">' + esc(c.calibratedOn ? farmaciaStockDate(c.calibratedOn) : 'Data não informada') + ' · Validade: ' + esc(c.validUntil ? farmaciaStockDate(c.validUntil) : 'Não informada') + '</div><div class="participant-participation-meta">' + esc(entry.author) + ' · ' + esc(farmaciaStockDate(entry.registeredAt,true)) + '</div>' + (c.certificateFile ? '<div>' + farmaciaCertificateLink(c.certificateFile) + '</div>' : '') + '<div>' + esc(c.note || '') + '</div></div><div>' + farmaciaCalibrationBadge(farmaciaProbeOperationOf(c) === 'out_of_service' ? 'out_of_service' : c.status,true) + '</div></div>';
   }).join('') || '<p class="participant-participation-meta">Nenhuma calibração anterior.</p>') + '</div></div>';
   if (canManage) html += '<form data-farmacia-probe="' + esc(probe.id) + '" data-farmacia-unit="' + esc(unit.id) + '" onsubmit="return salvarCalibracaoSondaFarmaciaApp(event,this)"><div class="form-section"><div class="section-label">Atualizar calibração</div><fieldset class="form-grid farmacia-location-status-fields">' +
-    '<div class="field full"><label class="field-label" for="farmaciaCalibrationStatus">Situação</label><select class="f-input" id="farmaciaCalibrationStatus" name="calibrationStatus">' + ['pending','current','out_of_service'].map(function(status) { return '<option value="' + status + '"' + (status === calibration.status ? ' selected' : '') + '>' + ({pending:'Pendente / não informada',current:'Calibrada — conforme certificado',out_of_service:'Fora de uso'})[status] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="field"><label class="field-label" for="farmaciaCalibrationOperation">Operação</label><select class="f-input" id="farmaciaCalibrationOperation" name="operation">' + ['in_use','out_of_service'].map(function(value) { return '<option value="' + value + '"' + (value === operation ? ' selected' : '') + '>' + FARMACIA_PROBE_OPERATION_LABELS[value] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="field"><label class="field-label" for="farmaciaCalibrationStatus">Calibração</label><select class="f-input" id="farmaciaCalibrationStatus" name="calibrationStatus">' + ['pending','current'].map(function(status) { return '<option value="' + status + '"' + (status === calibration.status ? ' selected' : '') + '>' + ({pending:'Pendente / não informada',current:'Calibrada — conforme certificado'})[status] + '</option>'; }).join('') + '</select></div>' +
     '<div class="field"><label class="field-label" for="farmaciaCalibrationDate">Data da calibração</label><input class="f-input" id="farmaciaCalibrationDate" name="calibratedOn" type="date" value="' + esc(calibration.calibratedOn) + '"></div>' +
     '<div class="field"><label class="field-label" for="farmaciaCalibrationDue">Válida até (conforme documento)</label><input class="f-input" id="farmaciaCalibrationDue" name="validUntil" type="date" value="' + esc(calibration.validUntil) + '"></div>' +
-    '<div class="field full"><label class="field-label" for="farmaciaCalibrationCertificate">Referência do certificado</label><input class="f-input" id="farmaciaCalibrationCertificate" name="certificate" maxlength="250" value="' + esc(calibration.certificate) + '"></div>' +
+    '<div class="field full"><label class="field-label" for="farmaciaCalibrationCertificate">Nº do certificado de calibração</label><input class="f-input" id="farmaciaCalibrationCertificate" name="certificate" maxlength="250" value="' + esc(calibration.certificate) + '"></div>' +
+    '<div class="field full"><label class="field-label" for="farmaciaCalibrationFile">' + (calibration.certificateFile ? 'Substituir arquivo do certificado (opcional)' : 'Arquivo do certificado (PDF, JPG ou PNG, opcional)') + '</label><div class="file-picker"><input type="file" id="farmaciaCalibrationFile" name="certificateFile" class="file-picker-input" accept="application/pdf,.pdf,image/jpeg,image/png" onchange="appFilePickerSync(this)"><label class="file-picker-btn" for="farmaciaCalibrationFile" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>Selecionar arquivo</label><span class="file-picker-name" id="farmaciaCalibrationFileNome" data-empty="Nenhum arquivo selecionado">Nenhum arquivo selecionado</span></div></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaCalibrationNote">Observação</label><textarea class="f-input" id="farmaciaCalibrationNote" name="note" maxlength="500">' + esc(calibration.note) + '</textarea></div></fieldset></div><div class="farmacia-dialog-actions"><button class="btn-save" type="submit">Atualizar calibração</button></div></form>';
   return html;
 }
@@ -279,6 +293,7 @@ function farmaciaStorageCheckMessage(unitId, productId) {
   var storage = product && product.storage, message = 'Selecione produto, equipamento e posição. Condições adicionais exigem conferência.';
   if (unit && product) {
     if (unit.status !== 'active') message = 'Equipamento em manutenção ou indisponível. Revisar armazenamento.';
+    else if (product.category === 'material' && storage && storage.min === null) message = 'Material sem exigência de temperatura.';
     else if (!storage || storage.min === null || unit.min === null) message = 'Faixa de temperatura não definida. Conferir condições de conservação.';
     else if (unit.min < storage.min || unit.max > storage.max) message = 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.';
     else message = 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.';
@@ -475,6 +490,7 @@ function farmaciaStockSave(type, data) {
     if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges(modal.id);
     fecharOverlay(modal.id);
     if (type !== 'status' && type !== 'calibration' && type !== 'movement' && type !== 'adjustment' && type !== 'revalidation' && type !== 'invoice') document.getElementById(type === 'product' ? 'farmaciaProductForm' : type === 'location' ? 'farmaciaLocationForm' : type === 'probe' ? 'farmaciaProbeForm' : type === 'receipt' ? 'farmaciaReceiptForm' : 'farmaciaInitialForm').reset();
+    if (type === 'probe' && typeof appFilePickerSync === 'function') appFilePickerSync('farmaciaProbeCertificateFile');
     farmaciaProductControlChanged();
     farmaciaProductCategoryChanged();
     if (catalogAction && result && result.catalog && Array.isArray(result.catalog.storageUnits)) {
@@ -531,6 +547,9 @@ function salvarProdutoFarmaciaApp(event) {
     unit:document.getElementById('farmaciaProductUnit').value, control:document.getElementById('farmaciaProductControl').value, supplySource:document.getElementById('farmaciaProductSupply').value,
     storage:{ min:farmaciaInputTemperature('farmaciaProductMin'), max:farmaciaInputTemperature('farmaciaProductMax'), instructions:document.getElementById('farmaciaProductInstructions').value } };
   if (category === 'material') product.materialUse = document.getElementById('farmaciaProductMaterialUse').value;
+  // Estoque mínimo: só no Geral (o servidor recusa nos estudos).
+  var minimum = document.getElementById('farmaciaProductMinimum');
+  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') product.minimumStock = minimum.value === '' ? null : minimum.valueAsNumber;
   farmaciaStockSave('product', product);
   return false;
 }
@@ -604,6 +623,7 @@ function farmaciaReceiptProductChanged() {
   input.min = input.step;
   if (kit) input.value = '1';
   else document.getElementById('farmaciaReceiptKit').value = '';
+  if (typeof farmaciaReceiptOrderOptions === 'function') farmaciaReceiptOrderOptions();
   farmaciaApplyLastLocation('receipt', product ? product.id : '', 'farmaciaReceiptUnit', 'farmaciaReceiptLocation', 'farmaciaReceiptLastLocation', function() {
     farmaciaPositionOptions('farmaciaReceiptUnit', 'farmaciaReceiptLocation');
   });
@@ -663,6 +683,7 @@ function salvarRecebimentoFarmaciaApp(event) {
     location:'Catálogo', locationRef:{unitId:document.getElementById('farmaciaReceiptUnit').value,position:document.getElementById('farmaciaReceiptLocation').value},
     kit:document.getElementById('farmaciaReceiptKit').value, physical:document.getElementById('farmaciaReceiptPhysical').valueAsNumber,
     receivedOn:document.getElementById('farmaciaReceiptReceivedOn').value, document:document.getElementById('farmaciaReceiptDocument').value, note:document.getElementById('farmaciaReceiptNote').value,
+    purchaseOrderId:FARMACIA_STOCK.studyId === '@IPS_COMMON' ? document.getElementById('farmaciaReceiptOrder').value : '',
     invoice:{number:document.getElementById('farmaciaReceiptInvoiceNumber').value, sender:document.getElementById('farmaciaReceiptSender').value,
       unitValue:document.getElementById('farmaciaReceiptUnitValue').value === '' ? null : document.getElementById('farmaciaReceiptUnitValue').valueAsNumber}});
   return false;
@@ -707,7 +728,7 @@ function farmaciaOpenPosition(id) {
       var departure = (data.movements || []).find(function(item) { return item.id === event.departureId; });
       quantity = departure ? departure.data.quantity : undefined;
     }
-    return '<tr><td>' + esc(labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
+    return '<tr><td>' + esc(labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + (event.purchaseOrderId ? '<small>' + esc(farmaciaReceiptOrderLabel(event.purchaseOrderId, data)) + '</small>' : '') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
   }).join('');
   if (!history.length) rows = '<tr><td>Saldo inicial</td><td>' + esc(farmaciaStockQuantity(position.physical, product.unit)) + '</td><td>Registro anterior</td><td>' + esc(position.author) + '<small>' + esc(farmaciaStockDate(position.registeredAt, true)) + '</small></td></tr>';
   var html = farmaciaPositionSummaryHtml(position, product);
@@ -736,6 +757,12 @@ function farmaciaOpenPosition(id) {
   document.querySelector('#farmaciaModal-positionDetail .farmacia-dialog-status').textContent = '';
   if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges('farmaciaModal-positionDetail');
   abrirOverlay('farmaciaModal-positionDetail');
+}
+
+// Pedido de compra atendido pelo recebimento (só no Geral).
+function farmaciaReceiptOrderLabel(orderId, data) {
+  var order = ((data || {}).purchaseOrders || []).find(function(item) { return item.id === orderId; });
+  return order ? 'Pedido de compra: OC ' + order.orderNumber + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
 }
 
 function farmaciaInvoiceLabel(invoice) {
@@ -946,12 +973,49 @@ function salvarSituacaoLocalFarmaciaApp(event, form) {
   return false;
 }
 
+// Envia o arquivo escolhido à pasta dos certificados antes de salvar a calibração. Numa nova tentativa,
+// o mesmo arquivo (mesma sonda e mesmo nº) reaproveita o envio anterior, sem duplicar no Drive.
+function farmaciaComCertificado(type, input, info, done) {
+  var file = input && input.files && input.files[0];
+  if (!file) return done(null);
+  var status = document.getElementById(farmaciaDialogId(type)).querySelector('.farmacia-dialog-status');
+  if (file.size > 10 * 1024 * 1024) return appSetStatus(status, 'O certificado deve ter no máximo 10 MB.', '#b3261e');
+  if (FARMACIA_STOCK.saving || FARMACIA_STOCK.certificateUploading) return;
+  var key = [info.unitId, info.probeId || info.probeCode, info.certificate, file.name, file.size, file.lastModified].join('|');
+  FARMACIA_STOCK.certificateUploads = FARMACIA_STOCK.certificateUploads || {};
+  if (FARMACIA_STOCK.certificateUploads[key]) return done(FARMACIA_STOCK.certificateUploads[key]);
+  var epoch = FARMACIA_STOCK.epoch;
+  function fail(message) {
+    FARMACIA_STOCK.certificateUploading = false;
+    if (epoch === FARMACIA_STOCK.epoch) appSetStatus(status, message, '#b3261e');
+  }
+  FARMACIA_STOCK.certificateUploading = true;
+  appSetStatus(status, 'Enviando o certificado ao Drive…', '#5f6b7c');
+  var reader = new FileReader();
+  reader.onload = function() {
+    google.script.run.withSuccessHandler(function(result) {
+      FARMACIA_STOCK.certificateUploading = false;
+      if (epoch !== FARMACIA_STOCK.epoch || !result || !result.file) return;
+      FARMACIA_STOCK.certificateUploads[key] = result.file;
+      done(result.file);
+    }).withFailureHandler(function(error) {
+      fail(appErrorMessage(error) + ' Nada foi salvo; o formulário foi preservado.');
+    }).enviarCertificadoCalibracaoFarmacia({unitId:info.unitId,probeId:info.probeId || '',probeCode:info.probeCode || '',certificate:info.certificate,base64:String(reader.result).split(',')[1] || ''});
+  };
+  reader.onerror = function() { fail('Não foi possível ler o arquivo do certificado.'); };
+  reader.readAsDataURL(file);
+}
+
 function salvarSondaFarmaciaApp(event) {
   event.preventDefault();
-  farmaciaStockSave('probe', {unitId:document.getElementById('farmaciaProbeUnit').value,code:document.getElementById('farmaciaProbeCode').value,
+  var data = {unitId:document.getElementById('farmaciaProbeUnit').value,code:document.getElementById('farmaciaProbeCode').value,
     serial:document.getElementById('farmaciaProbeSerial').value,model:document.getElementById('farmaciaProbeModel').value,
-    calibration:{status:document.getElementById('farmaciaProbeCalibrationStatus').value,calibratedOn:document.getElementById('farmaciaProbeCalibratedOn').value,
-      validUntil:document.getElementById('farmaciaProbeValidUntil').value,certificate:document.getElementById('farmaciaProbeCertificate').value,note:document.getElementById('farmaciaProbeCalibrationNote').value}});
+    calibration:{status:document.getElementById('farmaciaProbeCalibrationStatus').value,operation:document.getElementById('farmaciaProbeOperation').value,calibratedOn:document.getElementById('farmaciaProbeCalibratedOn').value,
+      validUntil:document.getElementById('farmaciaProbeValidUntil').value,certificate:document.getElementById('farmaciaProbeCertificate').value,note:document.getElementById('farmaciaProbeCalibrationNote').value}};
+  farmaciaComCertificado('probe', document.getElementById('farmaciaProbeCertificateFile'), {unitId:data.unitId,probeCode:data.code,certificate:data.calibration.certificate}, function(file) {
+    if (file) data.calibration.certificateFile = file;
+    farmaciaStockSave('probe', data);
+  });
   return false;
 }
 
@@ -959,8 +1023,16 @@ function salvarCalibracaoSondaFarmaciaApp(event, form) {
   event.preventDefault();
   var unit = ((farmaciaCurrentData() || {}).storageUnits || []).find(function(item) { return item.id === form.getAttribute('data-farmacia-unit'); });
   var probe = unit && (unit.probes || []).find(function(item) { return item.id === form.getAttribute('data-farmacia-probe'); });
-  if (probe) farmaciaStockSave('calibration', {unitId:unit.id,probeId:probe.id,revision:probe.revision,calibration:{status:form.elements.calibrationStatus.value,
-    calibratedOn:form.elements.calibratedOn.value,validUntil:form.elements.validUntil.value,certificate:form.elements.certificate.value,note:form.elements.note.value}});
+  if (!probe) return false;
+  var previous = probe.calibration || {};
+  var calibration = {status:form.elements.calibrationStatus.value,operation:form.elements.operation.value,
+    calibratedOn:form.elements.calibratedOn.value,validUntil:form.elements.validUntil.value,certificate:form.elements.certificate.value,note:form.elements.note.value};
+  farmaciaComCertificado('calibration', form.elements.certificateFile, {unitId:unit.id,probeId:probe.id,certificate:calibration.certificate}, function(file) {
+    // Sem arquivo novo, o anexo anterior só acompanha o mesmo nº de certificado.
+    if (file) calibration.certificateFile = file;
+    else if (previous.certificateFile && String(previous.certificate || '').trim() === calibration.certificate.trim()) calibration.certificateFile = previous.certificateFile;
+    farmaciaStockSave('calibration', {unitId:unit.id,probeId:probe.id,revision:probe.revision,calibration:calibration});
+  });
   return false;
 }
 </script>

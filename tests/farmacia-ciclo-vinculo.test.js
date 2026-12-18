@@ -139,5 +139,5 @@ test('abas e indicadores: só as abas do escopo; apoio com vencimento próximo e
   assert.equal((html.match(/class="stat-card /g) || []).length, 7);
   assert.match(html, /data-filter="pending"[^>]*><span class="stat-value">0<\/span><span class="stat-label">Aguardando avaliação<\/span><span class="proj-stat-sub">lotes \/ kits<\/span>/);
   c.FARMACIA_STOCK.studyId = '@IPS_COMMON';
-  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[1]), ['Estoque', 'Ciclo do lote', 'Dispensações', 'Retornos do participante', 'Relatório de consumo']);
+  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[1]), ['Estoque', 'Ciclo do lote', 'Dispensações', 'Retornos do participante', 'Pedidos de compra', 'Relatório de consumo']);
 });

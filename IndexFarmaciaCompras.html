@@ -1,0 +1,222 @@
+<style>
+  .farmacia-order-table td.farmacia-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .farmacia-order-table thead th.farmacia-num{text-align:right}
+  .farmacia-order-table{min-width:900px}.farmacia-order-table td:first-child .reg-assunto strong,.farmacia-order-table td:first-child .reg-sub{white-space:nowrap}.farmacia-order-table td:nth-child(2){min-width:150px}
+  .farmacia-order-table .farmacia-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .farmacia-order-mostrar{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)}.farmacia-order-mostrar .f-input{width:auto;height:36px;padding:0 8px;font-size:12.5px}
+  .farmacia-minimo-chip{margin-left:6px;vertical-align:1px}
+  .farmacia-report-table tbody td:nth-last-child(-n+3),.farmacia-report-table thead tr:last-child th:nth-last-child(-n+3){padding-left:6px;padding-right:8px}
+  .farmacia-report-pedir{display:flex;margin:4px 0 0 auto;padding:1px 8px;font-size:11.5px}
+  .farmacia-report-table .chip.farmacia-report-minimo{display:block;overflow:visible;text-overflow:clip;height:auto;width:max-content;max-width:56px;margin:3px 0 0 auto;padding:1px 6px;font-size:10.5px;line-height:1.25;white-space:normal;text-align:center}
+  .farmacia-order-resumo{margin:0 0 12px;padding:10px 12px;border:1px solid #dce5f4;border-radius:8px;background:#f8faff;font-size:13px;line-height:1.5}
+</style>
+<script>
+// Pedidos de compra do estoque Geral, estoque mínimo e sugestão de compra (18/12/2026).
+// Substituem as abas "Solicitações de compra" e "Planejamento de compra" da planilha da Farmácia.
+// Tudo aqui lê o estoque já carregado (getFarmaciaEstoque); só registrarPedidoCompraFarmacia grava.
+
+// Pedido em aberto: "Atenção" a partir de 10 dias e "Atrasado" depois de 15, como na planilha.
+var FARMACIA_ORDER_ATTENTION_DAYS = 10, FARMACIA_ORDER_LATE_DAYS = 15;
+// Sugestão: média mensal × 3 meses + 20%, menos o disponível e o que já foi pedido; nunca abaixo do que falta para o mínimo.
+var FARMACIA_ORDER_HORIZON_MONTHS = 3, FARMACIA_ORDER_MARGIN = 0.2;
+
+function farmaciaOrderRound(n) { return Math.round(n * 1000) / 1000; }
+
+function farmaciaOrderDays(from, hoje) {
+  return Math.max(0, Math.round((Date.parse(hoje + 'T12:00:00Z') - Date.parse(from + 'T12:00:00Z')) / 86400000));
+}
+
+// Situação de um pedido. hoje (yyyy-mm-dd) só nos testes.
+function farmaciaOrderStatus(order, hoje) {
+  hoje = hoje || farmaciaCycleToday();
+  var received = Number(order.received) || 0, quantity = Number(order.quantity) || 0;
+  var pending = order.cancelled ? 0 : farmaciaOrderRound(Math.max(0, quantity - received));
+  var key = order.cancelled ? 'cancelled' : received > quantity ? 'over' : !pending ? 'received' : received > 0 ? 'partial' : 'pending';
+  var open = key === 'pending' || key === 'partial';
+  var days = open ? farmaciaOrderDays(order.orderedOn, hoje) : null;
+  var delay = !open ? '' : days > FARMACIA_ORDER_LATE_DAYS ? 'late' : days >= FARMACIA_ORDER_ATTENTION_DAYS ? 'attention' : '';
+  var label = ({cancelled:'Cancelado', over:'Recebido a mais: conferir', received:'Recebido', partial:'Parcial', pending:'Pendente'})[key];
+  return {key:key, label:label, open:open, pending:pending, received:received, days:days, delay:delay};
+}
+
+function farmaciaOrders() { return ((FARMACIA_STOCK.data || {}).purchaseOrders || []); }
+
+// Pedidos ainda abertos de um produto, do mais antigo para o mais novo (o primeiro é o que deve chegar antes).
+function farmaciaOpenOrders(productId) {
+  return farmaciaOrders().filter(function(order) { return order.productId === productId && farmaciaOrderStatus(order).open; })
+    .sort(function(a, b) { return a.orderedOn < b.orderedOn ? -1 : a.orderedOn > b.orderedOn ? 1 : 0; });
+}
+
+// Quantidade pedida e ainda não recebida, por produto.
+function farmaciaOrderPendingByProduct(orders, hoje) {
+  var result = {};
+  (orders || []).forEach(function(order) {
+    var st = farmaciaOrderStatus(order, hoje);
+    if (st.open) result[order.productId] = farmaciaOrderRound((result[order.productId] || 0) + st.pending);
+  });
+  return result;
+}
+
+// Estoque mínimo: só no Geral. Disponível no limite ou abaixo dele pede compra.
+function farmaciaBelowMinimum(product, available) {
+  return !!product && Number(product.minimumStock) > 0 && !((Number(available) || 0) > Number(product.minimumStock));
+}
+
+function farmaciaMinimumChip(product, positions) {
+  if (FARMACIA_STOCK.studyId !== '@IPS_COMMON') return '';
+  var available = (positions || []).reduce(function(sum, p) { return sum + (Number(p.available) || 0); }, 0);
+  if (!farmaciaBelowMinimum(product, available)) return '';
+  return '<span class="chip chip-red farmacia-minimo-chip" title="' + esc('Disponível ' + farmaciaStockQuantity(farmaciaOrderRound(available), product.unit) + ' · mínimo ' + farmaciaStockQuantity(product.minimumStock, product.unit)) + '">Abaixo do mínimo</span>';
+}
+
+// Sugestão de compra de uma linha do relatório de consumo (monthly, available, minimum, ordered já calculados).
+function farmaciaOrderSuggestion(row, unit) {
+  var forecast = (Number(row.monthly) || 0) * FARMACIA_ORDER_HORIZON_MONTHS * (1 + FARMACIA_ORDER_MARGIN);
+  var target = Math.max(forecast, Number(row.minimum) || 0);
+  var need = target - (Math.max(0, Number(row.available) || 0)) - (Number(row.ordered) || 0);
+  if (!(need > 0.0000001)) return 0;
+  return ['mL', 'g'].indexOf(unit) !== -1 ? Math.ceil(farmaciaOrderRound(need) * 1000) / 1000 : Math.ceil(farmaciaOrderRound(need));
+}
+
+function farmaciaOrdersCanOperate() {
+  var d = FARMACIA_STOCK.data;
+  return !!d && d.configured && FARMACIA_STOCK.studyId === '@IPS_COMMON' && ['operate', 'manage'].indexOf(d.farmaciaAccess) !== -1;
+}
+
+function farmaciaOrderProducts() {
+  return ((FARMACIA_STOCK.data || {}).products || []).filter(function(p) { return p.supplySource !== 'sponsor'; });
+}
+
+function farmaciaOrdersView(value) {
+  FARMACIA_CYCLE.ordersAll = value === 'all';
+  FARMACIA_CYCLE.renderData = null; farmaciaLifecycleRender();
+  var el = document.getElementById('farmaciaOrdersShow'); if (el) el.focus();
+}
+
+// Aba "Pedidos de compra" do Geral: abertos primeiro (o mais antigo no topo), depois os encerrados, mais recentes antes.
+function farmaciaPurchaseOrdersHtml() {
+  var hoje = farmaciaCycleToday(), all = !!FARMACIA_CYCLE.ordersAll, products = {};
+  ((FARMACIA_STOCK.data || {}).products || []).forEach(function(p) { products[p.id] = p; });
+  var list = farmaciaOrders().map(function(order) { return {order:order, status:farmaciaOrderStatus(order, hoje)}; });
+  var openCount = list.filter(function(item) { return item.status.open; }).length;
+  list = list.filter(function(item) { return all || item.status.open; }).sort(function(a, b) {
+    if (a.status.open !== b.status.open) return a.status.open ? -1 : 1;
+    var x = a.order.orderedOn, y = b.order.orderedOn;
+    return a.status.open ? (x < y ? -1 : x > y ? 1 : 0) : (x > y ? -1 : x < y ? 1 : 0);
+  });
+  var can = farmaciaOrdersCanOperate();
+  var show = '<span class="farmacia-order-mostrar"><label for="farmaciaOrdersShow">Mostrar</label><select class="f-input" id="farmaciaOrdersShow" onchange="farmaciaOrdersView(this.value)"><option value="open"' + (all ? '' : ' selected') + '>Em aberto (' + openCount + ')</option><option value="all"' + (all ? ' selected' : '') + '>Todos</option></select></span>';
+  var button = can ? '<button type="button" class="btn-new" onclick="farmaciaPurchaseOrderOpen(\'create\')">' + farmaciaCycleIcon('add') + 'Novo pedido</button>' : '';
+  var rows = list.map(function(item) {
+    var order = item.order, st = item.status, product = products[order.productId] || {}, unit = product.unit || '';
+    var tone = st.key === 'cancelled' ? 'gray' : st.key === 'received' ? 'green' : st.key === 'over' ? 'orange' : st.key === 'partial' ? 'blue' : 'gray';
+    var chips = farmaciaCycleChip(tone, st.label) +
+      (st.delay === 'late' ? farmaciaCycleChip('red', 'Atrasado · ' + st.days + ' dias') : st.delay === 'attention' ? farmaciaCycleChip('orange', 'Atenção · ' + st.days + ' dias') : st.open ? farmaciaCycleChip('gray', st.days === 1 ? '1 dia em aberto' : st.days + ' dias em aberto') : '');
+    var subs = [order.studies ? 'Protocolos: ' + order.studies : '', order.note || '', order.cancelled ? 'Cancelado: ' + order.cancelReason : '', order.lastReceivedOn ? 'Último recebimento: ' + farmaciaStockDate(order.lastReceivedOn) : ''];
+    var cls = st.delay === 'late' ? ' class="reg-linha-vencida"' : st.delay === 'attention' ? ' class="reg-linha-semana"' : '';
+    var action = can && st.open ? '<button type="button" class="tc-acao" data-order-id="' + esc(order.id) + '" onclick="farmaciaPurchaseOrderOpen(\'cancel\',this.dataset.orderId)">Cancelar</button>' : '';
+    return '<tr data-cycle-row data-date="' + esc(order.orderedOn) + '"' + cls + '><td>' + farmaciaCycleEventCell('shopping_cart', st.delay ? 'amber' : st.open ? 'blue' : 'gray', 'OC ' + order.orderNumber, [farmaciaStockDate(order.orderedOn)]) + '</td>' +
+      '<td><strong>' + esc(product.name || 'Produto') + '</strong>' + farmaciaCycleSubs([typeof farmaciaProductBrief === 'function' ? farmaciaProductBrief(product) : '']) + '</td>' +
+      '<td class="farmacia-num">' + esc(farmaciaStockQuantity(order.quantity, unit)) + '</td><td class="farmacia-num">' + esc(st.received ? farmaciaStockQuantity(st.received, unit) : '—') + '</td><td class="farmacia-num"><strong>' + esc(st.pending ? farmaciaStockQuantity(st.pending, unit) : '—') + '</strong></td>' +
+      '<td><span class="farmacia-chips">' + chips + '</span>' + farmaciaCycleSubs(subs) + '</td><td>' + farmaciaCycleAuthorCell(order.author) + '</td><td>' + action + '</td></tr>';
+  }).join('');
+  var headers = ['OC / Data do pedido', 'Produto', 'Pedido', 'Recebido', 'Pendente', 'Situação', 'Responsável', 'Ações'];
+  var table = '<div class="farmacia-stock-scroll" role="region" aria-label="Pedidos de compra do estoque Geral" tabindex="0"><table class="data-table farmacia-order-table"><thead><tr>' + headers.map(function(h, i) { return '<th' + (i >= 2 && i <= 4 ? ' class="farmacia-num"' : '') + '>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  var empty = farmaciaOrders().length ? 'Nenhum pedido em aberto. Escolha "Todos" para ver os recebidos e cancelados.' : 'Nenhum pedido de compra registrado.';
+  return farmaciaCycleToolbarHtml('orders', !!rows, show + button) + farmaciaCycleListCard(rows ? table : '<p class="farmacia-cycle-empty">' + esc(empty) + '</p>',
+    'Um pedido por produto e OC. Ao registrar o recebimento, escolha o pedido: a quantidade recebida abate o pendente. Em aberto há 10 a 15 dias: atenção; mais de 15: atrasado.');
+}
+
+function farmaciaOrderSummaryText(order) {
+  var product = ((FARMACIA_STOCK.data || {}).products || []).find(function(p) { return p.id === order.productId; }) || {}, st = farmaciaOrderStatus(order);
+  return 'OC ' + order.orderNumber + ' · ' + (product.name || 'Produto') + ' · pedido ' + farmaciaStockQuantity(order.quantity, product.unit) + ' em ' + farmaciaStockDate(order.orderedOn) + ' · pendente ' + farmaciaStockQuantity(st.pending, product.unit);
+}
+
+// Novo pedido (opcionalmente já com produto e quantidade, vindo da sugestão do relatório) ou cancelamento.
+function farmaciaPurchaseOrderOpen(mode, reference, quantity) {
+  if (!farmaciaOrdersCanOperate() || FARMACIA_STOCK.saving) return;
+  var cancel = mode === 'cancel', order = cancel ? farmaciaOrders().find(function(item) { return item.id === reference; }) : null;
+  if (cancel && (!order || !farmaciaOrderStatus(order).open)) return;
+  var modal = document.getElementById('farmaciaModal-purchaseOrder');
+  if (!modal) {
+    modal = document.createElement('div'); modal.id = 'farmaciaModal-purchaseOrder'; modal.className = 'modal-overlay farmacia-dialog';
+    modal.setAttribute('data-extra-dialog', ''); modal.setAttribute('data-accessible-dialog', '');
+    modal.addEventListener('click', function(event) { if (event.target === modal) fecharOverlay(modal.id); });
+    document.body.appendChild(modal);
+  }
+  modal.farmaciaSnapshot = {mode:cancel ? 'cancel' : 'create', orderId:order ? order.id : '', epoch:FARMACIA_STOCK.epoch, studyId:FARMACIA_STOCK.studyId, restricted:FARMACIA_STOCK.restricted, requestId:farmaciaOperationId()};
+  var today = farmaciaCycleToday(), fields;
+  if (cancel) {
+    fields = '<p class="farmacia-order-resumo full">' + esc(farmaciaOrderSummaryText(order)) + '</p>' +
+      '<div class="field full"><label class="field-label" for="farmaciaOrder-reason">Motivo do cancelamento</label><textarea class="f-input" id="farmaciaOrder-reason" name="reason" maxlength="500" required placeholder="Ex.: fornecedor sem estoque; o restante não virá"></textarea><div class="field-help">O que já foi recebido continua no estoque; só o pendente deixa de contar.</div></div>';
+  } else {
+    var products = farmaciaOrderProducts();
+    var options = '<option value="">Selecione o produto</option>' + products.map(function(p) { return '<option value="' + esc(p.id) + '"' + (p.id === reference ? ' selected' : '') + '>' + esc(farmaciaProductLabel(p)) + '</option>'; }).join('');
+    fields = '<div class="field full"><label class="field-label" for="farmaciaOrder-productId">Produto</label><select class="f-input f-select" id="farmaciaOrder-productId" name="productId" required onchange="farmaciaPurchaseOrderProductChanged(this.form)">' + options + '</select></div>' +
+      '<div class="field"><label class="field-label" for="farmaciaOrder-quantity">Quantidade pedida</label><input class="f-input" id="farmaciaOrder-quantity" name="quantity" type="number" min="1" step="1" max="1000000000" required value="' + (quantity ? esc(String(quantity)) : '') + '"><div class="field-help" id="farmaciaOrder-unit"></div></div>' +
+      '<div class="field"><label class="field-label" for="farmaciaOrder-orderedOn">Data do pedido</label><input class="f-input" id="farmaciaOrder-orderedOn" name="orderedOn" type="date" max="' + esc(today) + '" required value="' + esc(today) + '"></div>' +
+      '<div class="field"><label class="field-label" for="farmaciaOrder-orderNumber">Nº da ordem de compra (OC)</label><input class="f-input" id="farmaciaOrder-orderNumber" name="orderNumber" maxlength="30" required autocomplete="off" inputmode="numeric"></div>' +
+      '<div class="field"><label class="field-label" for="farmaciaOrder-studies">Protocolos (opcional)</label><input class="f-input" id="farmaciaOrder-studies" name="studies" maxlength="300" placeholder="Ex.: Talisman e Trilogy-4"></div>' +
+      '<div class="field full"><label class="field-label" for="farmaciaOrder-note">Observação (opcional)</label><textarea class="f-input" id="farmaciaOrder-note" name="note" maxlength="500"></textarea></div>';
+  }
+  var title = cancel ? 'Cancelar pedido de compra' : 'Novo pedido de compra';
+  modal.innerHTML = '<div class="modal-box farmacia-modal-box" role="dialog" aria-modal="true" aria-labelledby="farmaciaPurchaseOrderTitle" tabindex="-1"><div class="modal-header"><div class="modal-header-icon"><span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span></div><div><div class="modal-header-title" id="farmaciaPurchaseOrderTitle">' + title + '</div><div class="modal-header-sub">Geral (Farmácia)</div></div><button type="button" class="modal-close" onclick="fecharOverlay(\'farmaciaModal-purchaseOrder\')" aria-label="Fechar"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>' +
+    '<div class="modal-body"><form onsubmit="return farmaciaPurchaseOrderSave(event,this)"><div class="form-section"><div class="section-label">' + (cancel ? 'Confirmação' : 'Dados do pedido') + '</div><fieldset class="form-grid">' + fields + '</fieldset></div><p class="status-msg farmacia-dialog-status" role="status" aria-live="polite"></p>' +
+    '<div class="farmacia-dialog-actions"><button type="button" class="btn-txt" onclick="fecharOverlay(\'farmaciaModal-purchaseOrder\')">' + (cancel ? 'Voltar' : 'Cancelar') + '</button><button type="submit" class="btn-save">' + (cancel ? 'Cancelar pedido' : 'Registrar pedido') + '</button></div></form></div></div>';
+  if (!cancel) farmaciaPurchaseOrderProductChanged(modal.querySelector('form'));
+  if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges(modal.id);
+  if (typeof appSyncAccessibleDialogs === 'function') appSyncAccessibleDialogs();
+  abrirOverlay(modal.id);
+}
+
+function farmaciaPurchaseOrderProductChanged(form) {
+  var product = farmaciaOrderProducts().find(function(p) { return p.id === form.elements.productId.value; });
+  var fractional = !!product && ['mL', 'g'].indexOf(product.unit) !== -1, input = form.elements.quantity;
+  input.step = fractional ? '0.001' : '1'; input.min = input.step;
+  var open = product ? farmaciaOpenOrders(product.id) : [];
+  var help = product ? 'Em ' + String(farmaciaStockQuantity(2, product.unit)).replace(/^\S+\s*/, '') + '.' : '';
+  if (open.length) help += ' Já pedido e não recebido: ' + farmaciaStockQuantity(farmaciaOrderPendingByProduct(open)[product.id] || 0, product.unit) + ' (OC ' + open.map(function(o) { return o.orderNumber; }).join(', ') + ').';
+  document.getElementById('farmaciaOrder-unit').textContent = help;
+}
+
+function farmaciaPurchaseOrderSave(event, form) {
+  event.preventDefault();
+  var modal = document.getElementById('farmaciaModal-purchaseOrder'), snapshot = modal.farmaciaSnapshot;
+  if (!snapshot || FARMACIA_STOCK.saving || !farmaciaStockCurrent(snapshot.epoch, snapshot.studyId, snapshot.restricted)) return false;
+  var cancel = snapshot.mode === 'cancel';
+  var data = cancel ? {orderId:snapshot.orderId, reason:form.elements.reason.value} : {productId:form.elements.productId.value, quantity:form.elements.quantity.valueAsNumber,
+    orderedOn:form.elements.orderedOn.value, orderNumber:form.elements.orderNumber.value, studies:form.elements.studies.value, note:form.elements.note.value};
+  function current() { return farmaciaStockCurrent(snapshot.epoch, snapshot.studyId, snapshot.restricted) && modal.farmaciaSnapshot === snapshot; }
+  FARMACIA_STOCK.saving = true; modal.dataset.extraSaving = '1'; form.querySelector('fieldset').disabled = true; form.querySelector('[type="submit"]').disabled = true;
+  appSetStatus(modal.querySelector('.farmacia-dialog-status'), 'Salvando…', '#5f6b7c');
+  google.script.run.withSuccessHandler(function() {
+    if (!current()) return;
+    FARMACIA_STOCK.saving = false; modal.dataset.extraSaving = '0';
+    if (typeof appClearUnsavedChanges === 'function') appClearUnsavedChanges(modal.id);
+    fecharOverlay(modal.id);
+    if (typeof snack === 'function') snack(cancel ? 'Pedido cancelado.' : 'Pedido de compra registrado.');
+    farmaciaStockRefresh();
+  }).withFailureHandler(function(error) {
+    if (!current()) return;
+    FARMACIA_STOCK.saving = false; modal.dataset.extraSaving = '0'; form.querySelector('fieldset').disabled = false; form.querySelector('[type="submit"]').disabled = false;
+    appSetStatus(modal.querySelector('.farmacia-dialog-status'), appErrorMessage(error) + ' Os dados foram preservados para conferência ou nova tentativa.', '#b3261e');
+  }).registrarPedidoCompraFarmacia({studyId:snapshot.studyId, restricted:snapshot.restricted, requestId:snapshot.requestId, action:snapshot.mode, data:data});
+  return false;
+}
+
+// Recebimento do Geral: pedidos abertos do produto escolhido. Com um só, ele já vem marcado.
+function farmaciaReceiptOrderOptions() {
+  var field = document.getElementById('farmaciaReceiptOrderField'), select = document.getElementById('farmaciaReceiptOrder');
+  if (!field || !select) return;
+  var common = FARMACIA_STOCK.studyId === '@IPS_COMMON', productId = document.getElementById('farmaciaReceiptProduct').value;
+  var open = common && productId ? farmaciaOpenOrders(productId) : [], selected = select.value;
+  var product = ((FARMACIA_STOCK.data || {}).products || []).find(function(p) { return p.id === productId; }) || {};
+  field.hidden = !common;
+  select.innerHTML = '<option value="">' + (open.length ? 'Sem pedido (compra avulsa ou doação)' : 'Nenhum pedido em aberto para este produto') + '</option>' + open.map(function(order) {
+    return '<option value="' + esc(order.id) + '">' + esc('OC ' + order.orderNumber + ' · ' + farmaciaStockDate(order.orderedOn) + ' · pendente ' + farmaciaStockQuantity(farmaciaOrderStatus(order).pending, product.unit)) + '</option>';
+  }).join('');
+  if (open.some(function(order) { return order.id === selected; })) select.value = selected;
+  else if (open.length === 1) select.value = open[0].id;
+  select.disabled = !open.length;
+}
+</script>

@@ -36,7 +36,7 @@ test('cobertura aparece em dias até 60, em meses até um ano e "> 12 meses" aci
 test('alertas: sem saldo e cobertura < 30 em vermelho, até 60 ou validade antes do fim em âmbar', () => {
   const c = cliente();
   const st = (row) => JSON.parse(JSON.stringify(c.farmaciaCycleReportStatus(row, '2026-10-26')));
-  assert.deepEqual(st({ available: 0, coverage: null, nextExpiry: '' }), { noStock: true, tone: '', expiryRisk: false, level: 'red', attention: true });
+  assert.deepEqual(st({ available: 0, coverage: null, nextExpiry: '' }), { noStock: true, belowMinimum: false, tone: '', expiryRisk: false, level: 'red', attention: true });
   assert.equal(st({ available: 5, coverage: 29, nextExpiry: '' }).level, 'red');
   assert.equal(st({ available: 5, coverage: 30, nextExpiry: '' }).tone, 'amber');
   assert.equal(st({ available: 5, coverage: 61, nextExpiry: '' }).attention, false);

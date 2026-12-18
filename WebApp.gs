@@ -666,7 +666,9 @@ function codexLoggerSummary_(label, payload) {
 }
 
 function codexAuthorizeWebAppRequest_(e, readSnapshot, pageLoadOptions) {
-  var userEmail = codexNormalizeEmail_(codexGetActiveUserEmail_());
+  // readSnapshot.medir (opcional): telemetria por sub-etapa; 17/12 uma autorização do Regulatório ficou 1166 s parada.
+  var medir = readSnapshot && typeof readSnapshot.medir === 'function' ? readSnapshot.medir : function(etapa, fn) { return fn(); };
+  var userEmail = codexNormalizeEmail_(medir('acesso_identidade', codexGetActiveUserEmail_));
   if (!userEmail) {
     return {
       ok: false,
@@ -692,7 +694,9 @@ function codexAuthorizeWebAppRequest_(e, readSnapshot, pageLoadOptions) {
       codexPageLoadAclCachePut_(users);
     }
   } else {
-    users = codexGetAllowedUsers_();
+    // A planilha fica memorizada na execução: abri-la à parte separa o tempo de abertura da leitura de Users.
+    if (readSnapshot && readSnapshot.medir) medir('acesso_planilha', getCodexSpreadsheet_);
+    users = medir('acesso_users', codexGetAllowedUsers_);
   }
   // Parâmetro de saída privado: não aceita uma ACL anterior como autorização.
   if (readSnapshot) readSnapshot.users = users;
@@ -3732,13 +3736,32 @@ function ensureReqExamesPreloadSheet_(sh) {
   return metadataColumns;
 }
 
-function getReqExamesCcEmails_() {
+/**
+ * Cópia da requisição, lida do Config_App. Com a ACL de Users (já lida na
+ * autorização), remove quem está cadastrado e inativo; endereços fora de
+ * Users (caixas compartilhadas, externos) continuam em cópia.
+ */
+function getReqExamesCcEmails_(users) {
   var vals = getConfigAppValuesByKeys_(
     ['Requisição de Exames', 'Requisicao de Exames'],
     ['E-mails em cópia', 'Emails em copia', 'CC', 'Cópia'],
     []
   );
-  return vals.join(', ');
+  if (!users) return vals.join(', ');
+  var vistos = {};
+  var emails = [];
+  vals.forEach(function(valor) {
+    String(valor == null ? '' : valor).split(/[,;\n]+/).forEach(function(parte) {
+      var bruto = String(parte || '').trim();
+      var email = codexNormalizeEmail_(bruto);
+      if (!email || vistos[email]) return;
+      vistos[email] = true;
+      var user = users[email];
+      if (user && !user.active) return;
+      emails.push(bruto);
+    });
+  });
+  return emails.join(', ');
 }
 
 /**
@@ -3784,7 +3807,8 @@ function gerarRequisicaoPDF(dados) {
     preferHtml: true,
     htmlModoCompatibilidade: usarPdfCompatibilidade,
     snapshot: campos,
-    authorized: true
+    authorized: true,
+    users: authSnapshot.users || null
   });
 
   var statusResult = null;
@@ -3993,7 +4017,8 @@ function _exportarPDFWebApp(sheet, ss, options) {
     signature: signature
   });
 
-  var ccEmails = getReqExamesCcEmails_();
+  // options.users: ACL lida na autorização da RPC; sem ela (token de API), lê Users uma vez.
+  var ccEmails = getReqExamesCcEmails_(options.users || codexGetAllowedUsers_());
 
   var draftOptions = { htmlBody: corpoEmail, attachments: [pdfBlob] };
   if (ccEmails) draftOptions.cc = ccEmails;
@@ -4654,7 +4679,8 @@ function getProjetosSivDatas() {
 }
 
 function getProjetosSivDatasMedido_(OP) {
-  codexMeasurePerformance_(OP, 'acesso', {}, function() { return codexAssertCanRead_(); });
+  var medirSiv = function(etapa, fn) { return codexMeasurePerformance_(OP, etapa, {}, fn); };
+  medirSiv('acesso', function() { return codexAssertCanRead_({ medir: medirSiv }); });
   var dados = codexMeasurePerformance_(OP, 'projetos', {}, function() { return getCodexSheetDataByName_('Projetos'); });
   var out = {};
   if (dados.length < 2) return out;

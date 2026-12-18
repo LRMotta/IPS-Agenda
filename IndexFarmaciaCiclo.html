@@ -213,12 +213,12 @@ function farmaciaLifecycleRender() {
   if(FARMACIA_CYCLE.form&&FARMACIA_CYCLE.renderData===d&&pane.querySelector('form'))return;
   FARMACIA_CYCLE.renderData=d;
   if(FARMACIA_CYCLE.form){pane.innerHTML=farmaciaCycleFormHtml(FARMACIA_CYCLE.form);farmaciaCycleBindForm();return;}
-  pane.innerHTML=FARMACIA_CYCLE.pane==='report'?(farmaciaCycleCommon()?farmaciaCycleReportHtml():farmaciaAccountHtml()):FARMACIA_CYCLE.pane==='cycle'?farmaciaCycleDetailHtml():FARMACIA_CYCLE.pane==='destination'?farmaciaCycleMemoListHtml():farmaciaCycleListHtml(FARMACIA_CYCLE.pane);
+  pane.innerHTML=FARMACIA_CYCLE.pane==='orders'&&farmaciaCycleCommon()&&typeof farmaciaPurchaseOrdersHtml==='function'?farmaciaPurchaseOrdersHtml():FARMACIA_CYCLE.pane==='report'?(farmaciaCycleCommon()?farmaciaCycleReportHtml():farmaciaAccountHtml()):FARMACIA_CYCLE.pane==='cycle'?farmaciaCycleDetailHtml():FARMACIA_CYCLE.pane==='destination'?farmaciaCycleMemoListHtml():farmaciaCycleListHtml(FARMACIA_CYCLE.pane);
   farmaciaCycleApplyListFilter();
 }
-// Abas do ciclo: o Geral não tem transporte nem destinação; o relatório muda de nome por escopo.
+// Abas do ciclo: o Geral não tem transporte nem destinação, mas tem pedidos de compra; o relatório muda de nome por escopo.
 function farmaciaCycleTabs() {
-  return [['overview','Estoque'],['cycle','Ciclo do lote'],['dispense','Dispensações'],['return','Retornos do participante'],['destination','Devolução e destruição'],['transport','Transporte']].filter(function(c){return !farmaciaCycleCommon()||['destination','transport'].indexOf(c[0])===-1;}).concat([farmaciaCycleCommon()?['report','Relatório de consumo']:['report','Contabilidade do estudo']]);
+  return [['overview','Estoque'],['cycle','Ciclo do lote'],['dispense','Dispensações'],['return','Retornos do participante'],['destination','Devolução e destruição'],['transport','Transporte']].filter(function(c){return !farmaciaCycleCommon()||['destination','transport'].indexOf(c[0])===-1;}).concat(farmaciaCycleCommon()?[['orders','Pedidos de compra'],['report','Relatório de consumo']]:[['report','Contabilidade do estudo']]);
 }
 // Setas, Home e End trocam de aba (como no Regulatório); a guarda de alterações não salvas vale aqui também.
 function farmaciaCycleTabsKey(event) {
@@ -256,7 +256,7 @@ function farmaciaCycleIndicatorsHtml(positions) {
 // Busca das listas do ciclo (Dispensações, Retornos, Transporte, Devolução). Cegamento: roda só no navegador,
 // sobre o estoque já carregado do estudo e da classe que a pessoa pode abrir; procura apenas no texto visível
 // das colunas (nunca em campos ocultos), não chama o servidor e não conta nem sugere registros da outra classe.
-var FARMACIA_CYCLE_SEARCH_HINTS={dispense:'Buscar participante, kit, lote, visita, prescrição ou IRT...',return:'Buscar participante, kit, lote ou visita...',transport:'Buscar lote, kit, origem ou destino...',destination:'Buscar memorando, lote, kit ou autorização...'};
+var FARMACIA_CYCLE_SEARCH_HINTS={orders:'Buscar produto, OC ou protocolo...',dispense:'Buscar participante, kit, lote, visita, prescrição ou IRT...',return:'Buscar participante, kit, lote ou visita...',transport:'Buscar lote, kit, origem ou destino...',destination:'Buscar memorando, lote, kit ou autorização...'};
 function farmaciaCycleNorm(value) {return String(value||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
 function farmaciaCycleTerms(value) {return farmaciaCycleNorm(value).split(/\s+/).filter(Boolean);}
 // O filtro vale para a aba em que foi digitado: trocar de aba, estudo ou classe recomeça a busca.
@@ -873,6 +873,7 @@ function farmaciaCycleReportPeriod() {
 function farmaciaCycleReportDays(period) {return Math.max(1,Math.round((Date.parse(period.to+'T12:00:00Z')-Date.parse(period.from+'T12:00:00Z'))/86400000)+1);}
 function farmaciaCycleReportRows() {
   var d=FARMACIA_STOCK.data||{},period=farmaciaCycleReportPeriod(),days=farmaciaCycleReportDays(period),byId={},positionProduct={};
+  var ordered=typeof farmaciaOrderPendingByProduct==='function'?farmaciaOrderPendingByProduct(d.purchaseOrders):{};
   function round(n){return Math.round(n*1000)/1000;}
   (d.products||[]).forEach(function(p){byId[p.id]={product:p,available:0,blocked:0,entries:0,dispensed:0,returned:0,consumed:0,adjusted:0,nextExpiry:''};});
   (d.positions||[]).forEach(function(p){
@@ -896,6 +897,9 @@ function farmaciaCycleReportRows() {
     row.used=round(row.dispensed-row.returned+row.consumed);
     row.monthly=round(row.used/days*30);
     row.coverage=row.used>0?Math.floor(row.available/(row.used/days)):null;
+    // Compra: estoque mínimo do produto, o que já foi pedido e não chegou, e a sugestão (IndexFarmaciaCompras).
+    row.minimum=Number(row.product.minimumStock)||0;row.ordered=ordered[id]||0;
+    row.suggestion=typeof farmaciaOrderSuggestion==='function'?farmaciaOrderSuggestion(row,row.product.unit):0;
     return row;
   }).sort(function(a,b){return (a.product.name||'').localeCompare(b.product.name||'','pt-BR')||(a.product.presentation||'').localeCompare(b.product.presentation||'','pt-BR');});
 }
@@ -903,17 +907,18 @@ function farmaciaCycleReportCoverage(row) {
   if(row.coverage===null)return 'Sem consumo no período';
   return row.coverage===1?'1 dia':row.coverage+' dias';
 }
-var FARMACIA_CYCLE_REPORT_HEADERS=['Produto','Unidade','Disponível agora','Bloqueado / quarentena','Entradas','Dispensado','Sobra devolvida ao estoque','Consumo no centro','Perdas e recontagem','Consumo no período','Consumo médio / mês','Cobertura do disponível','Próxima validade'];
-// Situação da linha no relatório (só na tela): sem saldo disponível, cobertura curta (< 30 dias vermelho, até 60 âmbar)
-// e próxima validade antes do fim da cobertura. hoje (yyyy-mm-dd) só nos testes.
+var FARMACIA_CYCLE_REPORT_HEADERS=['Produto','Unidade','Disponível agora','Bloqueado / quarentena','Entradas','Dispensado','Sobra devolvida ao estoque','Consumo no centro','Perdas e recontagem','Consumo no período','Consumo médio / mês','Cobertura do disponível','Próxima validade','Estoque mínimo','Pedido em aberto','Sugestão de compra'];
+// Situação da linha no relatório (só na tela): sem saldo disponível, disponível no estoque mínimo ou abaixo, cobertura curta
+// (< 30 dias vermelho, até 60 âmbar) e próxima validade antes do fim da cobertura. hoje (yyyy-mm-dd) só nos testes.
 var FARMACIA_REPORT_COVERAGE_RED=30,FARMACIA_REPORT_COVERAGE_AMBER=60;
 function farmaciaCycleReportStatus(row,hoje) {
   hoje=hoje||farmaciaCycleToday();
   var noStock=!(row.available>0),cov=row.coverage,tone=cov===null?'':cov<FARMACIA_REPORT_COVERAGE_RED?'red':cov<=FARMACIA_REPORT_COVERAGE_AMBER?'amber':'';
   var ends=cov===null?'':new Date(Date.parse(hoje+'T00:00:00Z')+cov*86400000).toISOString().slice(0,10);
   var expiryRisk=!noStock&&!!row.nextExpiry&&!!ends&&row.nextExpiry<ends;
-  var level=noStock||tone==='red'?'red':tone==='amber'||expiryRisk?'amber':'';
-  return {noStock:noStock,tone:tone,expiryRisk:expiryRisk,level:level,attention:!!level};
+  var belowMinimum=Number(row.minimum)>0&&!(row.available>row.minimum);
+  var level=noStock||belowMinimum||tone==='red'?'red':tone==='amber'||expiryRisk?'amber':'';
+  return {noStock:noStock,belowMinimum:belowMinimum,tone:tone,expiryRisk:expiryRisk,level:level,attention:!!level};
 }
 // Cobertura legível: até 60 dias em dias, até um ano em meses aproximados, acima disso "> 12 meses" (dias exatos no title).
 function farmaciaCycleReportCoverageText(row) {
@@ -959,13 +964,20 @@ function farmaciaCycleReportHtml() {
     var expiry='<td class="farmacia-num farmacia-cycle-report-date">'+(row.nextExpiry?esc(farmaciaStockDate(row.nextExpiry)):'<span class="farmacia-num-zero">—</span>')+(st.expiryRisk?'<span class="chip chip-orange farmacia-report-chip">Vence antes de acabar</span>':'')+'</td>';
     return '<tr'+cls+'><td class="farmacia-cycle-report-product"><strong>'+esc(p.name||'Produto')+'</strong><span class="reg-sub">'+esc(sub)+'</span></td>'+available+farmaciaCycleReportNumCell(row.blocked)+
       [row.entries,row.dispensed,row.returned,row.consumed,row.adjusted].map(function(n){return farmaciaCycleReportNumCell(n);}).join('')+
-      farmaciaCycleReportNumCell(row.used,'farmacia-num-forte')+farmaciaCycleReportNumCell(Math.round(row.monthly*10)/10)+coverage+expiry+'</tr>';
+      farmaciaCycleReportNumCell(row.used,'farmacia-num-forte')+farmaciaCycleReportNumCell(Math.round(row.monthly*10)/10)+coverage+expiry+farmaciaCycleReportBuyCells(row,st)+'</tr>';
   }).join('');
-  if(all.length&&!rows.length)body='<tr class="empty-row"><td colspan="12">Nada precisa de atenção neste período.</td></tr>';
-  var head='<thead><tr class="farmacia-report-grupos"><th rowspan="2">Produto</th><th colspan="2">Saldo agora</th><th colspan="5">Movimento no período</th><th colspan="4">Planejamento</th></tr><tr>'+
-    ['Disponível','Bloqueado / quarentena','Entradas','Dispensado','Sobra devolvida','Consumo no centro','Perdas e recontagem','Consumo','Média / mês','Cobertura','Próxima validade'].map(function(h){return '<th>'+h+'</th>';}).join('')+'</tr></thead>';
+  if(all.length&&!rows.length)body='<tr class="empty-row"><td colspan="15">Nada precisa de atenção neste período.</td></tr>';
+  var head='<thead><tr class="farmacia-report-grupos"><th rowspan="2">Produto</th><th colspan="2">Saldo agora</th><th colspan="5">Movimento no período</th><th colspan="7">Planejamento</th></tr><tr>'+
+    ['Disponível','Bloqueado / quarentena','Entradas','Dispensado','Sobra devolvida','Consumo no centro','Perdas e recontagem','Consumo','Média / mês','Cobertura','Próxima validade','Mínimo','Pedido em aberto','Sugestão de compra'].map(function(h){return '<th>'+h+'</th>';}).join('')+'</tr></thead>';
   var table='<div class="farmacia-stock-scroll" role="region" aria-label="Relatório de consumo do estoque Geral" tabindex="0"><table class="data-table farmacia-report-table">'+head+'<tbody>'+body+'</tbody></table></div>';
-  return toolbar+farmaciaCycleListCard(all.length?table:'<p class="farmacia-cycle-empty">Nenhum produto cadastrado no estoque Geral.</p>','Estoque Geral: saldo atual e movimento do período, por produto, para planejar compras. Consumo = dispensado − sobra devolvida ao estoque + consumo no centro. A cobertura estima quanto tempo o disponível dura nesse ritmo (vermelho: menos de 30 dias; âmbar: até 60 dias). "Vence antes de acabar": a próxima validade chega antes do fim da cobertura. — é zero ou sem consumo no período.');
+  return toolbar+farmaciaCycleListCard(all.length?table:'<p class="farmacia-cycle-empty">Nenhum produto cadastrado no estoque Geral.</p>','Estoque Geral: saldo atual e movimento do período, por produto, para planejar compras. Consumo = dispensado − sobra devolvida ao estoque + consumo no centro. A cobertura estima quanto tempo o disponível dura nesse ritmo (vermelho: menos de 30 dias; âmbar: até 60 dias). "Vence antes de acabar": a próxima validade chega antes do fim da cobertura. Abaixo do mínimo: disponível no estoque mínimo do produto ou menos. Sugestão de compra = média / mês × 3 meses + 20% − disponível − pedido em aberto, nunca menos que o necessário para voltar ao mínimo. — é zero ou sem consumo no período.');
+}
+// Colunas de compra: mínimo (com aviso), pedido em aberto e sugestão, com atalho para registrar o pedido já preenchido.
+function farmaciaCycleReportBuyCells(row,st) {
+  var minimum='<td class="farmacia-num">'+(row.minimum?esc(farmaciaStockNumber(row.minimum)):'<span class="farmacia-num-zero" aria-hidden="true">—</span><span class="sr-only">Sem mínimo</span>')+(st.belowMinimum?'<span class="chip chip-red farmacia-report-minimo">Abaixo do mínimo</span>':'')+'</td>';
+  var can=typeof farmaciaOrdersCanOperate==='function'&&farmaciaOrdersCanOperate();
+  var suggestion='<td class="farmacia-num">'+(row.suggestion?'<strong>'+esc(farmaciaStockNumber(row.suggestion))+'</strong>'+(can?'<button type="button" class="tc-acao farmacia-report-pedir" data-product-id="'+esc(row.product.id)+'" data-quantity="'+esc(String(row.suggestion))+'" onclick="farmaciaPurchaseOrderOpen(\'create\',this.dataset.productId,Number(this.dataset.quantity))" aria-label="'+esc('Registrar pedido de '+(row.product.name||'produto'))+'">Pedir</button>':''):'<span class="farmacia-num-zero" aria-hidden="true">—</span><span class="sr-only">Nada a comprar</span>')+'</td>';
+  return minimum+farmaciaCycleReportNumCell(row.ordered)+suggestion;
 }
 function farmaciaCycleReportChange() {
   var from=document.getElementById('farmaciaCycleReportFrom').value,to=document.getElementById('farmaciaCycleReportTo').value,today=farmaciaCycleToday();
@@ -974,7 +986,7 @@ function farmaciaCycleReportChange() {
 }
 function farmaciaCycleReportLine(row) {
   var p=row.product;
-  return [p.name||'',p.unit||'',row.available,row.blocked,row.entries,row.dispensed,row.returned,row.consumed,row.adjusted,row.used,row.monthly,row.coverage===null?'':row.coverage,row.nextExpiry?farmaciaStockDate(row.nextExpiry):''];
+  return [p.name||'',p.unit||'',row.available,row.blocked,row.entries,row.dispensed,row.returned,row.consumed,row.adjusted,row.used,row.monthly,row.coverage===null?'':row.coverage,row.nextExpiry?farmaciaStockDate(row.nextExpiry):'',row.minimum||'',row.ordered||0,row.suggestion||0];
 }
 // Planilha em CSV com ";" e vírgula decimal, como o Excel em português abre direto.
 function farmaciaCycleReportCsv() {
@@ -990,10 +1002,10 @@ function farmaciaCycleReportCsv() {
 function farmaciaCycleReportPrint() {
   var period=farmaciaCycleReportPeriod(),rows=farmaciaCycleReportRows();
   var emitted=new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
-  var body=rows.map(function(row){var line=farmaciaCycleReportLine(row);return '<tr><td>'+esc(row.product.name||'')+'<br><small>'+esc(row.product.presentation||'')+'</small></td><td>'+esc(line[1])+'</td>'+line.slice(2,11).map(function(n){return '<td class="n">'+esc(farmaciaStockNumber(n))+'</td>';}).join('')+'<td class="n">'+esc(farmaciaCycleReportCoverage(row))+'</td><td class="n">'+esc(line[12]||'—')+'</td></tr>';}).join('');
+  var body=rows.map(function(row){var line=farmaciaCycleReportLine(row);return '<tr><td>'+esc(row.product.name||'')+'<br><small>'+esc(row.product.presentation||'')+'</small></td><td>'+esc(line[1])+'</td>'+line.slice(2,11).map(function(n){return '<td class="n">'+esc(farmaciaStockNumber(n))+'</td>';}).join('')+'<td class="n">'+esc(farmaciaCycleReportCoverage(row))+'</td><td class="n">'+esc(line[12]||'—')+'</td><td class="n">'+esc(line[13]?farmaciaStockNumber(line[13]):'—')+'</td>'+line.slice(14,16).map(function(n){return '<td class="n">'+esc(farmaciaStockNumber(n))+'</td>';}).join('')+'</tr>';}).join('');
   var html='<!doctype html><html><head><meta charset="utf-8"><title>Relatório de consumo · Estoque Geral</title><style>@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2937;margin:0}.no-print{position:fixed;right:12px;top:12px;border:1px solid #c5d5fb;background:#1266f1;color:#fff;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer}h1{font-size:18px;margin:0;color:#0b3f8a}p{font-size:10px;color:#64748b;margin:3px 0 12px}table{width:100%;border-collapse:collapse}th{background:#eef4ff;color:#0b3f8a;text-align:left;font-size:8px;text-transform:uppercase;letter-spacing:.4px;padding:6px 5px;border:1px solid #d8e2f0}td{vertical-align:top;font-size:9px;line-height:1.35;padding:5px;border:1px solid #e2e8f0}td.n{text-align:right;white-space:nowrap}small{color:#64748b}tr{break-inside:avoid}@media print{.no-print{display:none}}</style></head><body>'+
     '<button class="no-print" onclick="window.print()">Imprimir</button><h1>Relatório de consumo · Estoque Geral (Farmácia)</h1><p>'+esc('Período: '+farmaciaStockDate(period.from)+' a '+farmaciaStockDate(period.to)+' ('+farmaciaCycleReportDays(period)+' dias) · Consumo = dispensado − sobra devolvida + consumo no centro · Emitido em '+emitted)+'</p>'+
-    '<table><thead><tr>'+FARMACIA_CYCLE_REPORT_HEADERS.map(function(h){return '<th>'+esc(h)+'</th>';}).join('')+'</tr></thead><tbody>'+(body||'<tr><td colspan="13">Nenhum produto cadastrado.</td></tr>')+'</tbody></table><script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>';
+    '<table><thead><tr>'+FARMACIA_CYCLE_REPORT_HEADERS.map(function(h){return '<th>'+esc(h)+'</th>';}).join('')+'</tr></thead><tbody>'+(body||'<tr><td colspan="16">Nenhum produto cadastrado.</td></tr>')+'</tbody></table><script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>';
   var w=window.open('','_blank');
   if(!w){if(typeof snack==='function')snack('O navegador bloqueou a janela de impressão.');return;}
   w.document.open();w.document.write(html);w.document.close();

@@ -101,3 +101,45 @@ test('prestador sem e-mail continua bloqueando antes do PDF e do rascunho', () =
   assert.throws(() => server.gerarRequisicaoPDF({ localExame: 'Sem Email', dataAgendamento: '2026-12-01', solicitante: 'Sol' }),
     /E-mail do local "Sem Email" não encontrado/);
 });
+
+test('cópia da requisição tira quem está inativo em Users e mantém endereços fora de Users', () => {
+  const server = servidor();
+  server.getConfigAppValuesByKeys_ = () => ['Ativo@Example.invalid', 'inativo@example.invalid; caixa@example.invalid', 'ativo@example.invalid'];
+  const users = {
+    'ativo@example.invalid': { active: true },
+    'inativo@example.invalid': { active: false }
+  };
+  assert.equal(server.getReqExamesCcEmails_(users), 'Ativo@Example.invalid, caixa@example.invalid');
+  // Sem ACL o comportamento antigo é preservado (lista do Config_App como está).
+  assert.equal(server.getReqExamesCcEmails_(), 'Ativo@Example.invalid, inativo@example.invalid; caixa@example.invalid, ativo@example.invalid');
+});
+
+test('gerarRequisicaoPDF filtra a cópia com a ACL da autorização, sem reler Users', () => {
+  const server = servidor();
+  let draft = null, leiturasUsers = 0;
+  const users = {
+    'sol@example.invalid': { active: true, name: 'Solicitante Teste', podeSolicitarExames: 'Sim' },
+    'saiu@example.invalid': { active: false, name: 'Saiu', podeSolicitarExames: 'Não' }
+  };
+  server.codexAssertCanWrite_ = (a, m, id, snapshot) => {
+    snapshot.users = users;
+    return { ok: true, role: 'user', userEmail: 'sol@example.invalid', podeSolicitarExames: 'Sim' };
+  };
+  server.codexGetAllowedUsers_ = () => { leiturasUsers++; return users; };
+  server.codexMeasurePerformance_ = (op, stage, meta, fn) => fn();
+  server.agendaDateIsBeforeToday_ = () => false;
+  server.reqExamesAssertGmailDraftAllowed_ = () => {};
+  server.buscarEmailDoLocalDados_ = () => 'prestador@example.invalid';
+  server.getGmailSignatureDados_ = () => '';
+  server.getConfigAppValuesByKeys_ = () => ['saiu@example.invalid', 'equipe@example.invalid'];
+  server.reqExamesPdfHtml_ = () => '<html></html>';
+  const pdf = { setName: () => pdf };
+  server.HtmlService = { createHtmlOutput: () => ({ getBlob: () => ({ getAs: () => pdf }) }) };
+  server.MimeType = { PDF: 'application/pdf' };
+  server.GmailApp = { createDraft(to, subject, body, opts) { draft = { to, opts }; } };
+
+  server.gerarRequisicaoPDF({ paciente: 'P', localExame: 'Lab X', dataAgendamento: '2026-12-01', solicitante: 'Solicitante Teste', exames: ['Hemograma'] });
+
+  assert.equal(draft.opts.cc, 'equipe@example.invalid');
+  assert.equal(leiturasUsers, 0);
+});

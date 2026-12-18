@@ -319,6 +319,13 @@ test('conservação valida faixas e instruções sem referência documental', ()
   assert.equal(f.server.getFarmaciaEstoque('P1',false).positions[0].storageCheck.status,'compatible');
   assert.equal(f.sheet().writes,writes);
   assert.equal(f.server.farmaciaStorageCheck_({}, {locationRef:{unitId:f.unitId,position:'Prateleira 1'}},f.server.getFarmaciaEstoque('P1',false).storageUnits).status,'pending');
+  // Material sem faixa (bolsa, coletor) não pede conferência; medicamento sem faixa e material com faixa continuam pendentes.
+  const ref={locationRef:{unitId:f.unitId,position:'Prateleira 1'}},semFaixa={min:null,max:null,instructions:'Temperatura ambiente'};
+  const units=f.server.getFarmaciaEstoque('P1',false).storageUnits.map(unit=>({...unit,min:null,max:null}));
+  assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:semFaixa},ref,units).status,'compatible');
+  assert.equal(f.server.farmaciaStorageCheck_({category:'medicine',storage:semFaixa},ref,units).status,'pending');
+  assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:storage},ref,units).status,'pending');
+  assert.equal(f.server.farmaciaStorageCheck_({category:'material',storage:semFaixa},ref,units.map(unit=>({...unit,status:'maintenance'}))).status,'unavailable');
 });
 
 test('localizações históricas continuam legíveis, sem migração ou recontagem equivalente', () => {

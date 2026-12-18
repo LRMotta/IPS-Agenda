@@ -2403,3 +2403,22 @@ test('termos de sigilo: monitor de hora em hora liga no envio e se apaga sem pen
   assert.equal(server.monitorarRegulatorioTermos_().pendentes, 0);
   estado.email = email;
 });
+
+test('painel mede identidade, planilha, Users e cabeçalho dentro do acesso, sem reler Users', () => {
+  const { server, estado } = setup();
+  const etapas = [];
+  server.codexLogPerformance_ = (op, etapa) => etapas.push(op + ':' + etapa);
+  let leiturasUsers = 0;
+  const lerUsers = server.codexGetAllowedUsers_;
+  server.codexGetAllowedUsers_ = () => { leiturasUsers++; return lerUsers(); };
+  assert.equal(server.getRegulatorioPainel().podeEditar, true);
+  const acesso = etapas.filter((e) => /:acesso/.test(e));
+  assert.deepEqual(acesso, ['getRegulatorioPainel:acesso_identidade', 'getRegulatorioPainel:acesso_planilha', 'getRegulatorioPainel:acesso_users',
+    'getRegulatorioPainel:acesso_cabecalho', 'getRegulatorioPainel:acesso']);
+  assert.equal(leiturasUsers, 1);
+  // Sem a medição do painel (outras chamadas) nada novo é registrado.
+  etapas.length = 0;
+  estado.email = 'consulta@example.invalid';
+  server.regAcesso_();
+  assert.deepEqual(etapas, []);
+});

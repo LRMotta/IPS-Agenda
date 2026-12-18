@@ -81,15 +81,33 @@ function farmaciaProbeData_(value) {
   return result;
 }
 
+// operation e certificateFile são opcionais para preservar o JSON canônico dos registros anteriores no replay.
+// Registros antigos usavam status 'out_of_service' para a sonda fora de uso; com operation, a situação da
+// calibração volta a ser só 'current' ou 'pending'.
 function farmaciaCalibrationData_(value) {
   value = value || {};
-  if (['current', 'pending', 'out_of_service'].indexOf(value.status) === -1) throw new Error('Selecione a situação da calibração.');
+  var hasOperation = Object.prototype.hasOwnProperty.call(value, 'operation');
+  if ((hasOperation ? ['current', 'pending'] : ['current', 'pending', 'out_of_service']).indexOf(value.status) === -1) throw new Error('Selecione a situação da calibração.');
+  if (hasOperation && ['in_use', 'out_of_service'].indexOf(value.operation) === -1) throw new Error('Informe se a sonda está em operação ou fora de operação.');
   var calibratedOn = value.calibratedOn ? farmaciaDate_(value.calibratedOn, 'a data da calibração') : '';
   var validUntil = value.validUntil ? farmaciaDate_(value.validUntil, 'a validade da calibração') : '';
-  var certificate = farmaciaText_(value.certificate, 'a referência do certificado', 250, value.status !== 'current');
+  var certificate = farmaciaText_(value.certificate, 'o número do certificado de calibração', 250, value.status !== 'current');
   if ((value.status === 'current' && (!calibratedOn || !validUntil)) || calibratedOn > farmaciaToday_() ||
       (calibratedOn && validUntil && calibratedOn > validUntil)) throw new Error('Confira as datas da calibração e a validade documentada, sem presumir um prazo.');
-  return {status:value.status,calibratedOn:calibratedOn,validUntil:validUntil,certificate:certificate,note:farmaciaText_(value.note,'a observação da calibração',500,true)};
+  var result = {status:value.status,calibratedOn:calibratedOn,validUntil:validUntil,certificate:certificate,note:farmaciaText_(value.note,'a observação da calibração',500,true)};
+  if (hasOperation) result.operation = value.operation;
+  if (Object.prototype.hasOwnProperty.call(value, 'certificateFile')) {
+    var file = value.certificateFile;
+    if (!file || typeof file !== 'object' || typeof file.id !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(file.id)) throw new Error('Arquivo do certificado inválido. Envie o arquivo novamente.');
+    result.certificateFile = {id:file.id,name:farmaciaText_(file.name,'o nome do arquivo do certificado',200)};
+  }
+  return result;
+}
+
+// Sonda fora de operação dispensa a revisão da calibração; a situação registrada continua no histórico.
+function farmaciaProbeOperation_(calibration) {
+  if (!calibration) return 'in_use';
+  return calibration.operation || (calibration.status === 'out_of_service' ? 'out_of_service' : 'in_use');
 }
 
 function farmaciaCalibrationUpdateData_(value) {
@@ -165,7 +183,8 @@ function farmaciaParseLocationRows_(result, rows) {
   result.units.forEach(function(unit) {
     unit.probes.forEach(function(probe) {
       var calibration = probe.calibration;
-      probe.calibrationStatus = !calibration ? 'pending' : calibration.status === 'current' && calibration.validUntil < farmaciaToday_() ? 'expired' : calibration.status;
+      probe.operationStatus = farmaciaProbeOperation_(calibration);
+      probe.calibrationStatus = probe.operationStatus === 'out_of_service' ? 'out_of_service' : !calibration ? 'pending' : calibration.status === 'current' && calibration.validUntil < farmaciaToday_() ? 'expired' : calibration.status;
     });
   });
   return result;
@@ -244,12 +263,68 @@ function atualizarCalibracaoSondaFarmacia(payload) {
   return farmaciaWriteLocation_(payload, 'CALIBRATION');
 }
 
+// Certificados de calibração das sondas ficam na pasta central (propriedade do script, com o ID ou o link).
+// O envio vem antes da gravação da calibração e fora do lock: a gravação só guarda o ID e o nome do arquivo.
+var FARMACIA_CALIBRACAO_PASTA_PROP_ = 'FARMACIA_CALIBRACAO_PASTA_ID';
+var FARMACIA_CALIBRACAO_MAX_BYTES_ = 10 * 1024 * 1024;
+
+function farmaciaCalibracaoPasta_() {
+  var valor;
+  try { valor = String(PropertiesService.getScriptProperties().getProperty(FARMACIA_CALIBRACAO_PASTA_PROP_) || '').trim(); } catch (erro) { valor = ''; }
+  var url = valor.match(/\/folders\/([A-Za-z0-9_-]{10,})/);
+  var id = url ? url[1] : /^[A-Za-z0-9_-]{10,}$/.test(valor) ? valor : '';
+  if (!id) throw new Error('A pasta dos certificados de calibração não está configurada (propriedade ' + FARMACIA_CALIBRACAO_PASTA_PROP_ + '). Fale com quem administra o app.');
+  try {
+    var pasta = DriveApp.getFolderById(id);
+    pasta.getName();
+    return pasta;
+  } catch (erro) {
+    // eslint-disable-next-line preserve-caught-error -- O erro do Drive não diz o que fazer; a mensagem diz.
+    throw new Error('Sem acesso à pasta dos certificados de calibração no Drive. Peça acesso de edição a quem administra a pasta.');
+  }
+}
+
+function farmaciaCalibracaoTipoArquivo_(bytes) {
+  // Assinatura dos primeiros bytes; base64Decode devolve bytes com sinal no Apps Script.
+  function comeca(assinatura) { return assinatura.every(function(valor, i) { return bytes.length > i && (bytes[i] & 255) === valor; }); }
+  if (comeca([0x25, 0x50, 0x44, 0x46, 0x2d])) return { mime: 'application/pdf', ext: 'pdf' };
+  if (comeca([0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (comeca([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { mime: 'image/png', ext: 'png' };
+  return null;
+}
+
+// payload: { unitId, probeId, certificate, base64 }. Devolve { id, name } para a calibração.
+function enviarCertificadoCalibracaoFarmacia(payload) {
+  codexAssertCanWrite_('farmacia-calibration-certificate', 'Farmacia_Locais');
+  payload = payload || {};
+  var catalog = farmaciaReadLocations_();
+  var unit = catalog.units.find(function(item) { return item.id === payload.unitId && !item.deleted; });
+  var probe = unit && unit.probes.find(function(item) { return item.id === payload.probeId && !item.deleted; });
+  if (payload.probeId && !probe) throw new Error('Sonda não encontrada. Atualize o estoque.');
+  if (!unit) throw new Error('Equipamento da sonda não encontrado.');
+  var codigo = probe ? probe.code : farmaciaText_(payload.probeCode, 'o número interno da sonda', 80);
+  var numero = farmaciaText_(payload.certificate, 'o número do certificado de calibração', 250, true);
+  var base64 = String(payload.base64 || '');
+  if (!base64) throw new Error('Escolha o arquivo do certificado.');
+  if (base64.length > Math.ceil(FARMACIA_CALIBRACAO_MAX_BYTES_ / 3) * 4) throw new Error('O certificado deve ter no máximo 10 MB.');
+  var bytes = Utilities.base64Decode(base64);
+  var tipo = farmaciaCalibracaoTipoArquivo_(bytes);
+  if (!tipo) throw new Error('Envie o certificado em PDF, JPG ou PNG.');
+  var nome = [unit.code, codigo, numero ? 'Certificado ' + numero : 'Certificado', farmaciaToday_()].join(' - ')
+    .replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 190) + '.' + tipo.ext;
+  var arquivo = farmaciaCalibracaoPasta_().createFile(Utilities.newBlob(bytes, tipo.mime, nome));
+  return { ok: true, file: { id: arquivo.getId(), name: nome } };
+}
+
 function farmaciaStorageCheck_(product, position, units) {
   var ref = position.locationRef;
   var unit = ref && units.find(function(item) { return item.id === ref.unitId; });
   if (!unit || unit.positions.indexOf(ref.position) === -1) return { status: 'pending', message: 'Localização histórica ou sem vínculo com o catálogo. Conferir.' };
   if (unit.status !== 'active') return { status: 'unavailable', message: 'Equipamento em manutenção ou indisponível. Revisar armazenamento.' };
   var storage = product.storage;
+  // Decisão de 18/12/2026: material sem faixa de temperatura (bolsa, coletor) não pede conferência em qualquer
+  // equipamento ativo, inclusive armário sem faixa. Medicamento sem faixa continua pendente.
+  if (product.category === 'material' && storage && storage.min === null) return { status: 'compatible', message: 'Material sem exigência de temperatura.' };
   if (!storage || storage.min === null || unit.min === null) return { status: 'pending', message: 'Faixa de temperatura não definida. Conferir condições de conservação.' };
   if (unit.min < storage.min || unit.max > storage.max) return { status: 'incompatible', message: 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.' };
   return { status: 'compatible', message: 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.' };
