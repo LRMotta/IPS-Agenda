@@ -341,6 +341,15 @@ edição, preserva. Quando o disponível somado dos lotes chega ao mínimo ou fi
 "Abaixo do mínimo" no produto e o Relatório de consumo pinta a linha de vermelho. Estudos não aceitam
 mínimo (o servidor e o replay recusam). A Farmácia digita os mínimos da planilha antiga: não há importação.
 
+**Reposição: aquisição sob demanda** (18/12/2026, pedido da Farmácia na revisão dos mínimos). O campo
+**Reposição** ao lado do mínimo escolhe entre "Por estoque mínimo" e "Aquisição sob demanda"
+(`onDemand: true`): produtos comprados conforme o estudo ou o participante (alopurinol, carboplatina,
+pemetrexede…) ou mantidos com 1 unidade reposta só ao usar ou vencer (hialuronidase, Cavilon). Sob
+demanda não tem mínimo (o servidor recusa os dois juntos; a tela desativa e limpa o mínimo), nunca mostra
+"Abaixo do mínimo" e, no Relatório de consumo, não gera nenhum alerta (sem saldo, cobertura, validade),
+não entra em "precisa de atenção" e não tem sugestão de compra; a coluna Mínimo mostra "Sob demanda".
+Pedidos de compra continuam possíveis. Exclusivo do Geral, como o mínimo; omitido na edição, preserva.
+
 ## Características do produto
 
 Cadastro, edição e visualização incluem forma farmacêutica (`dosageForm`, até 80), dosagem/concentração

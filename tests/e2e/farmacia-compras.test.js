@@ -1,5 +1,5 @@
 'use strict';
-/* global document, FARMACIA_STOCK, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaOpenReceipt, appClearUnsavedChanges, pending */
+/* global document, FARMACIA_STOCK, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaOpenReceipt, farmaciaOpenRecordAction, appClearUnsavedChanges, pending */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -11,13 +11,14 @@ const {cycleFixture}=require('../helpers/farmacia-cycle-browser-fixture');
 async function capture(page,name,width){const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});await page.screenshot({animations:'disabled',fullPage:true,path:path.join(dir,'farmacia-compras-'+name+'-'+width+'.png')});}
 
 // Estoque Geral fictício (relógio da fixture: 26/10/2026): dexametasona com mínimo 30 e dois pedidos abertos;
-// cimetidina sem mínimo, com um pedido cancelado.
+// cimetidina sem mínimo, com um pedido cancelado; hialuronidase de aquisição sob demanda, sem saldo.
 function comprasData() {
   const event=(id,type,data,date)=>({id,type,data,author:'farm@example.invalid',registeredAt:date});
   const dexa={id:'PRD1',name:'Dexametasona fictícia',category:'medicine',presentation:'4 mg comprimido',unit:'comprimido',control:'quantity',supplySource:'site',minimumStock:30,storage:{min:15,max:30,instructions:'Ambiente'}};
   const cime={id:'PRD2',name:'Cimetidina fictícia',category:'medicine',presentation:'200 mg comprimido',unit:'comprimido',control:'quantity',supplySource:'site',minimumStock:null,storage:{min:15,max:30,instructions:'Ambiente'}};
+  const hial={id:'PRD3',name:'Hialuronidase fictícia',category:'medicine',presentation:'150 UTR ampola',unit:'ampola',control:'quantity',supplySource:'site',onDemand:true,minimumStock:null,storage:{min:2,max:8,instructions:''}};
   return {configured:true,farmaciaAccess:'operate',locationsConfigured:true,locationsCanManage:false,study:{id:'@IPS_COMMON',nome:'Geral (Farmácia)'},
-    storageUnits:[{id:'UNIT-1',code:'IPS AF-01',status:'active',positions:['Gaveta 1'],probes:[]}],products:[dexa,cime],
+    storageUnits:[{id:'UNIT-1',code:'IPS AF-01',status:'active',positions:['Gaveta 1'],probes:[]}],products:[dexa,cime,hial],
     positions:[{id:'RCD1',revision:'DSD1',productId:'PRD1',lot:'DX-01',expiry:'2027-05-31',location:'IPS AF-01 → Gaveta 1',locationRef:{unitId:'UNIT-1',position:'Gaveta 1'},physical:20,available:20,pending:0,blocked:0,origin:'receipt',receivedOn:'2026-08-01'},
       {id:'RCC1',revision:'RCC1',productId:'PRD2',lot:'CM-01',expiry:'2027-05-31',location:'IPS AF-01 → Gaveta 1',locationRef:{unitId:'UNIT-1',position:'Gaveta 1'},physical:200,available:200,pending:0,blocked:0,origin:'receipt',receivedOn:'2026-08-01'}],
     movements:[event('RCD1','RECEIPT',{productId:'PRD1',lot:'DX-01',physical:110,receivedOn:'2026-08-01',document:'NF-1'},'2026-08-01T12:00:00.000Z'),
@@ -43,7 +44,7 @@ test('estoque Geral: mínimo, pedidos de compra, sugestão no relatório e pedid
     // Pedidos: em aberto, o mais antigo primeiro; 21 dias = atrasado, 6 dias = sem aviso.
     await page.evaluate(()=>farmaciaCycleNavigate('orders'));
     const pane=page.locator('#farmaciaCyclePane');
-    assert.deepEqual(await pane.locator('tbody tr td:first-child strong').allTextContents(),['OC 19269','OC 19300']);
+    assert.deepEqual(await pane.locator('tbody tr td:first-child strong').allTextContents(),['Mov. RM 000019269','Mov. RM 000019300']);
     const first=await pane.locator('tbody tr').first().textContent();
     assert.match(first,/Parcial/);assert.match(first,/Atrasado · 21 dias/);assert.match(first,/40 comprimidos/);assert.match(first,/Protocolos: Talisman e Trilogy-4/);
     assert.match(await pane.locator('tbody tr').nth(1).textContent(),/6 dias em aberto/);
@@ -58,6 +59,8 @@ test('estoque Geral: mínimo, pedidos de compra, sugestão no relatório e pedid
     // Novo pedido.
     await page.getByRole('button',{name:'Novo pedido'}).click();
     await page.selectOption('#farmaciaOrder-productId','PRD2');
+    assert.equal(await page.getAttribute('#farmaciaOrder-orderNumber','pattern'),'\\d{1,9}');
+    assert.match(await page.locator('#farmaciaOrder-orderNumberHelp').textContent(),/790 → 000000790/);
     await page.fill('#farmaciaOrder-quantity','24');await page.fill('#farmaciaOrder-orderNumber','20001');await page.fill('#farmaciaOrder-studies','SUNSCAPE-1');
     await capture(page,'novo-pedido',width);
     await page.locator('#farmaciaModal-purchaseOrder [type="submit"]').click();
@@ -71,7 +74,7 @@ test('estoque Geral: mínimo, pedidos de compra, sugestão no relatório e pedid
     // Cancelar pedido aberto.
     await page.selectOption('#farmaciaOrdersShow','open');
     await pane.locator('tbody tr').nth(1).getByRole('button',{name:'Cancelar'}).click();
-    assert.match(await page.locator('#farmaciaModal-purchaseOrder .farmacia-order-resumo').textContent(),/OC 19300 · Dexametasona fictícia · pedido 10 comprimidos/);
+    assert.match(await page.locator('#farmaciaModal-purchaseOrder .farmacia-order-resumo').textContent(),/Mov\. RM 000019300 · Dexametasona fictícia · pedido 10 comprimidos/);
     await page.fill('#farmaciaOrder-reason','Não será mais necessário');
     await page.locator('#farmaciaModal-purchaseOrder [type="submit"]').click();
     const cancelled=await page.evaluate(()=>pending.find(c=>c.method==='registrarPedidoCompraFarmacia').args[0]);
@@ -87,17 +90,22 @@ test('estoque Geral: mínimo, pedidos de compra, sugestão no relatório e pedid
     assert.match(await dexa.getAttribute('class'),/reg-linha-vencida/);
     const cime=await pane.locator('tbody tr',{hasText:'Cimetidina fictícia'}).locator('td').allTextContents();
     assert.deepEqual(cime.slice(-3),['—Sem mínimo','—0','—Nada a comprar']);
+    // Sob demanda: sem saldo e sem alerta, sugestão ou destaque da linha.
+    const hial=pane.locator('tbody tr',{hasText:'Hialuronidase fictícia'});
+    assert.deepEqual((await hial.locator('td').allTextContents()).slice(-3),['Sob demanda','—0','—Nada a comprar']);
+    assert.equal(await hial.getAttribute('class'),null);
+    assert.doesNotMatch(await hial.textContent(),/Sem saldo/);
     await capture(page,'relatorio',width);
     await dexa.getByRole('button',{name:'Registrar pedido de Dexametasona fictícia'}).click();
     assert.equal(await page.inputValue('#farmaciaOrder-productId'),'PRD1');assert.equal(await page.inputValue('#farmaciaOrder-quantity'),'38');
-    assert.match(await page.locator('#farmaciaOrder-unit').textContent(),/Já pedido e não recebido: 50 comprimidos \(OC 19269, 19300\)/);
+    assert.match(await page.locator('#farmaciaOrder-unit').textContent(),/Já pedido e não recebido: 50 comprimidos \(Mov\. RM 000019269, Mov\. RM 000019300\)/);
     await page.evaluate(()=>{appClearUnsavedChanges('farmaciaModal-purchaseOrder');document.querySelector('#farmaciaModal-purchaseOrder .btn-txt').click();});
 
     // Recebimento: com dois pedidos abertos, nada vem marcado; o escolhido vai no payload.
     await page.evaluate(()=>{document.getElementById('farmaciaReceiptAction').hidden=false;document.getElementById('farmaciaReceiptAction').disabled=false;farmaciaOpenReceipt();});
     await page.selectOption('#farmaciaReceiptProduct','PRD1');
     assert.equal(await page.locator('#farmaciaReceiptOrderField').isVisible(),true);
-    assert.deepEqual(await page.locator('#farmaciaReceiptOrder option').allTextContents(),['Sem pedido (compra avulsa ou doação)','OC 19269 · 05/10/2026 · pendente 40 comprimidos','OC 19300 · 20/10/2026 · pendente 10 comprimidos']);
+    assert.deepEqual(await page.locator('#farmaciaReceiptOrder option').allTextContents(),['Sem pedido (compra avulsa ou doação)','Mov. RM 000019269 · 05/10/2026 · pendente 40 comprimidos','Mov. RM 000019300 · 20/10/2026 · pendente 10 comprimidos']);
     assert.equal(await page.inputValue('#farmaciaReceiptOrder'),'');
     await page.selectOption('#farmaciaReceiptOrder','FPC-1');
     await page.fill('#farmaciaReceiptLot','DX-02');await page.fill('#farmaciaReceiptExpiry','2027-09-30');
@@ -114,6 +122,21 @@ test('estoque Geral: mínimo, pedidos de compra, sugestão no relatório e pedid
     assert.equal(await page.locator('#farmaciaReceiptOrder').isDisabled(),true);
     await page.selectOption('#farmaciaReceiptProduct','PRD1');
     assert.equal(await page.inputValue('#farmaciaReceiptOrder'),'FPC-1');
+    await page.evaluate(()=>{pending.length=0;FARMACIA_STOCK.saving=false;appClearUnsavedChanges('farmaciaModal-receipt');document.querySelector('#farmaciaModal-receipt .btn-txt').click();});
+
+    // Correção do produto: sob demanda desativa o mínimo; voltar ao mínimo envia onDemand false.
+    await page.evaluate(()=>{FARMACIA_STOCK.data.farmaciaAccess='manage';farmaciaOpenRecordAction('product','PRD3','edit');});
+    assert.equal(await page.inputValue('#farmaciaAction-onDemand'),'1');
+    assert.equal(await page.locator('#farmaciaAction-minimumStock').isDisabled(),true);
+    await page.locator('#farmaciaAction-onDemand').scrollIntoViewIfNeeded();
+    await capture(page,'produto-sob-demanda',width);
+    await page.selectOption('#farmaciaAction-onDemand','');
+    assert.equal(await page.locator('#farmaciaAction-minimumStock').isDisabled(),false);
+    await page.fill('#farmaciaAction-minimumStock','1');
+    await page.fill('#farmaciaModal-recordAction [name="reason"]','Revisão do estoque mínimo');
+    await page.locator('#farmaciaModal-recordAction [type="submit"]').click();
+    const edited=await page.evaluate(()=>pending.find(c=>c.method==='alterarRegistroFarmacia').args[0]);
+    assert.deepEqual([edited.data.data.onDemand,edited.data.data.minimumStock],[false,1]);
     assert.deepEqual(errors,[]);
     await page.close();
   }}finally{await browser.close();}

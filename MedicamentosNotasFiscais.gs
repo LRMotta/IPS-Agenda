@@ -383,10 +383,18 @@ function getFarmaciaRemetentesNotas() {
   var cfg = medNfTipo_('medicamentos');
   var sh = cfg.lerAba(getCodexSpreadsheet_());
   var valores = sh && sh.getLastRow() > 1 ? sh.getRange(2, cfg.col.remetente + 1, sh.getLastRow() - 1, 1).getValues() : [];
-  var vistos = {}, remetentes = [];
+  // Um nome por remetente, agrupando as grafias pela chave das notas ("THERMO FISHER S BRASIL" = "Thermo Fisher Brasil");
+  // fica a grafia mais usada e, no empate, a primeira encontrada.
+  var grupos = {}, ordem = [];
   valores.forEach(function(row) {
-    var nome = medNfTexto_(row[0]).replace(/\s+/g, ' '), chave = nome.toLowerCase();
-    if (nome && nome.length <= 120 && !vistos[chave]) { vistos[chave] = true; remetentes.push(nome); }
+    var nome = medNfTexto_(row[0]).replace(/\s+/g, ' '), chave = medNfRemetenteChave_(nome);
+    if (!nome || nome.length > 120 || !chave) return;
+    if (!grupos[chave]) { grupos[chave] = {}; ordem.push(chave); }
+    grupos[chave][nome] = (grupos[chave][nome] || 0) + 1;
+  });
+  var remetentes = ordem.map(function(chave) {
+    var contagem = grupos[chave];
+    return Object.keys(contagem).reduce(function(melhor, nome) { return contagem[nome] > contagem[melhor] ? nome : melhor; });
   });
   remetentes.sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); });
   return { remetentes: remetentes };

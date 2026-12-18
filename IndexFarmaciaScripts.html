@@ -301,7 +301,7 @@ function farmaciaProbeHtml(unit, probe, canManage) {
 function farmaciaInitialUnitChanged() {
   var unit = ((FARMACIA_STOCK.data || {}).storageUnits || []).find(function(item) { return item.id === document.getElementById('farmaciaInitialUnit').value; });
   var select = document.getElementById('farmaciaInitialLocation'), selected = select.value;
-  select.innerHTML = '<option value="">Selecione a posição</option>' + (unit ? unit.positions : []).map(function(position) { return '<option value="' + esc(position) + '">' + esc(position) + '</option>'; }).join('');
+  select.innerHTML = farmaciaPositionOptionsHtml(unit, 'Selecione a posição');
   if (unit && unit.positions.indexOf(selected) !== -1) select.value = selected;
   farmaciaInitialStorageCheck();
 }
@@ -569,7 +569,10 @@ function salvarProdutoFarmaciaApp(event) {
   if (category === 'material') product.materialUse = document.getElementById('farmaciaProductMaterialUse').value;
   // Estoque mínimo: só no Geral (o servidor recusa nos estudos).
   var minimum = document.getElementById('farmaciaProductMinimum');
-  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') product.minimumStock = minimum.value === '' ? null : minimum.valueAsNumber;
+  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') {
+    product.onDemand = document.getElementById('farmaciaProductOnDemand').value === '1';
+    product.minimumStock = product.onDemand || minimum.value === '' ? null : minimum.valueAsNumber;
+  }
   farmaciaStockSave('product', product);
   return false;
 }
@@ -610,9 +613,31 @@ function farmaciaRenderReceiptOptions(data) {
   document.getElementById('farmaciaReceiptFields').disabled = FARMACIA_STOCK.saving || !data.configured || ['operate', 'manage'].indexOf(data.farmaciaAccess) === -1 || !products.length || !(data.storageUnits || []).some(function(unit) { return !unit.deleted; });
 }
 
+function farmaciaNaturalCompare(a, b) {
+  return String(a || '').localeCompare(String(b || ''), 'pt-BR', {numeric:true, sensitivity:'base'});
+}
+
+function farmaciaUnitsSorted(units) {
+  return units.slice().sort(function(a, b) { return farmaciaNaturalCompare(a.code, b.code); });
+}
+
+// Com layout de várias colunas (ex.: armário de 5 portas × 5 prateleiras), as posições vêm agrupadas por coluna,
+// na mesma numeração contínua do cadastro (coluna 1 = 1 a 5, coluna 2 = 6 a 10…). O valor gravado não muda.
+function farmaciaPositionOptionsHtml(unit, placeholder) {
+  var positions = unit ? unit.positions || [] : [], layout = unit && unit.layout;
+  var option = function(position) { return '<option value="' + esc(position) + '">' + esc(position) + '</option>'; };
+  var html = '<option value="">' + esc(placeholder) + '</option>';
+  if (!layout || !(layout.columns > 1) || layout.columns * layout.drawersPerColumn !== positions.length) return html + positions.map(option).join('');
+  for (var c = 0; c < layout.columns; c++) {
+    var start = c * layout.drawersPerColumn, end = start + layout.drawersPerColumn;
+    html += '<optgroup label="Coluna ' + (c + 1) + ' · ' + esc(positions[start]) + ' a ' + esc(positions[end - 1]) + '">' + positions.slice(start, end).map(option).join('') + '</optgroup>';
+  }
+  return html;
+}
+
 function farmaciaUnitOptions(id) {
   var select = document.getElementById(id), selected = select.value;
-  select.innerHTML = '<option value="">Selecione o equipamento</option>' + ((FARMACIA_STOCK.data || {}).storageUnits || []).filter(function(unit) { return !unit.deleted; }).map(function(unit) {
+  select.innerHTML = '<option value="">Selecione o equipamento</option>' + farmaciaUnitsSorted(((FARMACIA_STOCK.data || {}).storageUnits || []).filter(function(unit) { return !unit.deleted; })).map(function(unit) {
     return '<option value="' + esc(unit.id) + '">' + esc(unit.code + (unit.status !== 'active' ? ' · Revisar situação' : '')) + '</option>';
   }).join('');
   select.value = selected;
@@ -621,9 +646,7 @@ function farmaciaUnitOptions(id) {
 function farmaciaPositionOptions(unitId, locationId) {
   var select = document.getElementById(locationId), selected = select.value;
   var unit = ((FARMACIA_STOCK.data || {}).storageUnits || []).find(function(item) { return item.id === document.getElementById(unitId).value; });
-  select.innerHTML = '<option value="">Selecione a posição</option>' + (unit ? unit.positions : []).map(function(position) {
-    return '<option value="' + esc(position) + '">' + esc(position) + '</option>';
-  }).join('');
+  select.innerHTML = farmaciaPositionOptionsHtml(unit, 'Selecione a posição');
   if (unit && unit.positions.indexOf(selected) !== -1) select.value = selected;
 }
 
@@ -668,18 +691,44 @@ function farmaciaOpenReceipt() {
 
 // Com número de NF, remetente e valor unitário passam a ser obrigatórios (o RM pede o valor por item).
 function farmaciaReceiptInvoiceChanged() {
-  var informed = !!document.getElementById('farmaciaReceiptInvoiceNumber').value.trim();
-  document.getElementById('farmaciaReceiptSender').required = informed;
+  var informed = !!document.getElementById('farmaciaReceiptInvoiceNumber').value.trim(), choice = document.getElementById('farmaciaReceiptSenderChoice'), other = document.getElementById('farmaciaReceiptSender');
+  choice.required = informed && !choice.hidden;
+  other.required = informed && !other.hidden;
   document.getElementById('farmaciaReceiptUnitValue').required = informed;
 }
 
-// Remetentes: os já usados no Cadastro de Medicamentos (uma leitura por sessão) e nos recebimentos carregados.
+// Mesma chave das notas fiscais no servidor (medNfRemetenteChave_): primeira palavra, sem acentos e sem sigla inicial.
+function farmaciaSenderKey(name) {
+  var text = String(name == null ? '' : name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/^\s*[A-Z]{2,5}\s*-\s*(?=[A-Z])/, '');
+  return text.replace(/[^A-Z0-9]+/g, ' ').trim().split(' ')[0] || '';
+}
+
+// Remetentes: os das notas fiscais de medicamentos (uma leitura por sessão, já um nome por remetente) e os dos recebimentos carregados.
 function farmaciaReceiptRenderSenders() {
-  var names = (FARMACIA_STOCK.senders || []).slice(), seen = {};
-  ((FARMACIA_STOCK.data || {}).positions || []).forEach(function(position) { if (position.invoice && position.invoice.sender) names.push(position.invoice.sender); });
-  names = names.filter(function(name) { var key = String(name).trim().toLowerCase(); if (!key || seen[key]) return false; seen[key] = true; return true; });
+  var names = [], seen = {};
+  (FARMACIA_STOCK.senders || []).concat(((FARMACIA_STOCK.data || {}).positions || []).map(function(position) { return position.invoice && position.invoice.sender; })).forEach(function(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim();
+    var key = farmaciaSenderKey(name);
+    if (name && key && !seen[key]) { seen[key] = true; names.push(name); }
+  });
   names.sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); });
   document.getElementById('farmaciaReceiptSenders').innerHTML = names.map(function(name) { return '<option value="' + esc(name) + '"></option>'; }).join('');
+  var choice = document.getElementById('farmaciaReceiptSenderChoice'), current = choice.value;
+  choice.innerHTML = '<option value="">Selecione o remetente</option>' + names.map(function(name) { return '<option value="' + esc(name) + '">' + esc(name) + '</option>'; }).join('') + '<option value="__outro">Outro remetente…</option>';
+  if (current && (current === '__outro' || names.indexOf(current) !== -1)) choice.value = current;
+  // Sem nenhum nome conhecido, só o campo de texto.
+  choice.hidden = !names.length;
+  farmaciaReceiptSenderChoiceChanged(true);
+}
+
+function farmaciaReceiptSenderChoiceChanged(keepText) {
+  var choice = document.getElementById('farmaciaReceiptSenderChoice'), other = document.getElementById('farmaciaReceiptSender');
+  var typing = choice.hidden || choice.value === '__outro';
+  if (!typing) other.value = choice.value;
+  else if (keepText !== true && !choice.hidden) other.value = '';
+  other.hidden = !typing;
+  farmaciaReceiptInvoiceChanged();
+  if (typing && keepText !== true && !choice.hidden) other.focus();
 }
 
 function farmaciaReceiptLoadSenders() {
@@ -782,7 +831,7 @@ function farmaciaOpenPosition(id) {
 // Pedido de compra atendido pelo recebimento (só no Geral).
 function farmaciaReceiptOrderLabel(orderId, data) {
   var order = ((data || {}).purchaseOrders || []).find(function(item) { return item.id === orderId; });
-  return order ? 'Pedido de compra: OC ' + order.orderNumber + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
+  return order ? 'Pedido de compra: ' + (typeof farmaciaOrderNumberText === 'function' ? farmaciaOrderNumberText(order) : order.orderNumber) + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
 }
 
 function farmaciaInvoiceLabel(invoice) {

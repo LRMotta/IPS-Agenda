@@ -290,3 +290,116 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
     return { ok: true, agendaId: agendaId, slot: slotInfo.slot, status: 'Enviado' };
   });
 }
+
+/**
+ * Cancelamento do transporte pela Agenda (edicao do agendamento ou cancelamento da visita). Um transporte com a coleta
+ * pedida a courier (mesma regra do botao Cancelar do Transporte: status, courier e data de hoje em diante) que passa a
+ * "Cancelado", ou cujo agendamento e cancelado, exige uma decisao de quem salva: enviar o pedido de cancelamento a courier
+ * (responder a todos na conversa, como no Transporte) ou informar que a courier ja foi avisada. Sem decisao, o salvamento
+ * devolve { erro, transporteCancelamentoPendente } antes de gravar.
+ * Decisoes vindas da tela: [{ slot, enviar: true, mensagemId } | { slot, semEmail: true }]. O texto e sempre o padrao.
+ */
+function agendaTransporteCancelamentoDecisoes_(lista) {
+  var porSlot = {};
+  (Array.isArray(lista) ? lista : []).forEach(function(d) {
+    var info = transporteCancelamentoSlot_(d && d.slot);
+    if (!info) return;
+    if (d.enviar === true) porSlot[info.slot] = { enviar: true, mensagemId: String(d.mensagemId || '').trim() };
+    else if (d.semEmail === true) porSlot[info.slot] = { semEmail: true };
+  });
+  return porSlot;
+}
+
+// Antes do lock (Gmail): conversa e corpo de cada transporte com envio confirmado. Sem decisoes, nao le nada.
+function agendaTransporteCancelamentoPreparar_(agendaId, lista) {
+  var porSlot = agendaTransporteCancelamentoDecisoes_(lista);
+  var enviar = Object.keys(porSlot).filter(function(slot) { return porSlot[slot].enviar; });
+  if (!enviar.length) return { porSlot: porSlot };
+  var lido = transporteCancelamentoLerLinha_(String(agendaId || '').trim(), getAgendaSheetForRead_());
+  if (!lido) return { erro: 'Agendamento não encontrado.' };
+  var hoje = transporteCancelamentoHoje_();
+  var operacoes = transporteOperacoesRows_();
+  for (var n = 0; n < enviar.length; n++) {
+    var slotInfo = transporteCancelamentoSlot_(enviar[n]);
+    var decisao = porSlot[slotInfo.slot];
+    var dados = transporteCancelamentoDadosLinha_(lido.row, slotInfo, hoje);
+    if (dados.erro) return { erro: slotInfo.rotulo + ': ' + dados.erro };
+    var config = transporteCancelamentoConfig_(dados.courier);
+    if (!config) return { erro: slotInfo.rotulo + ': courier ' + dados.courier + ' não encontrada no cadastro de couriers.' };
+    var conversa = transporteCancelamentoConversa_(dados, operacoes, config);
+    if (conversa.erro) return { erro: slotInfo.rotulo + ': ' + conversa.erro };
+    if (!conversa.jaEnviado && conversa.mensagem.getId() !== decisao.mensagemId) {
+      return { erro: slotInfo.rotulo + ': chegou um e-mail novo na conversa com a courier. Salve de novo para rever o cancelamento.' };
+    }
+    decisao.dadosPrevia = dados;
+    decisao.conversa = conversa;
+    decisao.corpo = conversa.jaEnviado ? null : transporteCancelamentoCorpo_(transporteCancelamentoTextoPadrao_(dados), dados, conversa.mensagem);
+  }
+  return { porSlot: porSlot };
+}
+
+/**
+ * Sob o lock, antes da primeira escrita. row: linha atual (getValues); statusNovo(slot): status que sera gravado;
+ * agendamentoCancelando: a visita passa a Cancelado agora. Sem decisao para algum transporte, devolve
+ * { erro, transporteCancelamentoPendente } sem enviar nada. Senao, envia os e-mails confirmados e devolve
+ * { cancelar: [slots que passam a Cancelado], nota }. Sem transporte afetado, nao le a planilha.
+ */
+function agendaTransporteCancelamentoAplicar_(agenda, linha, row, statusNovo, agendamentoCancelando, preparo) {
+  var i = AGENDA_CFG.idx;
+  if (AgendaServerRules_.isCancelled(normText_(row[i.status]))) return { cancelar: [], nota: '' };
+  var afetados = TRANSPORTE_TAREFAS_SLOTS_.map(function(s) { return transporteCancelamentoSlot_(s[0]); }).filter(function(info) {
+    if (!info.cfg || info.cfg.nome < 0) return false;
+    var cancelando = agendamentoCancelando || AgendaServerRules_.courierStatusKey(statusNovo(info.slot)) === 'cancelado';
+    var courier = String(row[info.cfg.nome] || '').trim();
+    return cancelando && isCourierNomeValidoAgenda_(courier) && transporteCancelamentoStatusPermitido_(String(row[info.cfg.status] || '').trim(), courier);
+  });
+  if (!afetados.length) return { cancelar: [], nota: '' };
+  var exibida = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getDisplayValues()[0];
+  var hoje = transporteCancelamentoHoje_();
+  var porSlot = (preparo && preparo.porSlot) || {};
+  var pendentes = [];
+  var cancelar = [];
+  var envios = [];
+  var notas = [];
+  for (var n = 0; n < afetados.length; n++) {
+    var info = afetados[n];
+    var dados = transporteCancelamentoDadosLinha_(exibida, info, hoje);
+    // Data passada ou status fora da regra: nao ha coleta a cancelar.
+    if (dados.erro) continue;
+    var decisao = porSlot[info.slot];
+    if (!decisao) {
+      pendentes.push({
+        agendaId: dados.agendaId, slot: dados.slot, slotRotulo: dados.slotRotulo, courier: dados.courier, temperatura: dados.temperatura,
+        awb: dados.awb, data: dados.data, hora: dados.hora, participante: dados.participante, projeto: dados.projeto, visita: dados.visita
+      });
+      continue;
+    }
+    cancelar.push(info.slot);
+    if (decisao.semEmail) {
+      notas.push(info.rotulo + ': sem e-mail pelo app; quem salvou informou que a courier já foi avisada');
+      continue;
+    }
+    var previa = decisao.dadosPrevia;
+    if (!previa || dados.status !== previa.status || normalizarAwbCourier_(dados.awb) !== normalizarAwbCourier_(previa.awb) ||
+        normText_(dados.courier) !== normText_(previa.courier)) {
+      return { erro: info.rotulo + ': o transporte mudou enquanto a caixa estava aberta. Salve de novo para rever o cancelamento.' };
+    }
+    envios.push({ info: info, decisao: decisao });
+  }
+  if (pendentes.length) {
+    return {
+      erro: 'Há coleta pedida à courier neste agendamento. Confirme como avisar a courier do cancelamento antes de salvar.',
+      transporteCancelamentoPendente: pendentes
+    };
+  }
+  envios.forEach(function(envio) {
+    var decisao = envio.decisao;
+    if (decisao.corpo) {
+      CodexExternalEffects_.replyAll(decisao.conversa.mensagem, decisao.corpo.plano, decisao.corpo.options);
+      notas.push(envio.info.rotulo + ': cancelamento pedido à courier por e-mail (resposta à mensagem ' + decisao.conversa.mensagem.getId() + ')');
+    } else {
+      notas.push(envio.info.rotulo + ': cancelamento já enviado à courier nesta conversa');
+    }
+  });
+  return { cancelar: cancelar, nota: notas.join(' | ') };
+}

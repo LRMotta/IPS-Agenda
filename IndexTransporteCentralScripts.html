@@ -530,7 +530,8 @@
       .marcarTransporteConfirmadoEnviado(item.agendaId, item.slot, item.awb || '');
   }
 
-  var TC_CANCELAMENTO = { item: null, previa: null, requestId: 0, enviando: false };
+  // agenda: cancelamento pedido pela edição ou pelo cancelamento da visita na Agenda (transpCentralCancelamentoPelaAgenda).
+  var TC_CANCELAMENTO = { item: null, previa: null, requestId: 0, enviando: false, agenda: null };
 
   function transpCentralCancTexto(id, valor) {
     var el = document.getElementById(id);
@@ -548,13 +549,56 @@
     var botao = document.getElementById('tcCancConfirmar');
     if (!botao) return;
     botao.disabled = !habilitado;
-    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'cancel') + '</span>' + esc(texto || 'Sim, cancelar transporte');
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'cancel') + '</span>' +
+      esc(texto || (TC_CANCELAMENTO.agenda ? 'Sim, enviar o cancelamento' : 'Sim, cancelar transporte'));
   }
 
   function transpCentralAbrirCancelamento(agendaId, slot) {
     var listas = (TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {};
     var item = (listas.confirmadas || []).concat(listas.confirmacao || [], listas.pinex || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
     if (!item) { snackErro('Transporte não encontrado. Atualize a lista.'); return; }
+    TC_CANCELAMENTO.agenda = null;
+    transpCentralCancelamentoAbrirItem_(item);
+  }
+
+  /**
+   * Agenda: ao salvar a edição (ou cancelar a visita), o servidor devolve os transportes com coleta pedida à courier
+   * que deixam de valer. A caixa mostra um por vez, com a mesma prévia do Transporte, e devolve a decisão de quem salva:
+   * enviar o pedido de cancelamento ou informar que a courier já foi avisada. O e-mail sai no próprio salvamento.
+   * aoDecidir(decisoes) só é chamado com todos decididos; Voltar descarta tudo (nada foi salvo nem enviado).
+   */
+  function transpCentralCancelamentoPelaAgenda(itens, aoDecidir) {
+    TC_CANCELAMENTO.agenda = { fila: (itens || []).slice(), decisoes: [], aoDecidir: aoDecidir };
+    transpCentralCancelamentoAgendaProximo_();
+  }
+
+  function transpCentralCancelamentoAgendaProximo_() {
+    var agenda = TC_CANCELAMENTO.agenda;
+    var item = agenda && agenda.fila.shift();
+    if (item) { transpCentralCancelamentoAbrirItem_(item); return; }
+    TC_CANCELAMENTO.agenda = null;
+    transpCentralFecharCancelamento();
+    if (agenda && typeof agenda.aoDecidir === 'function') agenda.aoDecidir(agenda.decisoes);
+  }
+
+  function transpCentralCancelamentoSemEmail() {
+    var agenda = TC_CANCELAMENTO.agenda;
+    var item = TC_CANCELAMENTO.item;
+    if (!agenda || !item) return;
+    agenda.decisoes.push({ slot: item.slot, semEmail: true });
+    transpCentralCancelamentoAgendaProximo_();
+  }
+
+  function transpCentralCancelamentoAbrirItem_(item) {
+    var pelaAgenda = !!TC_CANCELAMENTO.agenda;
+    var aviso = document.getElementById('tcCancAviso');
+    if (aviso) {
+      aviso.innerHTML = pelaAgenda
+        ? 'A coleta deste transporte foi pedida à courier. Ao salvar, o pedido de cancelamento será enviado à courier, em resposta ao último e-mail da conversa, e o status do transporte passará a <strong>Cancelado</strong>. Se a courier já foi avisada por outro meio, use <strong>Já avisei a courier</strong>.'
+        : 'O pedido de cancelamento será enviado à courier, em resposta ao último e-mail da conversa, e o status do transporte passará a <strong>Cancelado</strong> na Agenda.';
+    }
+    var semEmail = document.getElementById('tcCancSemEmail');
+    if (semEmail) semEmail.hidden = !pelaAgenda;
     var requestId = ++TC_CANCELAMENTO.requestId;
     TC_CANCELAMENTO.item = item;
     TC_CANCELAMENTO.previa = null;
@@ -579,7 +623,8 @@
         }
         TC_CANCELAMENTO.previa = res;
         if (res.jaEnviado) {
-          transpCentralCancStatus('O pedido de cancelamento já foi enviado nesta conversa. Confirme para marcar o transporte como Cancelado.');
+          transpCentralCancStatus('O pedido de cancelamento já foi enviado nesta conversa. Confirme para marcar o transporte como Cancelado' +
+            (TC_CANCELAMENTO.agenda ? ' ao salvar.' : '.'));
           transpCentralCancBotao(true);
           return;
         }
@@ -601,6 +646,11 @@
   function transpCentralFecharCancelamento() {
     // Durante o envio a caixa fica aberta: fechar não interrompe o servidor.
     if (TC_CANCELAMENTO.enviando) return;
+    // Voltar na Agenda: nada foi salvo nem enviado; a edição continua aberta.
+    if (TC_CANCELAMENTO.agenda) {
+      TC_CANCELAMENTO.agenda = null;
+      if (typeof setAgendaStatus === 'function') setAgendaStatus('Nada foi salvo. O transporte continua com a coleta pedida à courier.', 'danger');
+    }
     TC_CANCELAMENTO.requestId++;
     TC_CANCELAMENTO.item = null;
     TC_CANCELAMENTO.previa = null;
@@ -611,6 +661,12 @@
     var item = TC_CANCELAMENTO.item;
     var previa = TC_CANCELAMENTO.previa;
     if (!item || !previa || TC_CANCELAMENTO.enviando) return;
+    if (TC_CANCELAMENTO.agenda) {
+      // O servidor confere a mensagem de novo e envia no salvamento da Agenda.
+      TC_CANCELAMENTO.agenda.decisoes.push({ slot: item.slot, enviar: true, mensagemId: previa.mensagemId || '' });
+      transpCentralCancelamentoAgendaProximo_();
+      return;
+    }
     TC_CANCELAMENTO.enviando = true;
     transpCentralCancBotao(false, previa.jaEnviado ? 'Gravando…' : 'Enviando…');
     transpCentralCancStatus('');

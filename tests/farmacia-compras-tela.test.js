@@ -80,3 +80,14 @@ test('relatório: abaixo do mínimo deixa a linha vermelha e entra em "precisa d
   assert.deepEqual([st({ minimum: 20 }).level, st({ minimum: 20 }).belowMinimum, st({ minimum: 20 }).attention], ['red', true, true]);
   assert.equal(st({ minimum: 19 }).level, '');
 });
+
+test('aquisição sob demanda não fica abaixo do mínimo nem gera alerta no relatório', () => {
+  const c = cliente();
+  // Hialuronidase e Cavilon: estoque de 1, reposto só ao usar ou vencer (Letícia, 18/12/2026).
+  assert.equal(c.farmaciaBelowMinimum({ minimumStock: 1, onDemand: true }, 1), false);
+  assert.equal(c.farmaciaBelowMinimum({ minimumStock: 1 }, 1), true, 'sem a marca, o mínimo continua valendo');
+  assert.equal(c.farmaciaMinimumChip({ minimumStock: 1, onDemand: true, unit: 'ampola' }, [{ available: 0 }]), '');
+  const st = c.farmaciaCycleReportStatus({ onDemand: true, available: 0, minimum: 0, coverage: 3, nextExpiry: '2026-12-19' }, '2026-12-18');
+  assert.deepEqual([st.level, st.attention, st.noStock, st.belowMinimum, st.tone, st.expiryRisk], ['', false, false, false, '', false]);
+  assert.equal(c.farmaciaCycleReportStatus({ available: 0, minimum: 0, coverage: null }, '2026-12-18').level, 'red', 'sem saldo continua alertando nos demais');
+});

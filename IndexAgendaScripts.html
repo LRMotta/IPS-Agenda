@@ -3438,6 +3438,7 @@
     }
     if (reagendamentoInfo && opts.reagendamentoConfirmado) payload.reagendamentoConfirmado = true;
     if (opts.salvarVisitaMesmaDataConfirmado) payload.salvarVisitaMesmaDataConfirmado = true;
+    if (_agendaEditId && Array.isArray(opts.transporteCancelamentos)) payload.transporteCancelamentos = opts.transporteCancelamentos;
     var mutationContext = agendaMutationContext_();
     setAgendaButtonState(btn, true, 'Salvando...');
     setAgendaStatus('Salvando...', '');
@@ -3459,6 +3460,19 @@
         if (res && res.visitaMesmaData) {
           setAgendaStatus('Já existe uma visita criada para este participante nesta data.', 'danger');
           abrirAgendaVisitaMesmaData(res, { cancelamentoMotivo: cancelamentoMotivo || null });
+          return;
+        }
+        if (res && Array.isArray(res.transporteCancelamentoPendente) && res.transporteCancelamentoPendente.length) {
+          // Coleta pedida à courier que deixa de valer: nada foi gravado. Com a decisão, salva de novo e o e-mail sai no salvamento.
+          setAgendaStatus(res.erro || 'Confirme como avisar a courier do cancelamento.', '');
+          var editIdCancelamento = _agendaEditId;
+          transpCentralCancelamentoPelaAgenda(res.transporteCancelamentoPendente, function(decisoes) {
+            if (_agendaEditId !== editIdCancelamento) return;
+            salvarAgendaEvento(cancelamentoMotivo, Object.assign({}, opts, {
+              transporteCancelamentos: decisoes,
+              reagendamentoConfirmado: opts.reagendamentoConfirmado || payload.reagendamentoConfirmado === true
+            }));
+          });
           return;
         }
         if (res && res.erro) {
@@ -6119,6 +6133,23 @@
     agendaMostrarSalvosERecarregar_([res && res.evento]);
   }
 
+  // Coleta pedida à courier: o servidor devolve os transportes sem decisão e nada grava; com a decisão, cancela de novo.
+  function agendaCancelarEventoServidor_(id, motivo, decisoes) {
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (res && Array.isArray(res.transporteCancelamentoPendente) && res.transporteCancelamentoPendente.length) {
+          transpCentralCancelamentoPelaAgenda(res.transporteCancelamentoPendente, function(escolhas) {
+            agendaCancelarEventoServidor_(id, motivo, escolhas);
+          });
+          return;
+        }
+        if (res && res.erro) { snackErro(res.erro); return; }
+        agendaAposCancelamento_(res);
+      })
+      .withFailureHandler(function(e) { snackErro(e); })
+      .cancelarAgendaEvento(id, motivo, decisoes || null);
+  }
+
   function cancelarAgendaEvento(id) {
     if (!id) return;
     var evento = agendaFindEventoLocal_(id) || {};
@@ -6128,10 +6159,7 @@
         mensagem: 'Deseja confirmar o cancelamento deste agendamento?',
         acao: 'Cancelar agendamento',
         onConfirm: function() {
-          google.script.run
-            .withSuccessHandler(agendaAposCancelamento_)
-            .withFailureHandler(function(e) { snackErro(e); })
-            .cancelarAgendaEvento(id, null);
+          agendaCancelarEventoServidor_(id, null);
         }
       });
       return;
@@ -6143,10 +6171,7 @@
       onConfirm: function() {
         abrirAgendaCancelamentoMotivo({
           onConfirm: function(motivo) {
-            google.script.run
-              .withSuccessHandler(agendaAposCancelamento_)
-              .withFailureHandler(function(e) { snackErro(e); })
-              .cancelarAgendaEvento(id, motivo);
+            agendaCancelarEventoServidor_(id, motivo);
           }
         });
       }

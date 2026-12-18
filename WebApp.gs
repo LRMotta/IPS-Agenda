@@ -16551,6 +16551,9 @@ function agendaAuditChangesFromRows_(oldRow, newRow) {
 
 function atualizarAgendaEventoCompleto(dados) {
   codexAssertCanWrite_('atualizarAgendaEventoCompleto', 'Agenda', dados && dados.id);
+  // Pedido de cancelamento a courier confirmado na tela: conversa e corpo fora do lock (Gmail).
+  var transporteCancelamentoPreparo = typeof agendaTransporteCancelamentoPreparar_ !== 'function' ? { porSlot: {} } : agendaTransporteCancelamentoPreparar_(dados && dados.id, dados && dados.transporteCancelamentos);
+  if (transporteCancelamentoPreparo.erro) return { erro: transporteCancelamentoPreparo.erro };
   return codexWithDocumentLock_('atualizarAgendaEventoCompleto', function() {
   // Subetapas do salvamento: so nomes e tempos.
   var lap = typeof transporteLapStart_ === 'function' ? transporteLapStart_('atualizarAgendaEventoCompleto') : function() {};
@@ -16741,6 +16744,18 @@ function atualizarAgendaEventoCompleto(dados) {
   // Validar a cauda do acompanhamento antes da primeira escrita na Agenda.
   if (typeof transporteOperacoesSheet_ === 'function') transporteOperacoesSheet_(true, true);
   lap('sv_operacoes_validar');
+  // Ultima verificacao antes de gravar: coleta pedida que deixa de valer exige a decisao sobre o aviso a courier.
+  var transporteCancelamento = typeof agendaTransporteCancelamentoAplicar_ !== 'function' ? { cancelar: [], nota: '' } : agendaTransporteCancelamentoAplicar_(agenda, linha, rowAnterior, function(slot) {
+    var courier = dados['courier' + slot];
+    return courier ? String(courier.status || '') : String(rowAnterior[AGENDA_CFG.idx['c' + slot].status] || '');
+  }, AgendaServerRules_.isCancelled(status), transporteCancelamentoPreparo);
+  if (transporteCancelamento.erro) return transporteCancelamento;
+  transporteCancelamento.cancelar.forEach(function(slot) {
+    // Payload legado sem o slot nao regrava o transporte: grava so o status.
+    if (dados['courier' + slot]) dados['courier' + slot].status = 'Cancelado';
+    else agenda.getRange(linha, AGENDA_CFG.idx['c' + slot].status + 1).setValue('Cancelado');
+  });
+  lap('sv_transporte_cancelamento');
   var dataConclusaoPostVisit = new Date();
   var poloTrialValor = postVisitConcluidoPorStatus
     ? (rowAnterior[AGENDA_CFG.idx.poloTrial] || dataConclusaoPostVisit)
@@ -16800,7 +16815,8 @@ function atualizarAgendaEventoCompleto(dados) {
   if (typeof transporteReconciliarOperacoesAgenda_ === 'function') transporteReconciliarOperacoesAgenda_(rowAtual);
   lap('sv_reconciliar');
   codexWriteAuditChanges_('Agenda', 'atualizarAgendaEventoCompleto', dados.id, agendaAuditChangesFromRows_(rowAnterior, rowAtual), 'Alteração de agendamento' +
-    (mergeResult && mergeResult.ok ? '; alterações simultâneas preservadas: ' + mergeResult.preserved.join('; ') : ''));
+    (mergeResult && mergeResult.ok ? '; alterações simultâneas preservadas: ' + mergeResult.preserved.join('; ') : '') +
+    (transporteCancelamento.nota ? ' | ' + transporteCancelamento.nota : ''));
   lap('sv_auditoria');
   if (deveOrdenarAgenda && agenda.getLastRow() > 2) {
     agenda.getRange(2, 1, agenda.getLastRow() - 1, AGENDA_CFG.lastCol)
@@ -16862,14 +16878,25 @@ function atualizarAgendaEventoCompleto(dados) {
   });
 }
 
-function cancelarAgendaEvento(id, cancelamento) {
+function cancelarAgendaEvento(id, cancelamento, transporteCancelamentos) {
   codexAssertCanWrite_('cancelarAgendaEvento', 'Agenda', id);
+  // Pedido de cancelamento a courier confirmado na tela: conversa e corpo fora do lock (Gmail).
+  var transporteCancelamentoPreparo = typeof agendaTransporteCancelamentoPreparar_ !== 'function' ? { porSlot: {} } : agendaTransporteCancelamentoPreparar_(id, transporteCancelamentos);
+  if (transporteCancelamentoPreparo.erro) return { erro: transporteCancelamentoPreparo.erro };
   return codexWithDocumentLock_('cancelarAgendaEvento', function() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var agenda = getAgendaSheet_();
   var linha = encontrarLinhaPorId(agenda, id);
   if (!linha) throw new Error('Agendamento nao encontrado para cancelamento.');
   var rowAnterior = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
+  // Coleta pedida a courier: a visita so e cancelada com a decisao sobre o aviso a courier.
+  var transporteCancelamento = typeof agendaTransporteCancelamentoAplicar_ !== 'function' ? { cancelar: [], nota: '' } : agendaTransporteCancelamentoAplicar_(agenda, linha, rowAnterior, function(slot) {
+    return String(rowAnterior[AGENDA_CFG.idx['c' + slot].status] || '');
+  }, true, transporteCancelamentoPreparo);
+  if (transporteCancelamento.erro) return transporteCancelamento;
+  transporteCancelamento.cancelar.forEach(function(slot) {
+    agenda.getRange(linha, AGENDA_CFG.idx['c' + slot].status + 1).setValue('Cancelado');
+  });
   var obsAtual = String(rowAnterior[AGENDA_CFG.idx.obs] || '');
   var tipoAnteriorCancelamento = normText_(rowAnterior[AGENDA_CFG.idx.tipo] || '');
   var cancelamentoOperacional = tipoAnteriorCancelamento === 'monitoria' ||
@@ -16882,7 +16909,8 @@ function cancelarAgendaEvento(id, cancelamento) {
   aplicarLogicaCancelamento_(agenda, linha, 'Cancelado');
   var rowAtual = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
   var reservasCanceladas = typeof cancelarReservasKitsAgenda_ === 'function' ? cancelarReservasKitsAgenda_(id, obsComCancelamento || 'Cancelamento da visita na Agenda') : 0;
-  codexWriteAuditChanges_('Agenda', 'cancelarAgendaEvento', id, agendaAuditChangesFromRows_(rowAnterior, rowAtual), 'Cancelamento de agendamento');
+  codexWriteAuditChanges_('Agenda', 'cancelarAgendaEvento', id, agendaAuditChangesFromRows_(rowAnterior, rowAtual), 'Cancelamento de agendamento' +
+    (transporteCancelamento.nota ? ' | ' + transporteCancelamento.nota : ''));
   // Persistir o cancelamento e as reservas antes de liberar o lock para outro escritor.
   SpreadsheetApp.flush();
   agendaInvalidateDateIndexCache_();

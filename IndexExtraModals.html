@@ -484,7 +484,7 @@
   </div>
 </div>
 
-<!-- CANCELAR TRANSPORTE CONFIRMADO ou aguardando resposta (tela de Transporte, abas Acompanhar e Confirmadas) -->
+<!-- CANCELAR TRANSPORTE CONFIRMADO ou aguardando resposta (tela de Transporte, abas Acompanhar e Confirmadas; tambem ao salvar a Agenda) -->
 <div class="modal-overlay" id="modalCancelarTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharCancelamento" onclick="if(event.target.id==='modalCancelarTransporteCentral') transpCentralFecharCancelamento()">
   <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcCancTitulo" aria-describedby="tcCancAviso">
     <div class="pendencia-entrega-icon tc-canc-icone"><span class="material-symbols-outlined" aria-hidden="true">cancel</span></div>
@@ -508,6 +508,7 @@
     <p class="tc-canc-status" id="tcCancStatus" role="status" aria-live="polite"></p>
     <div class="confirm-actions">
       <button type="button" class="btn-txt" onclick="transpCentralFecharCancelamento()">Voltar</button>
+      <button type="button" class="btn-txt" id="tcCancSemEmail" onclick="transpCentralCancelamentoSemEmail()" hidden>Já avisei a courier</button>
       <button type="button" class="btn-danger tc-canc-confirmar" id="tcCancConfirmar" onclick="transpCentralExecutarCancelamento()" disabled><span class="material-symbols-outlined" aria-hidden="true">cancel</span>Sim, cancelar transporte</button>
     </div>
   </div>

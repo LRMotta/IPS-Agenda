@@ -211,14 +211,17 @@ comprar. Todo medicamento do Geral pode ser dispensado a qualquer participante d
   antiga da Farmácia: média / mês × 3 meses × 1,2 − disponível − pedido em aberto, arredondada para
   cima e nunca menor que o que falta para voltar ao mínimo. Horizonte e margem são fixos
   (`FARMACIA_ORDER_HORIZON_MONTHS`, `FARMACIA_ORDER_MARGIN`). **Pedir** abre o novo pedido já
-  preenchido com o produto e a quantidade sugerida (só com Operação).
+  preenchido com o produto e a quantidade sugerida (só com Operação). Produto de **aquisição sob
+  demanda** mostra "Sob demanda" no Mínimo, sem alerta, destaque ou sugestão (ver FARMACIA_ESTOQUE.md).
 - **Pedidos de compra** (aba do Geral, 18/12/2026; `FarmaciaCompras.gs`, `IndexFarmaciaCompras.html`):
-  produto, quantidade, data do pedido, nº da OC (obrigatório), protocolos e observação opcionais.
-  Não há edição: cancela-se (com motivo) e registra-se de novo. A mesma OC não pode ficar aberta duas
+  produto, quantidade, data do pedido, **Nº do Movimento RM** (obrigatório; até 9 dígitos, gravado com
+  zeros à esquerda desde 18/12/2026 — antes era "nº da OC" em texto livre, aceito no replay e exibido
+  com zeros quando é só número), protocolos e observação opcionais.
+  Não há edição: cancela-se (com motivo) e registra-se de novo. O mesmo movimento não pode ficar aberto duas
   vezes para o mesmo produto. **Registrar recebimento** no Geral lista os pedidos abertos do produto
   (já marcado quando há um só); a quantidade recebida abate o pendente. Situação calculada:
   Pendente, Parcial, Recebido, Recebido a mais (conferir) ou Cancelado; aberto há 10 a 15 dias
-  mostra atenção e há mais de 15, atrasado (regras da planilha). O histórico do lote mostra a OC.
+  mostra atenção e há mais de 15, atrasado (regras da planilha). O histórico do lote mostra o movimento.
   Registros `PURCHASE_ORDER` e `PURCHASE_ORDER_CANCEL` (prefixo `FPC-`) no ledger do Geral;
   o replay recusa pedido de produto inexistente ou do patrocinador, recebimento ligado a pedido
   cancelado, inexistente ou de outro produto e cancelamento de pedido recebido por completo.

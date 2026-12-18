@@ -3103,7 +3103,9 @@ test('mutacoes recarregam o escopo corrente sem cache e Transporte avisa a Agend
   assert.match(windowLoad, /if \(forcar === true\) \{[\s\S]*agendaWindowMemoryCacheClear_\(\)/);
   assert.match(publicRefresh, /agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)/);
   assert.match(save, /agendaMostrarSalvosERecarregar_\(\[res && res\.evento\]\)/);
-  assert.match(cancel, /withSuccessHandler\(agendaAposCancelamento_\)/);
+  // O cancelamento passa pelo pedido ao servidor, que pode antes pedir a decisão sobre o aviso à courier.
+  assert.match(cancel, /agendaCancelarEventoServidor_\(id, (null|motivo)\)/);
+  assert.match(functionBody(client, 'agendaCancelarEventoServidor_'), /agendaAposCancelamento_\(res\)/);
   assert.match(functionBody(client, 'agendaAposCancelamento_'), /agendaMostrarSalvosERecarregar_/);
   assert.match(functionBody(client, 'agendaMostrarSalvosERecarregar_'), /agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)[\s\S]*agendaRecarregarJanelaAtual_\(\)/);
   assert.match(requestUpdate, /aplicarStatusRequisicaoAgendaLocal\([\s\S]*agendaRecarregarJanelaAtual_\(null, \{ silent: true \}\)/);

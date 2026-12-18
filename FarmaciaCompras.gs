@@ -7,7 +7,7 @@ function farmaciaPurchaseOrderData_(value) {
   var result = { productId: farmaciaText_(value.productId, 'o produto', 100),
     quantity: farmaciaQuantity_(value.quantity, true),
     orderedOn: farmaciaDate_(value.orderedOn, 'a data do pedido'),
-    orderNumber: farmaciaText_(value.orderNumber, 'o número da ordem de compra (OC)', 30),
+    orderNumber: farmaciaText_(value.orderNumber, 'o Nº do Movimento RM', 30),
     studies: farmaciaText_(value.studies, 'os protocolos', 300, true),
     note: farmaciaText_(value.note, 'a observação', 500, true) };
   if (!result.quantity) throw new Error('A quantidade pedida deve ser positiva.');
@@ -28,7 +28,7 @@ function farmaciaApplyPurchaseOrder_(ledger, record) {
     if (!product || product.data.supplySource === 'sponsor') throw new Error('Produto não encontrado no estoque Geral.');
     var number = data.orderNumber.toLowerCase();
     if (ledger.purchaseOrders.some(function(order) { return !order.cancelled && order.productId === data.productId && order.orderNumber.toLowerCase() === number; })) {
-      throw new Error('Este produto já tem um pedido aberto com esta OC.');
+      throw new Error('Este produto já tem um pedido aberto com este movimento RM.');
     }
     ledger.purchaseOrders.push(Object.assign({}, data, { id: record.id, registeredAt: record.registeredAt, author: record.author,
       received: 0, receipts: [], lastReceivedOn: '', cancelled: false }));
@@ -66,6 +66,13 @@ function registrarPedidoCompraFarmacia(payload) {
     if (!type) throw new Error('Selecione uma ação válida para o pedido de compra.');
     var requestId = farmaciaText_(payload.requestId, 'o identificador da operação', 100);
     farmaciaAssertRequestId_(requestId);
+    // O pedido é identificado pelo Nº do Movimento no TOTVS RM (18/12/2026): só números, gravado com 9 dígitos
+    // (790 → 000000790). A regra vale só na entrada: o replay aceita os pedidos gravados antes dela.
+    if (type === 'PURCHASE_ORDER') {
+      var movimento = String((payload.data || {}).orderNumber == null ? '' : payload.data.orderNumber).trim();
+      if (!/^\d{1,9}$/.test(movimento)) throw new Error('Informe o Nº do Movimento RM: só números, até 9 dígitos.');
+      payload.data = Object.assign({}, payload.data, { orderNumber: ('000000000' + movimento).slice(-9) });
+    }
     var data = type === 'PURCHASE_ORDER' ? farmaciaPurchaseOrderData_(payload.data) : farmaciaPurchaseOrderCancelData_(payload.data);
     var dataJson = JSON.stringify(data);
     var ledger = farmaciaReadLedger_(context);
