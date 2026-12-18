@@ -444,6 +444,16 @@ test('estoque comum sem configuração usa a mesma base e mantém autorização 
   assert.deepEqual(f.state.opened,[]);
 });
 
+test('catálogo enxuto da tela Produtos traz mínimo e aquisição sob demanda do Geral', () => {
+  // A correção pela tela Produtos parte deste catálogo: sem os campos, o formulário abre vazio e salvar apaga o mínimo.
+  const f = fixture();
+  const minimo=f.server.cadastrarProdutoFarmacia(f.product({studyId:'@IPS_COMMON',requestId:'common-minimum-0001',data:{minimumStock:30}})).id;
+  const demanda=f.server.cadastrarProdutoFarmacia(f.product({studyId:'@IPS_COMMON',requestId:'common-demand-00001',data:{name:'Hialuronidase',onDemand:true}})).id;
+  const products=f.server.getFarmaciaProdutos('@IPS_COMMON',false).products;
+  assert.equal(products.find(p=>p.id===minimo).minimumStock,30);
+  assert.equal(products.find(p=>p.id===demanda).onDemand,true);
+});
+
 test('revogação do estoque comum ao adquirir lock impede gravação e acesso a arquivos', () => {
   const f = fixture();
   f.lock.onAcquire = () => { f.users.rows[1][11] = ''; };
