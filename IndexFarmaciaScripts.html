@@ -569,7 +569,10 @@ function salvarProdutoFarmaciaApp(event) {
   if (category === 'material') product.materialUse = document.getElementById('farmaciaProductMaterialUse').value;
   // Estoque mínimo: só no Geral (o servidor recusa nos estudos).
   var minimum = document.getElementById('farmaciaProductMinimum');
-  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') product.minimumStock = minimum.value === '' ? null : minimum.valueAsNumber;
+  if (FARMACIA_STOCK.studyId === '@IPS_COMMON') {
+    product.onDemand = document.getElementById('farmaciaProductOnDemand').value === '1';
+    product.minimumStock = product.onDemand || minimum.value === '' ? null : minimum.valueAsNumber;
+  }
   farmaciaStockSave('product', product);
   return false;
 }
@@ -828,7 +831,7 @@ function farmaciaOpenPosition(id) {
 // Pedido de compra atendido pelo recebimento (só no Geral).
 function farmaciaReceiptOrderLabel(orderId, data) {
   var order = ((data || {}).purchaseOrders || []).find(function(item) { return item.id === orderId; });
-  return order ? 'Pedido de compra: OC ' + order.orderNumber + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
+  return order ? 'Pedido de compra: ' + (typeof farmaciaOrderNumberText === 'function' ? farmaciaOrderNumberText(order) : order.orderNumber) + ' de ' + farmaciaStockDate(order.orderedOn) : 'Pedido de compra vinculado';
 }
 
 function farmaciaInvoiceLabel(invoice) {

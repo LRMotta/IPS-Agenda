@@ -93,6 +93,13 @@ function farmaciaProductData_(value, allowLegacyCategory) {
     var minimum = value.minimumStock === '' || value.minimumStock === null ? 0 : farmaciaQuantity_(value.minimumStock, ['mL', 'g'].indexOf(unit) !== -1);
     result.minimumStock = minimum || null;
   }
+  // Aquisição sob demanda (só no Geral, 18/12/2026): comprado conforme o estudo ou o participante, ou estoque de 1
+  // reposto ao usar/vencer. Não tem mínimo, alerta nem sugestão de compra. Chave omitida preserva o valor atual.
+  if (Object.prototype.hasOwnProperty.call(value, 'onDemand')) {
+    if (typeof value.onDemand !== 'boolean') throw new Error('Informe se a aquisição do produto é sob demanda.');
+    result.onDemand = value.onDemand;
+  }
+  if (result.onDemand === true && result.minimumStock) throw new Error('Produto de aquisição sob demanda não tem estoque mínimo. Deixe o mínimo em branco.');
   return result;
 }
 var FARMACIA_MATERIAL_USES_ = ['participant', 'loan', 'site'];
@@ -415,7 +422,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       if (record.type === 'PRODUCT') {
         if (JSON.stringify(farmaciaProductData_(data, true)) !== row[7] || products.some(function(item) { return farmaciaProductKey_(item.data) === farmaciaProductKey_(data); }) ||
             (context.studyId === FARMACIA_COMMON_SCOPE_ && data.supplySource === 'sponsor') ||
-            (context.studyId !== FARMACIA_COMMON_SCOPE_ && data.minimumStock)) throw new Error('Produto duplicado ou inválido.');
+            (context.studyId !== FARMACIA_COMMON_SCOPE_ && (data.minimumStock || data.onDemand))) throw new Error('Produto duplicado ou inválido.');
         products.push(record);
       } else if (record.type === 'INITIAL' || record.type === 'RECEIPT') {
         var product = products.find(function(item) { return item.id === data.productId; });
@@ -451,7 +458,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       } else if (record.type !== 'MOVEMENT') {
         if (JSON.stringify(farmaciaCatalogActionData_(record.type, data)) !== record.dataJson ||
             (record.type === 'PRODUCT_EDIT' && context.studyId === FARMACIA_COMMON_SCOPE_ && data.data.supplySource === 'sponsor') ||
-            (record.type === 'PRODUCT_EDIT' && context.studyId !== FARMACIA_COMMON_SCOPE_ && data.data.minimumStock)) throw new Error('Correção inválida.');
+            (record.type === 'PRODUCT_EDIT' && context.studyId !== FARMACIA_COMMON_SCOPE_ && (data.data.minimumStock || data.data.onDemand))) throw new Error('Correção inválida.');
         farmaciaApplyCatalogAction_({ records: records, products: products, positions: positions, movements: movements, purchaseOrders: purchaseOrders }, record);
       } else {
         if (JSON.stringify(farmaciaMovementData_(data)) !== record.dataJson) throw new Error('Movimentação inválida.');
@@ -600,7 +607,7 @@ function farmaciaWrite_(payload, type) {
     if (type === 'PRODUCT' && !data.supplySource) throw new Error('Selecione a origem do fornecimento do produto.');
     if (type === 'PRODUCT' && data.category === 'material' && !data.materialUse) throw new Error('Selecione o uso do material.');
     if (type === 'PRODUCT' && context.studyId === FARMACIA_COMMON_SCOPE_ && data.supplySource === 'sponsor') throw new Error('Produtos do patrocinador devem pertencer ao estoque do estudo.');
-    if (type === 'PRODUCT' && context.studyId !== FARMACIA_COMMON_SCOPE_ && data.minimumStock) throw new Error('O estoque mínimo é exclusivo do estoque Geral (Farmácia).');
+    if (type === 'PRODUCT' && context.studyId !== FARMACIA_COMMON_SCOPE_ && (data.minimumStock || data.onDemand)) throw new Error('O estoque mínimo e a aquisição sob demanda são exclusivos do estoque Geral (Farmácia).');
     if (type === 'INITIAL' || type === 'RECEIPT' || (type === 'MOVEMENT' && data.action === 'transfer')) {
       var locations = farmaciaReadLocations_();
       var ref = data.locationRef;

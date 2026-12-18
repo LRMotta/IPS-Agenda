@@ -59,14 +59,35 @@ test('estoque mínimo é recusado nos estudos', () => {
   const f = fixture();
   f.state.access = 'manage';
   assert.throws(() => f.server.cadastrarProdutoFarmacia({studyId:'P1',restricted:false,requestId:'product-study-0001',
-    data:{name:'Kit do estudo',presentation:'Caixa',category:'medicine',unit:'caixa',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''},minimumStock:5}}), /exclusivo do estoque Geral/);
+    data:{name:'Kit do estudo',presentation:'Caixa',category:'medicine',unit:'caixa',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''},minimumStock:5}}), /exclusivos do estoque Geral/);
+});
+
+test('aquisição sob demanda é gravada no produto do Geral, limpa o mínimo e é recusada nos estudos', () => {
+  const f = fixture();
+  const produto = () => f.stock().products.find(item => item.id === f.product.id);
+  f.state.access = 'manage';
+  const editar = (data, requestId) => f.server.alterarRegistroFarmacia({studyId:COMMON,restricted:false,requestId,type:'PRODUCT_EDIT',
+    data:{entityId:f.product.id,revision:produto().revision,reason:'Aquisição sob demanda',data:{name:'Dexametasona',presentation:'Caixa',category:'medicine',unit:'comprimido',control:'quantity',...data}}});
+  assert.throws(() => editar({onDemand:true}, 'demand-request-0001'), /sob demanda não tem estoque mínimo/, 'mínimo preservado conflita com sob demanda');
+  editar({onDemand:true, minimumStock:null}, 'demand-request-0002');
+  assert.deepEqual([produto().onDemand, produto().minimumStock], [true, null]);
+  editar({brand:'Genérico'}, 'demand-request-0003');
+  assert.equal(produto().onDemand, true, 'chave omitida preserva sob demanda');
+  editar({onDemand:false, minimumStock:10}, 'demand-request-0004');
+  assert.deepEqual([produto().onDemand, produto().minimumStock], [false, 10]);
+  assert.throws(() => editar({onDemand:'sim'}, 'demand-request-0005'), /sob demanda/);
+  const novo = f.server.cadastrarProdutoFarmacia({studyId:COMMON,restricted:false,requestId:'product-demand-0001',
+    data:{name:'Hialuronidase',presentation:'Ampola 150 UTR',category:'medicine',unit:'ampola',control:'quantity',supplySource:'site',storage:{min:2,max:8,instructions:''},onDemand:true,minimumStock:null}});
+  assert.equal(f.stock().products.find(item => item.id === novo.id).onDemand, true);
+  assert.throws(() => f.server.cadastrarProdutoFarmacia({studyId:'P1',restricted:false,requestId:'product-study-demand-01',
+    data:{name:'Kit do estudo',presentation:'Caixa',category:'medicine',unit:'caixa',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''},onDemand:true}}), /exclusivos do estoque Geral/);
 });
 
 test('recebimento vinculado abate o pedido até recebido e aceita receber a mais', () => {
   const f = fixture();
   const pedido = f.order({});
   assert.equal(f.orders().length, 1);
-  assert.deepEqual([f.orders()[0].received, f.orders()[0].cancelled, f.orders()[0].orderNumber], [0, false, '19269']);
+  assert.deepEqual([f.orders()[0].received, f.orders()[0].cancelled, f.orders()[0].orderNumber], [0, false, '000019269'], 'movimento RM com 9 dígitos');
   f.receive({purchaseOrderId:pedido.id, physical:20, receivedOn:'2026-12-05'});
   assert.deepEqual([f.orders()[0].received, f.orders()[0].lastReceivedOn], [20, '2026-12-05']);
   const ultimo = f.receive({purchaseOrderId:pedido.id, physical:40, receivedOn:'2026-12-12'});
@@ -101,10 +122,10 @@ test('pedido de outro produto, cancelado ou inexistente é recusado no recebimen
   assert.equal(f.stock().movements.length, antes);
 });
 
-test('mesma OC aberta para o mesmo produto é recusada; outro produto ou depois de cancelar, aceita', () => {
+test('mesmo movimento RM aberto para o mesmo produto é recusada; outro produto ou depois de cancelar, aceita', () => {
   const f = fixture();
   const pedido = f.order({});
-  assert.throws(() => f.order({}), /já tem um pedido aberto com esta OC/);
+  assert.throws(() => f.order({}), /já tem um pedido aberto com este movimento RM/);
   f.order({productId:f.other.id});
   f.cancel(pedido.id);
   f.order({});
@@ -114,7 +135,12 @@ test('mesma OC aberta para o mesmo produto é recusada; outro produto ou depois 
 test('pedido valida dados, data futura e escopo; repetição idêntica não duplica', () => {
   const f = fixture();
   assert.throws(() => f.order({quantity:0}), /positiva/);
-  assert.throws(() => f.order({orderNumber:''}), /ordem de compra/);
+  assert.throws(() => f.order({orderNumber:''}), /Movimento RM/);
+  assert.throws(() => f.order({orderNumber:'OC 19269'}), /só números, até 9 dígitos/);
+  assert.throws(() => f.order({orderNumber:'1234567890'}), /até 9 dígitos/);
+  // Pedido gravado antes da regra (texto livre) continua válido no replay.
+  f.server.farmaciaApplyPurchaseOrder_({common:true, products:[{id:f.product.id, data:{supplySource:'site'}}], purchaseOrders:[]},
+    {id:'FPC-legado', type:'PURCHASE_ORDER', data:f.server.farmaciaPurchaseOrderData_({productId:f.product.id,quantity:5,orderedOn:'2026-11-01',orderNumber:'OC 17647'})});
   assert.throws(() => f.order({orderedOn:'2026-12-19'}), /futura/);
   assert.throws(() => f.order({productId:'FPR-nao-existe'}), /validação do histórico|não encontrado/);
   assert.throws(() => f.server.registrarPedidoCompraFarmacia({studyId:'P1',restricted:false,requestId:'order-study-0001',action:'create',data:{productId:f.product.id,quantity:1,orderedOn:'2026-12-01',orderNumber:'1'}}), /exclusivos do estoque Geral/);
@@ -124,7 +150,7 @@ test('pedido valida dados, data futura e escopo; repetição idêntica não dupl
   const again = f.server.registrarPedidoCompraFarmacia(payload);
   assert.deepEqual([again.repeated, again.id], [true, first.id]);
   assert.throws(() => f.server.registrarPedidoCompraFarmacia({...payload,data:{...payload.data,quantity:11}}), /outros dados/);
-  assert.equal(f.orders().filter(item => item.orderNumber === '555').length, 1);
+  assert.equal(f.orders().filter(item => item.orderNumber === '000000555').length, 1);
 });
 
 test('produto com pedido de compra não pode ser excluído', () => {

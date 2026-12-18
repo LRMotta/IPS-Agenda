@@ -520,7 +520,8 @@ function farmaciaOpenPrimary() {
     farmaciaProductControlChanged();
     var supply = document.getElementById('farmaciaProductSupply');
     supply.querySelector('[value="sponsor"]').disabled = FARMACIA_STOCK.studyId === '@IPS_COMMON';
-    document.getElementById('farmaciaProductMinimumField').hidden = FARMACIA_STOCK.studyId !== '@IPS_COMMON';
+    ['farmaciaProductOnDemandField', 'farmaciaProductMinimumField', 'farmaciaProductMinimumHelp'].forEach(function(id) { document.getElementById(id).hidden = FARMACIA_STOCK.studyId !== '@IPS_COMMON'; });
+    document.getElementById('farmaciaProductMinimum').disabled = false; // o reset do formulário volta a "Por estoque mínimo"
   }
   document.getElementById(id).querySelector('.farmacia-dialog-status').textContent = '';
   abrirOverlay(id);
