@@ -274,6 +274,8 @@ Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor e
   participante só pelo código; o braço aparece como campo em branco e só se habilitado.
   Conferência, horários, BUD, doses, insumos, rótulos, status e assinaturas ficam em branco
   para caneta e não são digitados no app.
+  Campo preenchido com N/A (ou NA, N.A.) aparece como "Não aplicável"; vazio, como "Não informado".
+  Na ficha, os campos N/A da linha de instrução saem juntos em uma única nota.
 - **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
   cadastrado, orienta o cadastro.
 - Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do

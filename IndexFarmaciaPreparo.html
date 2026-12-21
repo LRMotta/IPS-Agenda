@@ -49,9 +49,10 @@ function farmaciaPrepFieldText(content,key) {
 function farmaciaPrepLineTitle(line,index) {return (line.route||'Linha '+(index+1))+' · '+line.medicine;}
 function farmaciaPrepSponsorText(content) {return 'Usar '+content.worksheetReference+' do patrocinador';}
 
+function farmaciaPrepIsNa(value) {return /^(n\/?a|n\.a\.|nao aplicavel)$/.test(farmaciaPrepNorm(value));}
 // ── Consulta ──
 function farmaciaPrepDataHtml(rows) {
-  return '<dl class="farmacia-prep-dados">'+rows.map(function(row){return '<div><dt>'+esc(row[0])+'</dt><dd'+(row[1]?'':' class="farmacia-cycle-muted"')+'>'+esc(row[1]||'Não informado')+'</dd></div>';}).join('')+'</dl>';
+  return '<dl class="farmacia-prep-dados">'+rows.map(function(row){var na=farmaciaPrepIsNa(row[1]),text=na?'Não aplicável':row[1];return '<div><dt>'+esc(row[0])+'</dt><dd'+(text&&!na?'':' class="farmacia-cycle-muted"')+'>'+esc(text||'Não informado')+'</dd></div>';}).join('')+'</dl>';
 }
 function farmaciaPrepViewHtml() {
   var protocol=farmaciaPrepProtocol(),manage=farmaciaPrepCanManage();

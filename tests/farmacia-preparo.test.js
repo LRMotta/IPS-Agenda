@@ -266,3 +266,17 @@ test('ficha e consulta escapam o conteúdo do protocolo e do estoque', () => {
     assert.doesNotMatch(html, /<img src=x/);
   }
 });
+
+test('aba e ficha exibem N/A e NA como Não aplicável, preservando vazio como Não informado', () => {
+  const c = cliente({ content: prepContent({ preparationSite: 'N/A', lines: [prepLine({ diluent: 'N/A', reconstitution: 'NA', concentration: '', requiredTimes: 'N.A.' })] }) });
+  const view = c.farmaciaPrepViewHtml();
+  assert.match(view, /class="farmacia-cycle-muted">Não aplicável</);
+  assert.match(view, /<dt>Diluente permitido<\/dt><dd class="farmacia-cycle-muted">Não aplicável<\/dd>/);
+  assert.match(view, /<dt>Reconstituição<\/dt><dd class="farmacia-cycle-muted">Não aplicável<\/dd>/);
+  assert.match(view, /<dt>Concentração final<\/dt><dd class="farmacia-cycle-muted">Não informado<\/dd>/);
+  const sheet = c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0);
+  assert.match(sheet, /<b>Não aplicável:<\/b> Diluente permitido, Reconstituição, Horários obrigatórios a registrar\./);
+  assert.match(sheet, /<dt>Concentração final<\/dt><dd>Não informado<\/dd>/);
+  assert.match(sheet, /<dt>Local de preparo<\/dt><dd>Não aplicável<\/dd>/);
+  assert.doesNotMatch(sheet, /Obrigatórios no protocolo:/, 'horário N/A não vira obrigação na seção 4');
+});
