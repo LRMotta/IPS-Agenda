@@ -273,7 +273,7 @@ function farmaciaPrepSheetHtml(id,lineIndex) {
   var emitterName=typeof CURRENT_ACCESS!=='undefined'&&CURRENT_ACCESS.ok?String(CURRENT_ACCESS.name||'').trim():'';
   var emitted=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(new Date());
   function join(values){return values.filter(Boolean).join(' · ');}
-  function grid(rows){return '<dl class="g3">'+rows.map(function(row){return '<div><dt>'+esc(row[0])+'</dt><dd>'+esc(row[1]||'Não informado')+'</dd></div>';}).join('')+'</dl>';}
+  function grid(rows){return '<dl class="g3">'+rows.map(function(row){var value=farmaciaPrepIsNa(row[1])?'Não aplicável':row[1];return '<div><dt>'+esc(row[0])+'</dt><dd>'+esc(value||'Não informado')+'</dd></div>';}).join('')+'</dl>';}
   function boxes(labels){return labels.map(function(v){return '<span class="opt"><span class="box"></span>'+esc(v)+'</span>';}).join('');}
   // As células chegam prontas em HTML: todo valor do app passa por esc antes.
   function table(heads,widths,rows,cls){return '<table'+(cls?' class="'+cls+'"':'')+'><colgroup>'+widths.map(function(w){return '<col style="width:'+w+'%">';}).join('')+'</colgroup><thead><tr>'+heads.map(function(v){return '<th>'+esc(v)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(cells){return '<tr>'+cells.map(function(v){return '<td>'+v+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table>';}
