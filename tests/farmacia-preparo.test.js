@@ -185,7 +185,7 @@ test('importação: prévia destaca o vazio, mantém o que a planilha não traz 
   assert.deepEqual([content.lines[1].route, content.lines[1].doubleCheck], ['', null], 'nada é inferido na linha nova');
   assert.equal(importInfo.imported.manualReference, undefined);
   const html = c.farmaciaPrepFormHtml(snapshot);
-  assert.doesNotMatch(html, /<img|<script|<svg|<b>solto/);
+  assert.doesNotMatch(html, /<img|<script|<svg|<b>solto/i);
   assert.match(html, /Prévia da importação: nada foi gravado ainda/);
   assert.match(html, /Confira o estudo/);
   assert.match(html, /farmacia-prep-marca"><label class="field-label" for="farmaciaPrep-manualReference">[\s\S]*?mantido da versão atual/);
