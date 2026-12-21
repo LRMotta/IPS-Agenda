@@ -3623,7 +3623,7 @@
 
   function agendaValidarAwbDocumentos_(courier) {
     courier = courier || {};
-    if (!CodexCourierRules.isValidAwb(courier.awb, courier.nome, true)) {
+    if (!CodexCourierRules.isValidAwb(courier.awb, courier.nome, true, courier.temperatura)) {
       snackErro(!String(courier.awb || '').trim()
         ? 'Informe a AWB / código de ' + courier.nome + ' antes de gerar os documentos.'
         : CodexCourierRules.validationMessage(courier.nome));

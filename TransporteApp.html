@@ -2176,8 +2176,8 @@
           issues.push({ type:'warn', text: caixaPrazo.nome + ': solicite com pelo menos ' + prazoCaixa + ' dias úteis de antecedência da coleta.' });
         }
       }
-      if ((p.courier === 'MARKEN' || p.courier === 'OCASA' || p.courier === 'PINEX') && !String(p.awb || '').trim()) {
-        issues.push({ type:'danger', text:'AWB / código obrigatório para ' + p.courier + '.' });
+      if (CodexCourierRules.requiresAwb(p.courier, p.temperatura) && !String(p.awb || '').trim()) {
+        issues.push({ type:'danger', text:'AWB / código obrigatório para ' + p.courier + (p.courier === 'DHL' ? ' em temperatura ambiente' : '') + '.' });
       }
       if (p.awb && String(p.awb) !== awbCheck) issues.push({ type:'warn', text:'AWB incompatível com a courier selecionada. Revise o código; o valor foi preservado.' });
       if (awbCheck && (!CodexCourierRules.isValidAwb(awbCheck, p.courier) || !CodexCourierRules.isValidAwbEntry(awbCheck, p.courier, state.registro))) issues.push({ type:CodexCourierRules.isValidAwbEntry(awbCheck, p.courier, state.registro) ? 'warn' : 'danger', text:CodexCourierRules.validationMessage(p.courier) });
@@ -2292,7 +2292,7 @@
       if (!String(p.courier || '').trim()) out.push('Courier');
       if (!String(p.horaEnvio || '').trim()) out.push('Janela de envio');
       if (!String(p.agendadoPor || '').trim()) out.push('Agendado por');
-      if ((p.courier === 'MARKEN' || p.courier === 'OCASA' || p.courier === 'PINEX') && !String(p.awb || '').trim()) out.push('AWB / código');
+      if (CodexCourierRules.requiresAwb(p.courier, p.temperatura) && !String(p.awb || '').trim()) out.push('AWB / código');
       if (p.awb && String(p.awb) !== normalizeAwbForCourier(p.awb, p.courier)) out.push('AWB / código incompatível com a courier');
       if (p.courier === 'PINEX (Agendamento)' && !String(p.responsavelEntrega || '').trim()) out.push('Responsável pela Entrega das Amostras');
       return out;

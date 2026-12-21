@@ -195,7 +195,7 @@ function configurarUrlWebAppTransporteCodex(url) {
 function gerarDocumentacaoTransporteCodex(idAgenda, slot) {
   if (typeof codexAssertCanWrite_ === 'function') codexAssertCanWrite_('gerarDocumentacaoTransporteCodex', 'Transporte', idAgenda);
   var payload = montarPayloadTransporteParaTransp_(idAgenda, slot);
-  codexCourierAssertDocumentAwb_(payload.courier.awb, payload.courier.nome);
+  codexCourierAssertDocumentAwb_(payload.courier.awb, payload.courier.nome, payload.courier.temperatura);
   if (typeof importarTransporteCodex === 'function') {
     return { ok: true, data: importarTransporteCodex(payload), modo: 'acoplado' };
   }
@@ -3925,12 +3925,12 @@ function transporteValidarObrigatoriosWebApp_(payload) {
   if (payload.courier === 'PINEX (Agendamento)' && !String(payload.responsavelEntrega || '').trim()) {
     missing.push('Responsavel pela Entrega das Amostras');
   }
-  if (codexCourierRequiresAwb_(payload.courier) && !String(payload.awb || '').trim()) {
+  if (codexCourierRequiresAwb_(payload.courier, payload.temperatura) && !String(payload.awb || '').trim()) {
     missing.push('AWB / codigo');
   }
   if (!String(payload.dataEnvio || '').trim()) missing.push('Data de envio');
   if (missing.length) throw new Error('Preencha os campos obrigatorios: ' + missing.join(', ') + '.');
-  codexCourierAssertDocumentAwb_(payload.awb, payload.courier);
+  codexCourierAssertDocumentAwb_(payload.awb, payload.courier, payload.temperatura);
   if (String(payload.destino || '').trim() && !transporteLabCentralByDestino_(payload.destino)) {
     throw new Error('Laboratorio de destino nao encontrado no cadastro LabCentral: ' + payload.destino + '.');
   }

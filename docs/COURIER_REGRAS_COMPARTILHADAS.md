@@ -15,8 +15,10 @@ validação, inclusive no servidor antes de gerar documentos. Os inputs não usa
 PINEX e couriers livres removem espaços apenas nas extremidades. O auxiliar
 direto de OCASA aceita o mesmo formato normalizado no cliente e servidor.
 
-As exceções de obrigatoriedade para DHL e PINEX (Agendamento), o contexto
-documental e o rastreamento `awbTouched` permanecem preservados. As funções de
+Para gerar documentos, a AWB é obrigatória em MARKEN, OCASA, PINEX e em DHL
+somente Ambiente: esse envio usa a AWB do pacote do estudo e a DHL pede o número
+no agendamento. Em DHL Congelado, Refrigerado ou misto, a AWB vem na resposta da
+courier e continua opcional; em PINEX (Agendamento) também. O contexto documental e o rastreamento `awbTouched` permanecem preservados. As funções de
 AWB do servidor continuam em `WebApp.gs`; sua equivalência com o cliente é
 coberta pelos testes de Transporte e `tests/courier-rules-review.test.js`.
 
