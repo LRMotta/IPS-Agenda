@@ -275,7 +275,9 @@ Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor e
   Conferência, horários, BUD, doses, insumos, rótulos, status e assinaturas ficam em branco
   para caneta e não são digitados no app.
   Campo preenchido com N/A (ou NA, N.A.) aparece como "Não aplicável"; vazio, como "Não informado".
-  Na ficha, os campos N/A da linha de instrução saem juntos em uma única nota.
+  Na ficha e nos cards da aba, os campos N/A da linha de instrução saem juntos em uma única nota.
+  Na aba, a via aparece em chip e o armazenamento ganha chip quando o texto indica refrigerado ou
+  congelado (vale a primeira condição citada; é só destaque visual, o texto não é alterado).
 - **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
   cadastrado, orienta o cadastro.
 - Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do

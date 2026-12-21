@@ -116,6 +116,7 @@ function cliente({ content = prepContent(), data = {}, studyId = 'P1' } = {}) {
       ...data
     } }
   });
+  ctx.farmaciaProductTempIcon = (t) => '<span class="material-symbols-outlined" aria-hidden="true">' + (t === 'frozen' ? 'severe_cold' : 'ac_unit') + '</span>'; // de IndexFarmaciaViewScripts.html
   for (const file of ['IndexFarmaciaCiclo.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaDocumentos.html']) vm.runInContext(script(file), ctx);
   return ctx;
 }
@@ -270,13 +271,38 @@ test('ficha e consulta escapam o conteúdo do protocolo e do estoque', () => {
 test('aba e ficha exibem N/A e NA como Não aplicável, preservando vazio como Não informado', () => {
   const c = cliente({ content: prepContent({ preparationSite: 'N/A', lines: [prepLine({ diluent: 'N/A', reconstitution: 'NA', concentration: '', requiredTimes: 'N.A.' })] }) });
   const view = c.farmaciaPrepViewHtml();
-  assert.match(view, /class="farmacia-cycle-muted">Não aplicável</);
-  assert.match(view, /<dt>Diluente permitido<\/dt><dd class="farmacia-cycle-muted">Não aplicável<\/dd>/);
-  assert.match(view, /<dt>Reconstituição<\/dt><dd class="farmacia-cycle-muted">Não aplicável<\/dd>/);
+  assert.match(view, /<dt>Local de preparo padrão<\/dt><dd class="farmacia-cycle-muted">Não aplicável<\/dd>/, 'os blocos de resumo mantêm o campo');
+  assert.match(view, /<p class="farmacia-prep-na"><b>Não aplicável:<\/b> Diluente permitido, Reconstituição, Horários obrigatórios a registrar\.<\/p>/);
+  assert.doesNotMatch(view, /<dt>(Diluente permitido|Reconstituição|Horários obrigatórios a registrar)<\/dt>/);
   assert.match(view, /<dt>Concentração final<\/dt><dd class="farmacia-cycle-muted">Não informado<\/dd>/);
   const sheet = c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0);
   assert.match(sheet, /<b>Não aplicável:<\/b> Diluente permitido, Reconstituição, Horários obrigatórios a registrar\./);
   assert.match(sheet, /<dt>Concentração final<\/dt><dd>Não informado<\/dd>/);
   assert.match(sheet, /<dt>Local de preparo<\/dt><dd>Não aplicável<\/dd>/);
   assert.doesNotMatch(sheet, /Obrigatórios no protocolo:/, 'horário N/A não vira obrigação na seção 4');
+});
+
+test('card da aba: N/A no rodapé só quando existe, via em chip e card inteiro N/A sem grade vazia', () => {
+  const c = cliente(), card = (extra) => c.farmaciaPrepLineCardHtml(prepLine({ reconstitution: 'Água', concentration: '1 mg/mL', ...extra }), 0);
+  assert.doesNotMatch(card({}), /farmacia-prep-na/);
+  assert.match(card({ supplies: ['N/A'] }), /<b>Não aplicável:<\/b> Insumos padrão\.<\/p>/);
+  assert.match(card({ route: 'SC' }), /<strong>SPY 001 ou PBO<\/strong><span class="chip chip-blue farmacia-prep-via"><span class="sr-only">Via: <\/span>SC<\/span>/);
+  assert.match(card({ route: '' }), /<strong>Linha 1 · SPY 001 ou PBO<\/strong><\/div>/);
+  assert.match(card({ route: 'N/A' }), /<strong>Linha 1 · SPY[\s\S]*Não aplicável:<\/b> Via de administração\./);
+  const all = { supplies: [] };
+  for (const key of Object.keys(prepLine())) if (!['medicine', 'doubleCheck', 'supplies'].includes(key)) all[key] = 'N/A';
+  assert.doesNotMatch(card(all), /<dl/);
+});
+
+test('armazenamento: chip só para refrigerado ou congelado, pela primeira condição e sem contar proibições', () => {
+  const c = cliente();
+  for (const [text, expected] of [
+    ['REF', 'cold'], ['2º a 8º C', 'cold'], ['2–8 °C', 'cold'], ['2 °C a 8 °C', 'cold'], ['Geladeira', 'cold'], ['Refrigerado (2-8°C). Não congelar.', 'cold'], ['2 a 8 °C; até 30 dias em T.A.', 'cold'], ['Proteger da luz e refrigerar', 'cold'], ['Descongelado, 2 a 8 °C', 'cold'],
+    ['Congelador', 'frozen'], ['-20 °C', 'frozen'], ['Entre -25 °C e -15 °C', 'frozen'], ['Freezer; após descongelar, 2 a 8 °C', 'frozen'],
+    ['T.A.', ''], ['TA', ''], ['15–25 °C', ''], ['15 °C -25 °C', ''], ['12 a 18 °C', ''], ['T.A. ou REF', ''], ['Temperatura ambiente. Não refrigerar ou congelar', ''], ['Não deve ser congelado', ''], ['Proteger do congelamento', ''], ['Conforme o manual', ''], ['', '']
+  ]) assert.equal(c.farmaciaPrepStorageTemp(text), expected, text);
+  const long = 'Refrigerado entre 2 °C e 8 °C, <b>protegido da luz</b>';
+  assert.match(c.farmaciaPrepStorageHtml('REF'), /chip-blue[\s\S]*ac_unit<\/span>REF<\/span>$/);
+  assert.match(c.farmaciaPrepStorageHtml(long), /Refrigerado<\/span><span class="farmacia-prep-armazenamento">Refrigerado entre[\s\S]*&lt;b/);
+  assert.equal(c.farmaciaPrepStorageHtml('T.A.'), '');
 });
