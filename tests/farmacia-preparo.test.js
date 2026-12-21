@@ -194,6 +194,24 @@ test('importação: prévia destaca o vazio, mantém o que a planilha não traz 
   assert.match(html, /name="confirmed" type="checkbox" required/);
 });
 
+test('importação: linha herda via, dupla checagem e insumos do par certo, mesmo reordenada', () => {
+  const c = cliente(), importar = (current, rows) => {
+    const snapshot = {}; c.farmaciaPrepApplyImport(snapshot, c.farmaciaPrepParse(JSON.stringify(rows)), current);
+    return plain(snapshot.content.lines).map((l) => [l.route, l.doubleCheck, l.supplies]);
+  };
+  const rows = skylineRows(), base = {}; c.farmaciaPrepApplyImport(base, c.farmaciaPrepParse(JSON.stringify(rows)), null);
+  const [ev, sc] = plain(base.content.lines);
+  const current = prepContent({ lines: [{ ...ev, route: 'EV', doubleCheck: true, supplies: ['Equipo'] }, { ...sc, route: 'SC', doubleCheck: false, supplies: ['Seringa'] }] });
+  const EV = ['EV', true, ['Equipo']], SC = ['SC', false, ['Seringa']], VAZIA = ['', null, []];
+  assert.deepEqual(importar(current, rows), [EV, SC]);
+  const trocada = skylineRows(); [trocada[7], trocada[8]] = [trocada[8], trocada[7]]; trocada[8][5] = '45 min';
+  assert.deepEqual(importar(current, trocada), [SC, EV], 'mesmo medicamento em ordem trocada, com um campo revisado');
+  const nova = skylineRows(); nova.splice(7, 0, ['Outro produto', '10 mg']);
+  assert.deepEqual(importar(current, nova), [VAZIA, EV, SC], 'linha nova no topo');
+  const ambigua = prepContent({ lines: [{ ...ev, route: 'EV' }, { ...ev, route: 'SC' }] });
+  assert.deepEqual(importar(ambigua, rows)[0], VAZIA, 'sem par único nada é herdado');
+});
+
 test('aba: consulta mostra versão, linhas e histórico; edição só para quem gerencia', () => {
   const c = cliente();
   let html = c.farmaciaPrepViewHtml();

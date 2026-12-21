@@ -230,14 +230,26 @@ function farmaciaPrepImportPreview(event,form) {
   farmaciaPrepApplyImport(snapshot,result,protocol?protocol.content:null);
   FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();return false;
 }
+// Par de cada linha importada na versão atual, sem depender da ordem: mesmo medicamento e menos campos diferentes.
+// EV e SC costumam ter o mesmo medicamento: em empate, ou se a escolha não for mútua, não há par e nada é herdado.
+function farmaciaPrepMatchLines(lines,current) {
+  function score(line,old){
+    if(farmaciaPrepNorm(line.medicine)!==farmaciaPrepNorm(old.medicine))return Infinity;
+    return Object.keys(line).filter(function(key){return farmaciaPrepNorm(String(line[key]))!==farmaciaPrepNorm(String(old[key]));}).length;
+  }
+  function best(scores){var min=Math.min.apply(null,scores),index=scores.indexOf(min);return min===Infinity||scores.lastIndexOf(min)!==index?-1:index;}
+  var table=lines.map(function(line){return current.map(function(old){return score(line,old);});});
+  return table.map(function(scores,i){var j=best(scores);return j!==-1&&best(table.map(function(row){return row[j];}))===i?current[j]:null;});
+}
 // Junta o que veio da planilha ao protocolo atual: campo vazio ou ausente na planilha não apaga o que já existe.
 function farmaciaPrepApplyImport(snapshot,result,current) {
   var content=current?JSON.parse(JSON.stringify(current)):farmaciaPrepEmptyContent(),imported={},lineImported=[];
   Object.keys(result.content).forEach(function(key){content[key]=result.content[key];imported[key]=true;});
+  var matches=farmaciaPrepMatchLines(result.lines,current?current.lines:[]);
   if(result.lines.length)content.lines=result.lines.map(function(line,index){
-    // Via, dupla checagem e insumos não existem na planilha: vêm da mesma linha da versão atual, se for o mesmo medicamento.
-    var old=current&&current.lines[index],same=old&&farmaciaPrepNorm(old.medicine)===farmaciaPrepNorm(line.medicine),marks={};
-    var base=same?JSON.parse(JSON.stringify(old)):farmaciaPrepEmptyLine();
+    // Via, dupla checagem e insumos não existem na planilha: vêm da linha correspondente da versão atual.
+    var old=matches[index],marks={};
+    var base=old?JSON.parse(JSON.stringify(old)):farmaciaPrepEmptyLine();
     Object.keys(line).forEach(function(key){base[key]=line[key];marks[key]=true;});
     lineImported.push(marks);return base;
   });
