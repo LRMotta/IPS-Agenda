@@ -76,7 +76,7 @@ function farmaciaProductData_(value, allowLegacyCategory) {
       (category === 'material' && (result.dosageForm || result.strength || result.route))) {
     throw new Error('Revise os campos farmacêuticos conforme a categoria do produto.');
   }
-  if (Object.prototype.hasOwnProperty.call(value, 'storage')) result.storage = farmaciaConservationData_(value.storage, !hasCategory);
+  if (Object.prototype.hasOwnProperty.call(value, 'storage')) result.storage = farmaciaConservationData_(value.storage, !hasCategory, category === 'material');
   if (Object.prototype.hasOwnProperty.call(value, 'supplySource')) {
     if (['sponsor', 'site'].indexOf(value.supplySource) === -1) throw new Error('Selecione a origem do fornecimento do produto.');
     result.supplySource = value.supplySource;

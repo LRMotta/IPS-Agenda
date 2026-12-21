@@ -365,6 +365,8 @@ vínculo estável. Edição documentada preserva valores omitidos; um texto vazi
 limpa o campo. O ledger mantém os valores anteriores, revisão, autoria e idempotência.
 
 O modal de cadastro separa identificação/apresentação, controle do estoque e conservação.
+Medicamento exige faixa de temperatura ou instruções de conservação. Material (bolsa,
+coletor) pode ficar sem as duas, também na edição.
 Edição e visualização usam cabeçalho, campos e ações do padrão do app, com rodapé acessível
 durante a rolagem. Lotes, kits e validade permanecem nos fluxos de inventário/recebimento.
 

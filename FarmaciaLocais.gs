@@ -23,11 +23,15 @@ function farmaciaTemperatureRange_(min, max) {
   return { min: min, max: max };
 }
 
-function farmaciaConservationData_(value, preserveLegacyReferences) {
+// Material sem faixa (bolsa, coletor) não tem exigência de conservação: as instruções são opcionais.
+function farmaciaConservationData_(value, preserveLegacyReferences, material) {
   if (!value || typeof value !== 'object') throw new Error('Informe as condições de conservação.');
   var range = farmaciaTemperatureRange_(value.min, value.max);
+  if (range.min === null && !material && !String(value.instructions || '').trim()) {
+    throw new Error('Informe a faixa de temperatura ou as instruções de conservação do produto.');
+  }
   var result = { min: range.min, max: range.max,
-    instructions: farmaciaText_(value.instructions, 'as instruções de conservação', 500, range.min !== null) };
+    instructions: farmaciaText_(value.instructions, 'as instruções de conservação', 500, range.min !== null || material === true) };
   if (preserveLegacyReferences) {
     ['source', 'version'].forEach(function(key) {
       if (Object.prototype.hasOwnProperty.call(value, key)) result[key] = farmaciaText_(value[key], key === 'source' ? 'a referência documental' : 'a versão da referência', key === 'source' ? 250 : 100);
