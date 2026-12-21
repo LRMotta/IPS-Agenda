@@ -1,0 +1,250 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { readProjectFile, runFiles } = require('./helpers/load-app-script');
+const { FakeSpreadsheet } = require('./helpers/fake-spreadsheet');
+const { skylineRows, skylineTsv, prepContent, prepLine } = require('./helpers/farmacia-preparo-fixture');
+
+// Protocolo e ficha de preparo (21/12/2026): substituem o cabeçalho da planilha de dispensação de cada projeto.
+const COMMON = '@IPS_COMMON';
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function servidor() {
+  const ss = new FakeSpreadsheet({}), state = { uuid: 0, access: 'manage', locks: [], inside: false, permissions: [] };
+  const server = runFiles(['FarmaciaEstoque.gs', 'FarmaciaLocais.gs', 'FarmaciaCatalogActions.gs', 'FarmaciaAjustes.gs', 'FarmaciaCompras.gs', 'FarmaciaPreparo.gs'], {
+    Utilities: { getUuid: () => 'test-' + (++state.uuid) }, FARMACIA_COMMON_SCOPE_: COMMON
+  });
+  server.farmaciaToday_ = () => '2026-12-21';
+  server.farmaciaLedgerSheetName_ = (studyId) => 'Ledger_' + studyId;
+  server.codexWithDocumentLock_ = (label, fn, options) => { state.locks.push([label, options && options.lockScope]); state.inside = true; try { return fn(); } finally { state.inside = false; } };
+  server.farmaciaContext_ = (studyId, restricted, permission, snapshot) => {
+    state.permissions.push([permission, state.inside]);
+    const levels = ['none', 'read', 'operate', 'manage'];
+    if (typeof restricted !== 'boolean' || studyId === 'PROIBIDO' || levels.indexOf(state.access) < levels.indexOf(permission)) throw new Error('Seu usuário não tem permissão para esta ação na Farmácia.');
+    if (snapshot) snapshot.users = { 'farm@example.invalid': { name: 'Farmacêutica Demo', registroProfissional: 'CRF-RS 1' } };
+    return { ss, studyId, restricted, access: { userEmail: 'farm@example.invalid', farmaciaAccess: state.access } };
+  };
+  server.farmaciaReadLocations_ = () => ({ units: [] });
+  let seq = 0;
+  const save = (data, extra = {}) => server.salvarProtocoloPreparoFarmacia({ studyId: 'P1', restricted: false, requestId: 'prep-request-' + String(++seq).padStart(4, '0'), data: { revision: '', reason: '', content: prepContent(), ...data }, ...extra });
+  const view = (studyId = 'P1', restricted = false) => server.getFarmaciaEstoque(studyId, restricted).prepProtocol;
+  const rows = () => (ss.getSheetByName('Ledger_P1') || { rows: [] }).rows.length;
+  return { server, state, save, view, rows };
+}
+
+test('protocolo: grava versões append-only com autor, data e motivo, sob o lock da Farmácia', () => {
+  const f = servidor();
+  assert.equal(f.view(), null);
+  const first = f.save();
+  assert.deepEqual(plain(f.state.locks), [['farmacia-prep-protocol', 'farmacia']]);
+  assert.deepEqual(f.state.permissions[f.state.permissions.length - 1], ['manage', true], 'autoriza dentro da seção protegida');
+  assert.equal(first.version, 1);
+  const second = f.save({ revision: first.id, reason: 'Manual v4.0', content: prepContent({ manualVersion: 'v4.0' }) });
+  const view = f.view();
+  assert.equal(view.id, second.id);
+  assert.equal(view.version, 2);
+  assert.equal(view.content.manualVersion, 'v4.0');
+  assert.equal(view.author, 'farm@example.invalid');
+  assert.deepEqual(plain(view.history.map((h) => [h.version, h.reason])), [[2, 'Manual v4.0'], [1, '']]);
+  assert.equal(f.rows(), 3, 'cabeçalho e duas revisões: nada é reescrito');
+  assert.equal(f.server.getFarmaciaEstoque('P1', false).authors['farm@example.invalid'].name, 'Farmacêutica Demo');
+});
+
+test('protocolo: só quem gerencia grava, por estudo e classe, e o estoque Geral não tem', () => {
+  const f = servidor();
+  for (const access of ['read', 'operate']) { f.state.access = access; assert.throws(() => f.save(), /não tem permissão/); }
+  f.state.access = 'manage';
+  assert.throws(() => f.save({}, { studyId: 'PROIBIDO' }), /não tem permissão/);
+  assert.throws(() => f.save({}, { studyId: COMMON }), /estoque Geral não tem/);
+  assert.equal(f.rows(), 0);
+  f.save();
+  assert.equal(f.view('P1', true), null, 'a consulta restrita não herda o protocolo da comum');
+  assert.equal(f.view('P2'), null);
+  f.state.access = 'read';
+  assert.equal(f.view().version, 1, 'quem lê o estudo consulta o protocolo');
+});
+
+test('protocolo: revisão obsoleta, motivo ausente, gravação sem mudança e repetição do requestId', () => {
+  const f = servidor();
+  const first = f.save({}, { requestId: 'prep-repeat-0001' });
+  assert.deepEqual(plain(f.save({}, { requestId: 'prep-repeat-0001' })), { ok: true, id: first.id, repeated: true });
+  assert.throws(() => f.save({ content: prepContent({ notes: 'outra' }) }, { requestId: 'prep-repeat-0001' }), /já foi usada com outros dados/);
+  assert.throws(() => f.save({ content: prepContent({ notes: 'outra' }) }), /mudou\. Atualize/);
+  assert.throws(() => f.save({ revision: first.id, content: prepContent({ notes: 'outra' }) }), /motivo da revisão/);
+  assert.throws(() => f.save({ revision: first.id, reason: 'x' }), /Nenhum campo do protocolo foi alterado/);
+  assert.equal(f.rows(), 2);
+});
+
+test('protocolo: valida tudo antes da primeira escrita', () => {
+  const f = servidor();
+  const invalid = [
+    [{ requiresPreparation: null }, /exige preparo/], [{ worksheetMode: '' }, /tipo de worksheet/],
+    [{ worksheetMode: 'sponsor', worksheetReference: '' }, /referência do worksheet do patrocinador/],
+    [{ logType: 'papel' }, /tipo de LOG/], [{ showArm: 'sim' }, /braço/], [{ effectiveOn: '31/12/2026' }, /data de vigência/],
+    [{ lines: [] }, /ao menos uma linha/], [{ lines: [prepLine({ medicine: '' })] }, /o medicamento na linha 1/],
+    [{ lines: [prepLine({ doubleCheck: null })] }, /dupla checagem na linha 1/], [{ lines: [prepLine({ supplies: [''] })] }, /insumo na linha 1/],
+    [{ lines: Array.from({ length: 21 }, () => prepLine()) }, /até 20 linhas/], [{ notes: 'x'.repeat(1001) }, /observação geral/],
+    [{ notes: 'a\u0007b' }, /caracteres inválidos/],
+    [{ lines: Array.from({ length: 20 }, () => prepLine({ reconstitution: 'x'.repeat(500), stability: 'x'.repeat(500), requiredTimes: 'x'.repeat(500), supplies: Array.from({ length: 30 }, () => 'y'.repeat(100)) })) }, /grande demais/]
+  ];
+  for (const [change, message] of invalid) assert.throws(() => f.save({ content: prepContent(change) }), message);
+  assert.equal(f.rows(), 0);
+  // Worksheet do patrocinador dispensa linhas de instrução.
+  assert.equal(f.save({ content: prepContent({ worksheetMode: 'sponsor', worksheetReference: 'Annex 2 v04', lines: [] }) }).ok, true);
+});
+
+// ── Cliente ──
+function cliente({ content = prepContent(), data = {}, studyId = 'P1' } = {}) {
+  const script = (file) => { const s = readProjectFile(file); return s.slice(s.indexOf('<script>') + 8, s.lastIndexOf('</script>')); };
+  const ctx = vm.createContext({
+    esc: (v) => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    document: { querySelector: () => null }, Intl,
+    CURRENT_ACCESS: { ok: true, name: 'Emissor Demo', email: 'emissor@example.invalid' },
+    farmaciaStockDate: (d) => String(d).split('-').reverse().join('/'),
+    farmaciaStockQuantity: (n, unit) => n + ' ' + unit,
+    farmaciaLotLabel: (lot) => lot || 'Sem lote',
+    farmaciaRangeLabel: (s) => s ? s.min + ' a ' + s.max + ' °C' : 'Faixa não definida',
+    farmaciaCurrentStudyLabel: () => 'SKYLINE-UC – SPY123-201',
+    FARMACIA_STOCK: { studyId, restricted: false, data: {
+      configured: true, farmaciaAccess: 'manage', study: { nome: 'SKYLINE-UC', codigo: 'SPY123-201' },
+      prepProtocol: content && { id: 'FPP-1', version: 3, registeredAt: '2026-12-21T12:00:00.000Z', author: 'farm@example.invalid', content, history: [{ version: 3, registeredAt: '2026-12-21T12:00:00.000Z', author: 'farm@example.invalid', reason: '' }] },
+      products: [{ id: 'PR1', name: 'SPY fictício', presentation: 'Frasco', unit: 'frasco', category: 'medicine', storage: { min: 2, max: 8 } }, { id: 'PR2', name: 'Diário', unit: 'unidade', category: 'material' }],
+      positions: [{ id: 'IN1', productId: 'PR1', lot: 'L-1', kit: 'K-77', expiry: '2027-08-31' }, { id: 'IN2', productId: 'PR1', lot: 'L-2', kit: 'K-78', expiry: '2027-09-30' }, { id: 'IN3', productId: 'PR2', lot: '' }],
+      movements: [['FLC-aaaa1111-0000', 'IN1'], ['FLC-bbbb2222-0000', 'IN2'], ['FLC-cccc3333-0000', 'IN3']].map(([id, positionId]) => ({ id, type: 'LIFECYCLE', author: 'farm@example.invalid', registeredAt: '2026-12-21T12:00:00.000Z',
+        data: { action: 'dispense', guideId: 'guia-demo-0001', positionId, quantity: 1, participantId: 'CAD-NOME-INTERNO', participantName: 'Nome Que Não Pode Sair', participantLabel: 'BR-014', visit: 'W0', occurredOn: '2026-12-21', platformReference: 'IRT-9' } })),
+      ...data
+    } }
+  });
+  for (const file of ['IndexFarmaciaCiclo.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaDocumentos.html']) vm.runInContext(script(file), ctx);
+  return ctx;
+}
+
+test('importação: TSV da planilha preenche cabeçalho, as duas linhas e a documentação', () => {
+  const c = cliente(), r = plain(c.farmaciaPrepParse(skylineTsv()));
+  assert.equal(r.title, 'SKYLINE-UC');
+  assert.equal(c.farmaciaPrepTitleMatches(r.title), true);
+  assert.equal(c.farmaciaPrepTitleMatches('CROSSING'), false);
+  assert.deepEqual(r.content, { requiresPreparation: true, preparationSite: 'IPS', routes: 'Infusão EV + SC', schedule: 'W0 e W4 - EV | Demais weeks - SC', cycles: '97 weeks',
+    worksheetMode: 'ips', labelRule: 'Colar etiqueta', labelNote: 'Na folha de dispensação (e-mail). · Somente etiqueta da caixa.', irtSystem: 'Suvoda', logType: 'both', logDescription: 'Subject e Accountability',
+    evolution: 'Descrever preparo e destruição dos frascos.', notes: 'Preencher no Suvoda "On site destruction" após monitoria e reconciliação' });
+  assert.equal(r.lines.length, 2);
+  assert.deepEqual(r.lines[0], { medicine: 'SPY 001 ou SPY 002\nou SPY 003 ou PBO', dose: '300mg ou 360mg ou 400mg', presentation: 'Fr para sol. injetável', diluent: 'Cloreto de sódio 0,9% ou Glicose 5%', reconstitution: 'N/A',
+    equilibrationTime: '30 min', infusionSet: 'COM filtro 0,2 micra', infusionTime: '1h (EV)', storage: '2º a 8º C', stability: '4h T.A OU 24h REF', concentration: 'N/A', requiredTimes: 'Refrigerador e diluição' });
+  assert.equal(r.lines[1].requiredTimes, 'Punção do 1º frasco');
+  assert.deepEqual(r.unrecognized, []);
+  assert.equal(r.ignored, 0);
+});
+
+test('importação: CSV com vírgula ou ponto e vírgula e JSON de linhas dão o mesmo resultado do TSV', () => {
+  const c = cliente(), rows = skylineRows(), expected = plain(c.farmaciaPrepParse(skylineTsv()));
+  const csv = (d) => rows.map((row) => row.map((v) => /["\n,;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(d)).join('\r\n');
+  assert.deepEqual(plain(c.farmaciaPrepParse('\ufeff' + csv(','))), expected);
+  assert.deepEqual(plain(c.farmaciaPrepParse(csv(';'))), expected);
+  assert.deepEqual(plain(c.farmaciaPrepParse(JSON.stringify(rows))), expected);
+});
+
+test('importação: dispensações abaixo do bloco nunca são lidas nem exibidas', () => {
+  const c = cliente(), below = [['', '', 'DISPENSAÇÕES'], ['Participante', 'Medicamento:', 'Obs.:'], ['Fulana de Tal', 'SPY 001', 'segredo']];
+  const semObservacao = skylineRows().slice(0, -1);
+  const semDocumentacao = skylineRows().slice(0, 9);
+  for (const base of [skylineRows(), semObservacao, semDocumentacao]) {
+    const r = plain(c.farmaciaPrepParse(JSON.stringify(base.concat(below))));
+    assert.equal(r.ignored, 3);
+    assert.equal(r.lines.length, 2);
+    assert.doesNotMatch(JSON.stringify(r), /Fulana|segredo/);
+  }
+});
+
+test('importação: worksheet do patrocinador, valores desconhecidos e formato inválido', () => {
+  const c = cliente(), rows = skylineRows();
+  rows[2][1] = 'Depende'; rows[6][11] = 'Coluna nova'; rows[11][1] = 'Annex 2 v04'; rows[14][1] = 'Planilha';
+  const r = plain(c.farmaciaPrepParse(JSON.stringify(rows)));
+  assert.equal(r.content.worksheetMode, 'sponsor');
+  assert.equal(r.content.worksheetReference, 'Annex 2 v04');
+  assert.equal(r.content.requiresPreparation, undefined);
+  assert.equal(r.content.logType, undefined);
+  assert.deepEqual(r.unrecognized, ['Preparo/manipulação: Depende', 'Linha 1, coluna “Coluna nova”: Refrigerador e diluição', 'Linha 2, coluna “Coluna nova”: Punção do 1º frasco', 'LOGs: Planilha']);
+  assert.throws(() => c.farmaciaPrepParse('qualquer\ttexto'), /Formato não reconhecido/);
+  assert.throws(() => c.farmaciaPrepParse('   '), /Cole as células/);
+  assert.throws(() => c.farmaciaPrepParse('{"a":'), /JSON não pôde ser lido/);
+  const object = plain(c.farmaciaPrepParse(JSON.stringify({ ...prepContent(), logType: 'constructor', extra: 'x' })));
+  assert.equal(object.content.manualVersion, 'v3.0');
+  assert.deepEqual(object.unrecognized, ['logType: constructor', 'extra: x']);
+});
+
+test('importação: prévia destaca o vazio, mantém o que a planilha não traz e escapa o conteúdo', () => {
+  const current = prepContent({ manualReference: 'Pharmacy Manual', lines: [prepLine({ medicine: 'SPY 001 ou SPY 002 ou SPY 003 ou PBO', route: 'EV', doubleCheck: true, supplies: ['Seringa 3 mL'] })] });
+  const c = cliente({ content: current }), snapshot = { action: 'prep_import', revision: 'FPP-1' }, rows = skylineRows();
+  rows[0][3] = '<img src=x onerror=alert(1)>'; rows[7][1] = '</textarea><script>alert(2)</script>'; rows[13][3] = '"><svg onload=alert(3)>'; rows[1].push('<b>solto</b>');
+  c.farmaciaPrepApplyImport(snapshot, c.farmaciaPrepParse(JSON.stringify(rows)), current);
+  const { content, importInfo } = plain(snapshot);
+  assert.equal(content.manualReference, 'Pharmacy Manual');
+  assert.equal(content.lines.length, 2);
+  assert.deepEqual([content.lines[0].route, content.lines[0].doubleCheck, content.lines[0].supplies], ['EV', true, ['Seringa 3 mL']]);
+  assert.deepEqual([content.lines[1].route, content.lines[1].doubleCheck], ['', null], 'nada é inferido na linha nova');
+  assert.equal(importInfo.imported.manualReference, undefined);
+  const html = c.farmaciaPrepFormHtml(snapshot);
+  assert.doesNotMatch(html, /<img|<script|<svg|<b>solto/);
+  assert.match(html, /Prévia da importação: nada foi gravado ainda/);
+  assert.match(html, /Confira o estudo/);
+  assert.match(html, /farmacia-prep-marca"><label class="field-label" for="farmaciaPrep-manualReference">[\s\S]*?mantido da versão atual/);
+  assert.match(html, /farmacia-prep-marca"><label class="field-label" for="farmaciaPrep-cycleInterval">[\s\S]*?Vazio na importação/);
+  assert.match(html, /<div class="field"><label class="field-label" for="farmaciaPrep-irtSystem">/);
+  assert.match(html, /name="confirmed" type="checkbox" required/);
+});
+
+test('aba: consulta mostra versão, linhas e histórico; edição só para quem gerencia', () => {
+  const c = cliente();
+  let html = c.farmaciaPrepViewHtml();
+  assert.match(html, /<b>Versão 3<\/b>/);
+  assert.match(html, /Editar protocolo/);
+  assert.match(html, /Importar da planilha/);
+  c.FARMACIA_STOCK.data.farmaciaAccess = 'operate';
+  html = c.farmaciaPrepViewHtml();
+  assert.doesNotMatch(html, /Editar protocolo|Importar da planilha/);
+  c.FARMACIA_STOCK.data.prepProtocol = null;
+  assert.match(c.farmaciaPrepViewHtml(), /ainda não cadastrou/);
+  assert.match(cliente({ content: prepContent({ worksheetMode: 'sponsor', worksheetReference: 'Annex 2 v04' }) }).farmaciaPrepViewHtml(), /Usar Annex 2 v04 do patrocinador[\s\S]*não gera a Ficha de preparo IPS/);
+});
+
+test('ficha: reúne os medicamentos da guia, sem material, IDs internos, e-mail ou nome do participante', () => {
+  const c = cliente(), html = c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0);
+  const text = html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(text, /Nº GUIADEMO · Protocolo de preparo versão 3 · Modelo da ficha v1/);
+  for (const part of ['BR-014', 'W0', '21/12/2026', 'K-77', 'K-78', 'L-1', 'L-2', '31/08/2027', '2 a 8 °C', 'IRT-9', 'Refrigerador e diluição', 'Seringa Luer Lock 3 mL', 'BUD / limite de uso', 'Colar aqui a etiqueta', 'Destruído', 'Quarentena', 'Rejeitado / Descartado', 'Operador', 'Revisor / Dupla checagem', 'Obrigatória no protocolo', 'Nome legível / CRF', 'Proibido corretivo líquido']) assert.ok(text.includes(part), part);
+  assert.doesNotMatch(html, /FLC-|FPP-|CAD-NOME|Nome Que|Diário|@example|guia-demo-0001/);
+  assert.match(html, /@page\{margin:12mm 12mm 14mm 25mm\}/);
+  assert.match(html, /"Página " counter\(page\) " de " counter\(pages\)/);
+  assert.equal(c.farmaciaPrepSheetHtml('FLC-cccc3333-0000', 0), html, 'qualquer item da guia abre a mesma ficha');
+});
+
+test('ficha: braço só quando o protocolo habilita e linha escolhida entre várias vias', () => {
+  assert.doesNotMatch(cliente().farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0), /Braço/);
+  const c = cliente({ content: prepContent({ showArm: true, lines: [prepLine({ route: 'EV' }), prepLine({ route: 'SC', requiredTimes: 'Punção do 1º frasco', supplies: [], doubleCheck: false })] }) });
+  const sc = c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 1);
+  assert.match(sc, /Braço \/ tratamento/);
+  assert.match(sc, /Instruções do protocolo: SC · SPY/);
+  assert.match(sc, /Punção do 1º frasco/);
+  assert.match(sc, /Não exigida no protocolo/);
+  assert.doesNotMatch(sc, /Refrigerador e diluição|Seringa Luer/);
+  assert.equal(c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 5), '');
+});
+
+test('ficha: não sai com worksheet do patrocinador, sem protocolo ou no Geral', () => {
+  assert.equal(cliente({ content: prepContent({ worksheetMode: 'sponsor', worksheetReference: 'Annex 2 v04' }) }).farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0), '');
+  assert.equal(cliente({ content: null }).farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0), '');
+  const geral = cliente({ studyId: COMMON });
+  assert.equal(geral.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0), '');
+  assert.equal(geral.farmaciaPrepSheetButton('FLC-aaaa1111-0000'), '');
+});
+
+test('ficha e consulta escapam o conteúdo do protocolo e do estoque', () => {
+  const evil = '<img src=x onerror=alert(1)>', c = cliente({ content: prepContent({ notes: evil, worksheetReference: evil, labelRule: evil, lines: [prepLine({ route: evil, medicine: evil, requiredTimes: evil, supplies: [evil] })] }) });
+  c.FARMACIA_STOCK.data.products[0].name = evil;
+  c.FARMACIA_STOCK.data.movements.forEach((m) => { m.data.participantLabel = evil; });
+  for (const html of [c.farmaciaPrepSheetHtml('FLC-aaaa1111-0000', 0), c.farmaciaPrepViewHtml()]) {
+    assert.ok(html.includes('&lt;img'));
+    assert.doesNotMatch(html, /<img src=x/);
+  }
+});

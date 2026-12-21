@@ -249,6 +249,38 @@ comprar. Todo medicamento do Geral pode ser dispensado a qualquer participante d
   cancelado, inexistente ou de outro produto e cancelamento de pedido recebido por completo.
   Produto com pedido não pode ser excluído. Permissão: Operação.
 
+### Protocolo e ficha de preparo (21/12/2026)
+
+Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor em
+`FarmaciaPreparo.gs`; aba e importação em `IndexFarmaciaPreparo.html`; ficha A4 em
+`IndexFarmaciaDocumentos.html`. O papel assinado no binder continua sendo o documento fonte.
+
+- **Protocolo de preparo** (aba Preparo do estudo; o Geral não tem): Manual de Farmácia, vias e
+  esquema, worksheet, etiqueta, IRT, LOGs, cegamento e de 1 a 20 linhas de instrução
+  (medicamento/via), com dupla checagem e insumos padrão. Todo leitor do estudo consulta;
+  só `manage` grava. Independe de o produto estar marcado com `Exige preparo`.
+- **Versões**: cada gravação acrescenta um registro `PREP_PROTOCOL` (`FPP-`) completo ao
+  ledger do estudo; a versão é a ordem do registro. Da segunda em diante o motivo é
+  obrigatório; revisão obsoleta e gravação sem mudança são recusadas. O protocolo vem em
+  `prepProtocol` de `getFarmaciaEstoque`, sem outra leitura.
+- **Classes**: a consulta comum e a restrita têm protocolos separados, porque a leitura
+  comum não abre registros restritos.
+- **Importar da planilha**: células coladas (TSV), CSV ou JSON, interpretados no navegador.
+  Não abre planilhas do Drive. A prévia é o próprio formulário: âmbar indica campo vazio
+  ou mantido da versão atual, e o conteúdo não reconhecido é listado. Só grava após a caixa
+  de conferência. Linhas abaixo da documentação (dispensações) são contadas, nunca exibidas.
+- **Ficha de preparo** (Dispensações e Participantes): com uma linha abre direto; com várias,
+  pede a escolha. Reúne os medicamentos da mesma guia, sem materiais. Identifica o
+  participante só pelo código; o braço aparece como campo em branco e só se habilitado.
+  Conferência, horários, BUD, doses, insumos, rótulos, status e assinaturas ficam em branco
+  para caneta e não são digitados no app.
+- **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
+  cadastrado, orienta o cadastro.
+- Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do
+  estudo que já tiver um protocolo. Considere isso antes de voltar a implantação.
+
+Testes: `tests/farmacia-preparo.test.js` e `tests/e2e/farmacia-preparo.test.js`.
+
 ## Persistência, concorrência e segurança
 
 Os eventos usam o mesmo cabeçalho do ledger da Farmácia, com tipo `LIFECYCLE`, prefixo

@@ -174,6 +174,14 @@ test('recebimentos e movimentações da Farmácia mantêm RPCs públicas usadas 
   }
 });
 
+test('Farmácia: a gravação do protocolo de preparo é pública e as auxiliares são privadas', () => {
+  const publicFunctions = publicServerFunctionNames();
+  const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPreparo.html', source: readProjectFile('IndexFarmaciaPreparo.html') }]);
+  assert.deepEqual([...rpcNames], ['salvarProtocoloPreparoFarmacia']);
+  assert.ok(publicFunctions.has('salvarProtocoloPreparoFarmacia'));
+  assert.deepEqual([...publicFunctions].filter((name) => /^farmacia.*Prep/.test(name)), []);
+});
+
 test('Regulatório: RPCs das atas de SUSAR são públicas e chamadas pelo módulo', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexRegulatorioScripts.html', source: readProjectFile('IndexRegulatorioScripts.html') }]);
