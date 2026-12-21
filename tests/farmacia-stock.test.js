@@ -313,6 +313,17 @@ test('conservação valida faixas e instruções sem referência documental', ()
     assert.equal(f.sheet(),null);
   }
   assert.throws(()=>f.server.cadastrarProdutoFarmacia(f.product({data:{...f.product().data,name:'Produto sem faixa',storage:{min:null,max:null,instructions:''}}})),/instruções de conservação/);
+  // Material sem faixa nem instruções (bolsa do participante) é aceito e fica compatível no armário; virar medicamento volta a exigir.
+  const g=locationFixture(); g.unitId=g.server.cadastrarLocalFarmacia(g.location()).id;
+  const bolsa={...g.product().data,category:'material',materialUse:'participant',name:'Bolsa preta',storage:{min:null,max:null,instructions:''}};
+  const bolsaId=g.server.cadastrarProdutoFarmacia(g.product({data:bolsa})).id;
+  g.server.registrarInventarioInicialFarmacia(g.inventory(bolsaId));
+  const estoque=g.server.getFarmaciaEstoque('P1',false);
+  assert.equal(estoque.products[0].storage.instructions,'');
+  assert.equal(estoque.positions[0].storageCheck.status,'compatible');
+  const semUso={...bolsa}; delete semUso.materialUse;
+  assert.throws(()=>g.server.alterarRegistroFarmacia({studyId:'P1',restricted:false,requestId:'bolsa-edit-request-0001',type:'PRODUCT_EDIT',
+    data:{entityId:bolsaId,revision:bolsaId,reason:'Teste',data:{...semUso,category:'medicine'}}}),/faixa de temperatura ou as instruções de conservação/);
   const id=f.server.cadastrarProdutoFarmacia(f.product({data:{...f.product().data,storage:{...storage,instructions:''}}})).id;
   f.server.registrarInventarioInicialFarmacia(f.inventory(id));
   const writes=f.sheet().writes;

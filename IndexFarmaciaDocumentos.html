@@ -87,11 +87,13 @@ function farmaciaDocumentHtml(id,lot) {
   return farmaciaDocumentPage(title,lot?farmaciaLotLabel(p.lot)+(p.kit?' / '+p.kit:''):number,body,emitted,emitterName,FARMACIA_DOCUMENT_FOOTER);
 }
 var FARMACIA_DOCUMENT_FOOTER='Modelo de impressão v2. As assinaturas são manuais. Produto e apresentação refletem o cadastro atual. Guarde o PDF ou o exemplar assinado para preservar esta emissão.';
-function farmaciaDocumentPage(title,id,body,emitted,emitterName,footer) {
+// options (opcional): css extra, linha de apoio no cabeçalho (sub) e identificação no rodapé de cada página (pageLabel).
+function farmaciaDocumentPage(title,id,body,emitted,emitterName,footer,options) {
+  options=options||{};
   var brand=document.querySelector('.nav-brand img'),logo=brand?brand.getAttribute('src'):'';
   var logoHtml=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(logo||'')?'<img class="document-logo" src="'+logo+'" alt="Instituto de Pesquisas em Saúde · UCS">':'';
-  var pageId=Array.from(String(id)).map(function(ch){return '\\'+ch.codePointAt(0).toString(16)+' ';}).join('');
-  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' — '+esc(id)+'</title><style>@page{size:A4;margin:15mm;@bottom-left{content:"IPS | Farmácia · Registro: '+pageId+'";font:8pt Arial}@bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial}}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#172333;margin:24px auto;max-width:1000px;padding:0 20px;line-height:1.5}.document-logo{height:44px;width:auto;object-fit:contain;flex-shrink:0}header.head{display:flex;align-items:center;gap:16px;border-bottom:2px solid #1266f1;padding-bottom:12px;margin-bottom:14px}.head>div{min-width:0}.head h1{font-size:20px;margin:0;color:#0b3f8a}.head p{margin:4px 0;color:#64748b;font-size:12px;overflow-wrap:anywhere}h1{font-size:20px}h2{font-size:15px;margin:20px 0 10px;break-after:avoid}dl{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}dl>div{border-bottom:1px solid #ddd;padding:6px 0;break-inside:avoid;min-width:0}dt{font-size:10px;color:#465567}dd{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px}th,td{border:1px solid #bbb;padding:5px;text-align:left;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}.signatures{break-inside:avoid}.signature{display:inline-block;width:49%;vertical-align:top;padding:15px 12px 0 0}.signature-name{display:block;border-bottom:1px solid #666;min-height:18px;width:100%;overflow-wrap:anywhere}.signature-line{display:block;border-bottom:1px solid #666;height:12px;width:100%}.signature p{margin:18px 0;overflow-wrap:anywhere}footer{margin-top:25px;border-top:1px solid #bbb;padding-top:10px;font-size:10px}.toolbar{position:sticky;top:0;background:#edf3fa;padding:12px;display:flex;gap:12px;flex-wrap:wrap}button{padding:10px 16px;cursor:pointer}@media(max-width:600px){header.head{align-items:flex-start;gap:12px;flex-wrap:wrap}dl{grid-template-columns:1fr}.signature{display:block;width:100%}}@media print{header.head{align-items:center;flex-wrap:nowrap;margin-bottom:12px}.head p{margin:4px 0}footer{margin-top:12px;padding-top:6px;font-size:8px;line-height:1.25}body{max-width:none;margin:0;padding:0;font-size:9pt;line-height:1.3}dl>div{padding:4px 0}h1{font-size:19pt}h2{margin:14px 0 8px}.signature p{margin:14px 0}.toolbar{display:none}dl{grid-template-columns:1fr 1fr}.signature{display:inline-block;width:49%}a{color:inherit}}</style></head><body><div class="toolbar"><button id="farmaciaDocumentPrint" type="button">Imprimir / Salvar em PDF</button><button id="farmaciaDocumentClose" type="button">Fechar</button></div><header class="head">'+logoHtml+'<div><h1>'+esc(title)+'</h1><p>Farmácia · Emitido em '+esc(emitted)+(emitterName?' · Emitido por '+esc(emitterName):'')+'</p></div></header>'+body+'<footer>'+esc(footer)+'</footer></body></html>';
+  var pageId=Array.from(options.pageLabel||'IPS | Farmácia · Registro: '+id).map(function(ch){return '\\'+ch.codePointAt(0).toString(16)+' ';}).join('');
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' — '+esc(id)+'</title><style>@page{size:A4;margin:15mm;@bottom-left{content:"'+pageId+'";font:8pt Arial}@bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial}}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#172333;margin:24px auto;max-width:1000px;padding:0 20px;line-height:1.5}.document-logo{height:44px;width:auto;object-fit:contain;flex-shrink:0}header.head{display:flex;align-items:center;gap:16px;border-bottom:2px solid #1266f1;padding-bottom:12px;margin-bottom:14px}.head>div{min-width:0}.head h1{font-size:20px;margin:0;color:#0b3f8a}.head p{margin:4px 0;color:#64748b;font-size:12px;overflow-wrap:anywhere}h1{font-size:20px}h2{font-size:15px;margin:20px 0 10px;break-after:avoid}dl{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}dl>div{border-bottom:1px solid #ddd;padding:6px 0;break-inside:avoid;min-width:0}dt{font-size:10px;color:#465567}dd{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px}th,td{border:1px solid #bbb;padding:5px;text-align:left;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}.signatures{break-inside:avoid}.signature{display:inline-block;width:49%;vertical-align:top;padding:15px 12px 0 0}.signature-name{display:block;border-bottom:1px solid #666;min-height:18px;width:100%;overflow-wrap:anywhere}.signature-line{display:block;border-bottom:1px solid #666;height:12px;width:100%}.signature p{margin:18px 0;overflow-wrap:anywhere}footer{margin-top:25px;border-top:1px solid #bbb;padding-top:10px;font-size:10px}.toolbar{position:sticky;top:0;background:#edf3fa;padding:12px;display:flex;gap:12px;flex-wrap:wrap}button{padding:10px 16px;cursor:pointer}@media(max-width:600px){header.head{align-items:flex-start;gap:12px;flex-wrap:wrap}dl{grid-template-columns:1fr}.signature{display:block;width:100%}}@media print{header.head{align-items:center;flex-wrap:nowrap;margin-bottom:12px}.head p{margin:4px 0}footer{margin-top:12px;padding-top:6px;font-size:8px;line-height:1.25}body{max-width:none;margin:0;padding:0;font-size:9pt;line-height:1.3}dl>div{padding:4px 0}h1{font-size:19pt}h2{margin:14px 0 8px}.signature p{margin:14px 0}.toolbar{display:none}dl{grid-template-columns:1fr 1fr}.signature{display:inline-block;width:49%}a{color:inherit}}'+(options.css||'')+'</style></head><body><div class="toolbar"><button id="farmaciaDocumentPrint" type="button">Imprimir / Salvar em PDF</button><button id="farmaciaDocumentClose" type="button">Fechar</button></div><header class="head">'+logoHtml+'<div><h1>'+esc(title)+'</h1><p>Farmácia · Emitido em '+esc(emitted)+(emitterName?' · Emitido por '+esc(emitterName):'')+'</p>'+(options.sub?'<p>'+esc(options.sub)+'</p>':'')+'</div></header>'+body+'<footer>'+esc(footer)+'</footer></body></html>';
 }
 // Guia de dispensação: os itens são gravados juntos e compartilham participante, visita e
 // prescrição; o documento mostra esses dados uma vez e os medicamentos em tabela.
@@ -200,12 +202,111 @@ function farmaciaDocumentMemoHtml(record,records) {
 }
 function farmaciaDocumentOpen(id,lot) {
   if(FARMACIA_STOCK.saving)return;
-  var html=farmaciaDocumentHtml(id,lot);if(!html)return;
+  var html=farmaciaDocumentHtml(id,lot);if(html)farmaciaDocumentShow(html);
+}
+function farmaciaDocumentShow(html) {
   var preview=window.open('','_blank');
   if(!preview){snackErro('Permita abrir a janela de impressão no navegador e tente novamente.');return;}
   preview.opener=null;
   preview.document.open();preview.document.write(html);preview.document.close();
   preview.document.getElementById('farmaciaDocumentPrint').addEventListener('click',function(){preview.focus();preview.print();});
   preview.document.getElementById('farmaciaDocumentClose').addEventListener('click',function(){preview.close();});
+}
+
+// ── Ficha de preparo A4 (21/12/2026) ──
+// Folha para o binder físico: dados do app e do protocolo impressos, campos de bancada em branco para caneta.
+// O papel assinado é o documento fonte; nada do preenchimento manual é digitado ou gravado no app.
+var FARMACIA_PREP_SHEET_TEMPLATE='v1';
+// Medicamentos da mesma guia (ou a dispensação avulsa). Materiais entregues ao participante não são preparados.
+function farmaciaPrepSheetRecords(id) {
+  var records=farmaciaCycleRecords('dispense'),record=records.find(function(r){return r.id===id;});if(!record)return [];
+  return (record.data.guideId?records.filter(function(r){return r.data.guideId===record.data.guideId;}):[record]).filter(function(r){return (farmaciaCycleProduct(farmaciaCyclePosition(r.data.positionId))||{}).category!=='material';});
+}
+function farmaciaPrepSheetButton(id) {
+  if(farmaciaCycleCommon()||!farmaciaPrepSheetRecords(id).length)return '';
+  return '<button type="button" class="tc-acao" data-prep-sheet-id="'+esc(id)+'" onclick="farmaciaPrepSheetOpen(this.dataset.prepSheetId)">'+farmaciaCycleIcon('assignment')+'Ficha de preparo</button>';
+}
+// Sem protocolo ou com worksheet do patrocinador não há ficha: só o aviso. Com uma linha imprime direto; com várias, pergunta.
+function farmaciaPrepSheetOpen(id) {
+  if(FARMACIA_STOCK.saving||farmaciaCycleCommon()||!farmaciaPrepSheetRecords(id).length)return;
+  var protocol=farmaciaPrepProtocol();
+  if(protocol&&protocol.content.worksheetMode==='ips'&&protocol.content.lines.length===1)farmaciaDocumentShow(farmaciaPrepSheetHtml(id,0));
+  else farmaciaPrepSheetDialog(id,protocol);
+}
+function farmaciaPrepSheetDialog(id,protocol) {
+  var modal=document.getElementById('farmaciaModal-prepSheet');
+  if(!modal){
+    modal=document.createElement('div');modal.id='farmaciaModal-prepSheet';modal.className='modal-overlay farmacia-dialog';
+    modal.setAttribute('data-extra-dialog','');modal.setAttribute('data-accessible-dialog','');
+    modal.addEventListener('click',function(event){if(event.target===modal)fecharOverlay(modal.id);});
+    // Escolher a linha não é edição: fechar não deve perguntar por alterações não salvas.
+    ['input','change'].forEach(function(type){modal.addEventListener(type,function(){if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges(modal.id);});});
+    document.body.appendChild(modal);
+  }
+  var c=protocol?protocol.content:null,choose=!!c&&c.worksheetMode==='ips';
+  modal.farmaciaSnapshot={id:id,protocolId:protocol?protocol.id:'',epoch:FARMACIA_STOCK.epoch,studyId:FARMACIA_STOCK.studyId,restricted:FARMACIA_STOCK.restricted};
+  var body=choose?'<fieldset class="farmacia-prep-opcoes"><legend class="field-label">Linha de instrução para imprimir</legend>'+c.lines.map(function(line,i){
+      return '<label class="farmacia-prep-opcao"><input type="radio" name="line" value="'+i+'" required><span><b>'+esc(farmaciaPrepLineTitle(line,i))+'</b><small>'+esc([line.dose,line.diluent?'Diluente: '+line.diluent:'',line.infusionSet?'Equipo: '+line.infusionSet:'',line.infusionTime?'Infusão: '+line.infusionTime:'',line.requiredTimes?'Horários: '+line.requiredTimes:''].filter(Boolean).join(' · '))+'</small></span></label>';}).join('')+'</fieldset>':
+    '<div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon(c?'description':'info')+'<div><b>'+esc(c?farmaciaPrepSponsorText(c):'Protocolo de preparo não cadastrado')+'</b><p>'+(c?'Este estudo usa o worksheet do patrocinador. O app não gera uma ficha substituta.':'A ficha usa as instruções do estudo e precisa saber se há worksheet do patrocinador. '+(farmaciaPrepCanManage()?'Cadastre na aba Preparo.':'Peça ao Responsável pela Farmácia para cadastrar.'))+'</p></div></div>';
+  var go=choose?'<button type="submit" class="btn-save">Abrir ficha</button>':'<button type="button" class="btn-save" onclick="farmaciaPrepSheetToProtocol()">Ver protocolo</button>';
+  modal.innerHTML='<div class="modal-box farmacia-modal-box" role="dialog" aria-modal="true" aria-labelledby="farmaciaPrepSheetTitle" tabindex="-1"><div class="modal-header"><div class="modal-header-icon">'+farmaciaCycleIcon('assignment')+'</div><div><div class="modal-header-title" id="farmaciaPrepSheetTitle">Ficha de preparo</div><div class="modal-header-sub">'+esc(farmaciaCurrentStudyLabel())+'</div></div><button type="button" class="modal-close" onclick="fecharOverlay(\'farmaciaModal-prepSheet\')" aria-label="Fechar">'+farmaciaCycleIcon('close')+'</button></div><div class="modal-body"><form onsubmit="return farmaciaPrepSheetChoose(event,this)">'+body+'<p class="status-msg farmacia-dialog-status" role="status" aria-live="polite"></p><div class="farmacia-dialog-actions"><button type="button" class="btn-txt" onclick="fecharOverlay(\'farmaciaModal-prepSheet\')">Fechar</button>'+go+'</div></form></div></div>';
+  if(typeof appSyncAccessibleDialogs==='function')appSyncAccessibleDialogs();
+  abrirOverlay(modal.id);
+}
+function farmaciaPrepSheetToProtocol() {fecharOverlay('farmaciaModal-prepSheet');farmaciaCycleNavigate('protocol');}
+function farmaciaPrepSheetChoose(event,form) {
+  event.preventDefault();
+  var modal=document.getElementById('farmaciaModal-prepSheet'),snapshot=modal.farmaciaSnapshot,choice=form.querySelector('[name="line"]:checked'),protocol=farmaciaPrepProtocol(),status=form.querySelector('.farmacia-dialog-status');
+  // Estudo, classe ou versão do protocolo mudou com a janela aberta: a escolha não vale mais.
+  if(!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted)||!protocol||protocol.id!==snapshot.protocolId){status.textContent='O protocolo ou o estudo mudou. Feche e abra a ficha de novo.';return false;}
+  if(!choice){status.textContent='Escolha a linha de instrução.';return false;}
+  var html=farmaciaPrepSheetHtml(snapshot.id,Number(choice.value));fecharOverlay(modal.id);
+  if(html)farmaciaDocumentShow(html);
+  return false;
+}
+// Margem esquerda de 25 mm para a furação do binder; o rodapé de cada página identifica a ficha e o participante.
+var FARMACIA_PREP_SHEET_CSS='@page{margin:12mm 12mm 14mm 25mm}h2{font-size:12px;margin:12px 0 5px;padding:3px 7px;background:#e8eef8;border-left:3px solid #0b3f8a;color:#0b3f8a}.g3{grid-template-columns:repeat(3,1fr);gap:0 14px;margin:0 0 6px}.g3>div{padding:3px 0}.g3 dt{font-size:9px}.g3 dd{margin:0;font-size:11px;line-height:1.35}table{font-size:10px}th{background:#f3f6fb}.pen td{height:24px;vertical-align:middle}.box{display:inline-block;width:11px;height:11px;border:1.2px solid #333;margin:0 4px 0 0;vertical-align:-1px}.opt{display:inline-block;margin-right:10px;white-space:nowrap}.fill{display:inline-block;border-bottom:1px solid #666;min-width:90px;height:13px;vertical-align:-2px}.line{display:block;border-bottom:1px solid #888;height:20px}.keep{break-inside:avoid}.label{border:1.5px dashed #555;height:48mm;padding:6px;color:#5b6778;font-size:9px;text-align:center}.two{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start}.sig td{height:40px}.alert{border:1px solid #b06000;background:#fff8e8;padding:5px 8px;margin:6px 0}.note{font-size:9.5px;color:#465567;margin:4px 0}footer{font-weight:bold}@media(max-width:600px){.g3,.two{grid-template-columns:1fr}}@media print{body{font-size:9pt;line-height:1.3}h2{margin:9px 0 4px;font-size:9.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.head h1{font-size:15pt}.g3{grid-template-columns:repeat(3,1fr)}.g3>div{padding:2px 0}.two{grid-template-columns:1.25fr 1fr}footer{font-size:8px}}';
+function farmaciaPrepSheetHtml(id,lineIndex) {
+  var protocol=farmaciaPrepProtocol(),list=farmaciaPrepSheetRecords(id),c=protocol&&protocol.content,line=c&&c.lines[lineIndex];
+  if(!list.length||!line||c.worksheetMode!=='ips'||farmaciaCycleCommon())return '';
+  var e=list[0].data,number=e.guideId?farmaciaDocumentGuideNumber(e.guideId):farmaciaDocumentNumber(list[0].id);
+  var emitterName=typeof CURRENT_ACCESS!=='undefined'&&CURRENT_ACCESS.ok?String(CURRENT_ACCESS.name||'').trim():'';
+  var emitted=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(new Date());
+  function join(values){return values.filter(Boolean).join(' · ');}
+  function grid(rows){return '<dl class="g3">'+rows.map(function(row){return '<div><dt>'+esc(row[0])+'</dt><dd>'+esc(row[1]||'Não informado')+'</dd></div>';}).join('')+'</dl>';}
+  function boxes(labels){return labels.map(function(v){return '<span class="opt"><span class="box"></span>'+esc(v)+'</span>';}).join('');}
+  // As células chegam prontas em HTML: todo valor do app passa por esc antes.
+  function table(heads,widths,rows,cls){return '<table'+(cls?' class="'+cls+'"':'')+'><colgroup>'+widths.map(function(w){return '<col style="width:'+w+'%">';}).join('')+'</colgroup><thead><tr>'+heads.map(function(v){return '<th>'+esc(v)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(cells){return '<tr>'+cells.map(function(v){return '<td>'+v+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table>';}
+  // Participante só pelo código do estudo: nome e dados do cadastro nunca entram na ficha.
+  var body='<h2>1. Identificação</h2>'+grid([['Projeto / Protocolo',farmaciaCurrentStudyLabel()],['Participante (código)',e.participantLabel],['Visita / ciclo',e.visit],['Data da dispensação',farmaciaDocumentDate(e.occurredOn)],['Transação no IRT',e.platformReference],['Local de preparo',farmaciaPrepIsNa(c.preparationSite)?'Não aplicável':c.preparationSite]]);
+  if(c.showArm)body+='<p><b>Braço / tratamento:</b> <span class="fill" style="min-width:240px"></span></p>';
+  body+=table(['Medicamento / apresentação','Lote','Kit','Validade','Armazenamento','Quantidade'],[30,14,12,12,18,14],list.map(function(r){
+    var position=farmaciaCyclePosition(r.data.positionId)||{},product=farmaciaCycleProduct(position)||{};
+    return [join([product.name,product.presentation])||'Produto histórico',farmaciaLotLabel(position.lot),position.kit||'—',position.expiry?farmaciaDocumentDate(position.expiry):'Sem validade',farmaciaRangeLabel(product.storage),farmaciaStockQuantity(r.data.quantity,product.unit||'')].map(esc);
+  }));
+  var lineFields=FARMACIA_PREP_LINE_FIELDS.filter(function(f){return f[0]!=='route'&&f[0]!=='medicine';});
+  var lineShown=[],lineNa=[];
+  lineFields.forEach(function(f){var value=line[f[0]];if(farmaciaPrepIsNa(value))lineNa.push(f[1]);else lineShown.push([f[1],value]);});
+  body+='<h2>2. Instruções do protocolo: '+esc(farmaciaPrepLineTitle(line,lineIndex))+'</h2>'+(lineShown.length?grid(lineShown):'')+(lineNa.length?'<p class="note"><b>Não aplicável:</b> '+esc(lineNa.join(', '))+'.'+'</p>':'');
+  // Orientações do estudo: só as preenchidas, para a folha não crescer à toa.
+  var extra=[['Manual de Farmácia',join([c.manualReference,c.manualVersion,c.effectiveOn?'vigente desde '+farmaciaDocumentDate(c.effectiveOn):''])],['Via(s) / esquema',join([c.routes,c.schedule,c.cycles,c.cycleInterval])],['Embalagem / etiqueta',join([c.labelRule,c.labelNote])],['IWRS / IRT',join([c.irtSystem,c.irtActions])],['LOGs',join([FARMACIA_PREP_LOG_LABELS[c.logType],c.logDescription])],['Observação das instruções',c.instructionNotes],['Evolução',c.evolution],['Observação geral',c.notes]].filter(function(row){return row[1];}).map(function(row){return [row[0],farmaciaPrepIsNa(row[1])?'Não aplicável':row[1]];});
+  if(extra.length)body+=grid(extra);
+  if(c.requiresPreparation===false)body+='<p class="alert">O protocolo registra que este estudo não exige preparo / manipulação.</p>';
+  var check=boxes(['Sim','Não','N/A']);
+  body+='<section class="keep"><h2>3. Conferência pré-preparo</h2>'+table(['Item conferido','Resultado','Observação'],[42,28,30],[
+    ['Participante, medicamento, lote e kit conferem com a guia / IRT',check,''],['Embalagem e frasco íntegros',check,''],['Aspecto adequado (cor, turbidez, partículas)',check,''],['Dentro da validade',check,''],
+    ['Temperatura real na retirada: <span class="fill" style="min-width:55px"></span> °C',boxes(['Na faixa','Fora']),'Termômetro:'],['Excursão de temperatura',boxes(['Não','Sim']),'Se sim, nº / conduta:']],'pen')+'</section>';
+  body+='<section class="keep"><h2>4. Horários reais e BUD</h2>'+(line.requiredTimes&&!farmaciaPrepIsNa(line.requiredTimes)?'<p class="note"><b>Obrigatórios no protocolo:</b> '+esc(line.requiredTimes)+'</p>':'')+table(['Etapa','Data','Hora','Etapa','Data','Hora'],[26,14,10,26,14,10],[
+    ['Retirada do armazenamento','','','Término do preparo','',''],['Início do descongelamento / equilíbrio','','','<b>BUD / limite de uso</b>','',''],['Fim do descongelamento / equilíbrio','','','Outro:','',''],['Início do preparo','','','Outro:','','']],'pen')+'</section>';
+  body+='<section class="keep"><h2>5. Dose e volume reais</h2>'+table(['Dose prescrita','Dose preparada','Volume do medicamento','Volume do diluente','Volume final'],[20,20,20,20,20],[['','','','','']],'pen')+'<p class="note">Observação do preparo / memória de cálculo:</p><span class="line"></span><span class="line"></span></section>';
+  // Linhas pré-nomeadas pelo protocolo mais linhas livres (no mínimo 4 livres e 7 no total).
+  var supplies=line.supplies.map(function(name){return [esc(name),'','',''];});
+  for(var free=Math.max(4,7-supplies.length);free>0;free--)supplies.push(['','','','']);
+  body+='<h2>6. Materiais e insumos utilizados</h2>'+table(['Material / insumo','Qtd','Validade','Lote'],[48,10,18,24],supplies,'pen');
+  body+='<section class="keep"><h2>7. Etiqueta e controle de rótulos</h2><div class="two"><div class="label">Colar aqui a etiqueta / tear-off label</div><div>'+table(['Rótulos','Quantidade','Rubrica'],[40,30,30],[['Impresso','',''],['Usado','',''],['Destruído','','']],'pen')+(c.labelRule||c.labelNote?'<p class="note">'+esc(join([c.labelRule,c.labelNote]))+'</p>':'')+'</div></div></section>';
+  body+='<section class="keep"><h2>8. Desvios e status final</h2><p>Desvio / não conformidade: '+boxes(['Não','Sim, descrever:'])+'</p><span class="line"></span><span class="line"></span><p><b>Status final:</b> '+boxes(['Liberado','Quarentena','Rejeitado / Descartado','N/A'])+'</p></section>';
+  body+='<section class="keep"><h2>9. Assinaturas manuscritas</h2>'+table(['Função','Assinatura','Nome legível / CRF','Data / hora'],[24,30,28,18],[['<b>Operador</b>','','',''],['<b>Revisor / Dupla checagem</b><br>'+(line.doubleCheck?'Obrigatória no protocolo':'Não exigida no protocolo '+boxes(['N/A'])),'','','']],'pen sig')+'</section>';
+  return farmaciaDocumentPage('Ficha de preparo',number,body,emitted,emitterName,'Correções (GCP): risque com um traço simples, sem encobrir o original; rubrique, date e escreva o motivo. Proibido corretivo líquido. Esta folha assinada é o documento fonte: arquive no binder do estudo.',
+    {css:FARMACIA_PREP_SHEET_CSS,sub:'Nº '+number+' · Protocolo de preparo versão '+protocol.version+' · Modelo da ficha '+FARMACIA_PREP_SHEET_TEMPLATE,pageLabel:'Ficha de preparo Nº '+number+' · '+(e.participantLabel||'participante não informado')+' · Protocolo v'+protocol.version});
 }
 </script>

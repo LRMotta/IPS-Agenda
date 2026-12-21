@@ -564,7 +564,7 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     const pane=page.locator('#farmaciaCyclePane'),select=page.locator('#farmaciaParticipantSelect'),search=pane.locator('.farmacia-option-search'),events=pane.locator('.farmacia-cycle-event');
     const calls=await page.evaluate(()=>window.pending.length);
     await page.locator('#farmaciaCycleTab-return').click();await page.locator('#farmaciaCycleTab-return').focus();
-    if(width>=1280)assert.equal(await page.locator('#farmaciaCycleNav').evaluate(n=>n.scrollWidth<=n.clientWidth),true,'as oito abas cabem sem rolagem');
+    if(width>=1280)assert.equal(await page.locator('#farmaciaCycleNav').evaluate(n=>n.scrollWidth<=n.clientWidth),true,'as nove abas cabem sem rolagem');
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.pane),'participant');
     assert.match(await pane.innerText(),/Escolha um participante/);assert.equal(await pane.locator('tbody tr').count(),2);await capture(page,'participantes-lista',width);

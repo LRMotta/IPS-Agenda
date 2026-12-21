@@ -161,7 +161,7 @@ function transporteEnvioPassos_(registro) {
   var passos = ['conferir'];
   // Aguardando a resposta da PINEX: o primeiro passo é colar os números.
   if (registro.fasePinex === 'resposta') return ['pinex_numeros', 'conferir', 'gerar', 'enviar'];
-  var precisaAwb = courier !== 'PINEX (Agendamento)' && codexCourierRequiresAwb_(registro.courier) && !String(registro.awb || '').trim();
+  var precisaAwb = courier !== 'PINEX (Agendamento)' && codexCourierRequiresAwb_(registro.courier, registro.temperatura) && !String(registro.awb || '').trim();
   // OCASA: o passo AWB tambem confere a guia de uma AWB que veio da Agenda.
   if (transporteGuiaPendente_(registro)) precisaAwb = true;
   if (courier === 'PINEX' && (precisaAwb || !String(registro.pinexColeta || '').trim())) passos.push('pinex_numeros');
@@ -332,6 +332,13 @@ function transporteOcasaLastCallAviso_(registro, feriados, agora) {
 }
 
 // So OCASA Ambiente le os feriados; os demais envios abrem sem essa leitura.
+// Documentos e rascunho gerados antes de a AWB ser exigida (DHL Ambiente): o e-mail iria com "AWB / Codigo: -".
+// Com a AWB na Agenda, a reabertura volta ao Conferir e refaz os documentos.
+function transporteEnvioAvisoSemAwb_(registro, passo) {
+  if (passo !== 'enviar' || String(registro.awb || '').trim() || !codexCourierRequiresAwb_(registro.courier, registro.temperatura)) return [];
+  return ['Os documentos e o rascunho estão sem o número da AWB, que a courier exige neste envio. Informe a AWB na Agenda e abra este transporte de novo para refazê-los antes de enviar.'];
+}
+
 function transporteEnvioAvisoLastCall_(registro, passo) {
   if (passo === 'concluido' || !transporteOcasaLastCall_(registro, {})) return [];
   var aviso = transporteOcasaLastCallAviso_(registro, getAgendaFeriadosPendenciasMap_());
@@ -438,8 +445,9 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
         registro.envioDesatualizadoPasso = lido.passo;
       }
     }
-    // Parado no Gerar sem a guia da OCASA conferida (a AWB mudou, ou o preparo e anterior a esta conferencia).
-    if (passoInicial === 'gerar' && transporteGuiaPendente_(registro)) passoInicial = 'awb';
+    // Parado no Gerar com o passo AWB por fazer: falta a AWB, ou a guia da OCASA nao foi conferida (a AWB mudou, ou o
+    // preparo e anterior a estas exigencias).
+    if (passoInicial === 'gerar' && transporteEnvioPassos_(registro).indexOf('awb') >= 0) passoInicial = 'awb';
     if (!lido.registro || dadosAtualizados || JSON.stringify(lido.registro) !== JSON.stringify(registro)) {
       transporteEnvioMarcarPasso_(registro, passoInicial);
       var gravado = transporteRegistroGravar_(agendaId, slot, registro, { versaoEsperada: lido.versao, usuario: usuario, passo: passoInicial });
@@ -449,7 +457,7 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
   }
   return {
     ok: true, registro: registro, versao: versao, passo: passoInicial, passos: transporteEnvioPassos_(registro),
-    internacional: transporteEnvioInternacional_(registro), avisos: transporteEnvioAvisos_(registro).concat(transporteEnvioAvisoLastCall_(registro, passoInicial), avisosAgenda),
+    internacional: transporteEnvioInternacional_(registro), avisos: transporteEnvioAvisos_(registro).concat(transporteEnvioAvisoLastCall_(registro, passoInicial), transporteEnvioAvisoSemAwb_(registro, passoInicial), avisosAgenda),
     // Os documentos anteriores, se existem, foram feitos com outros dados: o token de geracao foi descartado acima.
     dadosAtualizados: dadosAtualizados,
     // Visita e transportes que faltam nela, para a tela quando o envio nao vem do Para fazer (null sem leitura da Agenda).
@@ -515,7 +523,7 @@ function transporteEnvioSalvar_(agendaId, slot, versao, campos, passo, usuario, 
   if (campos.awb !== undefined) {
     registro.awb = codexCourierNormalizeAwb_(registro.awb, registro.courier) || registro.awb;
     registro.pinexAwb = registro.awb;
-    if (registro.awb) codexCourierAssertDocumentAwb_(registro.awb, registro.courier);
+    if (registro.awb) codexCourierAssertDocumentAwb_(registro.awb, registro.courier, registro.temperatura);
     transporteGuiaMarcarTroca_(registro, lido.registro);
   }
   // "Já resolvi" no aviso da guia trocada: a tela so apaga a lista, nunca a escreve.

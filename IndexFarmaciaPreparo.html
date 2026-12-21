@@ -1,0 +1,442 @@
+<style>
+  .farmacia-prep-resumo{font-size:13px;color:var(--text-secondary);line-height:1.5}.farmacia-prep-resumo b{color:var(--text)}
+  .farmacia-prep-bloco{padding:18px 20px;border-top:1px solid #edf1f7}.farmacia-prep-bloco:first-child{border-top:0}
+  .farmacia-prep-dados{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 20px;margin:0}
+  .farmacia-prep-dados>div{min-width:0}.farmacia-prep-dados dt{font-size:11.5px;color:var(--text-muted);margin-bottom:3px}.farmacia-prep-dados dd{margin:0;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+  .farmacia-prep-linha{border:1px solid #dce5f4;border-radius:8px;padding:14px 16px;min-width:0}.farmacia-prep-linha+.farmacia-prep-linha{margin-top:12px}
+  .farmacia-prep-linha-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:12px}.farmacia-prep-linha-topo strong{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+  .farmacia-prep-historico{list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.6;color:var(--text-secondary)}.farmacia-prep-historico li{padding:7px 0;border-bottom:1px solid #edf1f7;overflow-wrap:anywhere}.farmacia-prep-historico li:last-child{border-bottom:0}
+  .farmacia-prep-form .farmacia-prep-grade{grid-template-columns:repeat(3,minmax(0,1fr))}.farmacia-prep-form textarea.f-input{height:auto;min-height:38px;padding-top:8px;padding-bottom:8px;resize:vertical;line-height:1.45}.farmacia-prep-form textarea#farmaciaPrepImportText{min-height:240px;font-size:12.5px;white-space:pre;overflow:auto}
+  .farmacia-prep-marca .f-input{border-color:#e08a00;background:#fffcf5}.farmacia-prep-marca-texto{display:none;font-size:11px;line-height:1.4;color:#8a5300;margin-top:4px}.farmacia-prep-marca .farmacia-prep-marca-texto{display:block}
+  .farmacia-prep-aviso{margin-bottom:16px}.farmacia-prep-aviso ul{margin:6px 0 0;padding-left:18px}.farmacia-prep-aviso li{overflow-wrap:anywhere}
+  .farmacia-prep-opcoes{border:0;margin:0;padding:0}.farmacia-prep-opcao{display:flex;gap:10px;align-items:flex-start;border:1px solid #dce5f4;border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.5;cursor:pointer}.farmacia-prep-opcao+.farmacia-prep-opcao{margin-top:8px}.farmacia-prep-opcao:has(input:checked){border-color:var(--primary);background:#f3f7ff}.farmacia-prep-opcao input{margin-top:3px;flex:none;accent-color:var(--primary)}.farmacia-prep-opcao span{min-width:0;overflow-wrap:anywhere}.farmacia-prep-opcao small{display:block;color:var(--text-muted);font-size:12px}
+  @media(max-width:1100px){.farmacia-prep-form .farmacia-prep-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:760px){.farmacia-prep-form .farmacia-prep-grade{grid-template-columns:minmax(0,1fr)}.farmacia-prep-bloco{padding:16px}}
+</style>
+<script>
+// Protocolo de preparo do estudo (21/12/2026): consulta, edição e importação assistida da planilha de dispensação.
+// A leitura vem no estoque já carregado (prepProtocol); só salvarProtocoloPreparoFarmacia grava.
+// A importação roda inteira no navegador, a partir do que a pessoa colou ou escolheu: não abre planilhas do Drive.
+
+// Limites iguais aos de FarmaciaPreparo.gs. [chave, rótulo, limite, exemplo, várias linhas, tipo]
+var FARMACIA_PREP_GROUPS=[
+  {title:'Estudo e manual',fields:[['manualReference','Manual de Farmácia (referência)',200,'Ex.: Pharmacy Manual'],['manualVersion','Versão do manual',60,'Ex.: v3.0'],['effectiveOn','Data de vigência',10,'',false,'date'],['requiresPreparation','Exige preparo / manipulação?',0,'',false,'yesno'],['preparationSite','Local de preparo padrão',120,'Ex.: IPS'],['routes','Via(s) de administração',200,'Ex.: Infusão EV + SC'],['schedule','Observação do esquema',500,'Ex.: W0 e W4 - EV | demais weeks - SC',true],['cycles','Ciclos',120,'Ex.: 97 weeks'],['cycleInterval','Intervalo de ciclo',120,'Ex.: a cada 4 semanas']]},
+  {title:'Worksheet e etiqueta',fields:[['worksheetMode','Worksheet',0,'',false,'worksheet'],['worksheetReference','Referência / observação do worksheet',300,'Ex.: Annex 2 v04',true],['labelRule','Embalagem / etiqueta',200,'Ex.: Colar etiqueta'],['labelNote','Onde / observação da etiqueta',500,'Ex.: Na folha de dispensação; somente etiqueta da caixa',true]]},
+  {title:'IRT, LOGs e cegamento',fields:[['irtSystem','Sistema IWRS / IRT',120,'Ex.: Suvoda'],['irtActions','Ações obrigatórias no IRT',1000,'',true],['logType','LOGs exigidos',0,'',false,'log'],['logDescription','Descrição dos LOGs',500,'Ex.: Subject e Accountability',true],['showArm','Exibir braço / tratamento na ficha?',0,'',false,'arm']]},
+  {title:'Observações',fields:[['instructionNotes','Observação das instruções',1000,'',true],['evolution','Evolução',1000,'Ex.: Descrever preparo e destruição dos frascos',true],['notes','Observação geral',1000,'',true]]}
+];
+var FARMACIA_PREP_LINE_FIELDS=[['route','Via / identificação da linha',120,'Ex.: EV (W0 e W4)'],['medicine','Medicamento(s) / produto(s)',300,'',true],['dose','Dose / faixa',300,'',true],['presentation','Apresentação',300,'',true],['diluent','Diluente permitido',300,'',true],['reconstitution','Reconstituição',500,'',true],['equilibrationTime','Tempo de equilíbrio',200,'Ex.: 30 min'],['infusionSet','Equipo / filtro',300,'Ex.: COM filtro 0,2 micra',true],['infusionTime','Tempo de infusão',200,''],['storage','Armazenamento',300,'Ex.: 2 °C a 8 °C',true],['stability','Estabilidade / BUD',500,'Ex.: 4h T.A. ou 24h REF',true],['concentration','Concentração final',200,''],['requiredTimes','Horários obrigatórios a registrar',500,'Ex.: Refrigerador e diluição',true]];
+var FARMACIA_PREP_LOG_LABELS={physical:'Físico',electronic:'Eletrônico',both:'Físico + Eletrônico'};
+var FARMACIA_PREP_WORKSHEET_LABELS={ips:'Sem worksheet (usar Ficha IPS)',sponsor:'Usar worksheet do patrocinador'};
+var FARMACIA_PREP_MAX_LINES=20,FARMACIA_PREP_IMPORT_MAX=1000000;
+
+function farmaciaPrepProtocol() {return (FARMACIA_STOCK.data||{}).prepProtocol||null;}
+function farmaciaPrepCanManage() {var d=FARMACIA_STOCK.data;return !!d&&d.configured&&d.farmaciaAccess==='manage'&&!farmaciaCycleCommon();}
+function farmaciaPrepIsForm(form) {return !!form&&(form.action==='prep_protocol'||form.action==='prep_import');}
+function farmaciaPrepEmptyLine() {var line={doubleCheck:null,supplies:[]};FARMACIA_PREP_LINE_FIELDS.forEach(function(f){line[f[0]]='';});return line;}
+function farmaciaPrepEmptyContent() {
+  var content={lines:[]};FARMACIA_PREP_GROUPS.forEach(function(g){g.fields.forEach(function(f){content[f[0]]='';});});
+  content.requiresPreparation=null;content.showArm=false;return content;
+}
+function farmaciaPrepFieldText(content,key) {
+  var value=content[key];
+  if(key==='requiresPreparation'||key==='showArm')return value===true?'Sim':value===false?'Não':'';
+  if(key==='worksheetMode')return FARMACIA_PREP_WORKSHEET_LABELS[value]||'';
+  if(key==='logType')return FARMACIA_PREP_LOG_LABELS[value]||'';
+  return key==='effectiveOn'&&value?farmaciaStockDate(value):value||'';
+}
+// Identificação curta de uma linha: a via, quando informada, senão a ordem na tabela.
+function farmaciaPrepLineTitle(line,index) {return (line.route||'Linha '+(index+1))+' · '+line.medicine;}
+function farmaciaPrepSponsorText(content) {return 'Usar '+content.worksheetReference+' do patrocinador';}
+
+function farmaciaPrepIsNa(value) {return /^(n\/?a|n\.a\.|nao aplicavel)$/.test(farmaciaPrepNorm(value));}
+// ── Consulta ──
+function farmaciaPrepDataHtml(rows) {
+  return '<dl class="farmacia-prep-dados">'+rows.map(function(row){var na=farmaciaPrepIsNa(row[1]),text=na?'Não aplicável':row[1];return '<div><dt>'+esc(row[0])+'</dt><dd'+(text&&!na?'':' class="farmacia-cycle-muted"')+'>'+esc(text||'Não informado')+'</dd></div>';}).join('')+'</dl>';
+}
+function farmaciaPrepViewHtml() {
+  var protocol=farmaciaPrepProtocol(),manage=farmaciaPrepCanManage();
+  var actions=manage?'<button type="button" class="tc-acao" onclick="farmaciaPrepStart(\'prep_import\')">'+farmaciaCycleIcon('upload_file')+'Importar da planilha</button><button type="button" class="btn-new" onclick="farmaciaPrepStart(\'prep_protocol\')">'+farmaciaCycleIcon(protocol?'edit':'add')+(protocol?'Editar protocolo':'Cadastrar protocolo')+'</button>':'';
+  function bar(text){return '<div class="toolbar-card farmacia-cycle-toolbar"><div class="farmacia-cycle-filtros farmacia-prep-resumo"><span>'+text+'</span></div><div class="farmacia-cycle-toolbar-acoes">'+actions+'</div></div>';}
+  var scope=FARMACIA_STOCK.restricted?'Este protocolo é o da consulta com informações restritas; o da consulta comum é cadastrado à parte.':'';
+  if(!protocol)return bar('Protocolo de preparo ainda não cadastrado')+farmaciaCycleListCard('<p class="farmacia-cycle-empty">'+(manage?'Cadastre as instruções do Manual de Farmácia ou importe a planilha do projeto. A ficha de preparo usa este protocolo.':'O Responsável pela Farmácia ainda não cadastrou as instruções de preparo deste estudo.')+'</p>',scope);
+  var c=protocol.content;
+  var body=c.worksheetMode==='sponsor'?'<div class="farmacia-prep-bloco"><div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('description')+'<div><b>'+esc(farmaciaPrepSponsorText(c))+'</b><p>Este estudo usa o worksheet do patrocinador. O app não gera a Ficha de preparo IPS.</p></div></div></div>':'';
+  body+='<div class="farmacia-prep-bloco"><div class="section-label">Instruções de preparo / dispensação</div>'+(c.lines.length?c.lines.map(function(line,index){
+    return '<div class="farmacia-prep-linha"><div class="farmacia-prep-linha-topo"><strong>'+esc(farmaciaPrepLineTitle(line,index))+'</strong>'+farmaciaCycleChip(line.doubleCheck?'blue':'gray',line.doubleCheck?'Dupla checagem':'Sem dupla checagem')+'</div>'+
+      farmaciaPrepDataHtml(FARMACIA_PREP_LINE_FIELDS.filter(function(f){return f[0]!=='route'&&f[0]!=='medicine';}).map(function(f){return [f[1],line[f[0]]];}).concat(line.supplies.length?[['Insumos padrão',line.supplies.join('\n')]]:[]))+'</div>';
+  }).join(''):'<p class="farmacia-cycle-muted">Nenhuma linha cadastrada: vale o worksheet do patrocinador.</p>')+'</div>';
+  body+=FARMACIA_PREP_GROUPS.map(function(group){return '<div class="farmacia-prep-bloco"><div class="section-label">'+esc(group.title)+'</div>'+farmaciaPrepDataHtml(group.fields.map(function(f){return [f[1],farmaciaPrepFieldText(c,f[0])];}))+'</div>';}).join('');
+  body+='<div class="farmacia-prep-bloco"><div class="section-label">Histórico de versões</div><ul class="farmacia-prep-historico">'+protocol.history.map(function(h){return '<li><b>Versão '+esc(h.version)+'</b> · '+farmaciaCycleEventTime(h.registeredAt)+' · '+esc(farmaciaDocumentPerson(h.author)||'')+(h.reason?' · '+esc(h.reason):'')+'</li>';}).join('')+'</ul></div>';
+  return bar('<b>Versão '+esc(protocol.version)+'</b> · '+farmaciaCycleEventTime(protocol.registeredAt)+' · '+esc(farmaciaDocumentPerson(protocol.author)||'autor não informado'))+
+    farmaciaCycleListCard(body,'A ficha impressa usa a versão vigente no momento da emissão. O papel assinado no binder é o documento fonte. '+scope);
+}
+
+// ── Edição (também é a prévia da importação) ──
+function farmaciaPrepStart(action,confirmed) {
+  if(!farmaciaPrepCanManage()||FARMACIA_STOCK.saving)return;
+  if(!confirmed&&typeof appConfirmNavigationIfDirty==='function'&&!appConfirmNavigationIfDirty('farmaciaCyclePane',function(){farmaciaPrepStart(action,true);}))return;
+  if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges('farmaciaCyclePane');
+  var protocol=farmaciaPrepProtocol(),content=protocol?JSON.parse(JSON.stringify(protocol.content)):farmaciaPrepEmptyContent();
+  if(!protocol)content.lines.push(farmaciaPrepEmptyLine());
+  FARMACIA_CYCLE.form={action:action,revision:protocol?protocol.id:'',content:content,importInfo:null,requestId:farmaciaOperationId(),epoch:FARMACIA_STOCK.epoch,studyId:FARMACIA_STOCK.studyId,restricted:FARMACIA_STOCK.restricted};
+  FARMACIA_CYCLE.pane='protocol';FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();
+}
+// mark: '' (importado ou edição comum), 'empty' (vazio na importação) ou 'kept' (mantido da versão atual).
+function farmaciaPrepInputHtml(field,id,attr,value,required,mark) {
+  var kind=field[5]||'',control,common=' id="'+id+'" '+attr+(required?' required':'');
+  function select(options){return '<select class="f-input f-select"'+common+'>'+options.map(function(o){return '<option value="'+esc(o[0])+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';}
+  if(kind==='yesno'){value=value===true?'yes':value===false?'no':'';control=select([['','Selecione'],['yes','Sim'],['no','Não']]);}
+  else if(kind==='arm'){value=value===true?'yes':'no';control=select([['no','Não'],['yes','Sim']]);}
+  else if(kind==='worksheet')control=select([['','Selecione'],['ips',FARMACIA_PREP_WORKSHEET_LABELS.ips],['sponsor',FARMACIA_PREP_WORKSHEET_LABELS.sponsor]]);
+  else if(kind==='log')control=select([['','Não informado']].concat(Object.keys(FARMACIA_PREP_LOG_LABELS).map(function(k){return [k,FARMACIA_PREP_LOG_LABELS[k]];})));
+  else if(kind==='date')control='<input type="date" class="f-input"'+common+' value="'+esc(value||'')+'">';
+  else if(field[4])control='<textarea class="f-input" rows="2"'+common+' maxlength="'+field[2]+'" placeholder="'+esc(field[3]||'')+'">'+esc(value||'')+'</textarea>';
+  else control='<input class="f-input"'+common+' maxlength="'+field[2]+'" placeholder="'+esc(field[3]||'')+'" value="'+esc(value||'')+'">';
+  return '<div class="field'+(mark?' farmacia-prep-marca':'')+'"><label class="field-label" for="'+id+'">'+esc(field[1])+'</label>'+control+(mark?'<span class="farmacia-prep-marca-texto">'+(mark==='kept'?'Não veio na planilha: mantido da versão atual':'Vazio na importação: confira')+'</span>':'')+'</div>';
+}
+function farmaciaPrepMark(imported,source,key) {
+  if(!imported||imported[key])return '';
+  var value=source[key];return value===''||value===null||value===undefined||(Array.isArray(value)&&!value.length)?'empty':'kept';
+}
+function farmaciaPrepLineHtml(line,index,imported) {
+  function input(f,value,required){return farmaciaPrepInputHtml(f,'farmaciaPrepLine-'+index+'-'+f[0],'data-prep-line-key="'+f[0]+'"',value,required,farmaciaPrepMark(imported,line,f[0]));}
+  return '<div class="farmacia-prep-linha" data-prep-line="'+index+'" role="group" aria-label="Linha '+(index+1)+' de instrução"><div class="farmacia-prep-linha-topo"><strong>Linha '+(index+1)+'</strong><button type="button" class="btn-txt farmacia-guide-remove" data-line-index="'+index+'" onclick="farmaciaPrepLineRemove(Number(this.dataset.lineIndex))" aria-label="Remover linha '+(index+1)+'">'+farmaciaCycleIcon('delete')+'Remover</button></div><div class="form-grid farmacia-prep-grade">'+
+    FARMACIA_PREP_LINE_FIELDS.map(function(f){return input(f,line[f[0]],f[0]==='medicine');}).join('')+
+    input(['doubleCheck','Exige dupla checagem?',0,'',false,'yesno'],line.doubleCheck,true)+
+    input(['supplies','Insumos padrão (um por linha)',5000,'Ex.: NaCl 0,9% 10 mL',true],line.supplies.join('\n'),false)+'</div></div>';
+}
+function farmaciaPrepImportNoticeHtml(info) {
+  var html='';
+  if(info.title&&!farmaciaPrepTitleMatches(info.title))html+='<div class="farmacia-cycle-notice amber farmacia-prep-aviso" role="alert">'+farmaciaCycleIcon('warning')+'<div><b>Confira o estudo.</b><p>A planilha tem o título “'+esc(info.title)+'” e o estudo aberto é '+esc(farmaciaCurrentStudyLabel())+'.</p></div></div>';
+  var items=info.unrecognized.map(function(item){return '<li>'+esc(item)+'</li>';}).join('');
+  html+='<div id="farmaciaPrepImportNotice" tabindex="-1" class="farmacia-cycle-notice'+(items?' amber':'')+' farmacia-prep-aviso">'+farmaciaCycleIcon(items?'info':'fact_check')+'<div><b>Prévia da importação: nada foi gravado ainda.</b><p>'+info.lines+(info.lines===1?' linha de instrução lida':' linhas de instrução lidas')+'. Campos em âmbar estão vazios ou não vieram na planilha.'+(info.ignored?' '+info.ignored+(info.ignored===1?' linha fora dos blocos foi ignorada':' linhas fora dos blocos foram ignoradas')+' (dispensações não são importadas).':'')+'</p>'+(items?'<p>Conteúdo não reconhecido, que só será gravado se você copiar para um campo:</p><ul>'+items+'</ul>':'')+'</div></div>';
+  return html;
+}
+function farmaciaPrepFormHtml(snapshot) {
+  if(snapshot.action==='prep_import')return farmaciaPrepImportHtml();
+  var c=snapshot.content,info=snapshot.importInfo,protocol=farmaciaPrepProtocol();
+  var groups=FARMACIA_PREP_GROUPS.map(function(group){
+    return '<div class="section-label">'+esc(group.title)+'</div><div class="form-grid farmacia-prep-grade">'+group.fields.map(function(f){
+      // O padrão "Não" do cegamento é regra do app, não um campo que faltou na planilha.
+      return farmaciaPrepInputHtml(f,'farmaciaPrep-'+f[0],'data-prep-key="'+f[0]+'"',c[f[0]],['requiresPreparation','worksheetMode','showArm'].indexOf(f[0])!==-1,f[0]==='showArm'?'':farmaciaPrepMark(info&&info.imported,c,f[0]));
+    }).join('')+'</div>';
+  });
+  var lines='<div class="section-label">Instruções de preparo / dispensação</div><div id="farmaciaPrepLines">'+c.lines.map(function(line,i){return farmaciaPrepLineHtml(line,i,info&&info.lineImported[i]);}).join('')+'</div><button type="button" class="btn-txt farmacia-guide-add" onclick="farmaciaPrepLineAdd()">'+farmaciaCycleIcon('add')+'Adicionar linha (outra via ou medicamento)</button>';
+  return farmaciaCycleHeading(info?'Conferir importação':protocol?'Editar protocolo de preparo':'Cadastrar protocolo de preparo','Estudo: '+farmaciaCurrentStudyLabel()+(protocol?' · será gravada a versão '+(protocol.version+1):''))+
+    '<form id="farmaciaPrepForm" class="farmacia-cycle-form farmacia-cycle-panel farmacia-prep-form" onsubmit="return farmaciaPrepSave(event,this)"><div class="farmacia-cycle-body">'+(info?farmaciaPrepImportNoticeHtml(info):'')+'<fieldset id="farmaciaPrepFields">'+groups[0]+lines+groups.slice(1).join('')+
+    (protocol?'<div class="section-label">Revisão</div><div class="field"><label class="field-label" for="farmaciaPrepReason">Motivo da revisão</label><input class="f-input" id="farmaciaPrepReason" name="reason" maxlength="500" required placeholder="Ex.: Manual de Farmácia v4.0"></div>':'')+
+    '<label class="farmacia-confirm"><input name="confirmed" type="checkbox" required>'+(info?'Conferi todos os campos da prévia com a planilha e com o Manual de Farmácia.':'Conferi as instruções com o Manual de Farmácia vigente.')+'</label></fieldset><p id="farmaciaPrepStatus" class="farmacia-cycle-status" role="status" aria-live="polite"></p></div>'+
+    '<div class="farmacia-cycle-footer"><button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(\'protocol\')">Cancelar</button><button class="btn-save" type="submit">Salvar protocolo</button></div></form>';
+}
+function farmaciaPrepBind() {
+  var form=document.querySelector('#farmaciaCyclePane form.farmacia-prep-form'),binding=FARMACIA_CYCLE.form;if(!form)return;
+  function dirty(event){
+    if(FARMACIA_CYCLE.form!==binding||!form.isConnected)return;
+    if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');
+    var field=event.target.closest('.farmacia-prep-marca');if(field)field.classList.remove('farmacia-prep-marca');
+    farmaciaPrepWorksheetMode();
+  }
+  form.addEventListener('input',dirty);form.addEventListener('change',dirty);
+  farmaciaPrepWorksheetMode();
+  // A prévia ainda não gravada conta como alteração: sair dela pede confirmação.
+  if(binding.importInfo){if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');document.getElementById('farmaciaPrepImportNotice').focus();}
+}
+// Referência obrigatória só com o worksheet do patrocinador.
+function farmaciaPrepWorksheetMode() {
+  var mode=document.getElementById('farmaciaPrep-worksheetMode');if(mode)document.getElementById('farmaciaPrep-worksheetReference').required=mode.value==='sponsor';
+}
+function farmaciaPrepReadLine(node) {
+  var line={};
+  node.querySelectorAll('[data-prep-line-key]').forEach(function(el){
+    var key=el.dataset.prepLineKey;
+    line[key]=key==='doubleCheck'?(el.value?el.value==='yes':null):key==='supplies'?el.value.split('\n').map(function(v){return v.trim();}).filter(Boolean):el.value.trim();
+  });
+  return line;
+}
+function farmaciaPrepRead(form) {
+  var content={};
+  form.querySelectorAll('[data-prep-key]').forEach(function(el){var key=el.dataset.prepKey;content[key]=key==='requiresPreparation'?(el.value?el.value==='yes':null):key==='showArm'?el.value==='yes':el.value.trim();});
+  content.lines=Array.from(form.querySelectorAll('[data-prep-line]')).map(farmaciaPrepReadLine);
+  return content;
+}
+// Incluir ou remover linha refaz só a lista de linhas, a partir do que está digitado.
+function farmaciaPrepLinesChange(change) {
+  var form=document.getElementById('farmaciaPrepForm'),snapshot=FARMACIA_CYCLE.form;if(!form||!snapshot||FARMACIA_STOCK.saving)return;
+  var lines=farmaciaPrepRead(form).lines,imported=snapshot.importInfo?snapshot.importInfo.lineImported:[];
+  change(lines,imported);
+  document.getElementById('farmaciaPrepLines').innerHTML=lines.map(function(line,i){return farmaciaPrepLineHtml(line,i,imported[i]);}).join('');
+  if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');
+}
+function farmaciaPrepLineAdd() {
+  farmaciaPrepLinesChange(function(lines,imported){if(lines.length>=FARMACIA_PREP_MAX_LINES)return;lines.push(farmaciaPrepEmptyLine());imported.push(null);});
+  var last=document.querySelector('#farmaciaPrepLines [data-prep-line]:last-child .f-input');if(last)last.focus();
+}
+function farmaciaPrepLineRemove(index) {
+  farmaciaPrepLinesChange(function(lines,imported){lines.splice(index,1);imported.splice(index,1);});
+  var add=document.querySelector('#farmaciaPrepForm .farmacia-guide-add');if(add)add.focus();
+}
+function farmaciaPrepSave(event,form) {
+  event.preventDefault();var snapshot=FARMACIA_CYCLE.form;
+  if(!snapshot||snapshot.action!=='prep_protocol'||!farmaciaPrepCanManage()||FARMACIA_STOCK.saving||!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted))return false;
+  var status=document.getElementById('farmaciaPrepStatus'),fields=document.getElementById('farmaciaPrepFields'),submit=form.querySelector('[type="submit"]');
+  if(!form.elements.confirmed.checked){status.textContent='Confirme a conferência antes de salvar.';return false;}
+  // maxlength não vale para texto preenchido pela importação: confere antes de enviar.
+  var long=Array.from(form.querySelectorAll('[maxlength]')).find(function(el){return el.value.length>Number(el.getAttribute('maxlength'));});
+  if(long){status.textContent='“'+form.querySelector('label[for="'+long.id+'"]').textContent+'” passa de '+long.getAttribute('maxlength')+' caracteres. Resuma o texto.';long.focus();return false;}
+  var content=farmaciaPrepRead(form);
+  if(content.worksheetMode==='ips'&&!content.lines.length){status.textContent='Inclua ao menos uma linha de instrução de preparo.';return false;}
+  var data={revision:snapshot.revision,reason:form.elements.reason?form.elements.reason.value.trim():'',content:content};
+  function current(){return FARMACIA_CYCLE.form===snapshot&&farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted);}
+  FARMACIA_STOCK.saving=true;fields.disabled=true;submit.disabled=true;status.textContent='Salvando…';
+  google.script.run.withSuccessHandler(function(){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;
+    if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges('farmaciaCyclePane');
+    farmaciaLifecycleRender();if(typeof snack==='function')snack('Protocolo de preparo salvo.');farmaciaStockRefresh();
+  }).withFailureHandler(function(error){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;fields.disabled=false;submit.disabled=false;
+    status.textContent=appErrorMessage(error)+' Os dados foram preservados para conferência ou nova tentativa.';
+  }).salvarProtocoloPreparoFarmacia({studyId:snapshot.studyId,restricted:snapshot.restricted,requestId:snapshot.requestId,data:data});
+  return false;
+}
+
+// ── Importação assistida ──
+function farmaciaPrepImportHtml() {
+  return farmaciaCycleHeading('Importar da planilha','Estudo: '+farmaciaCurrentStudyLabel())+'<form id="farmaciaPrepImportForm" class="farmacia-cycle-form farmacia-cycle-panel farmacia-prep-form" onsubmit="return farmaciaPrepImportPreview(event,this)"><div class="farmacia-cycle-body">'+
+    '<div class="field"><label class="field-label" for="farmaciaPrepImportText">Cole aqui as células da planilha</label><textarea class="f-input" id="farmaciaPrepImportText" name="text" spellcheck="false" aria-describedby="farmaciaPrepImportHelp"></textarea><div class="field-help" id="farmaciaPrepImportHelp">Na aba do projeto, selecione do título até a última OBSERVAÇÃO de “Documentação de preparo”, copie e cole. Não inclua as linhas de dispensação. Também aceita CSV ou JSON.</div></div>'+
+    '<div class="field farmacia-cycle-below"><label class="field-label" for="farmaciaPrepImportInput">Ou escolha um arquivo CSV, TSV ou JSON</label><div class="file-picker"><input type="file" id="farmaciaPrepImportInput" class="file-picker-input" accept=".csv,.tsv,.txt,.json" onchange="farmaciaPrepImportFile(this)"><label class="file-picker-btn" for="farmaciaPrepImportInput" aria-hidden="true">'+farmaciaCycleIcon('upload_file')+'Selecionar arquivo</label><span class="file-picker-name" id="farmaciaPrepImportInputNome" data-empty="Nenhum arquivo selecionado">Nenhum arquivo selecionado</span></div></div>'+
+    '<p id="farmaciaPrepStatus" class="farmacia-cycle-status" role="status" aria-live="polite"></p></div><div class="farmacia-cycle-footer"><button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(\'protocol\')">Cancelar</button><button class="btn-save" type="submit">Ver prévia</button></div></form>';
+}
+function farmaciaPrepImportFile(input) {
+  if(typeof appFilePickerSync==='function')appFilePickerSync(input);
+  var file=input.files&&input.files[0],snapshot=FARMACIA_CYCLE.form,status=document.getElementById('farmaciaPrepStatus');if(!file||!snapshot)return;
+  if(file.size>FARMACIA_PREP_IMPORT_MAX){status.textContent='Arquivo grande demais. Exporte só a aba do projeto.';input.value='';if(typeof appFilePickerSync==='function')appFilePickerSync(input);return;}
+  snapshot.importFile=file;
+  // Outro arquivo, outro estudo, prévia já aberta ou formulário fechado: a leitura antiga não vale mais.
+  function current(){return FARMACIA_CYCLE.form===snapshot&&snapshot.action==='prep_import'&&snapshot.importFile===file;}
+  file.arrayBuffer().then(function(buffer){
+    if(!current())return;
+    var text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch(error){text=new TextDecoder('windows-1252').decode(buffer);}
+    document.getElementById('farmaciaPrepImportText').value=text;status.textContent='Arquivo lido. Confira o texto e clique em “Ver prévia”.';
+  }).catch(function(){if(current())status.textContent='Não foi possível ler o arquivo.';});
+}
+function farmaciaPrepImportPreview(event,form) {
+  event.preventDefault();var snapshot=FARMACIA_CYCLE.form;
+  if(!snapshot||snapshot.action!=='prep_import'||!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted))return false;
+  var result;
+  try{result=farmaciaPrepParse(form.elements.text.value);}catch(error){document.getElementById('farmaciaPrepStatus').textContent=error.message;return false;}
+  var protocol=farmaciaPrepProtocol();
+  farmaciaPrepApplyImport(snapshot,result,protocol?protocol.content:null);
+  FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();return false;
+}
+// Par de cada linha importada na versão atual, sem depender da ordem: mesmo medicamento e menos campos diferentes.
+// EV e SC costumam ter o mesmo medicamento: em empate, ou se a escolha não for mútua, não há par e nada é herdado.
+function farmaciaPrepMatchLines(lines,current) {
+  function score(line,old){
+    if(farmaciaPrepNorm(line.medicine)!==farmaciaPrepNorm(old.medicine))return Infinity;
+    return Object.keys(line).filter(function(key){return farmaciaPrepNorm(String(line[key]))!==farmaciaPrepNorm(String(old[key]));}).length;
+  }
+  function best(scores){var min=Math.min.apply(null,scores),index=scores.indexOf(min);return min===Infinity||scores.lastIndexOf(min)!==index?-1:index;}
+  var table=lines.map(function(line){return current.map(function(old){return score(line,old);});});
+  return table.map(function(scores,i){var j=best(scores);return j!==-1&&best(table.map(function(row){return row[j];}))===i?current[j]:null;});
+}
+// Junta o que veio da planilha ao protocolo atual: campo vazio ou ausente na planilha não apaga o que já existe.
+function farmaciaPrepApplyImport(snapshot,result,current) {
+  var content=current?JSON.parse(JSON.stringify(current)):farmaciaPrepEmptyContent(),imported={},lineImported=[];
+  Object.keys(result.content).forEach(function(key){content[key]=result.content[key];imported[key]=true;});
+  var matches=farmaciaPrepMatchLines(result.lines,current?current.lines:[]);
+  if(result.lines.length)content.lines=result.lines.map(function(line,index){
+    // Via, dupla checagem e insumos não existem na planilha: vêm da linha correspondente da versão atual.
+    var old=matches[index],marks={};
+    var base=old?JSON.parse(JSON.stringify(old)):farmaciaPrepEmptyLine();
+    Object.keys(line).forEach(function(key){base[key]=line[key];marks[key]=true;});
+    lineImported.push(marks);return base;
+  });
+  else content.lines.forEach(function(){lineImported.push({});});
+  snapshot.action='prep_protocol';snapshot.content=content;
+  snapshot.importInfo={title:result.title,unrecognized:result.unrecognized,ignored:result.ignored,lines:result.lines.length,imported:imported,lineImported:lineImported};
+}
+function farmaciaPrepNorm(value) {return farmaciaCycleNorm(value).replace(/\s+/g,' ').trim();}
+function farmaciaPrepTitleMatches(title) {
+  function key(v){return farmaciaPrepNorm(v).replace(/[^a-z0-9]/g,'');}
+  var a=key(title),study=(FARMACIA_STOCK.data||{}).study||{};
+  return [study.nome,study.codigo].some(function(v){var b=key(v);return !!a&&!!b&&(a.indexOf(b)!==-1||b.indexOf(a)!==-1);});
+}
+// Texto delimitado com aspas (células com quebra de linha ou separador), como o Sheets e o Excel copiam e exportam.
+function farmaciaPrepCells(text,delimiter) {
+  var rows=[],row=[],cell='',quoted=false,start=true;
+  for(var i=0;i<text.length;i++){
+    var ch=text[i];
+    if(quoted){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++;}else quoted=false;}else cell+=ch;continue;}
+    if(ch==='"'&&start){quoted=true;start=false;}
+    else if(ch===delimiter){row.push(cell);cell='';start=true;}
+    else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell='';start=true;}
+    else{cell+=ch;start=false;}
+  }
+  row.push(cell);rows.push(row);return rows;
+}
+function farmaciaPrepDelimiter(text) {
+  if(text.indexOf('\t')!==-1)return '\t';
+  var plain=text.replace(/"[^"]*"/g,'');
+  return plain.split(';').length>plain.split(',').length?';':',';
+}
+function farmaciaPrepParse(text) {
+  text=String(text||'').replace(/^\ufeff/,'').replace(/\r\n?/g,'\n');
+  if(!text.trim())throw new Error('Cole as células da planilha ou escolha um arquivo.');
+  if(text.length>FARMACIA_PREP_IMPORT_MAX)throw new Error('Conteúdo grande demais. Copie só o cabeçalho e as instruções do projeto.');
+  if(!/^\s*[[{]/.test(text))return farmaciaPrepParseRows(farmaciaPrepCells(text,farmaciaPrepDelimiter(text)));
+  var json;try{json=JSON.parse(text);}catch(error){throw new Error('O JSON não pôde ser lido. Confira o conteúdo ou cole as células da planilha.');}
+  var rows=Array.isArray(json)?json:json.values||json.rows;
+  if(!rows)return farmaciaPrepParseObject(json);
+  if(!Array.isArray(rows)||!rows.every(Array.isArray))throw new Error('O JSON precisa ser uma lista de linhas da planilha ou um protocolo.');
+  return farmaciaPrepParseRows(rows);
+}
+function farmaciaPrepBool(value) {var n=farmaciaPrepNorm(value);return value===true||/^(sim|s|yes)$/.test(n)?true:value===false||/^(nao|n|no)$/.test(n)?false:null;}
+// Campo de uma linha só recebe o texto sem quebras; o de várias linhas preserva as quebras da célula.
+function farmaciaPrepFit(key,value,line) {
+  var fields=line?FARMACIA_PREP_LINE_FIELDS:FARMACIA_PREP_GROUPS.reduce(function(all,g){return all.concat(g.fields);},[]),field=fields.find(function(f){return f[0]===key;});
+  value=String(value).trim();return field&&field[4]?value:value.replace(/\s+/g,' ');
+}
+// Protocolo em JSON com as chaves do app. Só chaves conhecidas; o resto é listado como não reconhecido.
+function farmaciaPrepParseObject(json) {
+  var source=json.content&&typeof json.content==='object'?json.content:json,result={title:'',content:{},lines:[],unrecognized:[],ignored:0},empty=farmaciaPrepEmptyContent();
+  function has(map,key){return Object.prototype.hasOwnProperty.call(map,key);}
+  function unknown(where,key,value){result.unrecognized.push(where+key+': '+(value&&typeof value==='object'?JSON.stringify(value):String(value)));}
+  function put(target,key,value,where,line){
+    if(value===''||value===null||value===undefined)return;
+    var parsed=['requiresPreparation','showArm','doubleCheck'].indexOf(key)!==-1?farmaciaPrepBool(value):typeof value==='object'?null:farmaciaPrepFit(key,value,line);
+    if(parsed===null||(key==='worksheetMode'&&!has(FARMACIA_PREP_WORKSHEET_LABELS,parsed))||(key==='logType'&&!has(FARMACIA_PREP_LOG_LABELS,parsed))||(key==='effectiveOn'&&!/^\d{4}-\d{2}-\d{2}$/.test(parsed)))unknown(where,key,value);
+    else target[key]=parsed;
+  }
+  Object.keys(source).forEach(function(key){
+    if(key==='lines')return;
+    if(has(empty,key))put(result.content,key,source[key],'',false);else unknown('',key,source[key]);
+  });
+  (Array.isArray(source.lines)?source.lines:[]).forEach(function(item,index){
+    if(!item||typeof item!=='object')return;
+    var line={},base=farmaciaPrepEmptyLine(),where='Linha '+(index+1)+', ';
+    Object.keys(item).forEach(function(key){
+      if(key==='supplies'&&Array.isArray(item.supplies)){var list=item.supplies.map(function(v){return String(v).replace(/\s+/g,' ').trim();}).filter(Boolean);if(list.length)line.supplies=list;}
+      else if(key!=='supplies'&&has(base,key))put(line,key,item[key],where,true);
+      else unknown(where,key,item[key]);
+    });
+    result.lines.push(line);
+  });
+  if(!Object.keys(result.content).length&&!result.lines.length)throw new Error('Nenhum campo do protocolo foi reconhecido.');
+  return result;
+}
+// Rótulos da planilha de dispensação. Um rótulo vale na primeira célula preenchida da linha ou quando termina em ":".
+var FARMACIA_PREP_HEAD_LABELS={'medicamento':'medicine','medicamentos':'medicine','apresentacao':'presentation','preparo/manipulacao':'requiresPreparation','preparo':'requiresPreparation','exige preparo':'requiresPreparation','exige preparo/manipulacao':'requiresPreparation','local de preparo':'preparationSite','via de administracao':'routes','vias de administracao':'routes','via':'routes','intervalo de ciclo':'cycleInterval','intervalo de ciclos':'cycleInterval','ciclos':'cycles','ciclo':'cycles','manual de farmacia':'manualReference','manual':'manualReference','referencia do manual':'manualReference','versao do manual':'manualVersion','versao':'manualVersion','data de vigencia':'effectiveOn','vigencia':'effectiveOn'};
+var FARMACIA_PREP_DOC_LABELS={'worksheet':'worksheet','worksheets':'worksheet','embalagem':'labelRule','embalagem/etiqueta':'labelRule','etiqueta':'labelRule','iwrs/irt':'irtSystem','iwrs':'irtSystem','irt':'irtSystem','logs':'logType','log':'logType','evolucao':'evolution','observacao':'notes','observacoes':'notes','obs':'obs','acoes irt':'irtActions','acoes':'irtActions','desc logs':'logDescription','descricao logs':'logDescription','descricao dos logs':'logDescription'};
+var FARMACIA_PREP_COLUMNS=[['medicamento','medicine'],['produto','medicine'],['dose','dose'],['apresenta','presentation'],['diluente','diluent'],['reconstitui','reconstitution'],['tempo de equil','equilibrationTime'],['equipo','infusionSet'],['tempo de infus','infusionTime'],['armazenamento','storage'],['estabilidade','stability'],['concentra','concentration'],['horario','requiredTimes'],['via','route'],['insumo','supplies'],['dupla checagem','doubleCheck']];
+function farmaciaPrepScan(row,labels) {
+  var groups=[],loose=[],first=true;
+  row.forEach(function(cell){
+    if(!cell)return;
+    var label=farmaciaPrepNorm(cell).replace(/[.?:]/g,'').replace(/\s*\/\s*/g,'/').trim();
+    if((first||/:$/.test(cell))&&Object.prototype.hasOwnProperty.call(labels,label))groups.push({key:labels[label],label:cell.replace(/\s*:$/,''),values:[]});
+    else if(groups.length)groups[groups.length-1].values.push(cell);
+    else loose.push(cell);
+    first=false;
+  });
+  return {groups:groups,loose:loose};
+}
+function farmaciaPrepParseRows(rows) {
+  var result={title:'',content:{},lines:[],unrecognized:[],ignored:0},head={},section='head',columns=null,recognized=false,docStarted=false;
+  function unknown(where,text){result.unrecognized.push(where+': '+text);}
+  function put(key,value,where){
+    if(!value)return;recognized=true;
+    if(result.content[key]!==undefined)unknown(where+' (repetido)',value);
+    else result.content[key]=farmaciaPrepFit(key,value,false);
+  }
+  rows.forEach(function(raw){
+    var row=Array.from(raw,function(cell){return String(cell===null||cell===undefined?'':cell).trim();}),filled=row.filter(Boolean);
+    if(!filled.length)return;
+    var texts=filled.map(farmaciaPrepNorm);
+    // Abaixo da documentação ficam as dispensações, com dados de participantes: são contadas, nunca lidas nem exibidas.
+    if(section==='end'){result.ignored++;return;}
+    if(texts.some(function(t){return /^instrucoes de preparo/.test(t);})){section='table';columns=null;recognized=true;return;}
+    if(texts.some(function(t){return /^documentacao de preparo/.test(t);})){section='doc';recognized=true;return;}
+    if(section==='between'){result.ignored++;return;}
+    if(section==='head'){farmaciaPrepParseHead(row,head,result,put,unknown);return;}
+    if(section==='table'){
+      if(/^(observacao|observacoes|obs)\W*$/.test(texts[0])){put('instructionNotes',filled.slice(1).join(' · '),'Observação das instruções');section='between';return;}
+      if(!columns){
+        var mapped=row.map(function(cell){var n=farmaciaPrepNorm(cell),match=n&&FARMACIA_PREP_COLUMNS.find(function(c){return n.indexOf(c[0])===0;});return match?match[1]:'';});
+        if(mapped.filter(Boolean).length<2){unknown('Instruções',filled.join(' · '));return;}
+        // Coluna repetida: a primeira vale; a outra vai para a lista de não reconhecidos.
+        columns=mapped.map(function(key,i){return {key:mapped.indexOf(key)===i?key:'',label:row[i]};});return;
+      }
+      // Faixa com um texto só é o título de outro bloco (células mescladas), não uma linha de instrução.
+      if(filled.length===1){section='between';result.ignored++;return;}
+      result.lines.push(farmaciaPrepParseLine(row,columns,'Linha '+(result.lines.length+1),unknown));
+      return;
+    }
+    var scan=farmaciaPrepScan(row,FARMACIA_PREP_DOC_LABELS);
+    if(!scan.groups.length&&docStarted){section='end';result.ignored++;return;}
+    scan.loose.forEach(function(text){unknown('Documentação',text);});
+    if(!scan.groups.length)return;
+    docStarted=true;farmaciaPrepParseDoc(scan.groups,put,unknown);
+    if(scan.groups[0].key==='notes')section='end';
+  });
+  if(!recognized&&!head.medicine)throw new Error('Formato não reconhecido. Copie a aba do projeto desde o título, incluindo “INSTRUÇÕES DE PREPARO/DISPENSAÇÃO” e “DOCUMENTAÇÃO DE PREPARO”.');
+  farmaciaPrepParseMedicine(head,result,unknown);
+  return result;
+}
+function farmaciaPrepParseLine(row,columns,where,unknown) {
+  var line={};
+  row.forEach(function(cell,i){
+    if(!cell)return;var column=columns[i]||{key:'',label:''},key=column.key;
+    if(!key)unknown(where+(column.label?', coluna “'+column.label+'”':', coluna sem título'),cell);
+    else if(key==='supplies')line.supplies=cell.split(/[\n;]/).map(function(v){return v.trim();}).filter(Boolean);
+    else if(key==='doubleCheck'){var check=farmaciaPrepBool(cell);if(check===null)unknown(where+', dupla checagem',cell);else line.doubleCheck=check;}
+    else line[key]=farmaciaPrepFit(key,cell,true);
+  });
+  return line;
+}
+function farmaciaPrepParseHead(row,head,result,put,unknown) {
+  var scan=farmaciaPrepScan(row,FARMACIA_PREP_HEAD_LABELS);
+  scan.loose.forEach(function(text){if(!result.title&&!scan.groups.length)result.title=text.replace(/\s+/g,' ');else unknown('Cabeçalho',text);});
+  scan.groups.forEach(function(group){
+    var value=group.values.join(' · '),rest=group.values.slice(1).join(' · ');if(!value)return;
+    if(group.key==='medicine'||group.key==='presentation')head[group.key]=value;
+    else if(group.key==='requiresPreparation'){
+      var yes=farmaciaPrepBool(group.values[0]);
+      if(yes===null)unknown(group.label,value);else{result.content.requiresPreparation=yes;if(rest)unknown(group.label,rest);}
+    }else if(group.key==='routes'){put('routes',group.values[0],group.label);put('schedule',rest,group.label);}
+    else if(group.key==='effectiveOn'){
+      var date=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value),iso=date?date[3]+'-'+date[2]+'-'+date[1]:/^\d{4}-\d{2}-\d{2}$/.test(value)?value:'';
+      if(iso)put('effectiveOn',iso,group.label);else unknown(group.label,value);
+    }else put(group.key,value,group.label);
+  });
+}
+function farmaciaPrepParseDoc(groups,put,unknown) {
+  var primary='',reference=[];
+  groups.forEach(function(group){
+    var value=group.values.join(' · '),n=farmaciaPrepNorm(value);if(group.key!=='obs')primary=group.key;
+    if(!n)return;
+    if(group.key==='worksheet'){
+      var none=/^(sem\b|nao\b|n\/a$|na$)/.test(n);put('worksheetMode',none?'ips':'sponsor',group.label);
+      // "Sim" ou "Com worksheet" não identifica o documento: a referência fica para a conferência.
+      if(!none&&!/^(sim|com worksheet|usar worksheet.*|worksheet do patrocinador)$/.test(n))reference.push(value);
+    }else if(group.key==='logType'){
+      var physical=/fisico/.test(n),electronic=/eletronico/.test(n);
+      if(physical||electronic)put('logType',physical&&electronic?'both':physical?'physical':'electronic',group.label);else unknown(group.label,value);
+    }else if(group.key==='obs'){
+      if(primary==='worksheet')reference.push(value);else if(primary==='labelRule')put('labelNote',value,group.label);else unknown(group.label,value);
+    }else put(group.key,value,group.label);
+  });
+  put('worksheetReference',reference.join(' · '),'Worksheet');
+}
+// Medicamento e apresentação do cabeçalho completam a linha que veio sem eles; se divergirem das linhas, vão para conferência.
+function farmaciaPrepParseMedicine(head,result,unknown) {
+  if(!result.lines.length&&head.medicine)result.lines.push({});
+  [['medicine','Medicamento do cabeçalho'],['presentation','Apresentação do cabeçalho']].forEach(function(item){
+    var key=item[0],value=head[key];if(!value)return;
+    result.lines.forEach(function(line){if(!line[key])line[key]=value;});
+    if(!result.lines.some(function(line){return farmaciaPrepNorm(line[key]).indexOf(farmaciaPrepNorm(value))!==-1;}))unknown(item[1],value);
+  });
+}
+</script>

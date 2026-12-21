@@ -172,3 +172,19 @@ test('participantes: um só participante abre direto; nenhum mostra aviso sem se
   assert.match(vazio, /Nenhuma dispensação a participante/);
   assert.doesNotMatch(vazio, /<select/);
 });
+
+test('participantes: guia com duas posições do mesmo produto e lote distingue localização e validade', () => {
+  const data = dados([
+    dispensa('FLC-1', 'CAD-1', 'DEMO-001', { positionId: 'IN1', quantity: 2, guideId: 'guide_dup_123456', occurredOn: '2026-10-01' }),
+    dispensa('FLC-2', 'CAD-1', 'DEMO-001', { positionId: 'IN1B', quantity: 1, guideId: 'guide_dup_123456', occurredOn: '2026-10-01' })
+  ]);
+  data.positions.push({ id: 'IN1B', productId: 'PR1', lot: 'L-1', kit: 'K-1', expiry: '2027-06-30', location: 'Geladeira 2 · Gaveta B' });
+  data.positions[0].location = 'Geladeira 1 · Gaveta A';
+  data.positions[0].expiry = '2027-01-31';
+  const c = cliente(data);
+  const html = c.farmaciaParticipantHtml();
+  assert.match(html, /Geladeira 1 · Gaveta A · Validade 31\/01\/2027/);
+  assert.match(html, /Geladeira 2 · Gaveta B · Validade 30\/06\/2027/);
+  assert.match(html, /class="farmacia-part-rodape"/);
+  assert.match(html, /class="farmacia-cycle-data farmacia-part-ordenar"/);
+});

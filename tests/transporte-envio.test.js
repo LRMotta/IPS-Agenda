@@ -93,6 +93,34 @@ test('passos: Conferir, AWB ou números da PINEX só se faltar, Gerar e Enviar',
   assert.deepEqual(passos({ courier: 'PINEX (Agendamento)', awb: '' }), ['conferir', 'gerar', 'enviar']);
 });
 
+test('DHL Ambiente sem AWB: passo AWB obrigatório, retomada do Gerar volta a ele e rascunho antigo avisa', () => {
+  const s = servidor(new FakeSpreadsheet({}));
+  // A regra real, no lugar da simplificada deste arquivo.
+  s.codexCourierRequiresAwb_ = runFiles(['WebApp.gs']).codexCourierRequiresAwb_;
+  const dhl = (extra) => registro({ courier: 'DHL', temperatura: 'AMBIENTE', awb: '', ...extra });
+  assert.deepEqual(plano(s.transporteEnvioPassos_(dhl())), ['conferir', 'awb', 'gerar', 'enviar']);
+  assert.deepEqual(plano(s.transporteEnvioPassos_(dhl({ awb: '1234567890' }))), ['conferir', 'gerar', 'enviar']);
+  for (const temperatura of ['CONGELADO', 'REFRIGERADO', 'AMBIENTE + CONGELADO']) {
+    assert.deepEqual(plano(s.transporteEnvioPassos_(dhl({ temperatura }))), ['conferir', 'gerar', 'enviar'], temperatura);
+  }
+  assert.throws(() => s.transporteValidarObrigatoriosWebApp_(dhl({ identificacaoParticipante: '001' })), /AWB/);
+
+  s.transporteEnvioMontarRegistro_ = () => dhl();
+  s.getTransporteEnvio('ab12cd34', '1');
+  s.transporteRegistroGravar_('ab12cd34', '1', dhl(), { versaoEsperada: 1, usuario: A, passo: 'gerar' });
+  const parado = plano(s.getTransporteEnvio('ab12cd34', '1'));
+  assert.equal(parado.passo, 'awb');
+
+  s.transporteRegistroGravar_('ab12cd34', '1', dhl(), { versaoEsperada: parado.versao, usuario: A, passo: 'enviar' });
+  const gerado = plano(s.getTransporteEnvio('ab12cd34', '1'));
+  assert.equal(gerado.passo, 'enviar');
+  assert.match(gerado.avisos.join(), /sem o número da AWB/);
+  // AWB informada na Agenda: volta ao Conferir para refazer os documentos.
+  s.transporteEnvioMontarRegistro_ = () => dhl({ awb: '1234567890' });
+  const refazer = plano(s.getTransporteEnvio('ab12cd34', '1'));
+  assert.deepEqual([refazer.passo, refazer.dadosAtualizados], ['conferir', true]);
+});
+
 test('reconstruir pela Agenda preserva o que a pessoa preencheu e a AWB da Agenda prevalece', () => {
   const s = servidor(new FakeSpreadsheet({}));
   const antigo = registro({ agendadoPor: 'Ana', horaEnvio: '14:00 - 16:00', responsavelEntrega: 'Fulano', pinexColeta: '78429', awb: 'DIGITADA' });

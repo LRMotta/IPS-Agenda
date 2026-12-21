@@ -85,5 +85,5 @@ test('toda gravação sob lock nos arquivos da Farmácia declara o escopo própr
     assert.equal(scoped, calls, file + ': chamada sem lockScope farmacia');
     total += calls;
   }
-  assert.equal(total, 10); // 10ª: registrarPedidoCompraFarmacia (FarmaciaCompras.gs, 18/12/2026)
+  assert.equal(total, 11); // 11ª: salvarProtocoloPreparoFarmacia (FarmaciaPreparo.gs, 21/12/2026)
 });

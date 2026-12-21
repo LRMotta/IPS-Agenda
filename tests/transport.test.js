@@ -1064,7 +1064,7 @@ test('salvamento definitivo exige os dados criticos de Transporte', () => {
   assert.throws(() => context.transporteValidarObrigatoriosWebApp_({
     paciente: 'Participante Teste', identificacaoParticipante: 'P-001', protocolo: 'Projeto Teste', investigador: 'Investigador Teste',
     destino: 'Lab inexistente', temperatura: 'AMBIENTE', courier: 'DHL',
-    horaEnvio: '08:00-12:00', agendadoPor: 'Usuario Teste', dataEnvio: '2026-07-20'
+    horaEnvio: '08:00-12:00', agendadoPor: 'Usuario Teste', dataEnvio: '2026-07-20', awb: '1234567890'
   }), /nao encontrado no cadastro LabCentral/);
   assert.throws(() => context.transporteValidarObrigatoriosWebApp_({
     paciente: 'Participante Teste', identificacaoParticipante: 'P-001', protocolo: 'Projeto Teste', investigador: 'Investigador sem CREMERS',
@@ -1120,7 +1120,26 @@ test('data de envio anterior a hoje e rejeitada antes da documentacao', () => {
   }
  });
 
+ test('DHL exige AWB somente em Ambiente, igual no cliente e no servidor', () => {
+  const client = runHtmlScript('SharedCourierRules.html').CodexCourierRules;
+  const server = serverCourierContext();
+  for (const [temperatura, required] of [['AMBIENTE', true], ['Ambiente', true], [' ambiente ', true], ['CONGELADO', false],
+    ['Refrigerado', false], ['AMBIENTE + CONGELADO', false], ['Ambiente + Refrigerado', false], ['', false]]) {
+    assert.equal(client.requiresAwb('DHL', temperatura), required, temperatura);
+    assert.equal(server.codexCourierRequiresAwb_('DHL', temperatura), required, temperatura);
+    assert.equal(client.isValidAwb('', 'DHL', true, temperatura), !required);
+    assert.equal(server.codexCourierIsValidAwb_('', 'DHL', true, temperatura), !required);
+    assert.equal(client.isValidAwb('', 'DHL', false, temperatura), true, 'agendamento preliminar continua sem AWB');
+  }
+  assert.throws(() => server.codexCourierAssertDocumentAwb_('', 'DHL', 'AMBIENTE'), /Informe a AWB/);
+  assert.throws(() => server.codexCourierAssertDocumentAwb_('123', 'DHL', 'AMBIENTE'), /10 digitos/);
+  assert.doesNotThrow(() => server.codexCourierAssertDocumentAwb_('1234567890', 'DHL', 'AMBIENTE'));
+  assert.equal(client.requiresAwb('PINEX (Agendamento)', 'AMBIENTE'), false);
+  assert.equal(server.codexCourierRequiresAwb_('PINEX (Agendamento)', 'AMBIENTE'), false);
+ });
+
  test('Gerar docs bloqueia modal e card antes de abrir janela com AWB vazia', () => {
+  let erros = 0;
   const source = readProjectFile('IndexAgendaScripts.html');
   const context = vm.createContext({
     agendaMatBioValidateAll: () => true,
@@ -1129,8 +1148,8 @@ test('data de envio anterior a hoje e rejeitada antes da documentacao', () => {
     coletarAgendaEvento: () => ({ participante: 'Teste', courier1: { nome: 'MARKEN', awb: '' } }),
     agendaMeaningfulValue: Boolean,
     agendaCourierMeaningful: () => true,
-    agendaFindEventoLocal_: () => ({ courier1: { nome: 'OCASA', awb: '' } }),
-    snackErro: message => { assert.match(message, /AWB/); },
+    agendaFindEventoLocal_: () => ({ courier1: { nome: 'OCASA', awb: '' }, courier2: { nome: 'DHL', temperatura: 'Ambiente', awb: '' } }),
+    snackErro: message => { assert.match(message, /AWB/); erros++; },
     transpCentralAbrirEnvioPelaAgenda: () => { throw new Error('Transporte não pode abrir'); }
   });
   vm.runInContext(sourceBetween(source, '  function agendaValidarAwbDocumentos_(', '  function gerarTransporteAgenda(slot'), context);
@@ -1142,6 +1161,8 @@ test('data de envio anterior a hoje e rejeitada antes da documentacao', () => {
   }
   context.gerarTransporteAgenda('1', 'btn');
   context.gerarTransporteAgendaCard('EVT', '1', 'btn');
+  context.gerarTransporteAgendaCard('EVT', '2', 'btn');
+  assert.equal(erros, 3);
  });
 
 test('bootstrap da Agenda permite informar a AWB no Transporte sem gerar documentos', () => {
@@ -1169,4 +1190,5 @@ test('salvamento do modal valida documentos antes da primeira escrita', () => {
   server.getAgendaSheet_ = () => ({ getRange() { throw new Error('Não deve escrever nem continuar'); } });
   server.agendaLocalizarLinhaPorId_ = () => 2;
   assert.throws(() => server.atualizarAgendaEventoCompleto({ id: 'EVT', transporteDocumentosSlot: '1', courier1: { nome: 'OCASA', awb: '' } }), /Informe a AWB/);
+  assert.throws(() => server.atualizarAgendaEventoCompleto({ id: 'EVT', transporteDocumentosSlot: '1', courier1: { nome: 'DHL', temperatura: 'AMBIENTE', awb: '' } }), /Informe a AWB/);
 });

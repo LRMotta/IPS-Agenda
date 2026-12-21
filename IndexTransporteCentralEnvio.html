@@ -1252,7 +1252,7 @@
       if (!awb) { snackErro('Informe a AWB.'); return; }
       // Formato errado não vai ao servidor: as mesmas regras da geração, na tela.
       var regras = typeof CodexCourierRules !== 'undefined' ? CodexCourierRules : null;
-      if (regras && !regras.isValidAwb(awb, registro.courier, true)) { snackErro(regras.validationMessage(registro.courier) || 'AWB inválida.'); return; }
+      if (regras && !regras.isValidAwb(awb, registro.courier, true, registro.temperatura)) { snackErro(regras.validationMessage(registro.courier) || 'AWB inválida.'); return; }
       var depois = transpCentralProximoPasso();
       var seqAwb = TC_ENVIO.seq;
       // Segundo clique com a mesma AWB já avisada: a pessoa confirmou e grava sem conferir de novo. A geração continua

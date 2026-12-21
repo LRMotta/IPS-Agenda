@@ -16583,7 +16583,7 @@ function atualizarAgendaEventoCompleto(dados) {
   if (dados.transporteDocumentosSlot) {
     var docCourier = ({ '1': dados.courier1, '2': dados.courier2, '3': dados.courier3, '4': dados.courier4, backup: dados.backup, backup2: dados.backup2 })[dados.transporteDocumentosSlot];
     if (!docCourier) throw new Error('Transporte não informado para gerar documentos.');
-    codexCourierAssertDocumentAwb_(docCourier.awb, docCourier.nome);
+    codexCourierAssertDocumentAwb_(docCourier.awb, docCourier.nome, docCourier.temperatura);
   }
   if (!rowAnterior) rowAnterior = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getValues()[0];
   lap('sv_ler_linha');
@@ -16601,7 +16601,7 @@ function atualizarAgendaEventoCompleto(dados) {
       agendaValidarMaterialBioPayload_(dados);
       if (dados.transporteDocumentosSlot) {
         var mergedCourier = ({ '1': dados.courier1, '2': dados.courier2, '3': dados.courier3, '4': dados.courier4, backup: dados.backup, backup2: dados.backup2 })[dados.transporteDocumentosSlot];
-        codexCourierAssertDocumentAwb_(mergedCourier && mergedCourier.awb, mergedCourier && mergedCourier.nome);
+        codexCourierAssertDocumentAwb_(mergedCourier && mergedCourier.awb, mergedCourier && mergedCourier.nome, mergedCourier && mergedCourier.temperatura);
       }
     }
   }
@@ -17593,22 +17593,30 @@ function codexCourierIsValidAwbEntry_(awb, courier, previous) {
     /^[A-Z][0-9]{7}$/.test(value) && value === codexCourierNormalizeAwb_(previous.awb, courier));
 }
 
-function codexCourierRequiresAwb_(courier) {
+// DHL Ambiente usa a AWB do pacote do estudo e a courier pede o numero no agendamento; nas demais
+// temperaturas, a propria DHL devolve a AWB na resposta. Mesma regra de SharedCourierRules.html.
+function codexCourierSoAmbiente_(temperatura) {
+  var t = codexCourierNorm_(temperatura);
+  return t.indexOf('ambient') >= 0 && t.indexOf('congel') < 0 && t.indexOf('refrig') < 0;
+}
+
+function codexCourierRequiresAwb_(courier, temperatura) {
+  if (codexCourierAwbRule_(courier).key === 'dhl') return codexCourierSoAmbiente_(temperatura);
   return ['marken', 'ocasa', 'pinex'].indexOf(codexCourierAwbRule_(courier).key) >= 0;
 }
 
-function codexCourierAssertDocumentAwb_(awb, courier) {
-  if (!codexCourierIsValidAwb_(awb, courier, true)) {
+function codexCourierAssertDocumentAwb_(awb, courier, temperatura) {
+  if (!codexCourierIsValidAwb_(awb, courier, true, temperatura)) {
     throw new Error(!codexCourierNormalizeAwb_(awb, courier)
       ? 'Informe a AWB / codigo de ' + courier + ' antes de gerar os documentos.'
       : codexCourierAwbValidationMessage_(courier));
   }
 }
 
-function codexCourierIsValidAwb_(awb, courier, forDocuments) {
+function codexCourierIsValidAwb_(awb, courier, forDocuments, temperatura) {
   var rule = codexCourierAwbRule_(courier);
   var value = codexCourierNormalizeAwb_(awb, courier);
-  if (!value) return !forDocuments || !codexCourierRequiresAwb_(courier);
+  if (!value) return !forDocuments || !codexCourierRequiresAwb_(courier, temperatura);
   if (rule.mode === 'ocasa') return codexCourierIsValidOcasaAwb_(value);
   return !rule.len || value.length === rule.len;
 }

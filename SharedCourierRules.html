@@ -149,15 +149,23 @@
       /^[A-Z][0-9]{7}$/.test(awb) && awb === normalizeAwb(previous.awb, courier));
   }
 
-  function requiresAwb(courier) {
+  // DHL Ambiente usa a AWB do pacote do estudo e a courier pede o numero no agendamento; nas demais
+  // temperaturas, a propria DHL devolve a AWB na resposta. Envio misto segue a regra das demais.
+  function isAmbientOnly(temperature) {
+    var t = norm(temperature);
+    return t.indexOf('AMBIENT') >= 0 && t.indexOf('CONGEL') < 0 && t.indexOf('REFRIG') < 0;
+  }
+
+  function requiresAwb(courier, temperature) {
     var r = rule(courier);
+    if (r.label === 'DHL') return isAmbientOnly(temperature);
     return r.label === 'MARKEN' || r.label === 'OCASA' || norm(courier) === 'PINEX';
   }
 
-  function isValidAwb(value, courier, forDocuments) {
+  function isValidAwb(value, courier, forDocuments, temperature) {
     var r = rule(courier);
     var normalized = normalizeAwb(value, courier);
-    if (!normalized.trim()) return !forDocuments || !requiresAwb(courier);
+    if (!normalized.trim()) return !forDocuments || !requiresAwb(courier, temperature);
     if (r.mode === 'ocasa') return isValidOcasaAwb(normalized);
     return !r.len || normalized.length === r.len;
   }
