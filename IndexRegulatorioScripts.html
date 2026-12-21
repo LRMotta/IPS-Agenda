@@ -1157,6 +1157,9 @@ function regOpcaoProjeto(id) {
   return [id, p ? (codigo ? p.nome + ' — ' + codigo : p.nome) : ''];
 }
 
+// Registro de projeto que saiu do cadastro mostra o ID.
+function regOpcaoFiltroProjeto(id) { return [id, regOpcaoProjeto(id)[1] || id]; }
+
 function regOpcoesEstudo(vazio) {
   return [['', vazio]].concat(REG.dados.projetos.map(function(p) { return regOpcaoProjeto(p.id); }).sort(regOrdenarNome));
 }
@@ -2790,7 +2793,7 @@ function regHtmlTermos(itens, filtrada) {
 
 function regSelectTermosProjeto() {
   var ids = regTermos(REG.dados).map(function(t) { return t.projetoId; }).filter(function(id, i, lista) { return lista.indexOf(id) === i; });
-  var opcoes = ids.map(function(id) { return [id, regProjetoNome(id) || id]; }).sort(regOrdenarNome);
+  var opcoes = ids.map(function(id) { return regOpcaoFiltroProjeto(id); }).sort(regOrdenarNome);
   return opcoes.length > 1 ? regSelect('regFiltroTipo', 'Filtrar por projeto', REG.tipo, [['', 'Todos os projetos']].concat(opcoes)) : '';
 }
 
@@ -2987,7 +2990,7 @@ function regTreinoProtocolo(p) {
 
 function regSelectsTreinos() {
   var ids = regTreinos(REG.dados).map(function(t) { return t.projetoId || REG_TREINO_GERAL; }).concat(REG.tipo).filter(function(id, i, lista) { return id && lista.indexOf(id) === i; });
-  var projetos = ids.map(function(id) { return [id, id === REG_TREINO_GERAL ? 'Sem projeto' : regProjetoNome(id) || id]; }).sort(regOrdenarNome);
+  var projetos = ids.map(function(id) { return id === REG_TREINO_GERAL ? [id, 'Sem projeto'] : regOpcaoFiltroProjeto(id); }).sort(regOrdenarNome);
   return regSelect('regFiltroTipo', 'Filtrar por projeto', REG.tipo, [['', 'Todos os projetos']].concat(projetos)) +
     regSelect('regFiltroStatus', 'Filtrar por formato', REG.status, [['', 'Todos os formatos']].concat(regTreinoListas().formatos.map(function(f) { return [f.id, f.curto]; })));
 }
@@ -3037,7 +3040,7 @@ function regAbrirTreino(id) {
     sub: cancelado ? 'Cancelado: ' + v.canceladoMotivo : (t ? (REG_TREINO_SITUACAO[t.situacao] || [''])[0] + ' · ' + (regProjetoNome(t.projetoId) || 'sem projeto') : 'IPS - FG 181 ou evidência do patrocinador'),
     form: { id: t ? t.id : regNovoId(), versao: t ? t.versao : '', situacao: v.situacao, protocoloAuto: '', centroAuto: '' },
     corpo: '<div class="form-grid">' +
-      (ativo || cancelado ? regCampo('regTreinoProjetoFixo', 'Projeto', v.projetoId ? regProjetoNome(v.projetoId) || v.projetoId : REG_TREINO_SEM_PROJETO, { inteiro: true, fixo: true })
+      (ativo || cancelado ? regCampo('regTreinoProjetoFixo', 'Projeto', v.projetoId ? regOpcaoFiltroProjeto(v.projetoId)[1] : REG_TREINO_SEM_PROJETO, { inteiro: true, fixo: true })
         : regCampo('regTreinoProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo(REG_TREINO_SEM_PROJETO), projeto: 'vazio', inteiro: true, aoMudar: 'regTreinoMudarProjeto()', dica: 'Em branco: documento geral do IPS.' })) +
       regCampo('regTreinoTipo', 'Documento', v.tipoDocumento, { opcoes: opcoes(L.documentos, 'Selecione…'), obrigatorio: true, inteiro: true, aoMudar: 'regTreinoMudarCampos()' }) +
       regCampo('regTreinoComplemento', 'Complemento', v.documentoComplemento, { max: 120, inteiro: true, aoMudar: 'regTreinoPrevia()' }) +

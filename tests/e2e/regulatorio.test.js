@@ -2075,6 +2075,8 @@ test('Regulatório: aba Treinamentos registra, seleciona a equipe, gera o FG 181
     await page.locator('#regFiltroStatus').selectOption('plataforma_externa');
     assert.equal(await linhas.count(), 1);
     await page.locator('#regFiltroStatus').selectOption('');
+    // Filtro e projeto travado mostram nome e código, como os demais seletores.
+    assert.deepEqual(await page.locator('#regFiltroTipo option').allInnerTexts(), ['Todos os projetos', 'ALFA — ALF-001', 'Sem projeto']);
     await page.locator('#regFiltroTipo').selectOption('__geral');
     assert.match(await linhas.first().innerText(), /POP 012[^]*Sem projeto/);
     await page.locator('#regFiltroTipo').selectOption('');
@@ -2086,7 +2088,7 @@ test('Regulatório: aba Treinamentos registra, seleciona a equipe, gera o FG 181
     assert.equal(await chamadas('salvarRegulatorioTreinamento'), 0);
     await escolherProjeto(page, 'regTreinoProjeto', 'BET-002', 'BETA');
     assert.equal(await page.locator('#regTreinoCentro').inputValue(), '');
-    await escolherProjeto(page, 'regTreinoProjeto', 'ALF-001', 'ALFA');
+    await escolherProjeto(page, 'regTreinoProjeto', 'alfa', 'ALFA');
     assert.deepEqual([await page.locator('#regTreinoProtocolo').inputValue(), await page.locator('#regTreinoCentro').inputValue()], ['ALF-001 (ALFA)', '5512']);
     assert.equal(await page.locator('#regTreinoComplemento').isVisible(), false);
     await page.locator('#regTreinoTipo').selectOption('emenda');
@@ -2148,6 +2150,7 @@ test('Regulatório: aba Treinamentos registra, seleciona a equipe, gera o FG 181
     // Registrado: projeto fixo, participante preso, inativo mantido e nome escapado; sem mudanças, só baixa.
     await linhas.first().getByRole('button', { name: 'Editar' }).click();
     assert.equal(await page.locator('#regTreinoProjeto').count(), 0);
+    assert.equal(await page.locator('#regTreinoProjetoFixo').inputValue(), 'ALFA — ALF-001');
     assert.equal(await linha('t-davi').locator('input[type="checkbox"]').isDisabled(), true);
     assert.match(await linha('t-davi').innerText(), /Davi <i>Farmácia<\/i>[^]*Realizado/);
     assert.match(await linha('t-inativa').innerText(), /Pendente[^]*Inativo/);
