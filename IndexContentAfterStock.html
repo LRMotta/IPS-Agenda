@@ -1,4 +1,26 @@
 
+    <div class="page" id="page-farmacia-painel">
+      <div class="farmacia-context tc-head">
+        <div class="farmacia-context-select"><label class="field-label" for="farmaciaPainelScope">Estoque</label><select id="farmaciaPainelScope" class="f-input f-select" onchange="farmaciaPainelFilter()"><option value="all">Todos</option></select></div>
+        <div class="farmacia-context-select" id="farmaciaPainelClassField" hidden><label class="field-label" for="farmaciaPainelClass">Classe</label><select id="farmaciaPainelClass" class="f-input f-select" onchange="farmaciaPainelFilter()"><option value="all">Todas</option><option value="standard">Padrão</option><option value="restricted">Informações restritas</option></select></div>
+        <div class="farmacia-context-actions"><button id="farmaciaPainelRefresh" class="btn-refresh" type="button" onclick="carregarFarmaciaPainel()" aria-label="Atualizar painel" aria-describedby="farmaciaPainelRefreshTs"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span class="btn-label">Atualizar</span><span class="dash-ts" id="farmaciaPainelRefreshTs"></span></button></div>
+      </div>
+      <div id="farmaciaPainelIncomplete" class="farmacia-cycle-notice amber" role="alert" hidden><span class="material-symbols-outlined" aria-hidden="true">warning</span><span id="farmaciaPainelIncompleteText"></span></div>
+      <div id="farmaciaPainelCards" class="stats-row content-stats-row content-stats-cols-4 reg-indicadores farmacia-indicadores" role="group" aria-label="Filtrar pendências"></div>
+      <div id="farmaciaPainelTabs" class="farmacia-cycle-tabs" role="tablist" aria-label="Visões do painel" onkeydown="farmaciaPainelTabsKey(event)">
+        <button type="button" role="tab" id="farmaciaPainelTabPending" data-tab="pending" aria-selected="true" aria-controls="farmaciaPainelResults" onclick="farmaciaPainelTab('pending')">Pendências</button>
+        <button type="button" role="tab" id="farmaciaPainelTabStudies" data-tab="studies" aria-selected="false" aria-controls="farmaciaPainelResults" tabindex="-1" onclick="farmaciaPainelTab('studies')">Por estudo</button>
+      </div>
+      <div class="toolbar-card farmacia-cycle-toolbar">
+        <div class="farmacia-cycle-filtros" role="search">
+          <div class="search-wrap"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="farmaciaPainelSearch" type="search" autocomplete="off" placeholder="Buscar estudo, produto, lote, kit..." aria-label="Buscar no painel" oninput="farmaciaPainelFilter()"></div>
+          <span class="farmacia-cycle-data" id="farmaciaPainelCategoryField"><label for="farmaciaPainelCategory">Categoria</label><select class="f-input f-select" id="farmaciaPainelCategory" onchange="farmaciaPainelCategory(this.value)"><option value="all">Todas</option><option value="expired">Vencidos com saldo</option><option value="expiring">A vencer</option><option value="pending">Aguardando avaliação</option><option value="quarantine">Quarentena / bloqueio</option><option value="returns">Retornos atrasados</option><option value="transports">Transportes em aberto</option><option value="calibration">Calibração de sondas</option><option value="common">Estoque Geral</option></select></span>
+        </div>
+        <p id="farmaciaPainelFilterStatus" class="farmacia-cycle-filtro-status" role="status" aria-live="polite"></p>
+      </div>
+      <div id="farmaciaPainelResults" role="tabpanel" aria-labelledby="farmaciaPainelTabPending"></div>
+    </div>
+
     <div class="page" id="page-farmacia">
       <div id="farmaciaContext" class="farmacia-context tc-head">
         <div id="farmaciaStockSelector" class="farmacia-context-select"><label class="field-label" for="farmaciaStudy">Estoque</label><select id="farmaciaStudy" class="f-input f-select" onchange="selecionarFarmaciaStudy()" disabled><option value="">Nenhum estoque autorizado</option></select></div>

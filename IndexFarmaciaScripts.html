@@ -128,6 +128,7 @@ function carregarFarmaciaEstoque(studyId, restrictedAllowed, restricted) {
       document.getElementById('farmaciaRestrictedLabel').hidden = !FARMACIA_STOCK.restrictedAllowed;
     }
     renderFarmaciaEstoque(farmaciaCurrentData());
+    if (typeof farmaciaPainelDestinoAbrir === 'function') farmaciaPainelDestinoAbrir(studyId, restricted);
     farmaciaRestoreFocus();
   }).withFailureHandler(function(error) {
     if (productsOnly !== (FARMACIA_VIEW === 'products') || !farmaciaStockCurrent(epoch, studyId, restricted) || readId !== FARMACIA_STOCK.readId) return;

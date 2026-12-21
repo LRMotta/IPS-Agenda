@@ -211,6 +211,35 @@ o saldo e validam a sequência sem escrever ou migrar schema. O botão **Histór
 permite consulta aos perfis autorizados, mantendo as restrições do estudo/classe.
 As concessões do WebApp continuam exigindo configuração administrativa antes do uso.
 
+## Painel entre estudos (Farmácia › Painel, 21/12/2026)
+
+Visão gerencial **somente leitura** dos estudos autorizados, do Geral e das sondas. Não cria abas nem colunas,
+não envia e-mails e não consulta Agenda ou SoA.
+
+- **Servidor:** `getFarmaciaPainel()` (`FarmaciaPainel.gs`) relê o acesso em `Users`, lê todos os ledgers em uma
+  chamada (`medNfLerLedgers_`) e usa o mesmo replay do estoque. Recusa quem não tem acesso à Farmácia.
+- **Cegamento:** a classe restrita sem concessão não é desserializada nem citada, inclusive no aviso de leitura
+  incompleta. Participantes aparecem só pelo código.
+- **Leitura parcial:** um ledger inconsistente (ou o catálogo de sondas) marca `incomplete: true`; a tela diz quais
+  estoques faltam e não os mostra como zero.
+- **Contagem:** lotes / kits (produto + lote + kit) ou registros; quantidades de unidades diferentes nunca são somadas.
+
+| Categoria | Entra quando |
+| --- | --- |
+| Vencidos com saldo | validade anterior a hoje e saldo físico |
+| A vencer | crítico em até 30 dias (inclui hoje); atenção de 31 a 90 |
+| Aguardando avaliação | saldo pendente de liberação, não vencido |
+| Quarentena / bloqueio | saldo bloqueado, não vencido, inclusive retornos |
+| Retornos atrasados | último dia previsto de uso já passou (mesma regra da aba Participantes) ou material emprestado em uso |
+| Transportes em aberto | saída sem chegada há mais de 3 dias, ou com excursão |
+| Calibração de sondas | só `Em operação`: vencida ou a vencer em até 60 dias; sem validade informada é contada à parte |
+| Estoque Geral | disponível no mínimo ou abaixo (exceto `onDemand`) e pedido aberto: atenção de 10 a 15 dias, atrasado depois de 15 |
+
+A tela (`IndexFarmaciaPainel.html`) filtra tudo no cliente. **Abrir** guarda um destino, passa pelas consultas normais
+do seletor (que autorizam de novo) e só então aplica aba, filtro, busca e classe; qualquer outra navegação descarta o
+destino. Prazos em `FARMACIA_PAINEL_LIMITES_`; testes em `tests/farmacia-painel.test.js` e
+`tests/e2e/farmacia-painel.test.js`.
+
 ## Armazenamento no arquivo principal
 
 Todos os projetos continuam na aba Projetos do arquivo principal. A Farmácia usa

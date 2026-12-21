@@ -18,6 +18,7 @@ var TITULOS = {
   requisicao:    { label:'Requisição de Exames', icon:'assignment' },
   estoque:       { label:'Estoque',              icon:'inventory_2' },
   farmacia:      { label:'Farmácia',             icon:'local_pharmacy' },
+  'farmacia-painel': { label:'Farmácia › Painel', icon:'local_pharmacy' },
   'farmacia-notas': { label:'Notas fiscais de medicamentos', icon:'receipt_long' },
   'transporte-central': { label:'Transp. Amostras', icon:'flight_takeoff' },
   regulatorio:   { label:'Regulatório',          icon:'gavel' },
@@ -288,6 +289,7 @@ function applyAppBootstrapData(data) {
   // Uma entrada no catálogo antes de o perfil chegar precisa retomar a carga
   // após invalidar as respostas vinculadas à identidade ainda desconhecida.
   if (getCurrentPage() === 'farmacia' && CURRENT_ACCESS.ok) carregarFarmacia();
+  if (getCurrentPage() === 'farmacia-painel' && CURRENT_ACCESS.ok) carregarFarmaciaPainel();
   if (getCurrentPage() === 'transporte-central' && CURRENT_ACCESS.ok) carregarTransporteCentral();
   if (getCurrentPage() === 'regulatorio' && CURRENT_ACCESS.ok) carregarRegulatorio();
 }
@@ -311,8 +313,10 @@ function applyFarmaciaAccess() {
   document.querySelectorAll('[data-farmacia-view="stock"]').forEach(function(button) { button.hidden = !stockVisible; });
   document.querySelectorAll('[data-farmacia-view="products"]').forEach(function(button) { button.hidden = !visible; });
   // Notas fiscais de medicamentos: mesmo público do estoque (o servidor revalida e aplica as classes restritas).
-  document.querySelectorAll('[data-page="farmacia-notas"]').forEach(function(button) { button.hidden = !stockVisible; });
-  if (!stockVisible && getCurrentPage() === 'farmacia-notas') irPara('agenda');
+  document.querySelectorAll('[data-page="farmacia-notas"], [data-page="farmacia-painel"]').forEach(function(button) { button.hidden = !stockVisible; });
+  // O Painel reúne vários estudos: nada carregado com o acesso anterior pode continuar na tela.
+  if (typeof farmaciaPainelReset === 'function') farmaciaPainelReset();
+  if (!stockVisible && ['farmacia-notas', 'farmacia-painel'].indexOf(getCurrentPage()) !== -1) irPara('agenda');
   if (!stockVisible && typeof FARMACIA_VIEW !== 'undefined' && FARMACIA_VIEW === 'stock') FARMACIA_VIEW = 'equipment';
   FARMACIA_REQUEST_ID++;
   FARMACIA_STUDY_REQUEST_ID++;
@@ -337,7 +341,7 @@ function carregarFarmacia() {
     if (!isCurrent()) return;
     CURRENT_ACCESS.farmaciaAccess = result.farmaciaAccess;
     CURRENT_ACCESS.farmaciaCommonAccess = result.farmaciaCommonAccess || 'none';
-    document.querySelectorAll('[data-farmacia-view="stock"]').forEach(function(button) {
+    document.querySelectorAll('[data-farmacia-view="stock"], [data-page="farmacia-painel"]').forEach(function(button) {
       button.hidden = ['read','operate','manage'].indexOf(result.farmaciaAccess) === -1 && ['read','operate','manage'].indexOf(result.farmaciaCommonAccess) === -1;
     });
     if (result.farmaciaAccess === 'none' && (result.farmaciaCommonAccess || 'none') === 'none' && typeof FARMACIA_VIEW !== 'undefined' && FARMACIA_VIEW === 'stock') FARMACIA_VIEW = 'equipment';
@@ -354,6 +358,7 @@ function carregarFarmacia() {
     CURRENT_ACCESS.farmaciaProductStudies = result.productStudies || stocks;
     renderFarmaciaStudies(typeof FARMACIA_VIEW !== 'undefined' && FARMACIA_VIEW === 'products' ? CURRENT_ACCESS.farmaciaProductStudies : stocks, true);
     if (typeof farmaciaIsCatalogView === 'function' && farmaciaIsCatalogView()) carregarFarmaciaCatalogo(false);
+    if (typeof farmaciaPainelDestinoEstoque === 'function') farmaciaPainelDestinoEstoque();
   }).withFailureHandler(function(error) {
     if (!isCurrent()) return;
     CURRENT_ACCESS.farmaciaAccess = 'none';
@@ -414,7 +419,8 @@ function selecionarFarmaciaStudy(confirmed) {
     if (!current()) return;
     detail.textContent = farmaciaStudyLabel(result.study) + ' — ' + farmaciaAccessLabel(result.farmaciaAccess) +
       (id === '@IPS_COMMON' ? '. Materiais compartilhados, com saldo independente dos estudos.' : '. Informações restritas: ' + (result.restrictedAllowed ? 'autorizadas' : 'não autorizadas') + '.');
-    if (typeof carregarFarmaciaEstoque === 'function') carregarFarmaciaEstoque(id, result.restrictedAllowed === true, false);
+    if (typeof carregarFarmaciaEstoque === 'function') carregarFarmaciaEstoque(id, result.restrictedAllowed === true,
+      typeof farmaciaPainelDestinoRestrito === 'function' && farmaciaPainelDestinoRestrito(id, result.restrictedAllowed === true));
   }).withFailureHandler(function(error) {
     if (!current()) return;
     detail.textContent = appErrorMessage(error);
@@ -1172,6 +1178,8 @@ function toggleNavFarmacia() {
 function abrirFarmaciaView(view, confirmed) {
   if (typeof FARMACIA_STOCK !== 'undefined' && FARMACIA_STOCK.saving) return;
   if (!confirmed && typeof farmaciaCycleSectionGuard === 'function' && !farmaciaCycleSectionGuard(view)) return;
+  // A escolha feita no menu vale mais que o destino ainda pendente de um "Abrir" do Painel.
+  if (typeof FARMACIA_PAINEL !== 'undefined') FARMACIA_PAINEL.destination = null;
   if (getCurrentPage() !== 'farmacia') {
     if (typeof FARMACIA_VIEW !== 'undefined') FARMACIA_VIEW = view;
     irPara('farmacia');
@@ -1245,9 +1253,9 @@ window.addEventListener('resize', function() {
 document.addEventListener('DOMContentLoaded', function() { appSyncNavAccessibility(); setMobileNav(false); });
 
 function irPara(pagina, options) {
-  if (pagina === 'farmacia-notas' && ['read', 'operate', 'manage'].indexOf(CURRENT_ACCESS.farmaciaAccess) === -1 &&
+  if ((pagina === 'farmacia-notas' || pagina === 'farmacia-painel') && ['read', 'operate', 'manage'].indexOf(CURRENT_ACCESS.farmaciaAccess) === -1 &&
       ['read', 'operate', 'manage'].indexOf(CURRENT_ACCESS.farmaciaCommonAccess) === -1) {
-    snack('Seu usuário não tem acesso às notas fiscais da Farmácia.');
+    snack(pagina === 'farmacia-painel' ? 'Seu usuário não tem acesso à Farmácia.' : 'Seu usuário não tem acesso às notas fiscais da Farmácia.');
     if (options && options.initial) pagina = 'agenda';
     else return;
   }
@@ -1272,6 +1280,7 @@ function irPara(pagina, options) {
     return;
   }
   closeMobileNav();
+  if (typeof FARMACIA_PAINEL !== 'undefined') FARMACIA_PAINEL.destination = null;
   var paginaAnterior = typeof getCurrentPage === 'function' ? getCurrentPage() : '';
   pagina = setCurrentPage(pagina);
   // Saindo do Transporte com um envio aberto: libera o preparo para os colegas (o "Corrigir" volta ao envio).
@@ -1287,7 +1296,7 @@ function irPara(pagina, options) {
     document.getElementById('navCadastrosToggle').classList.add('open');
     document.getElementById('navCadastrosBody').classList.add('open');
   }
-  if (pagina === 'farmacia-notas') {
+  if (pagina === 'farmacia-notas' || pagina === 'farmacia-painel') {
     document.getElementById('navFarmacia').classList.add('open');
     document.getElementById('navFarmaciaBody').classList.add('open');
   }
@@ -1325,6 +1334,7 @@ function irPara(pagina, options) {
   if (pagina === 'equipamentos') carregarEquipamentos();
   if (pagina === 'medicamentos') carregarMedicamentos();
   if (pagina === 'farmacia-notas' && typeof medNfCarregar === 'function') medNfCarregar('medicamentos');
+  if (pagina === 'farmacia-painel' && typeof carregarFarmaciaPainel === 'function') carregarFarmaciaPainel();
   if (pagina === 'configuracoes') carregarConfigApp();
   if (pagina === 'pendencias') carregarPendencias(false);
   if (pagina === 'usuarios') carregarUsersAdmin();

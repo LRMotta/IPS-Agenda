@@ -95,6 +95,9 @@ Toda consulta de dados futura deve exigir ID de estudo; conteúdo restrito deve
 usar também a autorização adicional. Mutações revalidam nível e autorização sob lock.
 A guarda sem estudo serve somente ao índice, não autoriza consulta global de dados.
 
+O **Painel** (`getFarmaciaPainel`) reúne vários estudos em uma resposta: cada par estudo/classe passa por
+`medNfPodeVerEscopo_` antes do replay, e a troca de acesso no cliente apaga os dados carregados.
+
 ## Validação local
 
 `npm.cmd run verify` e `npm.cmd run test:ui`. Os testes de Farmácia usam Users e RPCs
