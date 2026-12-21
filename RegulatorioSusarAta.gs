@@ -275,17 +275,23 @@ function regSusarAtaTopico_(texto, esquerda) {
 // Cabeçalho do Word do FG 170 (header1.xml), reproduzido célula a célula: tabela de 5 colunas (logo, espaço, título, espaço,
 // identificação) e 8 linhas de Arial 11. O logo ocupa as 4 primeiras; a caixa "FORMULÁRIO GERAL" começa na margem, embaixo dele;
 // a coluna da direita tem 4 pares rótulo/valor colados. Larguras em % das do Word (763, 241, 6308, 276, 2505 twips).
-function regSusarAtaCabecalho_(logoHtml) {
+// O FG 181 (RegulatorioTreinamentoFg181.gs) usa o mesmo cabeçalho. form: { codigo, data, titulo: [linha 1, linha 2], pagina }.
+var REG_FORMULARIO_TOPO_CSS_ =
+    '.topo{table-layout:fixed;margin-bottom:12.65pt}.topo td{height:12.65pt;line-height:12.65pt;font-size:11pt;text-align:center;white-space:nowrap}' +
+    '.topo tr:first-child td{height:13.15pt}.topo .logo{vertical-align:top;line-height:normal;padding-top:9pt}.topo .logo img{width:38pt;height:36pt}' +
+    '.topo .t{border-top:1px solid #000}.topo .l{border-left:1px solid #000}.topo .r{border-right:1px solid #000}.topo .b{border-bottom:1px solid #000}';
+
+function regFormularioCabecalho_(logoHtml, form) {
   var c = function(classes, html, extra) { return '<td' + (classes ? ' class="' + classes + '"' : '') + (extra || '') + '>' + (html || '&nbsp;') + '</td>'; };
   var linhas = [
     c('logo t l r b', logoHtml, ' rowspan="4"') + c('l') + c('t l') + c('l') + c('t l r', 'Identificação'),
-    c('l') + c('l', '<b>UNIVERSIDADE DE CAXIAS DO SUL</b>') + c('l') + c('l r', 'IPS - FG 170'),
+    c('l') + c('l', '<b>UNIVERSIDADE DE CAXIAS DO SUL</b>') + c('l') + c('l r', form.codigo),
     c('l') + c('l', 'SISTEMA DE GESTÃO DOS LABORATÓRIOS') + c('l') + c('t l r', 'Revisão'),
     c('l') + c('l b') + c('l') + c('l r b', '00'),
     c('', '', ' colspan="3"') + c('') + c('l r', 'Data'),
-    c('t l', '<b>FORMULÁRIO GERAL</b>', ' colspan="3"') + c('l') + c('l r b', 'Maio/2021'),
-    c('l', 'ATA DE REUNIÃO DA EQUIPE DE PESQUISA', ' colspan="3"') + c('l') + c('l r', 'Página'),
-    c('l b', '', ' colspan="3"') + c('l') + c('l r b', '01 de 01')
+    c('t l', '<b>FORMULÁRIO GERAL</b>', ' colspan="3"') + c('l') + c('l r b', form.data),
+    c('l', form.titulo[0], ' colspan="3"') + c('l') + c('l r', 'Página'),
+    c('l b', form.titulo[1], ' colspan="3"') + c('l') + c('l r b', form.pagina)
   ];
   return '<table class="topo"><colgroup><col style="width:7.56%"><col style="width:2.39%"><col style="width:62.5%"><col style="width:2.73%"><col style="width:24.82%"></colgroup>' +
     linhas.map(function(l) { return '<tr>' + l + '</tr>'; }).join('') + '</table>';
@@ -299,9 +305,7 @@ function regSusarAtaHtml_(d, logoSrc) {
   }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm 14mm 12mm 20mm}' +
     'body{font-family:Arial,sans-serif;font-size:8.5pt;color:#000;margin:0;padding:0 0 14mm}table{width:100%;border-collapse:collapse}td{padding:0;vertical-align:middle}' +
-    '.topo{table-layout:fixed;margin-bottom:12.65pt}.topo td{height:12.65pt;line-height:12.65pt;font-size:11pt;text-align:center;white-space:nowrap}' +
-    '.topo tr:first-child td{height:13.15pt}.topo .logo{vertical-align:top;line-height:normal;padding-top:9pt}.topo .logo img{width:38pt;height:36pt}' +
-    '.topo .t{border-top:1px solid #000}.topo .l{border-left:1px solid #000}.topo .r{border-right:1px solid #000}.topo .b{border-bottom:1px solid #000}' +
+    REG_FORMULARIO_TOPO_CSS_ +
     '.sec{border:1px solid #000;margin-top:9pt}.sec td{padding:5pt 4pt}.sec .lin{border-top:1px solid #000}.rot{font-size:7pt}.val{font-size:9pt}' +
     '.sec td.faixa{padding:0;height:12pt;border-bottom:1px solid #000;font-weight:bold;font-size:8pt;text-align:left}' +
     '.fundo{position:relative;height:0}.fundo img{position:absolute;left:0;top:0;width:100%;height:12pt}.sobre{position:relative;padding:0 4pt;line-height:12pt}' +
@@ -310,7 +314,8 @@ function regSusarAtaHtml_(d, logoSrc) {
     '.desc{font-size:8pt}.desc p{margin:0 0 5pt;text-align:justify;line-height:1.55}.desc p:last-child{margin-bottom:0}' +
     '.part td{border-top:1px solid #000;text-align:center;font-size:7.5pt}.part .cabec td{font-weight:bold;padding:3pt 4pt}.part .nome{width:60%;border-right:1px solid #000;font-weight:bold;height:18pt}' +
     '.obs{margin-top:8pt;font-size:8pt}.rodape{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #000;padding-top:3pt;font-size:11pt}</style></head><body>' +
-    regSusarAtaCabecalho_(logoSrc ? '<img src="' + e(logoSrc) + '" alt="UCS">' : '') +
+    regFormularioCabecalho_(logoSrc ? '<img src="' + e(logoSrc) + '" alt="UCS">' : '',
+      { codigo: 'IPS - FG 170', data: 'Maio/2021', titulo: ['ATA DE REUNIÃO DA EQUIPE DE PESQUISA', ''], pagina: '01 de 01' }) +
     '<table class="sec">' + regSusarAtaFaixa_('1. IDENTIFICAÇÃO DO FORMULÁRIO') +
     '<tr><td colspan="2"><span class="rot">PROTOCOLO (NOME REDUZIDO):</span> <b class="val">' + e(d.protocolo) + '</b></td></tr>' +
     '<tr><td class="lin"><span class="rot">INVESTIGADOR PRINCIPAL:</span> <span class="val">' + e(ciclo.investigador) + '</span></td>' +

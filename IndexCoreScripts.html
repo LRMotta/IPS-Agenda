@@ -8506,11 +8506,18 @@ function ativarAutocompleteProjeto(selectId) {
     input.placeholder = 'Pesquise por nome ou código…'; input.id = selectId + 'AutocompleteInput';
     var chevron = document.createElement('span'); chevron.className = 'ac-chevron'; chevron.innerHTML = '<span class="material-symbols-outlined">expand_more</span>';
     var list = document.createElement('div'); list.className = 'ac-list'; list.id = selectId + 'AutocompleteList';
-    wrap.appendChild(input); wrap.appendChild(chevron); wrap.appendChild(list);
+    // 18/12/2026: X apaga o texto e reabre a lista inteira. Só a busca: a seleção muda ao escolher outro item,
+    // e sair sem escolher devolve o nome atual (ou limpa, nos campos com data-ac-permite-vazio).
+    var clear = document.createElement('button'); clear.type = 'button'; clear.className = 'ac-clear'; clear.hidden = true;
+    clear.id = selectId + 'AutocompleteClear'; clear.setAttribute('aria-label', 'Limpar busca'); clear.title = 'Limpar busca';
+    clear.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
+    clear.addEventListener('mousedown', function(event) { event.preventDefault(); });
+    clear.addEventListener('click', function() { input.value = ''; clear.hidden = true; input.focus(); renderAutocompleteProjeto(selectId); });
+    wrap.appendChild(input); wrap.appendChild(clear); wrap.appendChild(chevron); wrap.appendChild(list);
     select.parentNode.insertBefore(wrap, select.nextSibling);
     select.style.display = 'none';
     input.addEventListener('focus', function() { renderAutocompleteProjeto(selectId); });
-    input.addEventListener('input', function() { renderAutocompleteProjeto(selectId); });
+    input.addEventListener('input', function() { clear.hidden = !input.value; renderAutocompleteProjeto(selectId); });
     var rotulo = select.getAttribute('aria-label') || ((document.querySelector('label[for="' + selectId + '"]') || {}).textContent || '').replace(/\*/g, '').trim();
     if (rotulo) input.setAttribute('aria-label', rotulo);
     input.addEventListener('blur', function() { setTimeout(function() { limparAutocompleteProjetoVazio(selectId); sincronizarAutocompleteProjeto(selectId); }, 160); });
@@ -8555,6 +8562,7 @@ function selecionarAutocompleteProjeto(selectId, option) {
   var select = document.getElementById(selectId), input = document.getElementById(selectId + 'AutocompleteInput');
   if (!select || !input) return;
   select.value = option.value; input.value = option.nome; document.getElementById(selectId + 'AutocompleteList').classList.remove('open');
+  var clear = document.getElementById(selectId + 'AutocompleteClear'); if (clear) clear.hidden = !input.value;
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 function sincronizarAutocompleteProjeto(selectId) {
@@ -8567,6 +8575,8 @@ function sincronizarAutocompleteProjeto(selectId) {
     ? 'Preenchido pelo participante'
     : (select.getAttribute('data-ac-placeholder') || 'Pesquise por nome ou código…');
   input.title = select.title || '';
+  var clear = document.getElementById(selectId + 'AutocompleteClear');
+  if (clear) clear.hidden = !input.value || input.disabled;
   if (list) list.classList.remove('open');
 }
 function navegarAutocompleteProjeto(event, selectId) {

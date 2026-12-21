@@ -132,12 +132,12 @@ test('abas e indicadores: só as abas do escopo; apoio com vencimento próximo e
     { id: 'P4', productId: 'PR1', lot: 'L4', available: 0, physical: 1, blocked: 1, returned: true, expiry: '2027-01-31' });
   const c = cliente(data);
   c.farmaciaCycleToday = () => '2026-10-26';
-  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[0]), ['overview', 'cycle', 'dispense', 'return', 'destination', 'transport', 'report']);
+  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[0]), ['overview', 'cycle', 'dispense', 'return', 'participant', 'destination', 'transport', 'report']);
   const html = c.farmaciaCycleIndicatorsHtml(data.positions);
   assert.match(html, /data-filter="available"[^>]*><span class="stat-value">2<\/span><span class="stat-label">Disponível<\/span><span class="proj-stat-sub"><b class="farmacia-sub-aviso">1<\/b> vence em ≤ 30 dias<\/span>/);
   assert.match(html, /data-filter="blocked"[^>]*><span class="stat-value">2<\/span><span class="stat-label">Quarentena \/ bloqueio<\/span><span class="proj-stat-sub"><b class="farmacia-sub-alerta">1<\/b> vencido · <b>1<\/b> retornado<\/span>/);
   assert.equal((html.match(/class="stat-card /g) || []).length, 7);
   assert.match(html, /data-filter="pending"[^>]*><span class="stat-value">0<\/span><span class="stat-label">Aguardando avaliação<\/span><span class="proj-stat-sub">lotes \/ kits<\/span>/);
   c.FARMACIA_STOCK.studyId = '@IPS_COMMON';
-  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[1]), ['Estoque', 'Ciclo do lote', 'Dispensações', 'Retornos do participante', 'Pedidos de compra', 'Relatório de consumo']);
+  assert.deepEqual(Array.from(c.farmaciaCycleTabs(), (t) => t[1]), ['Estoque', 'Ciclo do lote', 'Dispensações', 'Retornos do participante', 'Participantes', 'Pedidos de compra', 'Relatório de consumo']);
 });

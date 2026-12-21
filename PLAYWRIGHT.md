@@ -40,7 +40,8 @@ nomes dos icones aparecem como texto. Testes de layout podem usar
 `tests/helpers/material-icons.js` (`installMaterialIcons(page)`) para medir larguras e
 quebras como no app. O helper e opt-in e nao altera os demais testes.
 
-A fonte fica fora do repositorio, em
-`$env:USERPROFILE\Documents\IPS-Testes-Playwright\fonts\MaterialSymbolsOutlined.ttf`
-(ou no caminho de `PLAYWRIGHT_ICON_FONT_PATH`). Sem o arquivo, o helper usa uma
+A fonte fica no repositorio, em `tests/fixtures/fonts/material-symbols-outlined.woff2`
+(333 KB, Apache 2.0, o mesmo estilo que o app pede ao Google Fonts; `tests/` nao vai ao
+Apps Script). `PLAYWRIGHT_ICON_FONT_PATH` aponta outro arquivo, e o `.ttf` antigo em
+`$env:USERPROFILE\Documents\IPS-Testes-Playwright\fonts\` continua aceito. Sem nenhum, o helper usa uma
 aproximacao por CSS (glifo de 1em) e os testes continuam passando.

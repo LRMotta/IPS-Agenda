@@ -265,11 +265,14 @@
       .reg-tabela-emendas th:nth-child(5) { width: 20%; }
       .reg-tabela-gcp th:nth-child(1) { width: 34%; }
       .reg-tabela-gcp th:nth-child(2), .reg-tabela-gcp th:nth-child(3) { width: 26%; }
+      .reg-tabela-treinos th:nth-child(1) { width: 38%; }
+      .reg-tabela-treinos th:nth-child(2) { width: 18%; }
+      .reg-tabela-treinos th:nth-child(3) { width: 120px; }
       .reg-tabela-termos th:nth-child(1) { width: 20%; }
       .reg-tabela-termos th:nth-child(2) { width: 28%; }
       .reg-tabela-termos th:nth-child(3) { width: 22%; }
       /* Os três botões de um termo pendente ficam na mesma linha; a coluna de ações cresce o necessário. */
-      .reg-tabela-termos .reg-termo-acoes { flex-wrap: nowrap; }
+      .reg-tabela-termos .reg-termo-acoes, .reg-tabela-treinos .reg-termo-acoes { flex-wrap: nowrap; }
       /* Projetos tem dois selects (status e ordem): a barra segue em uma linha a partir de 1280px. */
       .reg-barra-selects .f-select { max-width: 160px; text-overflow: ellipsis; }
     }
@@ -362,6 +365,29 @@
     .reg-tabela-termos-envio tr[hidden] { display: none; }
     #modalRegulatorio textarea.f-input { height: auto; min-height: 72px; padding: 9px 12px; line-height: 1.45; resize: vertical; }
     #regEspera { margin-top: 14px; }
+    /* Treinamentos: grade e janela. A pessoa marcada abre os campos na linha de baixo. */
+    .reg-tabela-treinos td { vertical-align: middle; }
+    #regModalAcoes [data-reg-acao="treino-fg181"][hidden], .reg-treino-aviso[hidden], .reg-treino-grupo[hidden], .reg-treino-pessoa[hidden], .reg-treino-campos > [hidden] { display: none; }
+    .reg-treino-previa { margin: 0; padding: 8px 12px; border: 1px solid #dce5f4; border-radius: var(--r-sm); background: #f8faff; color: var(--text); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+    .reg-treino-aviso { margin: 0; padding: 9px 12px; border-left: 3px solid #e08a00; border-radius: var(--r-sm); background: #fff8e6; color: #6b4300; font-size: 12.5px; line-height: 1.45; }
+    .reg-treino-na { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; cursor: pointer; }
+    .reg-treino-na input, .reg-treino-nome input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+    .reg-treino-nome input:disabled { cursor: not-allowed; }
+    .reg-treino-lote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .reg-treino-lote .field-label, .reg-treino-lote .reg-dica { margin: 0; }
+    .reg-treino-lote .f-input { width: 150px; height: 34px; }
+    .reg-treino-lista { max-height: 440px; overflow-y: auto; border: 1px solid #e8edf8; border-radius: var(--r-md); }
+    .reg-treino-grupo h4 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 14px; background: #f3f6fc; color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+    .reg-treino-pessoa { padding: 7px 14px; border-top: 1px solid #f0f4f8; }
+    .reg-treino-pessoa.marcada { padding: 10px 14px 12px; background: #f3f7ff; }
+    .reg-treino-nome { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+    .reg-treino-nome label { cursor: pointer; overflow-wrap: anywhere; }
+    .reg-treino-pessoa.marcada label { font-weight: 500; }
+    .reg-treino-campos { display: none; grid-template-columns: minmax(0, 1.5fr) 140px 130px minmax(0, 1.2fr); gap: 8px; margin: 8px 0 0 28px; }
+    .reg-treino-pessoa.marcada .reg-treino-campos { display: grid; }
+    .reg-treino-campos .f-input { width: 100%; min-width: 0; height: 34px; font-size: 12.5px; background-color: var(--surface); }
+    .reg-treino-campos .reg-treino-longo { grid-column: 1 / -1; }
+    .reg-treino-obs { margin-top: 16px; }
     .reg-dica { margin: 5px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
     .reg-secao.section-label { margin: 22px 0 12px; }
     .reg-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -453,6 +479,10 @@
       .reg-tabela-gcp td[data-rotulo="CV assinado"], .reg-tabela-gcp td[data-rotulo="GCP E6(R3)"] { padding-top: 6px; }
       .reg-tabela-gcp td[data-rotulo="Profissional"]::before, .reg-tabela-termos td[data-rotulo="Pessoa"]::before { display: none; }
       .reg-tabela-termos td[data-rotulo="Pessoa"], .reg-tabela-termos td[data-rotulo="Situação"] { padding-top: 6px; }
+      .reg-tabela-treinos td[data-rotulo="Treinamento"]::before { display: none; }
+      .reg-tabela-treinos td[data-rotulo="Participantes"] > div, .reg-tabela-treinos td[data-rotulo="Projeto"] > .reg-sub:only-child { display: inline; }
+      .reg-treino-campos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-left: 0; }
+      .reg-treino-campos [data-campo="funcao"], .reg-treino-campos [data-campo="evidenciaRef"] { grid-column: 1 / -1; }
       .reg-termo-acoes { justify-content: flex-start; }
       .reg-tabela-termos-envio tr { position: relative; padding-left: 42px; }
       .reg-tabela-termos-envio td[data-rotulo="Pessoa"]::before { display: none; }

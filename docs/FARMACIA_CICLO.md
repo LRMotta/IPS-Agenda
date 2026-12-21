@@ -81,6 +81,28 @@ treinamento ou a documentação exigida pelo estudo.
   classe. Busca de participante entre estudos não existe; exigiria agregação no
   servidor respeitando cada concessão restrita.
 
+### Participantes (21/12/2026)
+
+A aba **Participantes** (estudos e Geral) mostra a linha do tempo de um participante. É montada
+no navegador com o estoque já carregado do estudo e da classe abertos: não há RPC nem leitura
+nova, e nada é dito sobre a outra classe.
+
+- Identidade: `participantId`. Na tela, só o código (`participantLabel`) e, no Geral, o estudo.
+  Códigos iguais em cadastros diferentes não se misturam; se o texto ainda coincidir, recebe "(cadastro 2)".
+- Sem escolha, aparece a lista de participantes com itens, última dispensação e retornos pendentes.
+  Com um só participante, a linha do tempo abre direto. A escolha é mantida ao trocar de aba e
+  descartada ao trocar de estudo ou classe.
+- Eventos: dispensações, retornos (`dispenseId`) e transportes (`dispenseId` / `departureId`).
+  Itens com o mesmo `guideId` formam um evento. Evento cuja dispensação não foi localizada fica
+  de fora. A ordem é a data do fato; o registro desempata o mesmo dia.
+- O resumo cobre todo o histórico do participante; o período filtra só a linha do tempo. Unidades
+  diferentes não se somam. Quantidades e adesão vêm de `farmaciaAccountParticipantRows`, como na
+  Contabilidade. No Geral não há cartão de adesão.
+- **Retorno pendente**: último dia previsto de uso já passou e nenhum kit utilizado foi devolvido.
+  Depois do retorno do kit (mesmo vazio, quantidade 0), a diferença aparece como "Não retornado",
+  sem alerta. Material emprestado fica pendente até voltar por completo; material entregue ao
+  participante não tem retorno previsto; no Geral a devolução da sobra é opcional.
+
 ## Operações
 
 ### Dispensação
@@ -265,6 +287,8 @@ usam escape HTML e atributos, sem interpolar entrada em manipuladores JavaScript
 
 - `tests/farmacia-ciclo.test.js`: saldo, autorização, locks, idempotência, vínculos,
   devoluções cumulativas, adesão, transporte, vencimento, destinação e kits.
+- `tests/farmacia-participantes.test.js`: linha do tempo por participante, guia, vínculos,
+  situação do retorno, escape de HTML e troca de escopo.
 - `tests/e2e/farmacia-cycle.test.js`: DOM real, filtros, abas, formulários, respostas
   obsoletas, preservação de operação, adesão, excursão e desktop/celular.
 - `npm run verify` e `npm run test:ui` são os gates de conclusão local.

@@ -327,7 +327,10 @@ function farmaciaStorageCheck_(product, position, units) {
   // Decisão de 18/12/2026: material sem faixa de temperatura (bolsa, coletor) não pede conferência em qualquer
   // equipamento ativo, inclusive armário sem faixa. Medicamento sem faixa continua pendente.
   if (product.category === 'material' && storage && storage.min === null) return { status: 'compatible', message: 'Material sem exigência de temperatura.' };
-  if (!storage || storage.min === null || unit.min === null) return { status: 'pending', message: 'Faixa de temperatura não definida. Conferir condições de conservação.' };
+  // 18/12/2026: a mensagem diz qual lado não tem faixa; com o produto em 15–30 °C num armário sem faixa, o aviso
+  // antigo parecia dizer que o produto estava sem temperatura.
+  if (!storage || storage.min === null) return { status: 'pending', message: 'Faixa de temperatura não definida no produto. Conferir condições de conservação.' };
+  if (unit.min === null) return { status: 'pending', message: 'Faixa de temperatura não definida no equipamento. Conferir se ele atende à conservação do produto.' };
   if (unit.min < storage.min || unit.max > storage.max) return { status: 'incompatible', message: 'Faixa do equipamento incompatível com a faixa do produto. Revisar armazenamento.' };
   return { status: 'compatible', message: 'Faixas cadastradas compatíveis. Não comprova temperatura medida nem outras condições.' };
 }

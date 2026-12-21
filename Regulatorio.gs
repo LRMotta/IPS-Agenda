@@ -80,6 +80,18 @@ var REG_TABELAS_ = {
     ['assinatura', 'Assinatura'], ['funcao', 'Funcao'], ['situacao', 'Situacao'], ['enviadoEm', 'Enviado_Em'], ['arquivoId', 'Arquivo_ID'], ['threadId', 'Gmail_Thread_ID'],
     ['assinadoEm', 'Assinado_Em'], ['assinadoArquivoId', 'Assinado_Arquivo_ID'], ['assinadoOrigem', 'Assinado_Origem'], ['assinadoHash', 'Assinado_SHA256'],
     ['canceladoMotivo', 'Cancelado_Motivo'], ['modelo', 'Modelo']
+  ].concat(REG_RASTRO_) },
+  // Treinamentos por documento do estudo (RegulatorioTreinamentos.gs) e as pessoas de cada um, uma linha por pessoa × treinamento.
+  // Projeto_ID vazio = documento geral do IPS. Nomes, função e modelo do formulário são os do dia do registro. Situação: rascunho → ativo, ou cancelado.
+  treinamentos: { aba: 'Regulatorio_Treinamentos', acrescentadas: 0, campos: [
+    ['id', 'Treinamento_ID'], ['projetoId', 'Projeto_ID'], ['tipoDocumento', 'Tipo_Documento'], ['documentoPadrao', 'Documento_Padrao'], ['documentoComplemento', 'Documento_Complemento'],
+    ['versaoDocumento', 'Versao_Documento'], ['dataDocumento', 'Data_Documento'], ['metodo', 'Metodo'], ['metodoOutro', 'Metodo_Outro'], ['formato', 'Formato_Evidencia'],
+    ['protocoloTexto', 'Protocolo_Texto'], ['centroNumero', 'Centro_Numero'], ['instrutorNa', 'Instrutor_NA'], ['instrutorId', 'Instrutor_ID'], ['instrutorNome', 'Instrutor_Nome'],
+    ['instrutorData', 'Instrutor_Data'], ['dataPadrao', 'Data_Padrao'], ['modelo', 'Modelo_Versao'], ['situacao', 'Situacao'], ['canceladoMotivo', 'Cancelado_Motivo'], ['observacoes', 'Observacoes']
+  ].concat(REG_RASTRO_) },
+  treinoParticipantes: { aba: 'Regulatorio_Treinamento_Participantes', acrescentadas: 0, campos: [
+    ['id', 'Participacao_ID'], ['treinamentoId', 'Treinamento_ID'], ['profissionalId', 'Profissional_ID'], ['nome', 'Nome_Snapshot'], ['funcao', 'Funcao_No_Estudo'],
+    ['data', 'Data_Treinamento'], ['aplicabilidade', 'Aplicabilidade'], ['motivoDispensa', 'Motivo_Dispensa'], ['situacao', 'Situacao'], ['evidenciaRef', 'Evidencia_Ref']
   ].concat(REG_RASTRO_) }
 };
 
@@ -385,7 +397,9 @@ function regProjetos_() {
     contagem[id] = (contagem[id] || 0) + 1;
     var classificacao = classificarProjetoStatus_(r[13]);
     // status: texto do Cadastro de Projetos, exibido e filtrado na aba Projetos; ativo e selecionado seguem a classificação.
+    // centro, subinvestigadores e coordenador: usados nos treinamentos (FG 181 e atalho da equipe do estudo).
     return { id: id, nome: regTexto_(r[1]) || regTexto_(r[2]), codigo: regTexto_(r[2]), investigador: regTexto_(r[5]),
+      subinvestigadores: [regTexto_(r[6]), regTexto_(r[7])].filter(Boolean), centro: regTexto_(r[8]), coordenador: regTexto_(r[11]),
       titulo: regTexto_(r[16]), status: regTexto_(r[13]), classificacaoStatus: classificacao,
       ativo: classificacao === 'ativo', selecionado: classificacao !== 'nao_selecionado' };
   }).filter(function(p) { return p.id && contagem[p.id] === 1; });
@@ -396,6 +410,7 @@ function regComSubestudos_(projetos, fichas) {
   return projetos.concat(fichas.filter(function(f) { return f.principalId; }).map(function(f) {
     var principal = regAchar_(projetos, f.principalId);
     return principal && { id: f.id, principalId: principal.id, nome: principal.nome + ' · ' + f.subestudo, codigo: f.subestudo, investigador: principal.investigador,
+      subinvestigadores: principal.subinvestigadores, centro: principal.centro, coordenador: principal.coordenador,
       titulo: f.titulo || (principal.titulo || principal.nome) + '\nSubestudo: ' + f.subestudo, status: principal.status, classificacaoStatus: principal.classificacaoStatus,
       ativo: principal.ativo, selecionado: principal.selecionado };
   }).filter(Boolean));
@@ -643,6 +658,11 @@ function getRegulatorioPainel() {
     painel.tarefas = medir('tarefas', function() { return regTarefas_(painel, hoje); });
     // Termos de sigilo: lidos só aqui (o Dashboard não os usa).
     painel.termos = medir('termos', function() { return regTermosPainel_(regLer_(getCodexSpreadsheet_(), 'termos'), hoje); });
+    painel.treinamentos = medir('treinamentos', function() {
+      var ss = getCodexSpreadsheet_();
+      return regTreinosPainel_(regLer_(ss, 'treinamentos'), regLer_(ss, 'treinoParticipantes'), hoje);
+    });
+    painel.treinoListas = regTreinoListas_();
     return painel;
   });
 }

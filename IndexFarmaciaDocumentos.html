@@ -11,6 +11,7 @@ function farmaciaDocumentDate(value,time) {return value?farmaciaStockDate(value,
 function farmaciaDocumentQuantity(value,unit) {return value===undefined||value===null?'Não informado':farmaciaStockQuantity(value,unit);}
 // Número curto exibido ao usuário no lugar do identificador interno (FLC-…, UUID).
 function farmaciaDocumentNumber(id) {return String(id||'').replace(/^[A-Za-z]+-/,'').replace(/[^A-Za-z0-9]/g,'').slice(0,8).toUpperCase();}
+function farmaciaDocumentGuideNumber(guideId) {return String(guideId).replace(/[^A-Za-z0-9]/g,'').slice(0,8).toUpperCase();}
 // Pessoa nos documentos: nome e registro profissional de Users (Nome · CRF-RS 12345); sem cadastro, o e-mail.
 function farmaciaDocumentPerson(email) {
   var authors=FARMACIA_STOCK.data&&FARMACIA_STOCK.data.authors||{},person=authors[String(email||'').trim().toLowerCase()];
@@ -96,7 +97,7 @@ function farmaciaDocumentPage(title,id,body,emitted,emitterName,footer) {
 // prescrição; o documento mostra esses dados uma vez e os medicamentos em tabela.
 function farmaciaDocumentGuideHtml(record,records) {
   var e=record.data,list=records.filter(function(r){return r.type==='LIFECYCLE'&&r.data.action==='dispense'&&r.data.guideId===e.guideId;});
-  var number=String(e.guideId).replace(/[^A-Za-z0-9]/g,'').slice(0,8).toUpperCase();
+  var number=farmaciaDocumentGuideNumber(e.guideId);
   var emitterName=typeof CURRENT_ACCESS!=='undefined'&&CURRENT_ACCESS.ok?String(CURRENT_ACCESS.name||'').trim():'';
   var emitted=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(new Date());
   // Campos opcionais entram só quando preenchidos, para não encher a guia de "Não informado".

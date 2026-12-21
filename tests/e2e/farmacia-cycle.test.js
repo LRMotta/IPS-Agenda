@@ -7,6 +7,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {loadPlaywright}=require('../helpers/playwright-runtime');
 const {cycleFixture,cycleData}=require('../helpers/farmacia-cycle-browser-fixture');
+const {installMaterialIcons}=require('../helpers/material-icons');
 
 async function capture(page,name,width){const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});await page.screenshot({animations:'disabled',path:path.join(dir,'farmacia-ciclo-'+name+'-'+width+'.png')});}
 
@@ -544,6 +545,63 @@ test('estoque agrupado por produto: linha-mãe soma lotes, recolhe, abre na busc
     assert.match(await grupo.innerText(),/1 lote\b/);assert.match(await grupo.innerText(),/110 comprimidos/);
     await page.locator('[data-filter="all"]').click();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
+});
+
+test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, atalhos e troca de escopo',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,1280,390]){
+    const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);await page.addStyleTag({content:'.material-symbols-outlined{font-size:18px!important}'});
+    const event=(id,detail,date,extra={})=>({id,type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:date+'T12:00:00.000Z',data:{positionId:'IN1',occurredOn:date,...detail},...extra});
+    const data=cycleData(),guide={action:'dispense',participantId:'CAD-099',participantLabel:'DEMO-099',visit:'C1D1',validThrough:'2026-10-22',guideId:'0a1b2c3d-guia-demo',prescription:'PRESC-99',platformReference:'IRT-99'};
+    data.products.push({...data.products[0],id:'PR2',name:'Infusão fictícia',unit:'frasco'});
+    data.positions.push({...data.positions[0],id:'IN2',productId:'PR2',lot:'DEMO-002',kit:'KIT-7',physical:5,available:5,blocked:0});
+    data.movements.push(event('DISP2',{...guide,quantity:20},'2026-10-16'),event('DISP3',{...guide,positionId:'IN2',quantity:2},'2026-10-16'),
+      event('DEP1',{action:'transport_departure',positionId:'IN2',dispenseId:'DISP3',operation:'administration',quantity:1,departureTime:'09:00',origin:'Farmácia',destination:'Centro de infusão'},'2026-10-17'),
+      event('RET2',{action:'return',dispenseId:'DISP2',quantity:8},'2026-10-22',{adherenceResult:{percent:75}}));
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
+    const pane=page.locator('#farmaciaCyclePane'),select=page.locator('#farmaciaParticipantSelect'),search=pane.locator('.farmacia-option-search'),events=pane.locator('.farmacia-cycle-event');
+    const calls=await page.evaluate(()=>window.pending.length);
+    await page.locator('#farmaciaCycleTab-return').click();await page.locator('#farmaciaCycleTab-return').focus();
+    if(width>=1280)assert.equal(await page.locator('#farmaciaCycleNav').evaluate(n=>n.scrollWidth<=n.clientWidth),true,'as oito abas cabem sem rolagem');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.pane),'participant');
+    assert.match(await pane.innerText(),/Escolha um participante/);assert.equal(await pane.locator('tbody tr').count(),2);await capture(page,'participantes-lista',width);
+    await search.pressSequentially('demo-09');
+    assert.equal(await select.inputValue(),'CAD-099');assert.equal(await search.inputValue(),'demo-09');assert.equal(await search.evaluate(n=>n===document.activeElement),true);
+    assert.equal(await events.count(),3);assert.equal(await events.last().locator('.farmacia-part-itens li').count(),2);
+    assert.match(await events.last().innerText(),/Dispensação · Visita C1D1[\s\S]*Guia nº 0A1B2C3D · 2 itens[\s\S]*Uso previsto até 22\/10\/2026[\s\S]*Retorno pendente: 2 frascos/);
+    assert.match(await events.nth(1).innerText(),/Aguardando chegada/);
+    assert.doesNotMatch(await pane.innerText(),/CAD-099|DISP2/);
+    await capture(page,'participantes',width);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    await page.locator('#farmaciaParticipantOrder').selectOption('asc');assert.equal(await events.first().getAttribute('data-event'),'dispense');
+    await page.locator('#farmaciaParticipantFrom').fill('2026-10-20');await page.locator('#farmaciaParticipantFrom').dispatchEvent('change');
+    assert.equal(await events.count(),1);assert.match(await pane.innerText(),/1 de 3 eventos no período/);
+    // Digitar outro código solta a escolha anterior e filtra a lista.
+    await search.fill('demo');assert.equal(await select.inputValue(),'CAD-099');
+    await search.fill('zzz');assert.equal(await select.inputValue(),'');assert.match(await pane.innerText(),/Nenhum participante encontrado/);
+    await search.fill('');assert.equal(await pane.locator('tbody tr').count(),2);
+    await pane.getByRole('button',{name:'Ver linha do tempo de DEMO-099'}).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaParticipantSelect');
+    // Atalhos: documento e Ciclo do lote; ao voltar, a escolha continua.
+    await pane.getByRole('button',{name:'Imprimir registro'}).first().click();await page.keyboard.press('Escape');
+    await page.locator('#farmaciaParticipantFrom').fill('');await page.locator('#farmaciaParticipantFrom').dispatchEvent('change');
+    await pane.getByRole('button',{name:/Abrir ciclo do lote de Infusão fictícia/}).first().click();
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Ciclo do lote');assert.match(await pane.innerText(),/Lote DEMO-002 · Kit KIT-7/);
+    await page.locator('#farmaciaCycleTab-participant').click();assert.equal(await select.inputValue(),'CAD-099');
+    assert.equal(await page.evaluate(()=>window.pending.length),calls,'nenhuma chamada ao servidor');
+    // Recarga sem o participante escolhido: volta a lista, e a busca continua filtrando.
+    await page.evaluate(d=>{const outro=d.movements.find(r=>r.id==='DISP1');
+      const movements=d.movements.filter(r=>!['DISP2','DISP3','DEP1','RET2'].includes(r.id)).concat(['DEMO-021','DEMO-022','OUTRO-1'].map((label,i)=>({...outro,id:'NOVO'+i,data:{...outro.data,participantId:'NOVO-'+i,participantLabel:label}})));
+      FARMACIA_STOCK.data={...d,movements};renderFarmaciaEstoque(FARMACIA_STOCK.data);},data);
+    assert.equal(await select.inputValue(),'');assert.equal(await pane.locator('tbody tr').count(),4);
+    await search.fill('demo-02');assert.equal(await pane.locator('tbody tr').count(),2);
+    await search.fill('zzz');assert.match(await pane.innerText(),/Nenhum participante encontrado/);
+    // Outro estudo com o mesmo participantId não herda a escolha.
+    await page.evaluate(d=>{farmaciaEstoqueReset();FARMACIA_STOCK.studyId='P2';FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
+    await page.locator('#farmaciaCycleTab-participant').click();assert.equal(await select.inputValue(),'');assert.equal(await events.count(),0);
     assert.deepEqual(errors,[]);await page.close();
   }}finally{await browser.close();}
 });

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readProjectFile } = require('../helpers/load-app-script');
+const { readProjectFile, runFiles } = require('../helpers/load-app-script');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
 const { installMaterialIcons } = require('../helpers/material-icons');
 const { contentAccessibilitySource } = require('../helpers/content-accessibility-source');
@@ -2017,6 +2017,173 @@ test('Regulatório: Termos de sigilo alinhado ao visual do módulo em desktop e 
     await foto('cancelar');
     await semRolagemLateral('Cancelar termo');
     await page.locator('#modalRegulatorio .modal-close').click();
+
+    assert.deepEqual(erros, []);
+    await page.close();
+  }
+});
+
+test('Regulatório: aba Treinamentos registra, seleciona a equipe, gera o FG 181 e cancela', async (t) => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  const listas = JSON.parse(JSON.stringify(runFiles(['RegulatorioTreinamentos.gs'], {}).regTreinoListas_()));
+  const emDia = { estado: 'em_dia', data: '2026-09-09', vencimento: '2027-09-09', dias: 276 };
+  const prof = (id, nome, categoria, extra) => Object.assign({ id, versao: '1', categoria, medicoId: '', userEmail: '', nome, email: id + '@example.invalid', acompanhar: 'Sim', cvSituacao: 'data', cvData: '2026-09-09',
+    gcpSituacao: 'data', gcpData: '2026-09-09', observacoes: '', origem: 'app', especialidade: '', cremers: '', genero: 'Feminino', titulacao: 'Graduação', ativo: true, desativadoNoApp: false, pendencia: false, dias: null, cv: emDia, gcp: emDia }, extra);
+  const pessoa = (id, profissionalId, nome, extra) => Object.assign({ id, versao: '1', treinamentoId: 'treino-ficticio-01', profissionalId, nome, funcao: 'Farmacêutico(a)', data: '', aplicabilidade: 'obrigatorio', motivoDispensa: '', evidenciaRef: '', situacao: 'pendente' }, extra);
+  const treino = (id, extra) => Object.assign({ id, versao: '1', situacao: 'ativo', projetoId: 'P1', tipoDocumento: 'emenda', documentoPadrao: 'Emenda ao Protocolo', documentoComplemento: 'Emenda 02', versaoDocumento: '2.1', dataDocumento: '2026-11-03',
+    metodo: 'presencial', metodoOutro: '', formato: 'fg181', protocoloTexto: 'ALF-001 (ALFA)', centroNumero: '5512', instrutorNa: 'Nao', instrutorId: '', instrutorNome: '', instrutorData: '', dataPadrao: '', observacoes: '', canceladoMotivo: '',
+    criadoEm: '2026-12-01T10:00:00', participantes: [] }, extra);
+  const base = painel();
+  Object.assign(base.projetos[0], { subinvestigadores: ['Dr. Bruno Exemplo'], centro: '5512', coordenador: 'Carla Coordenadora' });
+  const dados = Object.assign(base, {
+    treinoListas: listas,
+    equipe: [prof('t-ana', 'Dra. Fictícia', 'medico', { especialidade: 'Oncologia' }), prof('t-bruno', 'Dr. Bruno Exemplo', 'medico'), prof('t-carla', 'Carla Coordenadora', 'equipe'), prof('t-davi', 'Davi <i>Farmácia</i>', 'equipe'),
+      prof('t-elis', 'Elis Externa', 'outros'), prof('t-inativa', 'Fora da Equipe', 'equipe', { ativo: false, acompanhar: 'Nao' })],
+    treinamentos: [
+      treino('treino-ficticio-01', { participantes: [pessoa('part-1', 't-davi', 'Davi <i>Farmácia</i>', { data: '2026-12-01', situacao: 'realizado' }), pessoa('part-2', 't-inativa', 'Fora da Equipe'),
+        pessoa('part-3', 't-elis', 'Elis Externa', { funcao: '', aplicabilidade: 'dispensado', motivoDispensa: 'Não atua', situacao: 'dispensado' })] }),
+      treino('treino-ficticio-02', { projetoId: '', tipoDocumento: 'pop', documentoPadrao: 'Procedimento Operacional Padrão (POP)', documentoComplemento: 'POP 012', versaoDocumento: '', dataDocumento: '', formato: 'plataforma_externa', metodo: 'lms',
+        participantes: [pessoa('part-4', 't-carla', 'Carla Coordenadora', { data: '2026-12-01', evidenciaRef: 'LMS', situacao: 'concluido' })] }),
+      treino('treino-ficticio-03', { situacao: 'cancelado', canceladoMotivo: 'Projeto errado' })
+    ]
+  });
+
+  for (const width of [1280, 390]) {
+    const { page, erros } = await abrir(browser, width);
+    const foto = (nome) => page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-treinos-' + nome + '-' + width + '.png') });
+    const semRolagemLateral = async (onde) => assert.ok(await page.evaluate(() => {
+      const corpo = document.getElementById('regModalCorpo');
+      return document.documentElement.scrollWidth <= window.innerWidth + 1 && corpo.scrollWidth <= corpo.clientWidth + 1;
+    }), 'rolagem lateral em ' + onde + ' ' + width);
+    const linhas = page.locator('#regLista tbody tr'), modal = page.locator('#modalRegulatorio');
+    const acao = (nome) => page.locator('#regModalAcoes').getByRole('button', { name: nome, exact: true });
+    const linha = (id) => page.locator('[data-reg-treino-pessoa="' + id + '"]');
+    const chamadas = (metodo) => page.evaluate((m) => window.pending.filter((p) => p.method === m).length, metodo);
+    await page.evaluate(() => carregarRegulatorio());
+    await responder(page, 'getRegulatorioPainel', dados);
+    await page.locator('#regTabTreinos').click();
+
+    assert.deepEqual(await page.locator('#regFiltros button').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())), ['Ativos 2', 'Rascunho 0', 'Cancelados 1', 'Todos 3']);
+    assert.match(await linhas.first().innerText(), /Emenda ao Protocolo \(Emenda 02\) – Versão 2\.1 – Data: 03\/11\/2026[^]*ALFA[^]*FG 181[^]*2 participantes[^]*1 pendente[^]*1 dispensado/);
+    // Só o formato FG 181 tem o botão do formulário.
+    assert.deepEqual(await linhas.evaluateAll((trs) => trs.map((tr) => tr.querySelectorAll('[data-reg-acao="baixar-treino"]').length)), [1, 0]);
+    await foto('lista');
+    await semRolagemLateral('lista');
+    await page.locator('#regFiltroStatus').selectOption('plataforma_externa');
+    assert.equal(await linhas.count(), 1);
+    await page.locator('#regFiltroStatus').selectOption('');
+    // Filtro e projeto travado mostram nome e código, como os demais seletores.
+    assert.deepEqual(await page.locator('#regFiltroTipo option').allInnerTexts(), ['Todos os projetos', 'ALFA — ALF-001', 'Sem projeto']);
+    await page.locator('#regFiltroTipo').selectOption('__geral');
+    assert.match(await linhas.first().innerText(), /POP 012[^]*Sem projeto/);
+    await page.locator('#regFiltroTipo').selectOption('');
+
+    // Novo: o projeto preenche protocolo e centro; o que foi digitado fica.
+    await page.locator('#regBarraAcoes').getByRole('button', { name: 'Novo treinamento' }).click();
+    await acao('Registrar').click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /Selecione o documento/);
+    assert.equal(await chamadas('salvarRegulatorioTreinamento'), 0);
+    await escolherProjeto(page, 'regTreinoProjeto', 'BET-002', 'BETA');
+    assert.equal(await page.locator('#regTreinoCentro').inputValue(), '');
+    await escolherProjeto(page, 'regTreinoProjeto', 'alfa', 'ALFA');
+    assert.deepEqual([await page.locator('#regTreinoProtocolo').inputValue(), await page.locator('#regTreinoCentro').inputValue()], ['ALF-001 (ALFA)', '5512']);
+    assert.equal(await page.locator('#regTreinoComplemento').isVisible(), false);
+    await page.locator('#regTreinoTipo').selectOption('emenda');
+    assert.equal(await page.locator('#regTreinoComplemento').isVisible(), true);
+    await page.locator('#regTreinoComplemento').fill('Emenda 03');
+    await page.locator('#regTreinoVersao').fill('v3.0');
+    await page.locator('#regTreinoDataDoc').fill('2026-12-02');
+    await page.locator('#regTreinoDataDoc').blur();
+    assert.match(await page.locator('#regTreinoPrevia').innerText(), /Emenda ao Protocolo \(Emenda 03\) – Versão 3\.0 – Data: 02\/12\/2026/);
+    await page.locator('#regTreinoMetodo').selectOption('siv');
+
+    // Formato externo avisa e tira o botão do FG 181.
+    await page.locator('#regTreinoFormato').selectOption('patrocinador');
+    assert.match(await page.locator('#regTreinoAviso').innerText(), /não gera o FG 181/);
+    assert.equal(await acao('Gerar FG 181 (PDF)').isVisible(), false);
+    await page.locator('#regTreinoFormato').selectOption('fg181');
+    assert.equal(await page.locator('#regTreinoAviso').isVisible(), false);
+
+    // Equipe do estudo com as funções; os inativos não aparecem na lista nova.
+    assert.equal(await linha('t-inativa').count(), 0);
+    await page.getByRole('button', { name: 'Selecionar equipe do estudo' }).click();
+    assert.equal(await page.locator('#regTreinoResumo').innerText(), '4 obrigatórios');
+    assert.equal(await linha('t-ana').locator('[data-campo="funcao"]').inputValue(), 'Investigador Principal (PI)');
+    assert.equal(await linha('t-bruno').locator('[data-campo="funcao"]').inputValue(), 'Subinvestigador(a)');
+    assert.equal(await linha('t-carla').locator('[data-campo="funcao"]').inputValue(), 'Coordenador(a) de Estudo');
+    await page.locator('#regTreinoDataPadrao').fill('2026-12-05');
+    await page.locator('#regTreinoDataPadrao').blur();
+    await page.getByRole('button', { name: 'Aplicar data padrão a todos' }).click();
+    assert.equal(await linha('t-ana').locator('[data-campo="data"]').inputValue(), '2026-12-05');
+    await linha('t-elis').locator('input[type="checkbox"]').check();
+    await linha('t-elis').locator('[data-campo="aplicabilidade"]').selectOption('dispensado');
+    await foto('novo');
+    await linha('t-elis').scrollIntoViewIfNeeded();
+    await foto('novo-pessoas');
+    await semRolagemLateral('novo');
+    await acao('Gerar FG 181 (PDF)').click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /motivo da dispensa de Elis Externa/);
+    await linha('t-elis').locator('[data-campo="motivoDispensa"]').fill('Não atua neste estudo');
+    await page.locator('#regTreinoNa').check();
+    assert.equal(await page.locator('#regTreinoInstrutorCampos').isVisible(), false);
+
+    // Falha e nova tentativa usam os mesmos IDs; depois de salvar, o PDF é pedido e baixado.
+    await acao('Gerar FG 181 (PDF)').click();
+    const primeiro = await ultima(page, 'salvarRegulatorioTreinamento');
+    await falhar(page, 'salvarRegulatorioTreinamento', 'Sem conexão');
+    await acao('Gerar FG 181 (PDF)').click();
+    const enviado = await ultima(page, 'salvarRegulatorioTreinamento');
+    assert.deepEqual(enviado, primeiro);
+    assert.equal(await chamadas('gerarRegulatorioTreinamentoFg181'), 0);
+    assert.deepEqual([enviado.situacao, enviado.projetoId, enviado.tipoDocumento, enviado.instrutorNa, enviado.participantes.length], ['ativo', 'P1', 'emenda', 'Sim', 5]);
+    assert.deepEqual(enviado.participantes.filter((p) => p.aplicabilidade === 'dispensado').map((p) => [p.profissionalId, p.motivoDispensa]), [['t-elis', 'Não atua neste estudo']]);
+    await responder(page, 'salvarRegulatorioTreinamento', { ok: true, versao: '1', message: 'Treinamento registrado.' });
+    assert.equal(await ultima(page, 'gerarRegulatorioTreinamentoFg181'), enviado.id);
+    const baixado = page.waitForEvent('download');
+    await responder(page, 'gerarRegulatorioTreinamentoFg181', { ok: true, fileName: 'IPS - FG 181 - ALFA_Emenda 03_v3.0.pdf', mimeType: 'application/pdf', base64: 'UERG' });
+    assert.equal((await baixado).suggestedFilename(), 'IPS - FG 181 - ALFA_Emenda 03_v3.0.pdf');
+    await responder(page, 'getRegulatorioPainel', dados);
+
+    // Registrado: projeto fixo, participante preso, inativo mantido e nome escapado; sem mudanças, só baixa.
+    await linhas.first().getByRole('button', { name: 'Editar' }).click();
+    assert.equal(await page.locator('#regTreinoProjeto').count(), 0);
+    assert.equal(await page.locator('#regTreinoProjetoFixo').inputValue(), 'ALFA — ALF-001');
+    assert.equal(await linha('t-davi').locator('input[type="checkbox"]').isDisabled(), true);
+    assert.match(await linha('t-davi').innerText(), /Davi <i>Farmácia<\/i>[^]*Realizado/);
+    assert.match(await linha('t-inativa').innerText(), /Pendente[^]*Inativo/);
+    assert.equal(await acao('Salvar rascunho').count(), 0);
+    await foto('editar');
+    const salvos = await chamadas('salvarRegulatorioTreinamento');
+    await acao('Gerar FG 181 (PDF)').click();
+    assert.equal(await chamadas('salvarRegulatorioTreinamento'), salvos);
+    assert.equal(await ultima(page, 'gerarRegulatorioTreinamentoFg181'), 'treino-ficticio-01');
+    const deNovo = page.waitForEvent('download');
+    await responder(page, 'gerarRegulatorioTreinamentoFg181', { ok: true, fileName: 'fg181.pdf', mimeType: 'application/pdf', base64: 'UERG' });
+    await deNovo;
+
+    // Cancelar exige motivo.
+    if (!await modal.evaluate((el) => el.classList.contains('open'))) await linhas.first().getByRole('button', { name: 'Editar' }).click();
+    await acao('Cancelar treinamento').click();
+    await acao('Cancelar treinamento').click();
+    assert.match(await page.locator('#regModalStatus').innerText(), /motivo/i);
+    assert.equal(await chamadas('cancelarRegulatorioTreinamento'), 0);
+    await page.locator('#regMotivo').fill('Registrado em duplicidade');
+    await foto('cancelar');
+    await acao('Cancelar treinamento').click();
+    assert.deepEqual(await ultima(page, 'cancelarRegulatorioTreinamento'), { id: 'treino-ficticio-01', versao: '1', motivo: 'Registrado em duplicidade' });
+    await responder(page, 'cancelarRegulatorioTreinamento', { ok: true, versao: '2', message: 'Treinamento cancelado.' });
+
+    // Quem só consulta baixa o FG 181 e não edita.
+    await responder(page, 'getRegulatorioPainel', Object.assign({}, dados, { podeEditar: false }));
+    assert.equal(await page.locator('#regBarraAcoes').getByRole('button', { name: 'Novo treinamento' }).count(), 0);
+    await linhas.first().getByRole('button', { name: 'Abrir' }).click();
+    assert.equal(await acao('Registrar').count() + await acao('Salvar').count() + await acao('Cancelar treinamento').count(), 0);
+    assert.equal(await acao('Baixar FG 181').count(), 1);
+    assert.equal(await page.locator('#regModalCorpo :is(input, select, textarea):enabled').count(), 0);
+    await foto('consulta');
 
     assert.deepEqual(erros, []);
     await page.close();
