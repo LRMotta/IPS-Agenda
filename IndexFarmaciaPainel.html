@@ -35,7 +35,8 @@ function farmaciaPainelReset() {
   Object.assign(FARMACIA_PAINEL, { data:null, loading:false, error:'', tab:'pending', category:'all', limit:FARMACIA_PAINEL_PAGE, destination:null });
   if (!farmaciaPainelEl('Results')) return;
   farmaciaPainelEl('Search').value = '';
-  farmaciaPainelEl('Scope').innerHTML = '<option value="all">Todos</option>';
+  farmaciaPainelEl('Scope').innerHTML = '<option value="">Todos</option>';
+  ativarAutocompleteProjeto('farmaciaPainelScope');
   farmaciaPainelEl('Class').value = 'all';
   farmaciaPainelEl('ClassField').hidden = true;
   farmaciaPainelEl('RefreshTs').textContent = '';
@@ -71,12 +72,13 @@ function carregarFarmaciaPainel() {
 
 function farmaciaPainelScopeOptions() {
   var select = farmaciaPainelEl('Scope'), selected = select.value, seen = {}, scopes = FARMACIA_PAINEL.data.scopes;
-  select.innerHTML = '<option value="all">Todos</option>' + scopes.filter(function(scope) {
+  select.innerHTML = '<option value="">Todos</option>' + scopes.filter(function(scope) {
     if (seen[scope.studyId]) return false;
     seen[scope.studyId] = true;
     return true;
-  }).map(function(scope) { return '<option value="' + esc(scope.studyId) + '">' + esc(scope.label) + '</option>'; }).join('');
-  select.value = seen[selected] ? selected : 'all';
+  }).map(function(scope) { return '<option value="' + esc(scope.studyId) + '">' + esc(projetoRotuloOpcao(scope.label, scope.code)) + '</option>'; }).join('');
+  select.value = seen[selected] ? selected : '';
+  ativarAutocompleteProjeto('farmaciaPainelScope');
   // Sem concessão restrita não há segunda classe a filtrar.
   var restricted = scopes.some(function(scope) { return scope.restricted; });
   farmaciaPainelEl('ClassField').hidden = !restricted;
@@ -87,7 +89,7 @@ function farmaciaPainelScopeOptions() {
 // pertencem a estudo nem a classe e só aparecem sem esses filtros.
 function farmaciaPainelInScope(item) {
   var scope = farmaciaPainelEl('Scope').value, cls = farmaciaPainelEl('Class').value;
-  return (scope === 'all' || item.studyId === scope) && (cls === 'all' || (!!item.studyId && (cls === 'restricted') === (item.restricted === true)));
+  return (!scope || item.studyId === scope) && (cls === 'all' || (!!item.studyId && (cls === 'restricted') === (item.restricted === true)));
 }
 
 function farmaciaPainelScope(item) {
@@ -101,7 +103,7 @@ function farmaciaPainelCount(n, one, many, cls) {
 function farmaciaPainelCardsHtml() {
   var data = FARMACIA_PAINEL.data, items = data ? data.items.filter(farmaciaPainelInScope) : [];
   var scopes = data ? data.scopes.filter(farmaciaPainelInScope) : [];
-  var filtered = farmaciaPainelEl('Scope').value !== 'all' || farmaciaPainelEl('Class').value !== 'all';
+  var filtered = farmaciaPainelEl('Scope').value !== '' || farmaciaPainelEl('Class').value !== 'all';
   function of(category, test) { return items.filter(function(item) { return item.category === category && (!test || test(item)); }).length; }
   function severity(value) { return function(item) { return item.severity === value; }; }
   var open = scopes.reduce(function(sum, scope) { return sum + (scope.summary ? scope.summary.transportsOpen : 0); }, 0), probes = data && data.probes;
@@ -185,7 +187,7 @@ function farmaciaPainelPendingHtml() {
     total++;
     var scope = farmaciaPainelScope(item);
     // Só o que a linha mostra entra na busca.
-    if (farmaciaPainelMatches([FARMACIA_PAINEL_CATEGORIES[item.category].label, scope && scope.label, item.title, item.presentation, farmaciaPainelLot(item), item.location, item.route, item.participant, item.participantStudy, item.visit, item.unitCode, item.serial,
+    if (farmaciaPainelMatches([FARMACIA_PAINEL_CATEGORIES[item.category].label, scope && scope.label, scope && scope.code, item.title, item.presentation, farmaciaPainelLot(item), item.location, item.route, item.participant, item.participantStudy, item.visit, item.unitCode, item.serial,
       item.kind === 'order' ? farmaciaOrderNumberText(item) : ''].join(' '))) list.push([item, index]);
   });
   var shown = list.slice(0, FARMACIA_PAINEL.limit);
@@ -202,7 +204,7 @@ function farmaciaPainelStudyRows() {
   var byId = {}, rows = [];
   FARMACIA_PAINEL.data.scopes.filter(farmaciaPainelInScope).forEach(function(scope) {
     var row = byId[scope.studyId];
-    if (!row) { row = byId[scope.studyId] = { label:scope.label, scopes:[], summary:{} }; rows.push(row); }
+    if (!row) { row = byId[scope.studyId] = { label:scope.label, code:scope.code, scopes:[], summary:{} }; rows.push(row); }
     row.scopes.push(scope);
     var summary = scope.summary || {};
     Object.keys(summary).forEach(function(key) {
@@ -210,7 +212,7 @@ function farmaciaPainelStudyRows() {
       else if (summary[key] && (!row.summary[key] || summary[key] < row.summary[key])) row.summary[key] = summary[key];
     });
   });
-  return rows.filter(function(row) { return farmaciaPainelMatches(row.label); });
+  return rows.filter(function(row) { return farmaciaPainelMatches([row.label, row.code]); });
 }
 
 var FARMACIA_PAINEL_STUDY_HEADERS = ['Estudo', 'Lotes / kits', 'Disponíveis', 'Aguardando avaliação', 'Quarentena / bloqueio', 'Vencidos', 'Vencem em ≤ 90 dias', 'Próxima validade', 'Retornos pendentes', 'Transportes em aberto', 'Ações'];

@@ -751,7 +751,7 @@
           <span class="material-symbols-outlined" aria-hidden="true">search</span>
           <input type="text" id="searchParticipantes" placeholder="Buscar por nome, ID, CPF, projeto ou status…" oninput="filtrarParticipantes()" aria-label="Buscar participantes">
         </div>
-        <select class="f-select par-filter-select" id="filterProjetoPar" onchange="filtrarParticipantes()" aria-label="Filtrar participantes por projeto">
+        <select class="f-select par-filter-select" id="filterProjetoPar" data-ac-permite-vazio="listar" data-ac-placeholder="Todos os projetos" onchange="filtrarParticipantes()" aria-label="Filtrar participantes por projeto">
           <option value="">Todos os projetos</option>
         </select>
         <select class="f-select par-filter-select" id="filterStatusPar" onchange="parStatusFiltroAlterado()" aria-label="Filtrar participantes por status">

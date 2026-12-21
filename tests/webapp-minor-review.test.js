@@ -63,8 +63,11 @@ test('bootstrap normaliza visualizacao para estoque-view sem duplicar consultas'
   server.getKitsBaixadosSemConciliacao_ = () => [];
   server.getEstoquePilotoData_ = () => ({});
   server.getParticipantes = () => [];
+  server.getProjetoOptions_ = () => [{ id: 'P1', nome: 'Estudo A', codigo: 'DEMO-301' }, { id: 'P2', nome: 'Sem código', codigo: '' }];
   for (const page of ['visualizacao', 'estoque-view']) {
-    assert.equal(server.getEstoqueBootstrapData(page).page, 'estoque-view');
+    const result = server.getEstoqueBootstrapData(page);
+    assert.equal(result.page, 'estoque-view');
+    assert.deepEqual({ ...result.projetosCodigos }, { 'Estudo A': 'DEMO-301' });
   }
   assert.equal(reads, 2);
   assert.throws(() => server.getEstoqueBootstrapData('invalida'), /nao suportado/);

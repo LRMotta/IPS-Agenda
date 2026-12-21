@@ -1,7 +1,7 @@
 
     <div class="page" id="page-farmacia-painel">
       <div class="farmacia-context tc-head">
-        <div class="farmacia-context-select"><label class="field-label" for="farmaciaPainelScope">Estoque</label><select id="farmaciaPainelScope" class="f-input f-select" onchange="farmaciaPainelFilter()"><option value="all">Todos</option></select></div>
+        <div class="farmacia-context-select"><label class="field-label" for="farmaciaPainelScope">Estoque</label><select id="farmaciaPainelScope" class="f-input f-select" data-ac-permite-vazio="listar" data-ac-placeholder="Todos" onchange="farmaciaPainelFilter()"><option value="">Todos</option></select></div>
         <div class="farmacia-context-select" id="farmaciaPainelClassField" hidden><label class="field-label" for="farmaciaPainelClass">Classe</label><select id="farmaciaPainelClass" class="f-input f-select" onchange="farmaciaPainelFilter()"><option value="all">Todas</option><option value="standard">Padrão</option><option value="restricted">Informações restritas</option></select></div>
         <div class="farmacia-context-actions"><button id="farmaciaPainelRefresh" class="btn-refresh" type="button" onclick="carregarFarmaciaPainel()" aria-label="Atualizar painel" aria-describedby="farmaciaPainelRefreshTs"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span class="btn-label">Atualizar</span><span class="dash-ts" id="farmaciaPainelRefreshTs"></span></button></div>
       </div>

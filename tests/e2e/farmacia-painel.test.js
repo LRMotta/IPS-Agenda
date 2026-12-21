@@ -9,6 +9,7 @@ const { readProjectFile } = require('../helpers/load-app-script');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
 const { installMaterialIcons } = require('../helpers/material-icons');
 const { contentAccessibilitySource } = require('../helpers/content-accessibility-source');
+const { projectAutocompleteSource, pickProject } = require('../helpers/project-autocomplete');
 const { cycleData } = require('../helpers/farmacia-cycle-browser-fixture');
 
 function tagBody(markup, tag) {
@@ -27,9 +28,9 @@ function panelData() {
   return { today:'2026-10-26', limits:{}, incomplete:false, probes:{ inUse:9, withoutExpiry:2 },
     scopes:[
       { studyId:'@IPS_COMMON', label:'Geral (Farmácia)', common:true, restricted:false, empty:false, unreadable:false, summary:summary({ lots:12, available:11, nextExpiry:'2027-01-31' }) },
-      { studyId:'P1', label:'Estudo demonstrativo A', common:false, restricted:false, empty:false, unreadable:false, summary:summary({ lots:4, available:2, expired:1, expiringCritical:1, pending:1, blocked:1, nextExpiry:'2026-11-10', returnsLate:1, transportsOpen:2 }) },
-      { studyId:'P1', label:'Estudo demonstrativo A', common:false, restricted:true, empty:false, unreadable:false, summary:summary({ lots:3, available:1, blocked:2, nextExpiry:'2026-11-01' }) },
-      { studyId:'P2', label:'Outro <b>estudo</b> fictício', common:false, restricted:false, empty:true, unreadable:false, summary:null }
+      { studyId:'P1', label:'Estudo demonstrativo A', code:'DEMO-A-301', common:false, restricted:false, empty:false, unreadable:false, summary:summary({ lots:4, available:2, expired:1, expiringCritical:1, pending:1, blocked:1, nextExpiry:'2026-11-10', returnsLate:1, transportsOpen:2 }) },
+      { studyId:'P1', label:'Estudo demonstrativo A', code:'DEMO-A-301', common:false, restricted:true, empty:false, unreadable:false, summary:summary({ lots:3, available:1, blocked:2, nextExpiry:'2026-11-01' }) },
+      { studyId:'P2', label:'Outro <b>estudo</b> fictício', code:'<i>B</i>-302', common:false, restricted:false, empty:true, unreadable:false, summary:null }
     ],
     items:[
       lot('expired', 'expired', { lot:'VENC-01', date:'2026-10-20', days:6 }),
@@ -76,6 +77,7 @@ async function fixture(browser, width = 1440) {
       if(method==='withFailureHandler')return fn=>runner(success,fn);
       return (...args)=>pending.push({method,args,success,failure});
     }});} var google={script:{run:runner()}};
+    ${projectAutocompleteSource()}
     ${contentAccessibilitySource(['applyAppBootstrapData', 'applyFarmaciaAccess', 'carregarFarmacia', 'farmaciaAccessLabel', 'selecionarFarmaciaStudy', 'renderFarmaciaStudies', 'farmaciaStudyLabel', 'abrirFarmaciaView', 'irPara', 'toggleNavFarmacia', 'appSyncNavAccessibility', 'setMobileNav', 'closeMobileNav', 'toggleMobileNav',
       'appDialogFocusable', 'appFocusDialog', 'appHasUnsavedChanges', 'appMarkUnsavedChanges', 'appClearUnsavedChanges', 'appEditableDirtyScope', 'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage'])}
   ` });
@@ -141,9 +143,25 @@ test('painel carrega, filtra pelos cartões, alterna as visões e escapa o texto
       assert.match(await card(page, 'calibration').innerText(), /—[\s\S]*fora do filtro atual/);
       await card(page, 'expiring').click();
       await page.locator('#farmaciaPainelClass').selectOption('all');
-      await page.locator('#farmaciaPainelScope').selectOption('@IPS_COMMON');
+      // O seletor de estoque é o padrão do app: nome em cima, código embaixo, busca pelos dois, e "Todos" na lista.
+      const scope = page.locator('#farmaciaPainelScopeAutocompleteInput'), options = page.locator('#farmaciaPainelScopeAutocompleteList .ac-item');
+      assert.equal(await page.locator('#farmaciaPainelScope').isVisible(), false);
+      assert.equal(await scope.getAttribute('placeholder'), 'Todos');
+      await scope.click();
+      assert.deepEqual((await options.allInnerTexts()).map(text => text.split('\n')), [['Todos'], ['Geral (Farmácia)'], ['Estudo demonstrativo A', 'DEMO-A-301'], ['Outro <b>estudo</b> fictício', '<i>B</i>-302']]);
+      await scope.fill('a-301');
+      assert.equal(await options.count(), 1);
+      await options.click();
+      assert.equal(await scope.inputValue(), 'Estudo demonstrativo A');
+      assert.equal(await page.locator('#farmaciaPainelScope').inputValue(), 'P1');
+      assert.equal(await rows(page).count(), 7);
+      await pickProject(page, 'farmaciaPainelScope', 'geral', 'Geral (Farmácia)');
       assert.equal(await rows(page).count(), 2);
-      await page.locator('#farmaciaPainelScope').selectOption('all');
+      await pickProject(page, 'farmaciaPainelScope', '', 'Todos');
+      assert.equal(await scope.inputValue(), '');
+      assert.equal(await rows(page).count(), 10);
+      await page.locator('#farmaciaPainelSearch').fill('demo-a-301');
+      assert.equal(await rows(page).count(), 7);
       await page.locator('#farmaciaPainelSearch').fill('demo-014');
       assert.equal(await rows(page).count(), 1);
       await page.locator('#farmaciaPainelSearch').fill('nada disso');

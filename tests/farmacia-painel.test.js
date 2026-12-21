@@ -75,6 +75,7 @@ test('cegamento: classe restrita e estudo sem concessão não aparecem em contag
   f.inventory('P2', false, f.product('P2', false, 'Produto do outro'), 'L-OUTRO', { expiry:day(10) });
   f.inventory(COMMON, false, f.product(COMMON, false, 'Soro'), 'L-GERAL', { expiry:day(10) });
   const full = f.panel();
+  assert.deepEqual(full.scopes.map(scope => scope.code || ''), ['', 'A', 'A', 'B', 'B']);
   assert.deepEqual(full.scopes.map(scope => [scope.studyId, scope.restricted]), [[COMMON, false], ['P1', false], ['P1', true], ['P2', false], ['P2', true]]);
   assert.deepEqual(f.of(full, 'expiring').map(item => item.lot).sort(), ['L-ABERTO', 'L-GERAL', 'L-OUTRO', 'L-SEGREDO']);
 

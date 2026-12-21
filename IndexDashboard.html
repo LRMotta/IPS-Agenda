@@ -704,6 +704,7 @@
     if (search) search.value = '';
     if (status) status.value = '';
     if (projeto) projeto.value = '';
+    if (typeof sincronizarAutocompleteProjeto === 'function') sincronizarAutocompleteProjeto('filterProjetoPar');
   }
 
   function dashListIsLoading(bodyId) {

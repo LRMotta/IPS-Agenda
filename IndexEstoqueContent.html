@@ -31,7 +31,7 @@
           <span class="material-symbols-outlined">search</span>
           <input type="text" id="evSearch" placeholder="Buscar por descrição, projeto, localização, N° pedido..." aria-label="Buscar no estoque" oninput="evAgendarBusca()">
         </div>
-        <select class="f-select" id="evFilterProjeto" aria-label="Filtrar por projeto" onchange="evFiltrar()" style="height:36px;font-size:12px;color:var(--text-muted);border:1.5px solid #e0e6f0;border-radius:var(--r-sm);background:#f6f8ff;padding:0 30px 0 10px;">
+        <select class="f-select" id="evFilterProjeto" data-ac-permite-vazio="listar" data-ac-placeholder="Todos os projetos" aria-label="Filtrar por projeto" onchange="evFiltrar()" style="height:36px;font-size:12px;color:var(--text-muted);border:1.5px solid #e0e6f0;border-radius:var(--r-sm);background:#f6f8ff;padding:0 30px 0 10px;">
           <option value="">Todos os projetos</option>
         </select>
         <select class="f-select" id="evFilterTipo" aria-label="Filtrar por tipo" onchange="evFiltrar()" style="height:36px;font-size:12px;color:var(--text-muted);border:1.5px solid #e0e6f0;border-radius:var(--r-sm);background:#f6f8ff;padding:0 30px 0 10px;">

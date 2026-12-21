@@ -1,6 +1,7 @@
 'use strict';
 /* global document, FARMACIA_STOCK, renderFarmaciaEstoque */
 const { readProjectFile } = require('./load-app-script');
+const {projectAutocompleteSource}=require('./project-autocomplete');
 const { contentAccessibilitySource } = require('./content-accessibility-source');
 const fs = require('node:fs');
 
@@ -38,6 +39,7 @@ async function cycleFixture(browser,width=1536) {
     function fecharModalSeClicouFora(event,id){if(event.target.id===id)fecharOverlay(id);}
     function snackErro(message){throw new Error(message);}
     var APP_ACCESSIBLE_DIALOGS=[],APP_CONTENT_ACCESSIBILITY_READY=false,APP_UNSAVED_SCOPES={},APP_UNSAVED_ON_CANCEL=null;
+    ${projectAutocompleteSource()}
     function esc(value){return String(value==null?'':value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
     function appErrorMessage(error){return error.message;}
     function runner(success,failure){return new Proxy({}, {get(target,method){

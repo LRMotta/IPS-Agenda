@@ -7,6 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
 const { readProjectFile } = require('../helpers/load-app-script');
+const { projectAutocompleteSource, pickProject } = require('../helpers/project-autocomplete');
 const { installMaterialIcons } = require('../helpers/material-icons');
 
 const FUNCTIONS = ['applyDashboardPendingFilter_', 'bindTableRecordActions', 'formatDateBr', 'participanteNoGrupo_', 'participantesContarGrupo_',
@@ -53,7 +54,7 @@ async function openPage(browser, width) {
     var CODEX_SEARCH_FILTER_DELAY_MS = 0, CODEX_SEARCH_FILTER_TIMERS = {};
     window.actions = [];
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>'"]/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]; }); }
-    function normSelectValue(v) { return String(v || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim(); }
+    ${projectAutocompleteSource()}
     function formatarTelefoneBrasileiro(v) { return v || ''; }
     function abrirJornadaParticipante(p) { window.actions.push('journey:' + p.id); }
     function abrirFormPart(p) { window.actions.push('edit:' + p.id); }
@@ -83,7 +84,7 @@ test('Participantes: cartões, filtros e detalhe expansível no desktop e no cel
       assert.equal(await page.locator('#parContagem').textContent(), '5 participantes');
       assert.equal(await page.locator('#parLimparFiltros').isHidden(), true);
       assert.deepEqual(await people(page), ['Ana Exemplo', 'Bruno Exemplo', 'Carla Exemplo', 'Diego Exemplo', 'Eva Exemplo']);
-      assert.deepEqual(await page.locator('#filterProjetoPar option').allTextContents(), ['Todos os projetos', 'AURORA', 'Boreal']);
+      assert.deepEqual(await page.locator('#filterProjetoPar option').allTextContents(), ['Todos os projetos', 'AURORA — AUR-21', 'Boreal — BOR-22']);
       assert.equal(await page.locator('#bodyParticipantes tr:first-child td').count(), await page.locator('#page-participantes thead th').count());
 
       // O detalhe começa fechado: CPF e telefone não ficam expostos na lista.
@@ -112,7 +113,7 @@ test('Participantes: cartões, filtros e detalhe expansível no desktop e no cel
       assert.equal(await page.locator('#parContagem').textContent(), '3 de 5 participantes');
       assert.equal(await page.locator('#parLimparFiltros').isVisible(), true);
       // Projeto combina com o grupo, pelo nome ou pelo código gravado no cadastro.
-      await page.locator('#filterProjetoPar').selectOption({ label: 'Boreal' });
+      await pickProject(page, 'filterProjetoPar', 'bor-22', 'BOR-22');
       assert.deepEqual(await people(page), ['Carla Exemplo', 'Eva Exemplo']);
       // O seletor de status substitui o grupo do cartão, e vice-versa.
       await page.locator('#filterStatusPar').evaluate(el => { el.innerHTML = '<option value="">Todos os status</option><option>Descontinuado</option>'; });
@@ -126,6 +127,7 @@ test('Participantes: cartões, filtros e detalhe expansível no desktop e no cel
       assert.match(await page.locator('#bodyParticipantes .empty-row').textContent(), /Nenhum participante encontrado/);
       await page.locator('#bodyParticipantes .empty-row button').click();
       assert.equal(await page.locator('#filterProjetoPar').inputValue(), '');
+      assert.equal(await page.locator('#filterProjetoParAutocompleteInput').inputValue(), '');
       assert.equal(await page.locator('#bodyParticipantes .part-row').count(), 5);
 
       // Busca por CPF, ID e código do projeto continua funcionando.
