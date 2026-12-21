@@ -592,6 +592,13 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Ciclo do lote');assert.match(await pane.innerText(),/Lote DEMO-002 · Kit KIT-7/);
     await page.locator('#farmaciaCycleTab-participant').click();assert.equal(await select.inputValue(),'CAD-099');
     assert.equal(await page.evaluate(()=>window.pending.length),calls,'nenhuma chamada ao servidor');
+    // Recarga sem o participante escolhido: volta a lista, e a busca continua filtrando.
+    await page.evaluate(d=>{const outro=d.movements.find(r=>r.id==='DISP1');
+      const movements=d.movements.filter(r=>!['DISP2','DISP3','DEP1','RET2'].includes(r.id)).concat(['DEMO-021','DEMO-022','OUTRO-1'].map((label,i)=>({...outro,id:'NOVO'+i,data:{...outro.data,participantId:'NOVO-'+i,participantLabel:label}})));
+      FARMACIA_STOCK.data={...d,movements};renderFarmaciaEstoque(FARMACIA_STOCK.data);},data);
+    assert.equal(await select.inputValue(),'');assert.equal(await pane.locator('tbody tr').count(),4);
+    await search.fill('demo-02');assert.equal(await pane.locator('tbody tr').count(),2);
+    await search.fill('zzz');assert.match(await pane.innerText(),/Nenhum participante encontrado/);
     // Outro estudo com o mesmo participantId não herda a escolha.
     await page.evaluate(d=>{farmaciaEstoqueReset();FARMACIA_STOCK.studyId='P2';FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
     await page.locator('#farmaciaCycleTab-participant').click();assert.equal(await select.inputValue(),'');assert.equal(await events.count(),0);

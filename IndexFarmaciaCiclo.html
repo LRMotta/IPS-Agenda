@@ -1358,7 +1358,8 @@ function farmaciaParticipantChange() {
   s.from=document.getElementById('farmaciaParticipantFrom').value;s.to=document.getElementById('farmaciaParticipantTo').value;
   farmaciaParticipantRefresh();
 }
-function farmaciaParticipantSearch() {if(!farmaciaParticipantState().participant)farmaciaParticipantRefresh();}
+// Vale o que o seletor mostra: a escolha guardada pode não existir mais depois de uma recarga.
+function farmaciaParticipantSearch() {if(!document.getElementById('farmaciaParticipantSelect').value)farmaciaParticipantRefresh();}
 function farmaciaParticipantSelect(id) {
   farmaciaParticipantState().participant=id;farmaciaLifecycleRender();
   var select=document.getElementById('farmaciaParticipantSelect');if(select)select.focus();
