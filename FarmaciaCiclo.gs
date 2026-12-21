@@ -188,6 +188,7 @@ function farmaciaLifecycleParticipantRows_(context) {
     if (common) {
       item.studyId = study.id;
       item.studyLabel = String(study.nome || '').trim() || String(study.codigo || '').trim() || study.id;
+      item.studyCode = String(study.codigo || '').trim();
     }
     result.push(item);
   });

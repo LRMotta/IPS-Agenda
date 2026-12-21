@@ -635,6 +635,7 @@ function getEstoqueBootstrapData(page) {
     });
   }
   else throw new Error('Bootstrap de estoque nao suportado: ' + page);
+  out.projetosCodigos = estoqueProjetosCodigos_();
   return out;
 }
 
@@ -6391,6 +6392,13 @@ function getProjetoOptions_() {
   return out.sort(function(a, b) { return a.nome.localeCompare(b.nome); });
 }
 
+// Nome → código: os seletores do Estoque gravam o projeto pelo nome e mostram as duas denominações.
+function estoqueProjetosCodigos_() {
+  var codigos = {};
+  getProjetoOptions_().forEach(function(projeto) { if (projeto.codigo) codigos[projeto.nome] = projeto.codigo; });
+  return codigos;
+}
+
 var PROJETO_COURIER_FIELDS_ = [
   { key: 'courierPrincipalId', header: 'Courier principal (ID)', aliases: ['Courier principal ID', 'ID Courier principal'] },
   { key: 'courierAdicional1Id', header: 'Courier adicional 1 (ID)', aliases: ['Courier adicional 1 ID', 'ID Courier adicional 1'] },
@@ -10740,6 +10748,7 @@ function getPlanejamentoPedidoEstoque() {
   return {
     projetos: Object.keys(projetosMap).sort().map(function(k) { return projetosMap[k]; }),
     itens: itensPlanejamento,
+    projetosCodigos: estoqueProjetosCodigos_(),
     solicitantes: getSolicitantes()
   };
 }
@@ -11872,7 +11881,7 @@ function getDescartesEstoque() {
       });
     });
   }
-  return { descartes: descartes, itensMap: itensMap, estoque: getEstoque() || [], solicitantes: getSolicitantes() || [] };
+  return { descartes: descartes, itensMap: itensMap, estoque: getEstoque() || [], solicitantes: getSolicitantes() || [], projetosCodigos: estoqueProjetosCodigos_() };
 }
 
 function salvarPlanejamentoDescarteEstoque(payload) {

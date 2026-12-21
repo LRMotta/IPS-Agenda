@@ -8,11 +8,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
 const { readProjectFile } = require('../helpers/load-app-script');
+const { projectAutocompleteSource, pickProject } = require('../helpers/project-autocomplete');
 
 test('visualização do estoque: layout, busca, detalhes sob demanda, ações e recuperação de erro', async () => {
   // Browser plugin not available: Playwright local, sem RPCs ou rede reais.
   const source = readProjectFile('IndexEstoqueScripts.html');
-  const names = ['evRender', 'carregarEstoqueView', 'evAgendarBusca', 'evPrepararItemView', 'evFiltrar', 'evRenderTabela',
+  const names = ['evRender', 'estoqueRegistrarProjetosCodigos', 'estoqueProjetoOption', 'carregarEstoqueView', 'evAgendarBusca', 'evPrepararItemView', 'evFiltrar', 'evRenderTabela',
     'evDetalheHtml', 'evToggle', 'evTipoItem', 'evEhKit', 'evEhLaboratorio', 'evNivel', 'evChipStatus', 'evValCls',
     'estoqueItemDescricaoHtml', 'estoqueItemNotasDetalheHtml', 'estoqueValidadeExibicao', 'diasAteValidade', 'estoqueHojeIso',
     'estoqueDataCivilTimestamp', 'sortValidade', 'itemTipoChip', 'evPedidoLink', 'estoqueActionAttrs', 'estoqueBindActions'];
@@ -43,6 +44,8 @@ test('visualização do estoque: layout, busca, detalhes sob demanda, ações e 
         function evStats(){} function evRenderAlertas(){} function evRenderReservas(){}
         function evAbrirTransferenciaIndice(i,l){calls.push(['reserva',_evTransferRows[i][l].item.idItem,_evTransferRows[i][l].lote.idLote])}
         function evAbrirExcecaoLoteIndice(i,l){calls.push(['excecao',_evTransferRows[i][l].item.idItem,_evTransferRows[i][l].lote.idLote])}
+        var _estoqueProjetosCodigos={};
+        ${projectAutocompleteSource()}
         ${functions}
         var originalFilter=evFiltrar;
         evFiltrar=function(){filterCount++;originalFilter()};
@@ -55,13 +58,14 @@ test('visualização do estoque: layout, busca, detalhes sob demanda, ações e 
         lotes: Array.from({ length: 4 }, (_l, l) => ({ idLote: 'L' + i + '-' + l, validade: '0' + (l + 1) + '/12/2026',
           localizacao: 'Estoque Principal', numeroPedido: 'NUM-' + i, responsavel: 'Responsável ' + i, accessionNumber: 'ACC-' + i,
           qtde: 5, qtdeFisica: 5, qtdeDisponivel: 5, status: 'Ativo' })) }));
-      await page.evaluate(data => window.evRender({ itens: data }), items);
+      await page.evaluate(data => { window.estoqueRegistrarProjetosCodigos({ projetosCodigos: { 'Estudo A': 'DEMO-A-301' } }); window.evRender({ itens: data }); }, items);
       assert.equal(await page.title(), 'IPS — Estoque local');
       assert.equal(await page.locator('#evBody .par-main').count(), 40);
       assert.equal(await page.locator('#evBody tr').count(), 80);
       assert.equal(await page.locator('#evBody .estoque-lotes-table').count(), 0);
       assert.equal(await page.locator('#evBody').getAttribute('aria-busy'), 'false');
-      for (const name of ['Buscar no estoque', 'Filtrar por projeto', 'Filtrar por tipo', 'Filtrar por status']) {
+      assert.equal(await page.getByRole('textbox', { name: 'Filtrar por projeto', exact: true }).count(), 1);
+      for (const name of ['Buscar no estoque', 'Filtrar por tipo', 'Filtrar por status']) {
         assert.equal(await page.getByLabel(name, { exact: true }).count(), 1);
       }
       const layout = await page.evaluate(() => {
@@ -101,7 +105,8 @@ test('visualização do estoque: layout, busca, detalhes sob demanda, ações e 
       assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), ['excecao', 'KIT39', 'L39-0']);
       // Seleção é imediata e cancela qualquer digitação pendente.
       await page.locator('#evSearch').fill('');
-      await page.locator('#evFilterProjeto').selectOption('Estudo A');
+      await pickProject(page, 'evFilterProjeto', 'a-301', 'DEMO-A-301');
+      assert.equal(await page.locator('#evFilterProjetoAutocompleteInput').inputValue(), 'Estudo A');
       assert.equal(await page.locator('#evBody .par-main').count(), 39);
       const filtered = await page.evaluate(() => window.filterCount);
       await page.waitForTimeout(240);

@@ -7,6 +7,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {loadPlaywright}=require('../helpers/playwright-runtime');
 const {cycleFixture}=require('../helpers/farmacia-cycle-browser-fixture');
+const {pickProject}=require('../helpers/project-autocomplete');
 
 async function capture(page,name,width){const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});await page.screenshot({animations:'disabled',fullPage:true,path:path.join(dir,'farmacia-geral-'+name+'-'+width+'.png')});}
 
@@ -38,9 +39,11 @@ test('estoque Geral: dispensação para participante de qualquer estudo, retorno
     assert.match(await page.locator('#farmaciaCyclePane').textContent(),/Outro estudo fictício/);
     await page.locator('[data-cycle-action="dispense"]').click();
     assert.equal(await page.locator('#farmaciaCycle-platformReference').count(),0,'Geral não pede IRT');
-    await page.evaluate(()=>{const call=pending.find(c=>c.method==='getFarmaciaParticipantes');call.success({participants:[{id:'CAD-1',label:'A-014',studyId:'P1',studyLabel:'Estudo demonstrativo A'},{id:'CAD-2',label:'B-201',studyId:'P2',studyLabel:'Outro estudo fictício'},{id:'CAD-3',label:'B-105',studyId:'P2',studyLabel:'Outro estudo fictício'}]});});
+    await page.evaluate(()=>{const call=pending.find(c=>c.method==='getFarmaciaParticipantes');call.success({participants:[{id:'CAD-1',label:'A-014',studyId:'P1',studyLabel:'Estudo demonstrativo A',studyCode:'DEMO-A-301'},{id:'CAD-2',label:'B-201',studyId:'P2',studyLabel:'Outro estudo fictício',studyCode:'DEMO-B-302'},{id:'CAD-3',label:'B-105',studyId:'P2',studyLabel:'Outro estudo fictício',studyCode:'DEMO-B-302'}]});});
     assert.equal(await page.locator('#farmaciaCycle-participantStudyId option').count(),3);
-    await page.selectOption('#farmaciaCycle-participantStudyId','P2');
+    // Estudo do participante: seletor padrão, com nome e código.
+    await pickProject(page,'farmaciaCycle-participantStudyId','b-302','DEMO-B-302');
+    assert.equal(await page.locator('#farmaciaCycle-participantStudyIdAutocompleteInput').inputValue(),'Outro estudo fictício');
     assert.deepEqual(await page.locator('#farmaciaCycle-participantId option').allTextContents(),['Selecione o participante','B-105','B-201']);
     await page.selectOption('#farmaciaCycle-participantId','CAD-2');
     const lots=await page.locator('[name="guidePosition"] option').allTextContents();

@@ -235,7 +235,7 @@ não envia e-mails e não consulta Agenda ou SoA.
 | Calibração de sondas | só `Em operação`: vencida ou a vencer em até 60 dias; sem validade informada é contada à parte |
 | Estoque Geral | disponível no mínimo ou abaixo (exceto `onDemand`) e pedido aberto: atenção de 10 a 15 dias, atrasado depois de 15 |
 
-A tela (`IndexFarmaciaPainel.html`) filtra tudo no cliente. **Abrir** guarda um destino, passa pelas consultas normais
+A tela (`IndexFarmaciaPainel.html`) filtra tudo no cliente. O seletor **Estoque** é o autocomplete padrão de projeto (nome e código, `code` vindo do catálogo; opção vazia = Todos, via `data-ac-permite-vazio="listar"`). **Abrir** guarda um destino, passa pelas consultas normais
 do seletor (que autorizam de novo) e só então aplica aba, filtro, busca e classe; qualquer outra navegação descarta o
 destino. Prazos em `FARMACIA_PAINEL_LIMITES_`; testes em `tests/farmacia-painel.test.js` e
 `tests/e2e/farmacia-painel.test.js`.

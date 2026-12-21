@@ -46,7 +46,7 @@ function fixture() {
 test('Geral lista participantes de todos os estudos, só com código e estudo, e exige Operação',()=>{
   const f=fixture();
   const list=f.server.getFarmaciaParticipantes(COMMON,false).participants;
-  assert.deepEqual(JSON.parse(JSON.stringify(list.map(p=>[p.id,p.label,p.studyId,p.studyLabel]))),[['CAD-1','EST-014','P1','Estudo A'],['CAD-2','B-201','P2','Estudo B']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(list.map(p=>[p.id,p.label,p.studyId,p.studyLabel,p.studyCode]))),[['CAD-1','EST-014','P1','Estudo A','A-001'],['CAD-2','B-201','P2','Estudo B','B-002']]);
   assert.doesNotMatch(JSON.stringify(list),/nome/i);
   f.state.permission='read';
   assert.throws(()=>f.server.getFarmaciaParticipantes(COMMON,false),/permissão/);

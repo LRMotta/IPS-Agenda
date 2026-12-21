@@ -106,6 +106,7 @@
       .withSuccessHandler(function(res) {
         if (ESTOQUE_CLIENT_IN_FLIGHT[key] !== request) return;
         var loadedAt = Date.now();
+        estoqueRegistrarProjetosCodigos(res);
         ESTOQUE_CLIENT_CACHE[key] = { data: res, loadedAt: loadedAt };
         var waiters = ESTOQUE_CLIENT_IN_FLIGHT[key] || [];
         delete ESTOQUE_CLIENT_IN_FLIGHT[key];
@@ -118,6 +119,16 @@
         waiters.forEach(function(w) { if (w.fail) w.fail(e); });
       });
     runner[method].apply(runner, args || []);
+  }
+
+  // As telas do Estoque guardam o projeto pelo nome; o código vem do cadastro, junto de cada leitura.
+  var _estoqueProjetosCodigos = {};
+  function estoqueRegistrarProjetosCodigos(res) {
+    if (res && res.projetosCodigos) _estoqueProjetosCodigos = res.projetosCodigos;
+  }
+  function estoqueProjetoOption(nome) {
+    var codigo = Object.prototype.hasOwnProperty.call(_estoqueProjetosCodigos, nome) ? _estoqueProjetosCodigos[nome] : '';
+    return '<option value="' + esc(nome) + '">' + esc(codigo && codigo !== nome ? nome + ' — ' + codigo : nome) + '</option>';
   }
 
   function carregarEstoqueView(force) {
@@ -167,9 +178,10 @@
     var cur = sel.value;
     sel.innerHTML = '<option value="">Todos os projetos</option>' +
       Object.keys(projs).sort().map(function(p) {
-        return '<option value="' + esc(p) + '">' + esc(p) + '</option>';
+        return estoqueProjetoOption(p);
       }).join('');
     sel.value = cur;
+    if (typeof ativarAutocompleteProjeto === 'function') ativarAutocompleteProjeto('evFilterProjeto');
     var selTipo = document.getElementById('evFilterTipo');
     var curTipo = selTipo.value;
     selTipo.innerHTML = '<option value="">Todos os tipos</option>' +
@@ -311,7 +323,7 @@
       '<div class="modal-header"><div class="modal-header-icon"><span class="material-symbols-outlined">fact_check</span></div>' +
       '<div><div class="modal-header-title">PILOTO DO LABORATÓRIO</div><div class="modal-header-sub">Importe as reservas existentes e confira as pilhas físicas sem alterar o saldo do Estoque Principal.</div></div>' +
       '<button class="modal-close" onclick="fecharOverlay(&quot;modalPilotoEstoque&quot;)"><span class="material-symbols-outlined">close</span></button></div>' +
-      '<div class="modal-body"><div class="estoque-piloto-scope"><label class="field-label" for="pilotoProjetoFiltro">Projeto do piloto</label><select id="pilotoProjetoFiltro" class="f-input f-select"><option value="">Todos os projetos</option></select></div><div id="pilotoResumo" class="estoque-piloto-resumo"></div>' +
+      '<div class="modal-body"><div class="estoque-piloto-scope"><label class="field-label" for="pilotoProjetoFiltro">Projeto do piloto</label><select id="pilotoProjetoFiltro" data-ac-permite-vazio="listar" data-ac-placeholder="Todos os projetos" class="f-input f-select"><option value="">Todos os projetos</option></select></div><div id="pilotoResumo" class="estoque-piloto-resumo"></div>' +
       '<div class="estoque-piloto-tabs"><button type="button" class="estoque-piloto-tab active" id="pilotoTabImportar">Importar reservas</button><button type="button" class="estoque-piloto-tab" id="pilotoTabConferir">Conferir pilhas</button></div>' +
       '<div id="pilotoStatus" class="status-msg"></div>' +
       '<section id="pilotoImportarPane" class="estoque-piloto-pane"><div class="estoque-piloto-note"><span class="material-symbols-outlined">info</span><div><strong>Como usar</strong><span>Cole a partir de uma planilha. Use a primeira linha como cabeçalho; a ordem sugerida é Projeto, Participante, ID_Participante, Descrição, ID_Item, ID_Lote, Accession Number, Visita, Data estimada, Quantidade, Validade e Observações.</span></div></div>' +
@@ -368,8 +380,9 @@
     var projetos = (_evPiloto && _evPiloto.projetos) || [];
     var projetoAtual = filtro ? filtro.value : '';
     if (filtro) {
-      filtro.innerHTML = '<option value="">Todos os projetos</option>' + projetos.map(function(projeto) { return '<option value="' + esc(projeto) + '">' + esc(projeto) + '</option>'; }).join('');
+      filtro.innerHTML = '<option value="">Todos os projetos</option>' + projetos.map(estoqueProjetoOption).join('');
       filtro.value = projetos.indexOf(projetoAtual) >= 0 ? projetoAtual : (projetos.length === 1 ? projetos[0] : '');
+      if (typeof ativarAutocompleteProjeto === 'function') ativarAutocompleteProjeto('pilotoProjetoFiltro');
     }
     evPilotoRenderResumo();
     evPilotoMostrarStatus('', 'info');
@@ -2149,6 +2162,7 @@
     abrirOverlay('modalPlanejarPedidoInline');
     google.script.run
       .withSuccessHandler(function(dados) {
+        estoqueRegistrarProjetosCodigos(dados);
         _planejamentoPedidoData = dados || { projetos: [], itens: [] };
         appSetStatus('statusPlanejamentoPedido', '');
         document.getElementById('btnSalvarPlanejamento').disabled = false;
@@ -2181,6 +2195,7 @@
     abrirOverlay('modalPlanejarDescarteInline');
     google.script.run
       .withSuccessHandler(function(dados) {
+        estoqueRegistrarProjetosCodigos(dados);
         _descarteData = dados || { estoque: [], solicitantes: [] };
         appSetStatus('statusDescarte', '');
         document.getElementById('btnSalvarDescarte').disabled = false;
@@ -2241,7 +2256,7 @@
     var sel = document.getElementById('desProjeto');
     var projetos = {};
     ((_descarteData || {}).estoque || []).forEach(function(it) { if (it.projeto && Number(it.qtde || 0) > 0) projetos[it.projeto] = 1; });
-    sel.innerHTML = '<option value="">— Selecione —</option>' + Object.keys(projetos).sort().map(function(p) { return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join('');
+    sel.innerHTML = '<option value="">— Selecione —</option>' + Object.keys(projetos).sort().map(estoqueProjetoOption).join('');
     if (typeof sincronizarAutocompleteProjeto === 'function') sincronizarAutocompleteProjeto('desProjeto');
   }
 
@@ -2335,9 +2350,7 @@
   function renderPlanejamentoProjetos() {
     var sel = document.getElementById('planProjeto');
     var projetos = ((_planejamentoPedidoData || {}).projetos || []);
-    sel.innerHTML = '<option value="">— Selecione —</option>' + projetos.map(function(p) {
-      return '<option value="' + esc(p.nome) + '">' + esc(p.nome) + '</option>';
-    }).join('');
+    sel.innerHTML = '<option value="">— Selecione —</option>' + projetos.map(function(p) { return estoqueProjetoOption(p.nome); }).join('');
     if (typeof sincronizarAutocompleteProjeto === 'function') sincronizarAutocompleteProjeto('planProjeto');
   }
 
@@ -2965,7 +2978,7 @@
     projetos = (projetos || []).slice();
     if (item && item.projeto && projetos.indexOf(item.projeto) < 0) projetos.push(item.projeto);
     projetos.forEach(function(proj) {
-      projSel.insertAdjacentHTML('beforeend', '<option value="' + esc(proj) + '">' + esc(proj) + '</option>');
+      projSel.insertAdjacentHTML('beforeend', estoqueProjetoOption(proj));
     });
     var labSel = document.getElementById('iiLaboratorio');
     labSel.innerHTML = '<option value="">— Selecione —</option>';
@@ -3190,7 +3203,7 @@
     var projetosPedido = (dados.projetos && dados.projetos.length) ? dados.projetos.slice() : Object.keys(projLabs);
     if (pedido && pedido.projeto && projetosPedido.indexOf(pedido.projeto) < 0) projetosPedido.push(pedido.projeto);
     projetosPedido.sort().forEach(function(proj) {
-      projSel.insertAdjacentHTML('beforeend', '<option value="' + esc(proj) + '">' + esc(proj) + '</option>');
+      projSel.insertAdjacentHTML('beforeend', estoqueProjetoOption(proj));
     });
     var courierSel = document.getElementById('piCourier');
     if (courierSel) {
@@ -3489,7 +3502,7 @@
     var projSel = document.getElementById('miProjeto');
     projSel.innerHTML = '<option value="">— Selecione —</option>';
     Object.keys(projetos).sort().forEach(function(proj) {
-      projSel.insertAdjacentHTML('beforeend', '<option value="' + esc(proj) + '">' + esc(proj) + '</option>');
+      projSel.insertAdjacentHTML('beforeend', estoqueProjetoOption(proj));
     });
     document.getElementById('miTipoItem').innerHTML = '<option value="">— Selecione o projeto primeiro —</option>';
     document.getElementById('miItem').innerHTML = '<option value="">— Selecione o tipo —</option>';

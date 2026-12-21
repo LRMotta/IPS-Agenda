@@ -278,6 +278,9 @@ Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor e
   Na ficha e nos cards da aba, os campos N/A da linha de instrução saem juntos em uma única nota.
   Na aba, a via aparece em chip e o armazenamento ganha chip quando o texto indica refrigerado ou
   congelado (vale a primeira condição citada; é só destaque visual, o texto não é alterado).
+  A dupla checagem fica junto do nome. A partir de 1440 px, cards com até 6 campos preenchidos
+  ficam em duas colunas, na ordem do protocolo. Sistema IRT, ações e descrição dos LOGs aparecem
+  só em Contatos e IRT; o resumo de baixo mostra LOGs exigidos e cegamento.
 - **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
   cadastrado, orienta o cadastro.
 - Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do

@@ -3,11 +3,12 @@
   .farmacia-prep-bloco{padding:18px 20px;border-top:1px solid #edf1f7}.farmacia-prep-bloco:first-child{border-top:0}
   .farmacia-prep-dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px 20px;margin:0}
   .farmacia-prep-dados>div{min-width:0}.farmacia-prep-dados dt{font-size:11.5px;color:var(--text-muted);margin-bottom:3px}.farmacia-prep-dados dd{margin:0;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
-  .farmacia-prep-linha{border:1px solid #dce5f4;border-radius:8px;padding:14px 16px;min-width:0}.farmacia-prep-linha+.farmacia-prep-linha{margin-top:12px}
+  .farmacia-prep-linha{border:1px solid #dce5f4;border-radius:8px;padding:14px 16px;min-width:0}.farmacia-prep-linhas{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  @media(min-width:1440px){.farmacia-prep-linhas{grid-template-columns:repeat(2,minmax(0,1fr))}.farmacia-prep-linha.larga{grid-column:1/-1}}
   .farmacia-prep-linha-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:12px}.farmacia-prep-linha-topo strong{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
   .farmacia-prep-linha .farmacia-prep-dados{grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr));gap:12px 18px}
   .farmacia-prep-linha-nome{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}.farmacia-prep-linha .chip{padding:1px 8px;line-height:18px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
-  .farmacia-prep-linha .farmacia-temp-chip{gap:4px}.farmacia-prep-linha .farmacia-temp-chip .material-symbols-outlined{font-size:15px}.farmacia-prep-armazenamento{display:block;margin-top:4px}
+  .farmacia-prep-linha .farmacia-temp-chip,.farmacia-prep-linha .farmacia-prep-check{gap:4px}.farmacia-prep-check .material-symbols-outlined{font-size:15px}.farmacia-prep-linha .farmacia-temp-chip.farmacia-prep-linha .farmacia-temp-chip .material-symbols-outlined{font-size:15px}.farmacia-prep-armazenamento{display:block;margin-top:4px}
   .farmacia-prep-na{margin:12px 0 0;padding-top:10px;border-top:1px solid #edf1f7;font-size:12px;line-height:1.5;color:var(--text-muted);overflow-wrap:anywhere}.farmacia-prep-na:first-child{margin-top:0}.farmacia-prep-na b{font-weight:600}
   .farmacia-prep-dupla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid #edf1f7}.farmacia-prep-dupla>.farmacia-prep-bloco{border-top:0;min-width:0}.farmacia-prep-dupla>.farmacia-prep-bloco+.farmacia-prep-bloco{border-left:1px solid #edf1f7}
   .farmacia-prep-historico{list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.6;color:var(--text-secondary)}.farmacia-prep-historico li{padding:7px 0;border-bottom:1px solid #edf1f7;overflow-wrap:anywhere}.farmacia-prep-historico li:last-child{border-bottom:0}
@@ -85,8 +86,9 @@ function farmaciaPrepLineCardHtml(line,index) {
     if(farmaciaPrepIsNa(value))na.push(f[1]);else shown.push([f[1],value,f[0]==='storage'&&value?farmaciaPrepStorageHtml(value):'']);
   });
   if(line.supplies.length){var supplies=line.supplies.join('\n');if(farmaciaPrepIsNa(supplies))na.push('Insumos padrão');else shown.push(['Insumos padrão',supplies]);}
-  return '<div class="farmacia-prep-linha"><div class="farmacia-prep-linha-topo"><div class="farmacia-prep-linha-nome"><strong>'+esc((route?'':'Linha '+(index+1)+' · ')+line.medicine)+'</strong>'+(route?'<span class="chip chip-blue farmacia-prep-via"><span class="sr-only">Via: </span>'+esc(route)+'</span>':'')+'</div>'+
-    farmaciaCycleChip(line.doubleCheck?'blue':'gray',line.doubleCheck?'Dupla checagem':'Sem dupla checagem')+'</div>'+(shown.length?farmaciaPrepDataHtml(shown):'')+
+  // Card com muitos campos ocupa a largura toda; os curtos ficam lado a lado em tela larga.
+  return '<div class="farmacia-prep-linha'+(shown.length>=7?' larga':'')+'"><div class="farmacia-prep-linha-topo"><div class="farmacia-prep-linha-nome"><strong>'+esc((route?'':'Linha '+(index+1)+' · ')+line.medicine)+'</strong>'+(route?'<span class="chip chip-blue farmacia-prep-via"><span class="sr-only">Via: </span>'+esc(route)+'</span>':'')+
+    (line.doubleCheck?'<span class="chip chip-green farmacia-prep-check">'+farmaciaCycleIcon('fact_check')+'Dupla checagem</span>':farmaciaCycleChip('gray','Sem dupla checagem'))+'</div></div>'+(shown.length?farmaciaPrepDataHtml(shown):'')+
     (na.length?'<p class="farmacia-prep-na"><b>Não aplicável:</b> '+esc(na.join(', '))+'.</p>':'')+'</div>';
 }
 // Cada linha é [rótulo, texto, HTML opcional já escapado que substitui o texto].
@@ -135,8 +137,10 @@ function farmaciaPrepViewHtml() {
   var c=protocol.content;
   var body=farmaciaPrepContactsHtml();
   body+=c.worksheetMode==='sponsor'?'<div class="farmacia-prep-bloco"><div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('description')+'<div><b>'+esc(farmaciaPrepSponsorText(c))+'</b><p>Este estudo usa o worksheet do patrocinador. O app não gera a Ficha de preparo IPS.</p></div></div></div>':'';
-  body+='<div class="farmacia-prep-bloco"><div class="section-label">Instruções de preparo / dispensação</div>'+(c.lines.length?c.lines.map(farmaciaPrepLineCardHtml).join(''):'<p class="farmacia-cycle-muted">Nenhuma linha cadastrada: vale o worksheet do patrocinador.</p>')+'</div>';
-  var groups=FARMACIA_PREP_GROUPS.map(function(group){return '<div class="farmacia-prep-bloco"><div class="section-label">'+esc(group.title)+'</div>'+farmaciaPrepDataHtml(group.fields.map(function(f){return [f[1],farmaciaPrepFieldText(c,f[0])];}))+'</div>';});
+  body+='<div class="farmacia-prep-bloco"><div class="section-label">Instruções de preparo / dispensação</div>'+(c.lines.length?'<div class="farmacia-prep-linhas">'+c.lines.map(farmaciaPrepLineCardHtml).join('')+'</div>':'<p class="farmacia-cycle-muted">Nenhuma linha cadastrada: vale o worksheet do patrocinador.</p>')+'</div>';
+  // Sistema, ações do IRT e descrição dos LOGs já aparecem em Contatos e IRT, no topo da aba.
+  var inContacts=['irtSystem','irtActions','logDescription'];
+  var groups=FARMACIA_PREP_GROUPS.map(function(group){var fields=group.fields.filter(function(f){return inContacts.indexOf(f[0])===-1;});return '<div class="farmacia-prep-bloco"><div class="section-label">'+esc(fields.length<group.fields.length?'LOGs e cegamento':group.title)+'</div>'+farmaciaPrepDataHtml(fields.map(function(f){return [f[1],farmaciaPrepFieldText(c,f[0])];}))+'</div>';});
   // Worksheet e IRT lado a lado no desktop; empilhados em telas menores.
   body+=groups[0]+'<div class="farmacia-prep-dupla">'+groups[1]+groups[2]+'</div>'+groups.slice(3).join('');
   body+='<div class="farmacia-prep-bloco"><div class="section-label">Histórico de versões</div><ul class="farmacia-prep-historico">'+protocol.history.map(function(h){return '<li><b>Versão '+esc(h.version)+'</b> · '+farmaciaCycleEventTime(h.registeredAt)+' · '+esc(farmaciaDocumentPerson(h.author)||'')+(h.reason?' · '+esc(h.reason):'')+'</li>';}).join('')+'</ul></div>';

@@ -19,11 +19,11 @@ function farmaciaPainelRound_(value) {
 function farmaciaPainelEscopos_(access, catalog) {
   var scopes = medNfPodeVerEscopo_(access, FARMACIA_COMMON_SCOPE_, false)
     ? [{ studyId: FARMACIA_COMMON_SCOPE_, label: 'Geral (Farmácia)', common: true, restricted: false }] : [];
-  catalog.map(function(study) { return { id: study.id, label: String(study.nome || study.codigo || study.id) }; })
+  catalog.map(function(study) { return { id: study.id, label: String(study.nome || study.codigo || study.id), code: String(study.codigo || '') }; })
     .sort(function(a, b) { return a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base', numeric: true }); })
     .forEach(function(study) {
       [false, true].forEach(function(restricted) {
-        if (medNfPodeVerEscopo_(access, study.id, restricted)) scopes.push({ studyId: study.id, label: study.label, common: false, restricted: restricted });
+        if (medNfPodeVerEscopo_(access, study.id, restricted)) scopes.push({ studyId: study.id, label: study.label, code: study.code, common: false, restricted: restricted });
       });
     });
   return scopes;

@@ -10,9 +10,9 @@ const { readProjectFile } = require('../helpers/load-app-script');
 const { contentAccessibilitySource } = require('../helpers/content-accessibility-source');
 const core = contentAccessibilitySource(['ativarAutocompleteProjeto', 'sincronizarAutocompleteProjeto', 'ativarAutocompletesProjetoDinamicos', 'iniciarAutocompletesProjetoDinamicos']);
 const stock = readProjectFile('IndexEstoqueScripts.html');
-const stockFunctions = ['ensureEstoqueFramePage', 'montarFormItemInline', 'abrirFormPedidoInline', 'renderPlanejamentoProjetos', 'renderDescarteProjetos'].map(name => {
+const stockFunctions = ['estoqueProjetoOption', 'ensureEstoqueFramePage', 'montarFormItemInline', 'abrirFormPedidoInline', 'renderPlanejamentoProjetos', 'renderDescarteProjetos'].map(name => {
   const match = stock.match(new RegExp('  function ' + name + '\\([^]*?\\n  \\}')); assert.ok(match, name); return match[0];
-}).join('\n');
+}).join('\n') + '\nvar _estoqueProjetosCodigos = {};';
 const localities = contentAccessibilitySource(['participanteMunicipioElementos_', 'participantePreencherEstadosBrasilElemento_', 'participanteCarregarMunicipios_',
   'participanteInicializarLocalidade_', 'participanteSelecionarMunicipio_', 'participanteFixarMunicipio_', 'participanteMunicipioDigitado_',
   'participanteValidarLocalidadesFormulario_', 'participanteDefinirPessoaSomenteLeitura_', 'prepararNovaParticipacaoPessoa_']);

@@ -3540,12 +3540,13 @@ function parPreencherFiltroProjeto_(lista) {
   var select = document.getElementById('filterProjetoPar');
   if (!select) return;
   var atual = select.value;
-  var nomes = {};
+  var nomes = {}, codigos = {};
   (lista || []).forEach(function(p) {
     var chave = participanteProjetoChave_(p);
     if (!chave || nomes[chave]) return;
     var cadastro = encontrarProjetoParticipante(p.projeto || '');
     nomes[chave] = String((cadastro && cadastro.nome) || p.projeto || '').trim();
+    codigos[chave] = String((cadastro && cadastro.codigo) || '').trim();
   });
   select.replaceChildren();
   var todos = document.createElement('option');
@@ -3555,10 +3556,11 @@ function parPreencherFiltroProjeto_(lista) {
   Object.keys(nomes).sort(function(a, b) { return nomes[a].localeCompare(nomes[b], 'pt-BR'); }).forEach(function(chave) {
     var opt = document.createElement('option');
     opt.value = chave;
-    opt.textContent = nomes[chave];
+    opt.textContent = projetoRotuloOpcao(nomes[chave], codigos[chave]);
     select.appendChild(opt);
   });
   select.value = nomes[atual] ? atual : '';
+  ativarAutocompleteProjeto('filterProjetoPar');
 }
 
 function parSetGrupo(grupo) {
@@ -3585,6 +3587,7 @@ function parLimparFiltros() {
     var el = document.getElementById(id);
     if (el) el.value = '';
   });
+  sincronizarAutocompleteProjeto('filterProjetoPar');
   _parGrupo = 'todos';
   filtrarParticipantes(true);
 }
@@ -8525,6 +8528,9 @@ function monitorProjetoSelecionado(id) {
   return { id: opcao ? opcao.getAttribute('data-projeto-id') || '' : '', nome: opcao ? opcao.getAttribute('data-projeto-nome') || '' : '' };
 }
 
+// Texto padrão das opções de projeto: o autocomplete separa nome e código pelo " — ".
+function projetoRotuloOpcao(nome, codigo) { return codigo && codigo !== nome ? nome + ' — ' + codigo : nome; }
+
 var _autocompleteProjetoAtivo = {};
 function ativarAutocompleteProjeto(selectId) {
   var select = document.getElementById(selectId);
@@ -8571,8 +8577,10 @@ function limparAutocompleteProjetoVazio(selectId) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+// data-ac-permite-vazio="listar" (filtros): a opção vazia, como "Todos os projetos", também aparece na lista.
 function opcoesAutocompleteProjeto(select) {
-  return Array.prototype.slice.call(select.options).filter(function(option) { return !!option.value; }).map(function(option) {
+  var listarVazio = select.getAttribute('data-ac-permite-vazio') === 'listar';
+  return Array.prototype.slice.call(select.options).filter(function(option) { return !!option.value || listarVazio; }).map(function(option) {
     var parts = String(option.textContent || option.value).split(' — ');
     return { value: option.value, nome: parts[0], codigo: parts.slice(1).join(' — ') };
   });
@@ -8581,7 +8589,7 @@ function renderAutocompleteProjeto(selectId) {
   var select = document.getElementById(selectId), input = document.getElementById(selectId + 'AutocompleteInput'), list = document.getElementById(selectId + 'AutocompleteList');
   if (!select || !input || !list) return;
   var query = normSelectValue(input.value || '');
-  var options = opcoesAutocompleteProjeto(select).filter(function(option) { return !query || normSelectValue(option.nome).includes(query) || normSelectValue(option.codigo).includes(query); });
+  var options = opcoesAutocompleteProjeto(select).filter(function(option) { return !query || !!option.value && (normSelectValue(option.nome).includes(query) || normSelectValue(option.codigo).includes(query)); });
   _autocompleteProjetoAtivo[selectId] = { options: options, index: -1 };
   list.innerHTML = '';
   // data-ac-vazio / data-ac-placeholder: o mesmo componente serve a outras listas (ex.: médicos da ata FG 170).
@@ -8598,7 +8606,7 @@ function renderAutocompleteProjeto(selectId) {
 function selecionarAutocompleteProjeto(selectId, option) {
   var select = document.getElementById(selectId), input = document.getElementById(selectId + 'AutocompleteInput');
   if (!select || !input) return;
-  select.value = option.value; input.value = option.nome; document.getElementById(selectId + 'AutocompleteList').classList.remove('open');
+  select.value = option.value; input.value = option.value ? option.nome : ''; document.getElementById(selectId + 'AutocompleteList').classList.remove('open');
   var clear = document.getElementById(selectId + 'AutocompleteClear'); if (clear) clear.hidden = !input.value;
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }

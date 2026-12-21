@@ -28,9 +28,9 @@ function cacheFixture() {
   const requests = [];
   const c = loadFunctions({
     ESTOQUE_CLIENT_CACHE: {}, ESTOQUE_CLIENT_IN_FLIGHT: {}, ESTOQUE_CLIENT_CACHE_TTL_MS: 300000,
-    _estoqueConfigLoaded: true, _estoqueConfigLoadedAt: Date.now(), window: {},
+    _estoqueConfigLoaded: true, _estoqueConfigLoadedAt: Date.now(), window: {}, _estoqueProjetosCodigos: {},
     google: { script: { run: fakeRunner(requests) } }
-  }, ['estoqueClientCacheValid', 'resetEstoqueConfigCacheState', 'invalidateEstoqueClientCache', 'estoqueCachedRun']);
+  }, ['estoqueRegistrarProjetosCodigos', 'estoqueClientCacheValid', 'resetEstoqueConfigCacheState', 'invalidateEstoqueClientCache', 'estoqueCachedRun']);
   return { c, requests };
 }
 
@@ -104,12 +104,12 @@ function itemFixture() {
     return elements[id];
   }
   const c = loadFunctions({
-    _itemInlineEditId: '', _itemInlineEditStableId: '', _itemInlineVisitasRequest: 0, _itemInlineVinculosState: null,
+    _estoqueProjetosCodigos: {}, _itemInlineEditId: '', _itemInlineEditStableId: '', _itemInlineVisitasRequest: 0, _itemInlineVinculosState: null,
     ESTOQUE_CONFIG: { laboratorios: ['Lab'], localizacoes: ['Principal'], tiposItem: ['Kit', 'Material'] },
     document: { getElementById: element, querySelectorAll: selector => element(selector.split(' ')[0].slice(1)).checks.filter(i => i.checked) },
     google: { script: { run: fakeRunner(requests) } }, esc: v => String(v),
     appSetStatus() {}, appErrorMessage: e => e.message, abrirOverlay() {}, fecharOverlay() {}, snack() {}, carregarEstoqueInline() {}
-  }, ['montarFormItemInline', 'itemInlinePermiteVinculoSoA', 'visitasSelecionadasItemInline',
+  }, ['estoqueProjetoOption', 'montarFormItemInline', 'itemInlinePermiteVinculoSoA', 'visitasSelecionadasItemInline',
     'bracosSelecionadosItemInline', 'ordenarVisitasSoAItemInline', 'atualizarVisitasItemInline', 'validarCampoItemInline', 'salvarItemInline']);
   c.montarFormItemInline({ id: '2', idItem: '0001', projeto: 'A', tipo: 'Kit', descricao: 'Kit', laboratorio: 'Lab', visitasAplicaveisIds: ['V1'], bracosAplicaveisIds: ['B1'] }, {}, ['A', 'B']);
   return { c, requests, element };
