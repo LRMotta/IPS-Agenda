@@ -287,7 +287,7 @@ test('card da aba: N/A no rodapé só quando existe, via em chip e card inteiro 
   assert.doesNotMatch(card({}), /farmacia-prep-na/);
   assert.match(card({ supplies: ['N/A'] }), /<b>Não aplicável:<\/b> Insumos padrão\.<\/p>/);
   assert.match(card({ route: 'SC' }), /<strong>SPY 001 ou PBO<\/strong><span class="chip chip-blue farmacia-prep-via"><span class="sr-only">Via: <\/span>SC<\/span>/);
-  assert.match(card({ route: '' }), /<strong>Linha 1 · SPY 001 ou PBO<\/strong><\/div>/);
+  assert.match(card({ route: '' }), /<strong>Linha 1 · SPY 001 ou PBO<\/strong><span class="chip chip-green farmacia-prep-check">/);
   assert.match(card({ route: 'N/A' }), /<strong>Linha 1 · SPY[\s\S]*Não aplicável:<\/b> Via de administração\./);
   const all = { supplies: [] };
   for (const key of Object.keys(prepLine())) if (!['medicine', 'doubleCheck', 'supplies'].includes(key)) all[key] = 'N/A';
@@ -305,4 +305,15 @@ test('armazenamento: chip só para refrigerado ou congelado, pela primeira condi
   assert.match(c.farmaciaPrepStorageHtml('REF'), /chip-blue[\s\S]*ac_unit<\/span>REF<\/span>$/);
   assert.match(c.farmaciaPrepStorageHtml(long), /Refrigerado<\/span><span class="farmacia-prep-armazenamento">Refrigerado entre[\s\S]*&lt;b/);
   assert.equal(c.farmaciaPrepStorageHtml('T.A.'), '');
+});
+
+test('consulta: dupla checagem junto do nome, card longo na largura toda e IRT só em Contatos e IRT', () => {
+  const c = cliente(), short = { diluent: 'N/A', reconstitution: 'N/A', equilibrationTime: 'N/A', infusionSet: 'N/A', infusionTime: 'N/A', stability: 'N/A', concentration: 'N/A' };
+  assert.match(c.farmaciaPrepLineCardHtml(prepLine(), 0), /^<div class="farmacia-prep-linha larga">[\s\S]*farmacia-prep-linha-nome">[^]*?chip-green farmacia-prep-check[^]*?Dupla checagem<\/span><\/div><\/div>/);
+  assert.match(c.farmaciaPrepLineCardHtml(prepLine({ ...short, doubleCheck: false }), 0), /^<div class="farmacia-prep-linha">[^]*?<span class="chip chip-gray">Sem dupla checagem<\/span><\/div><\/div>/);
+  const view = c.farmaciaPrepViewHtml(), dupla = view.slice(view.indexOf('farmacia-prep-dupla'));
+  assert.match(view, /<div class="farmacia-prep-linhas">/);
+  assert.match(dupla, /LOGs e cegamento/);
+  assert.doesNotMatch(dupla, /IRT, LOGs e cegamento|Sistema IWRS|Ações obrigatórias no IRT|Descrição dos LOGs/);
+  assert.equal(view.match(/<dt>Sistema IWRS \/ IRT<\/dt>/g).length, 1);
 });

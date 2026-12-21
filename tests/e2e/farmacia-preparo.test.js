@@ -90,19 +90,29 @@ test('consulta: N/A em uma linha no rodapé, chips de via e armazenamento e resu
     const na=Object.fromEntries(['diluent','reconstitution','equilibrationTime','infusionSet','infusionTime','stability','concentration'].map(k=>[k,'N/A']));
     await load(page,cycleData({prepProtocol:protocol(prepContent({lines:[
       prepLine({...na,route:'VO',medicine:'Comprimido demo',storage:'T.A.',requiredTimes:'',supplies:['N/A']}),
+      prepLine({...na,route:'SC',medicine:'Injetável curto',storage:'2–8 °C',doubleCheck:false}),
       prepLine({route:'SC',storage:'REF',reconstitution:'Água para injetáveis',concentration:'150 mg/mL'}),
       prepLine({route:'IV',storage:'Congelador a -20 °C, ao abrigo da luz'})
     ]}))}));
     await page.locator('[data-pane="protocol"]').click();
-    const cards=page.locator('#farmaciaCyclePane .farmacia-prep-linha'),oral=cards.nth(0),sc=cards.nth(1),iv=cards.nth(2);
+    const cards=page.locator('#farmaciaCyclePane .farmacia-prep-linha'),oral=cards.nth(0),short=cards.nth(1),sc=cards.nth(2),iv=cards.nth(3);
     assert.equal(await oral.locator('.farmacia-prep-na').innerText(),'Não aplicável: Diluente permitido, Reconstituição, Tempo de equilíbrio, Equipo / filtro, Tempo de infusão, Estabilidade / BUD, Concentração final, Insumos padrão.');
     assert.deepEqual(await oral.locator('dt').allInnerTexts(),['Dose / faixa','Apresentação','Armazenamento','Horários obrigatórios a registrar']);
     assert.equal(await oral.locator('dd').last().innerText(),'Não informado');
     assert.equal(await sc.locator('.farmacia-prep-na').count(),0);assert.equal(await iv.locator('.farmacia-prep-na').count(),1);
-    assert.deepEqual((await cards.locator('.farmacia-prep-via').allTextContents()),['Via: VO','Via: SC','Via: IV']);
+    assert.deepEqual((await cards.locator('.farmacia-prep-via').allTextContents()),['Via: VO','Via: SC','Via: SC','Via: IV']);
     assert.equal(await oral.locator('.farmacia-temp-chip').count(),0);
     assert.match(await sc.locator('.farmacia-temp-chip').innerText(),/REF$/);
     assert.match(await iv.locator('.farmacia-temp-chip').innerText(),/Congelado$/);assert.equal(await iv.locator('.farmacia-prep-armazenamento').innerText(),'Congelador a -20 °C, ao abrigo da luz');
+    // Dupla checagem ao lado do nome, com ícone; cards curtos lado a lado só em tela larga, longos na largura toda.
+    assert.match(await oral.locator('.farmacia-prep-linha-nome .farmacia-prep-check').innerText(),/Dupla checagem$/);assert.equal(await oral.locator('.farmacia-prep-check .material-symbols-outlined').count(),1);
+    assert.equal(await short.locator('.farmacia-prep-linha-nome .chip-gray').innerText(),'Sem dupla checagem');
+    const box=async(card)=>card.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width};});
+    const [b0,b1,b2]=[await box(oral),await box(short),await box(sc)];
+    if(width>=1440){assert.equal(b0.y,b1.y);assert.ok(b1.x>b0.x);assert.ok(b2.w>b0.w*1.9);}else{assert.equal(b0.x,b1.x);assert.ok(b1.y>b0.y);}
+    // IRT não se repete: sistema, ações e descrição dos LOGs só em Contatos e IRT.
+    assert.deepEqual(await page.locator('.farmacia-prep-dupla .section-label').allInnerTexts(),['WORKSHEET E ETIQUETA','LOGS E CEGAMENTO']);
+    assert.equal(await page.locator('#farmaciaCyclePane dt',{hasText:'Sistema IWRS / IRT'}).count(),1);
     const [worksheet,irt]=await page.locator('.farmacia-prep-dupla>.farmacia-prep-bloco').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,bottom:r.bottom};}));
     if(width>1000){assert.equal(worksheet.y,irt.y);assert.ok(irt.x>worksheet.x);}else{assert.equal(worksheet.x,irt.x);assert.ok(irt.y>=worksheet.bottom);}
     assert.equal(await fits(page),true);await capture(page,'cards-'+width);
