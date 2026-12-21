@@ -70,7 +70,7 @@ test('protocolo: consulta, edição com motivo e recarga após salvar; leitura s
     const {page,errors}=await cycleFixture(browser);await installMaterialIcons(page);await page.addStyleTag({content:".material-symbols-outlined{font-size:18px!important}"});
     await load(page,cycleData({prepProtocol:protocol(prepContent({lines:[prepLine(),prepLine({route:'SC',doubleCheck:false,supplies:[]})]}))}));
     await page.locator('[data-pane="protocol"]').click();
-    assert.match(await page.locator('#farmaciaCyclePane').innerText(),/Versão 1[\s\S]*EV · SPY 001 ou PBO[\s\S]*SC · SPY 001 ou PBO/);await capture(page,'consulta');
+    assert.match(await page.locator('#farmaciaCyclePane').innerText(),/Versão 1[\s\S]*SPY 001 ou PBO[\s\S]*SPY 001 ou PBO/);await capture(page,'consulta');
     await page.getByRole('button',{name:'Editar protocolo'}).click();await page.locator('#farmaciaPrep-manualVersion').fill('v4.0');
     await page.locator('#farmaciaPrep-worksheetMode').selectOption('sponsor');assert.equal(await page.locator('#farmaciaPrep-worksheetReference').evaluate(el=>el.required),true);await page.locator('#farmaciaPrep-worksheetMode').selectOption('ips');
     await page.locator('#farmaciaPrepReason').fill('Manual v4.0');await page.locator('#farmaciaPrepForm [name="confirmed"]').check();await capture(page,'edicao');
@@ -81,6 +81,33 @@ test('protocolo: consulta, edição com motivo e recarga após salvar; leitura s
     assert.equal(await page.locator('#farmaciaPrepForm').count(),0);assert.equal(await page.getByRole('button',{name:'Editar protocolo'}).count(),0);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
+});
+
+test('consulta: N/A em uma linha no rodapé, chips de via e armazenamento e resumo em duas colunas no desktop',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1920,1280,390]){
+    const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);
+    const na=Object.fromEntries(['diluent','reconstitution','equilibrationTime','infusionSet','infusionTime','stability','concentration'].map(k=>[k,'N/A']));
+    await load(page,cycleData({prepProtocol:protocol(prepContent({lines:[
+      prepLine({...na,route:'VO',medicine:'Comprimido demo',storage:'T.A.',requiredTimes:'',supplies:['N/A']}),
+      prepLine({route:'SC',storage:'REF',reconstitution:'Água para injetáveis',concentration:'150 mg/mL'}),
+      prepLine({route:'IV',storage:'Congelador a -20 °C, ao abrigo da luz'})
+    ]}))}));
+    await page.locator('[data-pane="protocol"]').click();
+    const cards=page.locator('#farmaciaCyclePane .farmacia-prep-linha'),oral=cards.nth(0),sc=cards.nth(1),iv=cards.nth(2);
+    assert.equal(await oral.locator('.farmacia-prep-na').innerText(),'Não aplicável: Diluente permitido, Reconstituição, Tempo de equilíbrio, Equipo / filtro, Tempo de infusão, Estabilidade / BUD, Concentração final, Insumos padrão.');
+    assert.deepEqual(await oral.locator('dt').allInnerTexts(),['Dose / faixa','Apresentação','Armazenamento','Horários obrigatórios a registrar']);
+    assert.equal(await oral.locator('dd').last().innerText(),'Não informado');
+    assert.equal(await sc.locator('.farmacia-prep-na').count(),0);assert.equal(await iv.locator('.farmacia-prep-na').count(),1);
+    assert.deepEqual((await cards.locator('.farmacia-prep-via').allTextContents()),['Via: VO','Via: SC','Via: IV']);
+    assert.equal(await oral.locator('.farmacia-temp-chip').count(),0);
+    assert.match(await sc.locator('.farmacia-temp-chip').innerText(),/REF$/);
+    assert.match(await iv.locator('.farmacia-temp-chip').innerText(),/Congelado$/);assert.equal(await iv.locator('.farmacia-prep-armazenamento').innerText(),'Congelador a -20 °C, ao abrigo da luz');
+    const [worksheet,irt]=await page.locator('.farmacia-prep-dupla>.farmacia-prep-bloco').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,bottom:r.bottom};}));
+    if(width>1000){assert.equal(worksheet.y,irt.y);assert.ok(irt.x>worksheet.x);}else{assert.equal(worksheet.x,irt.x);assert.ok(irt.y>=worksheet.bottom);}
+    assert.equal(await fits(page),true);await capture(page,'cards-'+width);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
 });
 
 test('ficha A4: uma via abre direto, várias pedem a escolha, worksheet do patrocinador só avisa',async()=>{

@@ -275,13 +275,39 @@ Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor e
   Conferência, horários, BUD, doses, insumos, rótulos, status e assinaturas ficam em branco
   para caneta e não são digitados no app.
   Campo preenchido com N/A (ou NA, N.A.) aparece como "Não aplicável"; vazio, como "Não informado".
-  Na ficha, os campos N/A da linha de instrução saem juntos em uma única nota.
+  Na ficha e nos cards da aba, os campos N/A da linha de instrução saem juntos em uma única nota.
+  Na aba, a via aparece em chip e o armazenamento ganha chip quando o texto indica refrigerado ou
+  congelado (vale a primeira condição citada; é só destaque visual, o texto não é alterado).
 - **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
   cadastrado, orienta o cadastro.
 - Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do
   estudo que já tiver um protocolo. Considere isso antes de voltar a implantação.
 
 Testes: `tests/farmacia-preparo.test.js` e `tests/e2e/farmacia-preparo.test.js`.
+
+### Contatos e IRT (21/12/2026)
+
+Bloco no topo da aba Preparo do estudo (o Geral não tem). Servidor em `FarmaciaContatos.gs`;
+tela em `IndexFarmaciaPreparo.html`. Não há cadastro novo.
+
+- **Monitores**: `getFarmaciaContatosEstudo(studyId, restricted)` lê a aba `Monitores` só depois
+  de validar estudo e classe. Devolve nome, e-mail, telefone e Blinded/Unblinded do contato
+  neste estudo; não informa os outros estudos da pessoa. **Unblinded é informação de
+  contato**, igual à de Cadastros › Monitores, e nunca concede acesso.
+- **IWRS/IRT**: `irtSystem`, `irtActions` e `logDescription` do protocolo de preparo já
+  carregado, da mesma classe.
+- **Vínculo**: `ID_Projeto_1..4` decide. Sem ID, vale só o rótulo idêntico ao nome ou código de
+  um único projeto. Rótulo ambíguo não vincula: o bloco mostra apenas a quantidade.
+- **Colunas** `ID_Projeto_N`: criadas ao final de `Monitores` na primeira gravação, depois da
+  última coluna com conteúdo; leituras não alteram a aba. `projetoN` continua gravado, com o
+  nome atual do projeto. Vínculo novo ambíguo, inválido ou repetido é recusado; vínculo legado
+  inalterado não impede editar os outros dados.
+- **Cadastrar monitor**: aparece sem monitores vinculados, para Admin e Usuário, e abre
+  Cadastros › Monitores com o projeto escolhido.
+- Uma versão anterior do app grava `projetoN` sem atualizar o ID. Considere isso antes de
+  voltar a implantação.
+
+Testes: `tests/monitores-id-projeto.test.js` e `tests/e2e/farmacia-contatos.test.js`.
 
 ## Persistência, concorrência e segurança
 

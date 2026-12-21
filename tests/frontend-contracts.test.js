@@ -174,11 +174,19 @@ test('recebimentos e movimentações da Farmácia mantêm RPCs públicas usadas 
   }
 });
 
-test('Farmácia: a gravação do protocolo de preparo é pública e as auxiliares são privadas', () => {
+test('Farmácia: o Painel só chama uma RPC pública de leitura e suas auxiliares são privadas', () => {
+  const publicFunctions = publicServerFunctionNames();
+  const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPainel.html', source: readProjectFile('IndexFarmaciaPainel.html') }]);
+  assert.deepEqual([...rpcNames], ['getFarmaciaPainel']);
+  assert.deepEqual([...publicFunctions].filter((name) => /farmaciaPainel/i.test(name)), ['getFarmaciaPainel']);
+  assert.ok(readProjectFile('Index.html').includes("include('IndexFarmaciaPainel')"));
+});
+
+test('Farmácia: a gravação do protocolo e a leitura dos contatos são públicas e as auxiliares são privadas', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPreparo.html', source: readProjectFile('IndexFarmaciaPreparo.html') }]);
-  assert.deepEqual([...rpcNames], ['salvarProtocoloPreparoFarmacia']);
-  assert.ok(publicFunctions.has('salvarProtocoloPreparoFarmacia'));
+  assert.deepEqual([...rpcNames].sort(), ['getFarmaciaContatosEstudo', 'salvarProtocoloPreparoFarmacia']);
+  for (const name of rpcNames) assert.ok(publicFunctions.has(name), name);
   assert.deepEqual([...publicFunctions].filter((name) => /^farmacia.*Prep/.test(name)), []);
 });
 

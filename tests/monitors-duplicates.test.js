@@ -3,17 +3,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readProjectFile, runFile } = require('./helpers/load-app-script');
+const { FakeSheet } = require('./helpers/fake-spreadsheet');
 
 function monitorServer(rows) {
   const writes = { append: 0, ranges: 0, caches: 0 };
   const sheet = {
     getLastRow: () => rows.length,
     getDataRange: () => ({ getValues: () => rows.map((row) => row.slice()) }),
+    getMaxColumns: () => 26,
     getRange: () => ({ setValues: () => { writes.ranges++; } }),
     appendRow: (row) => { writes.append++; rows.push(row.slice()); }
   };
+  // O vínculo só é gravado com um projeto do catálogo; o rótulo sem ID precisa ser idêntico ao cadastro.
+  const projects = new FakeSheet('Projetos', [['ID', 'Nome', 'Código'], ['P1', 'JI1-MC-GZBO', 'GZBO'], ['P2', 'OUTRO', 'OUT-1']]);
   const server = runFile('WebApp.gs', {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) }
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: (name) => name === 'Projetos' ? projects : sheet }) }
   });
   server.codexAssertCanRead_ = () => ({ ok: true, role: 'user' });
   server.codexAssertCanWrite_ = () => ({});
@@ -46,7 +50,7 @@ test('servidor bloqueia inclusão e edição que reproduzam cadastro idêntico d
     ['MON-2', 'Outro monitor', '', '', 'OUTRO', 'Não', '', '', '', '', '', '']
   ];
   const { server, writes } = monitorServer(rows);
-  const duplicate = { nome: ' felipe ', projeto1: 'ji1-mc-gzbo', unblinded1: 'Não' };
+  const duplicate = { nome: ' felipe ', projeto1: 'JI1-MC-GZBO', unblinded1: 'Não' };
   assert.throws(() => server.salvarDadosMonitor(duplicate), /mesmo cadastro/);
   assert.throws(() => server.salvarDadosMonitor(Object.assign({ id: 'MON-2' }, duplicate)), /mesmo cadastro/);
   assert.equal(writes.append, 0);

@@ -12,6 +12,20 @@ var FARMACIA_VIEWS = {
   probes: { title:'Sondas e calibração', icon:'device_thermostat', description:'', action:'Nova sonda', form:'probe', target:'farmaciaProbesResults', search:'Buscar sonda, série ou equipamento...' }
 };
 
+// Cabeçalho azul: ícone da Farmácia e o caminho "Farmácia › subseção".
+function farmaciaSetHeading(title) {
+  var heading = document.getElementById('topTitle');
+  var separator = document.createElement('span');
+  separator.className = 'farmacia-heading-separator';
+  separator.setAttribute('aria-hidden', 'true');
+  separator.textContent = '›';
+  var subsection = document.createElement('span');
+  subsection.className = 'farmacia-heading-section';
+  subsection.textContent = title;
+  heading.replaceChildren(document.createTextNode('Farmácia '), separator, document.createTextNode(' '), subsection);
+  document.getElementById('topIcon').textContent = 'local_pharmacy';
+}
+
 function farmaciaSetView(view) {
   var previousView = FARMACIA_VIEW;
   if (view && Object.prototype.hasOwnProperty.call(FARMACIA_VIEWS, view)) FARMACIA_VIEW = view;
@@ -46,18 +60,7 @@ function farmaciaSetView(view) {
   document.getElementById('farmaciaStockPanel').hidden = !catalogView && !FARMACIA_STOCK.studyId;
   document.getElementById('farmaciaViewTitle').textContent = config.title;
   document.getElementById('farmaciaViewTitle').hidden = true;
-  if (getCurrentPage() === 'farmacia') {
-    var heading = document.getElementById('topTitle');
-    var separator = document.createElement('span');
-    separator.className = 'farmacia-heading-separator';
-    separator.setAttribute('aria-hidden', 'true');
-    separator.textContent = '›';
-    var subsection = document.createElement('span');
-    subsection.className = 'farmacia-heading-section';
-    subsection.textContent = config.title;
-    heading.replaceChildren(document.createTextNode('Farmácia '), separator, document.createTextNode(' '), subsection);
-    document.getElementById('topIcon').textContent = 'local_pharmacy';
-  }
+  if (getCurrentPage() === 'farmacia') farmaciaSetHeading(config.title);
   document.getElementById('farmaciaViewDescription').textContent = config.description;
   document.getElementById('farmaciaViewDescription').hidden = !config.description;
   document.getElementById('farmaciaPrimaryLabel').textContent = config.action;
