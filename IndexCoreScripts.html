@@ -8463,29 +8463,56 @@ function confirmarExcluirProj(id, nome) {
 var _monitores = [];
 var _monProjetos = [];
 
+// Atalho de outros módulos (Contatos da Farmácia): abre Cadastros › Monitores com um novo monitor e o projeto já escolhido.
+// Só o ID viaja; o projeto é procurado no catálogo carregado e, se não estiver lá, o campo fica em branco.
+var _monNovoProjetoId = '';
+function abrirNovoMonitorDoProjeto(projetoId) {
+  if (CURRENT_ACCESS.role !== 'admin' && CURRENT_ACCESS.role !== 'user') return;
+  if (!appConfirmNavigationIfDirty(null, function() { appClearUnsavedChanges(); abrirNovoMonitorDoProjeto(projetoId); })) return;
+  _monNovoProjetoId = String(projetoId || '');
+  irPara('monitores');
+}
+
 function carregarMonitores(force) {
+  var novoProjetoId = _monNovoProjetoId;
+  _monNovoProjetoId = '';
   document.getElementById('bodyMonitores').innerHTML =
     '<tr class="loading-row"><td colspan="5"><div class="spinner"></div>Carregando…</td></tr>';
   getCadastrosBootstrapCached('monitores',
     function(res) {
       _monProjetos = (res && res.projetos) || [];
       renderMonitores(sortCadastroByField((res && res.data) || [], 'nome'));
+      if (!novoProjetoId || getCurrentPage() !== 'monitores' || document.getElementById('modalMonitor').classList.contains('open')) return;
+      abrirFormMonitor(null);
+      preencherSelectMonitorProjeto('monProjeto1', '', novoProjetoId);
     },
     function(e) { snackErro(e); },
     !!force);
 }
 
-function preencherSelectMonitorProjeto(id, selected) {
+// A opção vale o ID do projeto: nomes iguais continuam distinguíveis pelo código. Sem ID, o rótulo só escolhe um
+// projeto quando é idêntico ao nome ou ao código de um único; senão fica como está, para a pessoa resolver.
+function preencherSelectMonitorProjeto(id, selected, projetoId) {
   var el = document.getElementById(id);
   if (!el) return;
-  var valores = (_monProjetos || []).map(normalizarProjetoParticipante);
-  if (selected && !valores.some(function(p) { return p.nome === selected; })) valores.unshift({ nome: selected, codigo: '' });
+  selected = String(selected || '').trim();
+  projetoId = String(projetoId || '');
+  var projetos = (_monProjetos || []).filter(function(p) { return p && p.id; });
+  var candidatos = projetos.filter(function(p) { return projetoId ? p.id === projetoId : !!selected && (p.nome === selected || p.codigo === selected); });
+  var escolhido = candidatos.length === 1 ? candidatos[0] : null;
+  function opcao(valor, idProjeto, nome, detalhe) {
+    return '<option value="' + esc(valor) + '" data-projeto-id="' + esc(idProjeto) + '" data-projeto-nome="' + esc(nome) + '">' + esc(detalhe ? nome + ' — ' + detalhe : nome) + '</option>';
+  }
   el.innerHTML = '<option value="">— Selecione —</option>' +
-    valores.map(function(p) {
-      return '<option value="' + esc(p.nome) + '">' + esc(p.codigo ? p.nome + ' — ' + p.codigo : p.nome) + '</option>';
-    }).join('');
-  el.value = selected || '';
+    (selected && !escolhido ? opcao('rotulo:' + selected, projetoId, selected, projetos.length ? 'vínculo não identificado: selecione o projeto' : '') : '') +
+    projetos.map(function(p) { return opcao(p.id, p.id, p.nome, p.codigo); }).join('');
+  el.value = escolhido ? escolhido.id : selected ? 'rotulo:' + selected : '';
   ativarAutocompleteProjeto(id);
+}
+
+function monitorProjetoSelecionado(id) {
+  var el = document.getElementById(id), opcao = el && el.value ? el.options[el.selectedIndex] : null;
+  return { id: opcao ? opcao.getAttribute('data-projeto-id') || '' : '', nome: opcao ? opcao.getAttribute('data-projeto-nome') || '' : '' };
 }
 
 var _autocompleteProjetoAtivo = {};
@@ -8619,6 +8646,10 @@ function monitorUnblindedValor(v) {
 
 function monitorProjetosDetalhes(m) {
   if (!m) return [];
+  // Cadastros › Monitores: vínculos já conferidos no servidor, com o nome atual do projeto.
+  if (m.vinculos) {
+    return m.vinculos.map(function(v) { return { projeto: v.projeto, unblinded: monitorUnblindedValor(v.unblinded), naoResolvido: v.naoResolvido === true }; });
+  }
   if (m.projetosDetalhes && m.projetosDetalhes.length) {
     return m.projetosDetalhes.map(function(p) {
       return {
@@ -8687,7 +8718,7 @@ function renderTabelaMonitores(lista) {
     var projetosHtml = projetos.length
       ? projetos.map(function(p) {
           var extra = normAgenda(p.unblinded) === 'sim' ? ' · Unblinded' : '';
-          return '<span class="chip chip-blue" style="margin:2px 4px 2px 0">' + esc(p.projeto + extra) + '</span>';
+          return '<span class="chip ' + (p.naoResolvido ? 'chip-yellow" title="Projeto não identificado no cadastro. Edite o monitor e selecione o projeto.' : 'chip-blue') + '" style="margin:2px 4px 2px 0">' + esc(p.projeto + extra + (p.naoResolvido ? ' · não identificado' : '')) + '</span>';
         }).join('')
       : '<span style="color:#9aa3b0;">—</span>';
     return '<tr>'
@@ -8772,10 +8803,7 @@ function abrirFormMonitor(m) {
     document.getElementById('monNome').value = m.nome || '';
     document.getElementById('monEmail').value = m.email || '';
     document.getElementById('monTelefone').value = m.telefone || '';
-    preencherSelectMonitorProjeto('monProjeto1', m.projeto1 || '');
-    preencherSelectMonitorProjeto('monProjeto2', m.projeto2 || '');
-    preencherSelectMonitorProjeto('monProjeto3', m.projeto3 || '');
-    preencherSelectMonitorProjeto('monProjeto4', m.projeto4 || '');
+    [1, 2, 3, 4].forEach(function(n) { preencherSelectMonitorProjeto('monProjeto' + n, m['projeto' + n] || '', m['idProjeto' + n] || ''); });
     document.getElementById('monUnblinded1').value = monitorUnblindedValor(m.unblinded1 || '');
     document.getElementById('monUnblinded2').value = monitorUnblindedValor(m.unblinded2 || '');
     document.getElementById('monUnblinded3').value = monitorUnblindedValor(m.unblinded3 || '');
@@ -8788,7 +8816,8 @@ function abrirFormMonitor(m) {
 
 function salvarMonitorApp() {
   var nome = document.getElementById('monNome').value.trim();
-  var projeto1 = document.getElementById('monProjeto1').value;
+  var projetos = [1, 2, 3, 4].map(function(n) { return monitorProjetoSelecionado('monProjeto' + n); });
+  var projeto1 = projetos[0].nome;
   var modalMonitor = document.getElementById('modalMonitor');
   var veioDaAgenda = modalMonitor && modalMonitor.dataset.agendaOrigem === '1';
   if (!appRequiredFeedback([
@@ -8803,12 +8832,16 @@ function salvarMonitorApp() {
     email: document.getElementById('monEmail').value.trim(),
     telefone: document.getElementById('monTelefone').value.trim(),
     projeto1: projeto1,
+    idProjeto1: projetos[0].id,
     unblinded1: document.getElementById('monUnblinded1').value,
-    projeto2: document.getElementById('monProjeto2').value,
+    projeto2: projetos[1].nome,
+    idProjeto2: projetos[1].id,
     unblinded2: document.getElementById('monUnblinded2').value,
-    projeto3: document.getElementById('monProjeto3').value,
+    projeto3: projetos[2].nome,
+    idProjeto3: projetos[2].id,
     unblinded3: document.getElementById('monUnblinded3').value,
-    projeto4: document.getElementById('monProjeto4').value,
+    projeto4: projetos[3].nome,
+    idProjeto4: projetos[3].id,
     unblinded4: document.getElementById('monUnblinded4').value
   };
   appSetButtonBusy(btn, true);

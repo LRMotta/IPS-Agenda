@@ -32,7 +32,7 @@ async function cycleFixture(browser,width=1536) {
   const cycle=readProjectFile('IndexFarmaciaCiclo.html');
   await page.setContent('<!doctype html><html lang="pt-BR"><head><title>IPS | Farmácia — ciclo local</title>'+readProjectFile('IndexStyles.html')+readProjectFile('IndexStylesAfterDashboard.html')+readProjectFile('IndexTransporteCentralStyles.html')+readProjectFile('IndexRegulatorioStyles.html')+'<style>'+extractTagBody(cycle,'style')+extractTagBody(readProjectFile('IndexFarmaciaCompras.html'),'style')+extractTagBody(readProjectFile('IndexFarmaciaPreparo.html'),'style')+'</style>'+fonts+'</head><body>'+readProjectFile('IndexContent.html')+readProjectFile('IndexContentAfterDashboard.html')+readProjectFile('IndexContentAfterStock.html')+'</body></html>');
   await page.addScriptTag({content:`
-    var FARMACIA_STUDY_REQUEST_ID=0,FARMACIA_REQUEST_ID=1,pending=[],currentPage='farmacia';
+    var FARMACIA_STUDY_REQUEST_ID=0,FARMACIA_REQUEST_ID=1,pending=[],contactsPending=[],currentPage='farmacia';
     function getCurrentPage(){return currentPage;} function irPara(page){currentPage=page;}
     function abrirOverlay(id){document.getElementById(id).classList.add('open');}
     function fecharModalSeClicouFora(event,id){if(event.target.id===id)fecharOverlay(id);}
@@ -43,7 +43,7 @@ async function cycleFixture(browser,width=1536) {
     function runner(success,failure){return new Proxy({}, {get(target,method){
       if(method==='withSuccessHandler')return fn=>runner(fn,failure);
       if(method==='withFailureHandler')return fn=>runner(success,fn);
-      return (...args)=>pending.push({method,args,success,failure});
+      return (...args)=>(method==='getFarmaciaContatosEstudo'?contactsPending:pending).push({method,args,success,failure});
     }});} var google={script:{run:runner()}};
     ${contentAccessibilitySource(['farmaciaAccessLabel','selecionarFarmaciaStudy','renderFarmaciaStudies','farmaciaStudyLabel','abrirFarmaciaView','toggleNavFarmacia','appSyncNavAccessibility','setMobileNav','closeMobileNav','toggleMobileNav','appDialogFocusable','appFocusDialog','appSyncContentFieldAccessibility','appSyncAccessibleDialogs','appAccessibleDialogKeydown','appInitContentAccessibility','appHasUnsavedChanges','appMarkUnsavedChanges','appClearUnsavedChanges','appEditableDirtyScope','appConfirmNavigationIfDirty','appOpenUnsavedConfirm','fecharConfirmUnsaved','fecharOverlay','appSetStatus','appSetInlineStatusMessage'])}
     document.addEventListener('input',event=>{const id=appEditableDirtyScope(event.target);if(id)appMarkUnsavedChanges(id);},true);

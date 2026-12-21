@@ -174,11 +174,11 @@ test('recebimentos e movimentações da Farmácia mantêm RPCs públicas usadas 
   }
 });
 
-test('Farmácia: a gravação do protocolo de preparo é pública e as auxiliares são privadas', () => {
+test('Farmácia: a gravação do protocolo e a leitura dos contatos são públicas e as auxiliares são privadas', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPreparo.html', source: readProjectFile('IndexFarmaciaPreparo.html') }]);
-  assert.deepEqual([...rpcNames], ['salvarProtocoloPreparoFarmacia']);
-  assert.ok(publicFunctions.has('salvarProtocoloPreparoFarmacia'));
+  assert.deepEqual([...rpcNames].sort(), ['getFarmaciaContatosEstudo', 'salvarProtocoloPreparoFarmacia']);
+  for (const name of rpcNames) assert.ok(publicFunctions.has(name), name);
   assert.deepEqual([...publicFunctions].filter((name) => /^farmacia.*Prep/.test(name)), []);
 });
 

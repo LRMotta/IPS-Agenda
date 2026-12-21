@@ -568,8 +568,11 @@ function getCadastrosBootstrapData(page) {
     out.temperaturas = getAgendaTemperaturas_();
     out.laboratoriosTransporte = getProjetoCaixasLaboratorios_();
   } else if (page === 'monitores') {
-    out.data = getMonitores();
-    out.projetos = getProjetosMonitoria_();
+    var catalogoMonitores = monitorCatalogoProjetos_();
+    out.data = getMonitores().map(function(monitor) {
+      return Object.assign({}, monitor, { vinculos: monitorVinculosResolvidos_(monitor, catalogoMonitores) });
+    });
+    out.projetos = catalogoMonitores.lista;
   } else if (page === 'equipamentos') {
     out.data = getEquipamentosFornecidos();
   } else if (page === 'medicamentos') {
@@ -8181,8 +8184,94 @@ function excluirParticipante(id) {
 // ════════════════════════════════
 //  MONITORES — webapp
 // ════════════════════════════════
-function getProjetosMonitoria_() {
-  return getProjetoOptions_();
+// Vínculo estável (21/12/2026): ID_Projeto_1..4 ao final da aba, criadas só na gravação. O rótulo em projetoN
+// continua sendo gravado para os consumidores atuais (Agenda e Cadastros).
+var MONITOR_COLUNAS_BASE_ = 12;
+var MONITOR_ID_PROJETO_HEADERS_ = ['ID_Projeto_1', 'ID_Projeto_2', 'ID_Projeto_3', 'ID_Projeto_4'];
+
+// Catálogo para os vínculos: só A:C de Projetos. Linhas sem ID válido ou com ID repetido não podem ser vinculadas,
+// mas ainda contam na ambiguidade do rótulo.
+function monitorCatalogoProjetos_() {
+  var sheet = getCodexSpreadsheet_().getSheetByName('Projetos');
+  var rows = sheet && sheet.getLastRow() >= 2 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues() : [];
+  var ids = Object.create(null), porId = Object.create(null), porRotulo = Object.create(null), lista = [];
+  rows.forEach(function(row) { var id = String(row[0] || ''); ids[id] = (ids[id] || 0) + 1; });
+  rows.forEach(function(row) {
+    var id = String(row[0] || ''), nome = String(row[1] || '').trim(), codigo = String(row[2] || '').trim();
+    var valido = !!id && id === id.trim() && id !== '*' && id.charAt(0) !== '@' && ids[id] === 1 && !!(nome || codigo);
+    var projeto = { id: valido ? id : '', nome: nome || codigo, codigo: codigo };
+    [nome, codigo].forEach(function(rotulo, indice) {
+      if (rotulo && !(indice === 1 && codigo === nome)) (porRotulo[rotulo] = porRotulo[rotulo] || []).push(projeto);
+    });
+    if (valido) { porId[id] = projeto; lista.push(projeto); }
+  });
+  lista.sort(function(a, b) { return a.nome.localeCompare(b.nome) || a.codigo.localeCompare(b.codigo); });
+  return { lista: lista, porId: porId, porRotulo: porRotulo };
+}
+
+// Rótulo legado: igualdade exata com o nome ou o código de um único projeto. Sem acento, caixa ou semelhança.
+function monitorProjetoPorRotulo_(rotulo, catalogo) {
+  var encontrados = catalogo.porRotulo[String(rotulo || '').trim()] || [];
+  return encontrados.length === 1 && encontrados[0].id ? encontrados[0] : null;
+}
+
+// Índice de cada ID_Projeto_N no cabeçalho (-1 quando ausente). Na gravação, cabeçalho repetido ou sobre as
+// colunas do cadastro é recusado; na leitura, é ignorado.
+function monitorIdProjetoColunas_(cabecalho, gravacao) {
+  return MONITOR_ID_PROJETO_HEADERS_.map(function(header) {
+    var posicoes = [];
+    (cabecalho || []).forEach(function(valor, indice) { if (normText_(valor) === normText_(header)) posicoes.push(indice); });
+    if (posicoes.length > 1 || (posicoes.length && posicoes[0] < MONITOR_COLUNAS_BASE_)) {
+      if (gravacao) throw new Error('A coluna "' + header + '" da aba Monitores está repetida ou fora do lugar. Corrija o cabeçalho antes de salvar.');
+      return -1;
+    }
+    return posicoes.length ? posicoes[0] : -1;
+  });
+}
+
+// Situação de cada projeto do monitor. O ID gravado decide; o rótulo só vale para registros ainda sem ID.
+function monitorVinculosResolvidos_(monitor, catalogo) {
+  return [1, 2, 3, 4].map(function(n) {
+    var rotulo = String(monitor['projeto' + n] || '').trim(), id = String(monitor['idProjeto' + n] || '').trim();
+    if (!rotulo && !id) return null;
+    var projeto = id ? catalogo.porId[id] : monitorProjetoPorRotulo_(rotulo, catalogo);
+    return { slot: n, projeto: projeto ? projeto.nome : rotulo || id, rotulo: rotulo, idProjeto: projeto ? projeto.id : id,
+      unblinded: normalizarMonitorUnblinded_(rotulo || id, monitor['unblinded' + n]), naoResolvido: !projeto };
+  }).filter(Boolean);
+}
+
+// Vínculo N a gravar. Campo omitido preserva o que está salvo; vínculo legado inalterado não impede a edição
+// dos demais dados, mas vínculo novo precisa corresponder a um único projeto do catálogo.
+function monitorVinculoParaGravar_(d, n, atual, idColuna, catalogo) {
+  function informado(campo) { return d[campo + n] !== undefined && d[campo + n] !== null; }
+  var coluna = 2 + 2 * n;
+  var salvo = { projeto: String(atual[coluna] || '').trim(), unblinded: String(atual[coluna + 1] || ''), id: idColuna >= 0 ? String(atual[idColuna] || '').trim() : '' };
+  if (!informado('projeto') && !informado('idProjeto') && !informado('unblinded')) return salvo;
+  var rotulo = informado('projeto') ? String(d['projeto' + n]).trim() : salvo.projeto;
+  var id = informado('idProjeto') ? String(d['idProjeto' + n]).trim() : '';
+  if (!rotulo && !id) return { projeto: '', unblinded: '', id: '' };
+  var mesmo = id ? id === salvo.id : rotulo === salvo.projeto;
+  if (!id && mesmo) id = salvo.id;
+  var projeto = id ? catalogo.porId[id] : monitorProjetoPorRotulo_(rotulo, catalogo);
+  if (!projeto && !mesmo) {
+    throw new Error(id ? 'O projeto selecionado em "Projeto ' + n + '" não está disponível no cadastro de Projetos. Reabra o monitor e selecione novamente.'
+      : 'O "Projeto ' + n + '" (' + rotulo + ') não corresponde a um único projeto do cadastro. Selecione o projeto na lista.');
+  }
+  var peloRotulo = informado('projeto') && informado('idProjeto') && id ? monitorProjetoPorRotulo_(rotulo, catalogo) : null;
+  if (peloRotulo && peloRotulo.id !== id) throw new Error('O nome e o identificador do "Projeto ' + n + '" são de projetos diferentes. Reabra o monitor e selecione novamente.');
+  var nome = projeto ? projeto.nome : salvo.projeto || rotulo;
+  return { projeto: nome, id: projeto ? projeto.id : id, unblinded: normalizarMonitorUnblinded_(nome, informado('unblinded') ? d['unblinded' + n] : mesmo ? salvo.unblinded : '') };
+}
+
+// Grava só as células do cadastro e dos IDs, juntando colunas vizinhas; o que houver entre elas não é tocado.
+function monitorGravarCelulas_(sh, linha, celulas) {
+  var blocos = [];
+  celulas.slice().sort(function(a, b) { return a.coluna - b.coluna; }).forEach(function(celula) {
+    var ultimo = blocos[blocos.length - 1];
+    if (ultimo && ultimo.coluna + ultimo.valores.length === celula.coluna) ultimo.valores.push(celula.valor);
+    else blocos.push({ coluna: celula.coluna, valores: [celula.valor] });
+  });
+  blocos.forEach(function(bloco) { sh.getRange(linha, bloco.coluna + 1, 1, bloco.valores.length).setValues([bloco.valores]); });
 }
 
 function monitorTextoChave_(valor) {
@@ -8294,6 +8383,8 @@ function getMonitoresDados_() {
   if (!sh) throw new Error('Aba "Monitores" não encontrada.');
   var rows = getCodexSheetDataFromSheet_(sh);
   if (!rows.length) return [];
+  var idColunas = monitorIdProjetoColunas_(rows[0], false);
+  function idProjeto(r, n) { return idColunas[n - 1] >= 0 ? String(r[idColunas[n - 1]] || '').trim() : ''; }
   return rows.slice(1)
     .filter(function(r) { return r[0] !== '' && r[0] !== undefined && r[0] !== null; })
     .map(function(r) {
@@ -8316,6 +8407,10 @@ function getMonitoresDados_() {
         unblinded3: String(r[9] || ''),
         projeto4: String(r[10] || ''),
         unblinded4: String(r[11] || ''),
+        idProjeto1: idProjeto(r, 1),
+        idProjeto2: idProjeto(r, 2),
+        idProjeto3: idProjeto(r, 3),
+        idProjeto4: idProjeto(r, 4),
         projetos: projetosDetalhes.map(function(p) { return p.projeto; }),
         projetosDetalhes: projetosDetalhes
       };
@@ -8337,41 +8432,64 @@ function normalizarMonitorUnblinded_(projeto, valor) {
 function salvarDadosMonitor(d) {
   codexAssertCanWrite_('salvarDadosMonitor', 'Cadastros', d && d.id);
   d = d || {};
-  if (!String(d.nome || '').trim()) throw new Error('Informe o nome do monitor.');
-  if (!monitorVinculosProjeto_(d).length) throw new Error('Selecione ao menos um projeto para o monitor.');
+  // Campo omitido na edição preserva o valor salvo; no cadastro novo, o nome é sempre exigido.
+  function campo(nome, salvo) { return d[nome] === undefined || d[nome] === null ? (salvo === undefined ? '' : salvo) : d[nome]; }
+  if ((!d.id || (d.nome !== undefined && d.nome !== null)) && !String(d.nome || '').trim()) throw new Error('Informe o nome do monitor.');
   return codexWithDocumentLock_('salvarDadosMonitor', function() {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName('Monitores');
     if (!sh) throw new Error('Aba "Monitores" não encontrada.');
 
-    var rowData = [
-      d.id || '', d.nome || '', d.email || '', d.telefone || '',
-      d.projeto1 || '', normalizarMonitorUnblinded_(d.projeto1, d.unblinded1),
-      d.projeto2 || '', normalizarMonitorUnblinded_(d.projeto2, d.unblinded2),
-      d.projeto3 || '', normalizarMonitorUnblinded_(d.projeto3, d.unblinded3),
-      d.projeto4 || '', normalizarMonitorUnblinded_(d.projeto4, d.unblinded4)
-    ];
     var rows = sh.getDataRange().getValues();
+    var linha = 0;
+    if (d.id) {
+      for (var i = 1; i < rows.length && !linha; i++) if (String(rows[i][0]) === String(d.id)) linha = i;
+      if (!linha) throw new Error('Monitor não encontrado para edição.');
+    }
+    var atual = linha ? rows[linha] : [];
+
+    // Tudo é validado antes da primeira escrita, inclusive o cabeçalho das colunas novas.
+    var idColunas = monitorIdProjetoColunas_(rows[0], true);
+    var catalogo = monitorCatalogoProjetos_();
+    var vinculos = idColunas.map(function(coluna, indice) { return monitorVinculoParaGravar_(d, indice + 1, atual, coluna, catalogo); });
+    if (!vinculos.some(function(v) { return v.projeto || v.id; })) throw new Error('Selecione ao menos um projeto para o monitor.');
+    vinculos.forEach(function(v, indice) {
+      if (v.id && vinculos.findIndex(function(outro) { return outro.id === v.id; }) !== indice) throw new Error('O projeto "' + v.projeto + '" foi selecionado mais de uma vez para este monitor.');
+    });
+    var rowData = [d.id || '', campo('nome', atual[1]), campo('email', atual[2]), campo('telefone', atual[3])];
+    vinculos.forEach(function(v) { rowData.push(v.projeto, v.unblinded); });
     var chave = monitorRegistroChave_(rowData);
-    var existente = rows.slice(1).filter(function(linha) {
-      return String(linha[0] || '') !== String(d.id || '') && monitorRegistroChave_(linha) === chave;
+    var existente = rows.slice(1).filter(function(outra) {
+      return String(outra[0] || '') !== String(d.id || '') && monitorRegistroChave_(outra) === chave;
     })[0];
     if (existente) {
       throw new Error('Já existe um monitor com o mesmo cadastro. Edite o registro existente em vez de criar uma duplicação.');
     }
 
-    if (d.id) {
-      for (var i = 1; i < rows.length; i++) {
-        if (String(rows[i][0]) === String(d.id)) {
-          sh.getRange(i + 1, 1, 1, rowData.length).setValues([rowData]);
-          clearCodexRuntimeCaches_(['monitores'], 'references');
-          return 'Monitor atualizado com sucesso.';
-        }
-      }
-      throw new Error('Monitor não encontrado para edição.');
+    // Colunas novas entram depois da última coluna com qualquer conteúdo: nenhuma coluna ocupada é reaproveitada.
+    var proxima = Math.max(rows[0].length, MONITOR_COLUNAS_BASE_), novas = [];
+    idColunas = idColunas.map(function(coluna, indice) {
+      if (coluna >= 0) return coluna;
+      novas.push({ coluna: proxima, valor: MONITOR_ID_PROJETO_HEADERS_[indice] });
+      return proxima++;
+    });
+    if (novas.length) {
+      if (typeof sh.getMaxColumns === 'function' && sh.getMaxColumns() < proxima) sh.insertColumnsAfter(sh.getMaxColumns(), proxima - sh.getMaxColumns());
+      monitorGravarCelulas_(sh, 1, novas);
+    }
+
+    if (linha) {
+      monitorGravarCelulas_(sh, linha + 1, rowData.map(function(valor, coluna) { return { coluna: coluna, valor: valor }; })
+        .concat(vinculos.map(function(v, indice) { return { coluna: idColunas[indice], valor: v.id }; })));
+      clearCodexRuntimeCaches_(['monitores'], 'references');
+      return 'Monitor atualizado com sucesso.';
     }
 
     rowData[0] = 'MON-' + Date.now();
+    vinculos.forEach(function(v, indice) {
+      while (rowData.length < idColunas[indice]) rowData.push('');
+      rowData[idColunas[indice]] = v.id;
+    });
     sh.appendRow(rowData);
     clearCodexRuntimeCaches_(['monitores'], 'references');
     return 'Monitor cadastrado com sucesso.';

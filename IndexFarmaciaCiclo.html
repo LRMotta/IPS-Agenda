@@ -227,6 +227,7 @@ function farmaciaLifecycleRender() {
   if(FARMACIA_CYCLE.form&&typeof farmaciaPrepIsForm==='function'&&farmaciaPrepIsForm(FARMACIA_CYCLE.form)){pane.innerHTML=farmaciaPrepFormHtml(FARMACIA_CYCLE.form);farmaciaPrepBind();return;}
   if(FARMACIA_CYCLE.form){pane.innerHTML=farmaciaCycleFormHtml(FARMACIA_CYCLE.form);farmaciaCycleBindForm();return;}
   pane.innerHTML=FARMACIA_CYCLE.pane==='orders'&&farmaciaCycleCommon()&&typeof farmaciaPurchaseOrdersHtml==='function'?farmaciaPurchaseOrdersHtml():FARMACIA_CYCLE.pane==='protocol'&&!farmaciaCycleCommon()&&typeof farmaciaPrepViewHtml==='function'?farmaciaPrepViewHtml():FARMACIA_CYCLE.pane==='report'?(farmaciaCycleCommon()?farmaciaCycleReportHtml():farmaciaAccountHtml()):FARMACIA_CYCLE.pane==='cycle'?farmaciaCycleDetailHtml():FARMACIA_CYCLE.pane==='participant'?farmaciaParticipantHtml():FARMACIA_CYCLE.pane==='destination'?farmaciaCycleMemoListHtml():farmaciaCycleListHtml(FARMACIA_CYCLE.pane);
+  if(FARMACIA_CYCLE.pane==='protocol'&&typeof farmaciaPrepContactsLoad==='function')farmaciaPrepContactsLoad();
   farmaciaCycleApplyListFilter();
 }
 // Abas do ciclo: o Geral não tem transporte, destinação nem protocolo de preparo, mas tem pedidos de compra; o relatório muda de nome por escopo.

@@ -10,6 +10,8 @@
   .farmacia-prep-marca .f-input{border-color:#e08a00;background:#fffcf5}.farmacia-prep-marca-texto{display:none;font-size:11px;line-height:1.4;color:#8a5300;margin-top:4px}.farmacia-prep-marca .farmacia-prep-marca-texto{display:block}
   .farmacia-prep-aviso{margin-bottom:16px}.farmacia-prep-aviso ul{margin:6px 0 0;padding-left:18px}.farmacia-prep-aviso li{overflow-wrap:anywhere}
   .farmacia-prep-opcoes{border:0;margin:0;padding:0}.farmacia-prep-opcao{display:flex;gap:10px;align-items:flex-start;border:1px solid #dce5f4;border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.5;cursor:pointer}.farmacia-prep-opcao+.farmacia-prep-opcao{margin-top:8px}.farmacia-prep-opcao:has(input:checked){border-color:var(--primary);background:#f3f7ff}.farmacia-prep-opcao input{margin-top:3px;flex:none;accent-color:var(--primary)}.farmacia-prep-opcao span{min-width:0;overflow-wrap:anywhere}.farmacia-prep-opcao small{display:block;color:var(--text-muted);font-size:12px}
+  .farmacia-prep-contatos .farmacia-part-itens{margin-bottom:16px}.farmacia-prep-contatos .farmacia-part-itens .reg-sub,.farmacia-prep-contatos .farmacia-part-itens strong{overflow-wrap:anywhere}.farmacia-prep-contatos .farmacia-part-itens strong{font-weight:600}.farmacia-prep-contatos .farmacia-cycle-notice{margin-bottom:16px}.farmacia-prep-contatos .farmacia-part-itens li{grid-template-columns:minmax(0,1fr) auto}
+  .farmacia-prep-contatos-vazio{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px;font-size:13px;color:var(--text-secondary)}
   @media(max-width:1100px){.farmacia-prep-form .farmacia-prep-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:760px){.farmacia-prep-form .farmacia-prep-grade{grid-template-columns:minmax(0,1fr)}.farmacia-prep-bloco{padding:16px}}
 </style>
@@ -54,14 +56,48 @@ function farmaciaPrepIsNa(value) {return /^(n\/?a|n\.a\.|nao aplicavel)$/.test(f
 function farmaciaPrepDataHtml(rows) {
   return '<dl class="farmacia-prep-dados">'+rows.map(function(row){var na=farmaciaPrepIsNa(row[1]),text=na?'Não aplicável':row[1];return '<div><dt>'+esc(row[0])+'</dt><dd'+(text&&!na?'':' class="farmacia-cycle-muted"')+'>'+esc(text||'Não informado')+'</dd></div>';}).join('')+'</dl>';
 }
+// ── Contatos e IRT ──
+// Monitores vêm do cadastro geral, só ao abrir a aba; o IRT é o do protocolo já carregado desta mesma classe.
+// data guarda o estoque a que a resposta pertence: outra leitura, estudo ou classe descarta a anterior.
+var FARMACIA_PREP_CONTACTS={data:null,result:null,error:''};
+function farmaciaPrepContactsBodyHtml() {
+  var current=FARMACIA_PREP_CONTACTS.data===FARMACIA_STOCK.data?FARMACIA_PREP_CONTACTS:{},result=current.result,html;
+  if(current.error)html='<div class="farmacia-prep-contatos-vazio" role="alert"><span>Não foi possível carregar os monitores. '+esc(current.error)+'</span><button type="button" class="tc-acao" onclick="farmaciaPrepContactsLoad(true)">'+farmaciaCycleIcon('refresh')+'Tentar novamente</button></div>';
+  else if(!result)html='<div class="farmacia-prep-contatos-vazio"><span>Carregando monitores…</span></div>';
+  else {
+    html=result.unresolved?'<div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('warning')+'<div>'+(result.unresolved===1?'1 monitor cita':esc(result.unresolved)+' monitores citam')+' este estudo por um nome ou código repetido em outro projeto e não '+(result.unresolved===1?'foi vinculado':'foram vinculados')+'. Selecione o projeto em Cadastros › Monitores.</div></div>':'';
+    html+=result.monitors.length?'<ul class="farmacia-part-itens" aria-label="Monitores do estudo">'+result.monitors.map(function(m){
+      var phone=m.phone&&typeof formatarTelefoneBrasileiro==='function'?formatarTelefoneBrasileiro(m.phone):m.phone;
+      return '<li><span><strong>'+esc(m.name||'Nome não informado')+'</strong><span class="reg-sub">'+esc(m.email||'E-mail não informado')+' · '+esc(phone||'Telefone não informado')+'</span></span>'+farmaciaCycleChip(m.unblinded?'purple':'blue',m.unblinded?'Unblinded':'Blinded')+'</li>';
+    }).join('')+'</ul>':'<div class="farmacia-prep-contatos-vazio"><span>Nenhum monitor vinculado a este estudo.</span>'+(result.canRegister?'<button type="button" class="tc-acao" onclick="farmaciaPrepContactsRegister()">'+farmaciaCycleIcon('person_add')+'Cadastrar monitor</button>':'')+'</div>';
+  }
+  var protocol=farmaciaPrepProtocol(),c=protocol?protocol.content:{};
+  return html+farmaciaPrepDataHtml([['Sistema IWRS / IRT',c.irtSystem],['Ações obrigatórias no IRT',c.irtActions],['Descrição dos LOGs',c.logDescription]]);
+}
+function farmaciaPrepContactsHtml() {return '<section class="farmacia-prep-bloco farmacia-prep-contatos" aria-labelledby="farmaciaPrepContactsTitle"><div class="section-label" id="farmaciaPrepContactsTitle">Contatos e IRT</div><div id="farmaciaPrepContacts">'+farmaciaPrepContactsBodyHtml()+'</div></section>';}
+function farmaciaPrepContactsLoad(retry) {
+  var data=FARMACIA_STOCK.data;if(!data||!data.configured||farmaciaCycleCommon()||(FARMACIA_PREP_CONTACTS.data===data&&!retry))return;
+  var state=FARMACIA_PREP_CONTACTS={data:data,result:null,error:''},epoch=FARMACIA_STOCK.epoch,studyId=FARMACIA_STOCK.studyId,restricted=FARMACIA_STOCK.restricted;
+  function show(){var node=document.getElementById('farmaciaPrepContacts');if(node)node.innerHTML=farmaciaPrepContactsBodyHtml();}
+  function current(){return FARMACIA_PREP_CONTACTS===state&&FARMACIA_STOCK.data===data&&farmaciaStockCurrent(epoch,studyId,restricted);}
+  if(retry)show();
+  google.script.run.withSuccessHandler(function(result){
+    if(!current()||result.studyId!==studyId||result.restricted!==restricted)return;
+    state.result=result;show();
+  }).withFailureHandler(function(error){if(!current())return;state.error=appErrorMessage(error);show();}).getFarmaciaContatosEstudo(studyId,restricted);
+}
+function farmaciaPrepContactsRegister() {
+  if(!FARMACIA_STOCK.saving&&typeof abrirNovoMonitorDoProjeto==='function')abrirNovoMonitorDoProjeto(FARMACIA_STOCK.studyId);
+}
 function farmaciaPrepViewHtml() {
   var protocol=farmaciaPrepProtocol(),manage=farmaciaPrepCanManage();
   var actions=manage?'<button type="button" class="tc-acao" onclick="farmaciaPrepStart(\'prep_import\')">'+farmaciaCycleIcon('upload_file')+'Importar da planilha</button><button type="button" class="btn-new" onclick="farmaciaPrepStart(\'prep_protocol\')">'+farmaciaCycleIcon(protocol?'edit':'add')+(protocol?'Editar protocolo':'Cadastrar protocolo')+'</button>':'';
   function bar(text){return '<div class="toolbar-card farmacia-cycle-toolbar"><div class="farmacia-cycle-filtros farmacia-prep-resumo"><span>'+text+'</span></div><div class="farmacia-cycle-toolbar-acoes">'+actions+'</div></div>';}
   var scope=FARMACIA_STOCK.restricted?'Este protocolo é o da consulta com informações restritas; o da consulta comum é cadastrado à parte.':'';
-  if(!protocol)return bar('Protocolo de preparo ainda não cadastrado')+farmaciaCycleListCard('<p class="farmacia-cycle-empty">'+(manage?'Cadastre as instruções do Manual de Farmácia ou importe a planilha do projeto. A ficha de preparo usa este protocolo.':'O Responsável pela Farmácia ainda não cadastrou as instruções de preparo deste estudo.')+'</p>',scope);
+  if(!protocol)return bar('Protocolo de preparo ainda não cadastrado')+farmaciaCycleListCard(farmaciaPrepContactsHtml()+'<p class="farmacia-cycle-empty">'+(manage?'Cadastre as instruções do Manual de Farmácia ou importe a planilha do projeto. A ficha de preparo usa este protocolo.':'O Responsável pela Farmácia ainda não cadastrou as instruções de preparo deste estudo.')+'</p>',scope);
   var c=protocol.content;
-  var body=c.worksheetMode==='sponsor'?'<div class="farmacia-prep-bloco"><div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('description')+'<div><b>'+esc(farmaciaPrepSponsorText(c))+'</b><p>Este estudo usa o worksheet do patrocinador. O app não gera a Ficha de preparo IPS.</p></div></div></div>':'';
+  var body=farmaciaPrepContactsHtml();
+  body+=c.worksheetMode==='sponsor'?'<div class="farmacia-prep-bloco"><div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('description')+'<div><b>'+esc(farmaciaPrepSponsorText(c))+'</b><p>Este estudo usa o worksheet do patrocinador. O app não gera a Ficha de preparo IPS.</p></div></div></div>':'';
   body+='<div class="farmacia-prep-bloco"><div class="section-label">Instruções de preparo / dispensação</div>'+(c.lines.length?c.lines.map(function(line,index){
     return '<div class="farmacia-prep-linha"><div class="farmacia-prep-linha-topo"><strong>'+esc(farmaciaPrepLineTitle(line,index))+'</strong>'+farmaciaCycleChip(line.doubleCheck?'blue':'gray',line.doubleCheck?'Dupla checagem':'Sem dupla checagem')+'</div>'+
       farmaciaPrepDataHtml(FARMACIA_PREP_LINE_FIELDS.filter(function(f){return f[0]!=='route'&&f[0]!=='medicine';}).map(function(f){return [f[1],line[f[0]]];}).concat(line.supplies.length?[['Insumos padrão',line.supplies.join('\n')]]:[]))+'</div>';
