@@ -17,7 +17,7 @@ const id = (n) => 'teste-registro-' + String(n).padStart(4, '0');
 function setup(opts = {}) {
   const lock = fakeDocumentLock();
   const estado = { email: opts.email || 'edita@example.invalid', auditoria: [], mudancas: [], uuid: 0, lock: lock.state };
-  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs', 'RegulatorioWord.gs', 'RegulatorioTermos.gs', 'RegulatorioSusarAta.gs'], {
+  const server = runFiles(['WebApp.gs', 'Regulatorio.gs', 'RegulatorioEquipe.gs', 'RegulatorioWord.gs', 'RegulatorioTermos.gs', 'RegulatorioSusarAta.gs', 'RegulatorioTreinamentos.gs', 'RegulatorioTreinamentoFg181.gs'], {
     LockService: lock.LockService, Logger: { log() {} }, MimeType: { PDF: 'application/pdf' },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getScriptTimeZone: () => 'America/Sao_Paulo' },
     Utilities: { formatDate: (data, fuso, formato) => (formato === 'yyyy-MM-dd' ? HOJE : HOJE + ' 10:00'), base64Encode: () => 'UERG', getUuid: () => 'uuid-' + String(++estado.uuid).padStart(12, '0'),
@@ -67,11 +67,11 @@ test('leitura não cria abas; só o acesso próprio do Regulatório altera', () 
     estado.email = email;
     assert.equal(server.getRegulatorioPainel().podeEditar, false, email);
     const escritas = Object.keys(server).filter((n) => typeof server[n] === 'function' && /^(salvar|cancelar|registrar|numerar|prorrogar|excluir|enviar|buscar|anexar)Regulatorio/.test(n));
-    assert.equal(escritas.length, 17);
+    assert.equal(escritas.length, 19);
     escritas.forEach((nome) => assert.throws(() => server[nome]({ id: id(1), cartaId: id(2) }), /não tem permissão/, email + ' ' + nome));
   }
   estado.email = 'fora@example.invalid';
-  ['getRegulatorioPainel', 'getRegulatorioContagem', 'gerarRegulatorioRelatorio', 'gerarRegulatorioCarta', 'gerarRegulatorioSusarAta'].forEach((nome) => assert.throws(() => server[nome]('P1'), /nao esta autorizado/, nome));
+  ['getRegulatorioPainel', 'getRegulatorioContagem', 'gerarRegulatorioRelatorio', 'gerarRegulatorioCarta', 'gerarRegulatorioSusarAta', 'gerarRegulatorioTreinamentoFg181'].forEach((nome) => assert.throws(() => server[nome]('P1'), /nao esta autorizado/, nome));
   assert.equal(Object.keys(ss.sheets).length, abas);
   assert.equal(estado.lock.acquired, 0);
 });
@@ -2421,4 +2421,242 @@ test('painel mede identidade, planilha, Users e cabeçalho dentro do acesso, sem
   estado.email = 'consulta@example.invalid';
   server.regAcesso_();
   assert.deepEqual(etapas, []);
+});
+
+// ── Treinamentos (IPS - FG 181) ──
+
+const PROFISSIONAIS_TREINO = 14;
+function cenarioTreino() {
+  const f = setup();
+  Object.assign(f.ss.sheets.Projetos.rows[1], { 6: 'Dr. Bruno Fictício', 7: '', 8: 5512, 11: 'Pessoa 02' });
+  for (let n = 1; n <= PROFISSIONAIS_TREINO; n++) {
+    const nn = String(n).padStart(2, '0');
+    f.server.salvarRegulatorioProfissional({ id: id(1000 + n), versao: '', categoria: 'outros', nome: 'Pessoa ' + nn, email: 'p' + nn + '@example.invalid', genero: 'Feminino', titulacao: 'Graduação' });
+  }
+  f.estado.mudancas.length = 0;
+  f.linhas = (aba) => (f.ss.sheets[aba] ? f.ss.sheets[aba].rows.slice(1) : []);
+  return f;
+}
+const pessoaTreino = (n, extra) => Object.assign({ id: id(1100 + n), profissionalId: id(1000 + n), funcao: 'Farmacêutico(a)', aplicabilidade: 'obrigatorio' }, extra);
+const TREINO = { id: id(1200), versao: '', situacao: 'ativo', projetoId: 'P1', tipoDocumento: 'protocolo', versaoDocumento: '3.0', dataDocumento: '2026-10-15', metodo: 'presencial', formato: 'fg181' };
+const treinoCom = (pessoas, extra) => Object.assign({}, TREINO, { participantes: pessoas }, extra);
+const vezes = (texto, trecho) => texto.split(trecho).length - 1;
+
+test('treinamentos: texto padronizado do documento, igual no servidor e na tela', () => {
+  const { server, painel } = setup();
+  const m = moduloComSiv(painel(), {});
+  const rotulo = (tipo) => server.REG_TREINO_DOCUMENTOS_.find((d) => d.id === tipo).rotulo;
+  [[{ tipoDocumento: 'protocolo', versaoDocumento: '3.0', dataDocumento: '2026-10-15' }, 'Protocolo de Pesquisa Clínica – Versão 3.0 – Data: 15/10/2026'],
+    [{ tipoDocumento: 'emenda', documentoComplemento: 'Emenda 02', versaoDocumento: '2.1', dataDocumento: '2026-11-03' }, 'Emenda ao Protocolo (Emenda 02) – Versão 2.1 – Data: 03/11/2026'],
+    [{ tipoDocumento: 'manual_lab', versaoDocumento: '5' }, 'Manual do Laboratório – Versão 5'],
+    [{ tipoDocumento: 'manual_sistema' }, 'Manual de Sistema (EDC / IWRS / eCRF / Portal)'],
+    [{ tipoDocumento: 'outro', documentoComplemento: 'Uso da centrífuga', dataDocumento: '2026-01-02' }, 'Uso da centrífuga – Data: 02/01/2026']].forEach(([t, esperado]) => {
+    t.documentoPadrao = rotulo(t.tipoDocumento);
+    assert.equal(server.regTreinoTexto_(t), esperado);
+    assert.equal(m.regTreinoTexto(t), esperado);
+  });
+  const projetos = [{ id: 'A', codigo: 'ALF-001', nome: 'ALFA' }, { id: 'B', codigo: 'BETA', nome: 'BETA' }, { id: 'S', codigo: 'SUB-A', nome: 'ALFA · SUB-A', principalId: 'A' }];
+  m.REG.dados.projetos = projetos;
+  assert.deepEqual(projetos.map((p) => m.regTreinoProtocolo(p)), projetos.map((p) => server.regSusarAtaProtocolo_(p, projetos)));
+});
+
+test('treinamentos: leitura não cria abas; a gravação preenche protocolo e centro, guarda o nome do dia e deriva a situação', () => {
+  const f = cenarioTreino(), { server, ss, painel } = f;
+  assert.deepEqual(painel().treinamentos, []);
+  assert.equal(ss.getSheetByName('Regulatorio_Treinamentos'), null);
+  assert.equal(ss.getSheetByName('Regulatorio_Treinamento_Participantes'), null);
+  const res = server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1, { data: '2026-12-01' }), pessoaTreino(2, { data: '2026-12-01', evidenciaRef: 'Pasta 3' }), pessoaTreino(3),
+    pessoaTreino(4, { data: '2026-12-20' }), pessoaTreino(5, { funcao: '', aplicabilidade: 'dispensado', motivoDispensa: 'Não atua nesta etapa' })], { versaoDocumento: 'Versão 3.0' }));
+  assert.deepEqual([res.ok, res.versao, res.message], [true, '1', 'Treinamento registrado.']);
+  const t = painel().treinamentos[0];
+  assert.deepEqual([t.protocoloTexto, t.centroNumero, t.documentoPadrao, t.versaoDocumento, t.modelo, t.instrutorNa], ['ALF-001 (ALFA)', '5512', 'Protocolo de Pesquisa Clínica', '3.0', 'FG181-r00-2024-12', 'Nao']);
+  assert.deepEqual(t.participantes.map((p) => p.situacao), ['realizado', 'concluido', 'pendente', 'pendente', 'dispensado']);
+  // Repetir a criação depois de uma resposta perdida não duplica.
+  assert.equal(server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1)])).message, 'Treinamento já registrado.');
+  assert.deepEqual([f.linhas('Regulatorio_Treinamentos').length, f.linhas('Regulatorio_Treinamento_Participantes').length], [1, 5]);
+  assert.ok(f.estado.mudancas.some((m) => m.recordId === id(1101) && m.changes.some((c) => c.field === 'Regulatorio_Treinamento_Participantes - Nome_Snapshot' && c.newValue === 'Pessoa 01')));
+
+  // Nome e função gravados não acompanham o cadastro; o modelo do formulário também não.
+  const prof = painel().equipe.find((r) => r.id === id(1001));
+  server.salvarRegulatorioProfissional({ id: prof.id, versao: prof.versao, nome: 'Nome Novo', acompanhar: 'Nao' });
+  server.REG_TREINO_MODELO_ = 'FG181-r01';
+  server.salvarRegulatorioTreinamento(treinoCom([1, 2, 3, 4].map((n) => pessoaTreino(n, { data: '2026-12-02' })).concat(pessoaTreino(5, { aplicabilidade: 'dispensado', motivoDispensa: 'Não atua nesta etapa' })), { versao: '1' }));
+  const depois = painel().treinamentos[0];
+  assert.deepEqual([depois.versao, depois.modelo, depois.participantes[0].nome, depois.participantes[0].funcao, depois.participantes[1].evidenciaRef], ['2', 'FG181-r00-2024-12', 'Pessoa 01', 'Farmacêutico(a)', 'Pasta 3']);
+  assert.equal(f.linhas('Regulatorio_Treinamento_Participantes').length, 5);
+  assert.throws(() => server.salvarRegulatorioTreinamento(treinoCom([], { versao: '1' })), /alterado por outro usuário/);
+  // Campo e lista omitidos não apagam.
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '2', observacoes: 'Nota' });
+  const nota = painel().treinamentos[0];
+  assert.deepEqual([nota.versaoDocumento, nota.participantes.length, nota.observacoes], ['3.0', 5, 'Nota']);
+});
+
+test('treinamentos: listas fechadas e campos obrigatórios conferidos no servidor antes de escrever', () => {
+  const { server, ss } = cenarioTreino();
+  const recusa = (extra, erro, pessoas) => assert.throws(() => server.salvarRegulatorioTreinamento(treinoCom(pessoas || [pessoaTreino(1)], extra)), erro);
+  recusa({ tipoDocumento: 'inventado' }, /Selecione o documento/);
+  recusa({ tipoDocumento: 'outro' }, /Informe o nome do documento ou treinamento/);
+  recusa({ metodo: 'telepatia' }, /Selecione o método/);
+  recusa({ metodo: 'outro' }, /Especifique o método/);
+  recusa({ formato: 'papel' }, /formato da evidência/);
+  recusa({ versaoDocumento: '' }, /Informe a versão/);
+  recusa({ dataDocumento: '' }, /Informe a data do documento/);
+  recusa({ dataDocumento: '2026-02-30' }, /data válida/);
+  recusa({ projetoId: 'P9' }, /Selecione um projeto/);
+  recusa({ situacao: 'cancelado' }, /Situação do treinamento inválida/);
+  recusa({ instrutorId: 'ninguem' }, /Selecione o instrutor/);
+  recusa({}, /ao menos um participante/, []);
+  recusa({}, /Selecione a função no estudo de Pessoa 01/, [pessoaTreino(1, { funcao: '' })]);
+  recusa({}, /Selecione a função no estudo de Pessoa 01/, [pessoaTreino(1, { funcao: 'Chefe' })]);
+  recusa({}, /motivo da dispensa de Pessoa 01/, [pessoaTreino(1, { aplicabilidade: 'dispensado' })]);
+  recusa({}, /evidência já está arquivada/, [pessoaTreino(1, { evidenciaRef: 'Pasta' })]);
+  recusa({}, /na lista duas vezes/, [pessoaTreino(1), pessoaTreino(1, { id: id(1190) })]);
+  recusa({}, /fora da lista de ativos/, [pessoaTreino(1, { profissionalId: 'x' })]);
+  assert.equal(ss.getSheetByName('Regulatorio_Treinamentos'), null);
+  assert.equal(ss.getSheetByName('Regulatorio_Treinamento_Participantes'), null);
+  // Sem projeto (documento geral do IPS) e documento sem versão nem data.
+  assert.equal(server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1, { funcao: 'Outro: Estatística' })], { projetoId: '', tipoDocumento: 'pop', documentoComplemento: 'POP 012', versaoDocumento: '', dataDocumento: '' })).ok, true);
+});
+
+test('treinamentos: FG 181 com até 12 por página, paginação e linhas em branco', () => {
+  const { server, estado } = cenarioTreino();
+  const gerar = (n) => {
+    const treinoId = id(1300 + n);
+    server.salvarRegulatorioTreinamento(treinoCom(Array.from({ length: n }, (_, i) => pessoaTreino(i + 1, { id: 'participante-' + n + '-teste-' + i, data: i === 0 ? '2026-12-01' : '' })), { id: treinoId }));
+    const doc = server.gerarRegulatorioTreinamentoFg181(treinoId);
+    return { doc, html: estado.html, paginas: estado.html.split('<div class="pagina').slice(1) };
+  };
+  const linhas = (pagina) => [...pagina.matchAll(/<tr class="pessoa"><td>([^<]*)<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td>/g)].map((m) => m.slice(1));
+  const doze = gerar(12);
+  assert.equal(doze.paginas.length, 1);
+  assert.match(doze.html, /1 de 1/);
+  assert.equal(linhas(doze.paginas[0]).length, 12);
+  assert.deepEqual(plain(doze.doc), { ok: true, fileName: 'IPS - FG 181 - ALFA_Protocolo_v3.0.pdf', mimeType: 'application/pdf', base64: 'UERG' });
+  ['UNIVERSIDADE DE CAXIAS DO SUL', 'SISTEMA DE GESTÃO DOS LABORATÓRIOS', 'FORMULÁRIO GERAL', 'TREINAMENTO ESPECÍFICO DE PROTOCOLO', 'DE PESQUISA CLÍNICA', 'IPS - FG 181', 'Dezembro/2024', '1. DETALHES DO TREINAMENTO',
+    '2. LISTA DE PARTICIPANTES', '3. INSTRUTOR', 'Protocolo de Pesquisa Clínica – Versão 3.0 – Data: 15/10/2026', 'ALF-001 (ALFA)', 'Reunião presencial', '5512', 'data:image/png;base64,'].forEach((texto) => assert.ok(doze.html.includes(texto), texto));
+
+  const catorze = gerar(14);
+  assert.equal(catorze.paginas.length, 2);
+  assert.match(catorze.paginas[0], /Página[^]*1 de 2/);
+  assert.match(catorze.paginas[1], /Página[^]*2 de 2/);
+  assert.match(catorze.paginas[1], /^ outra"/, 'a segunda página começa em folha nova');
+  assert.ok(catorze.paginas[1].includes('FORMULÁRIO GERAL') && catorze.paginas[1].includes('1. DETALHES DO TREINAMENTO') && catorze.paginas[1].includes('3. INSTRUTOR'));
+  const segunda = linhas(catorze.paginas[1]);
+  assert.deepEqual(segunda.slice(0, 3), [['Pessoa 13', 'Farmacêutico(a)', '', ''], ['Pessoa 14', 'Farmacêutico(a)', '', ''], ['', '', '', '']]);
+  assert.equal(segunda.length, 12);
+  // Data informada sai impressa; em branco fica para a mão.
+  assert.deepEqual(linhas(catorze.paginas[0]).slice(0, 2).map((l) => l[2]), ['01/12/2026', '']);
+});
+
+test('treinamentos: dispensado não assina; formato externo, rascunho e cancelado não geram FG 181', () => {
+  const f = cenarioTreino(), { server, estado } = f;
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1), pessoaTreino(2, { aplicabilidade: 'dispensado', motivoDispensa: 'Férias' })]));
+  server.gerarRegulatorioTreinamentoFg181(TREINO.id);
+  assert.ok(estado.html.includes('Pessoa 01'));
+  assert.ok(!estado.html.includes('Pessoa 02') && !estado.html.includes('Férias'));
+  // Quem só consulta também baixa; quem não é usuário, não.
+  estado.email = 'consulta@example.invalid';
+  assert.equal(server.gerarRegulatorioTreinamentoFg181(TREINO.id).ok, true);
+  estado.email = 'edita@example.invalid';
+
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '1', formato: 'patrocinador' });
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181(TREINO.id), /formulário próprio do patrocinador: o FG 181 não se aplica/);
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '2', formato: 'plataforma_externa' });
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181(TREINO.id), /plataforma externa \(LMS\): o FG 181 não se aplica/);
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '3', formato: 'fg181', participantes: [pessoaTreino(1, { aplicabilidade: 'dispensado', motivoDispensa: 'X' }), pessoaTreino(2)].map((p) => Object.assign(p, { aplicabilidade: 'dispensado', motivoDispensa: 'X' })) });
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181(TREINO.id), /Nenhum participante obrigatório/);
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(3)], { id: id(1201), situacao: 'rascunho' }));
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181(id(1201)), /ainda é rascunho/);
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181('x'), /não existe mais/);
+});
+
+test('treinamentos: instrutor não aplicável marca a caixa certa; instrutor da equipe guarda o nome do dia', () => {
+  const { server, estado, painel } = cenarioTreino();
+  const caixas = () => { const bloco = estado.html.slice(estado.html.indexOf('3. INSTRUTOR')); return [...bloco.matchAll(/<span class="cx">([^<]*)<\/span> (NOME:|NÃO APLICÁVEL)/g)].map((m) => [m[2], m[1]]); };
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1)], { instrutorId: id(1002), instrutorNome: 'ignorado', instrutorData: '2026-12-01' }));
+  assert.equal(painel().treinamentos[0].instrutorNome, 'Pessoa 02');
+  server.gerarRegulatorioTreinamentoFg181(TREINO.id);
+  assert.deepEqual(caixas(), [['NOME:', 'X'], ['NÃO APLICÁVEL', '&nbsp;']]);
+  assert.match(estado.html, /Pessoa 02<\/span><\/td><td>DATA: 01\/12\/2026/);
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '1', instrutorNa: 'Sim' });
+  const t = painel().treinamentos[0];
+  assert.deepEqual([t.instrutorId, t.instrutorNome, t.instrutorData], ['', '', '']);
+  server.gerarRegulatorioTreinamentoFg181(TREINO.id);
+  assert.deepEqual(caixas(), [['NOME:', '&nbsp;'], ['NÃO APLICÁVEL', 'X']]);
+  // Nome livre sem data: a data fica em branco para preencher à mão.
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '2', instrutorNa: 'Nao', instrutorNome: 'Monitora Externa' });
+  server.gerarRegulatorioTreinamentoFg181(TREINO.id);
+  assert.match(estado.html, /Monitora Externa<\/span><\/td><td>DATA: <\/td>/);
+});
+
+test('treinamentos: registrado não é excluído nem perde participante; cancelar exige motivo e trava', () => {
+  const f = cenarioTreino(), { server, painel } = f;
+  assert.ok(!Object.keys(server).some((n) => /^(excluir|apagar|remover)RegulatorioTrein/.test(n)), 'não existe exclusão');
+  // Rascunho: a lista ainda é livre, e quem sai fica na auditoria.
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1), pessoaTreino(2), pessoaTreino(3)], { situacao: 'rascunho', versaoDocumento: '' }));
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(3), pessoaTreino(4)], { situacao: 'rascunho', versao: '1' }));
+  assert.deepEqual(painel().treinamentos[0].participantes.map((p) => p.nome), ['Pessoa 03', 'Pessoa 04']);
+  assert.ok(f.estado.mudancas.some((m) => m.recordId === id(1101) && /retirado do rascunho/.test(m.note)));
+  server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '2', situacao: 'ativo' });
+  assert.throws(() => server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(3)], { versao: '3' })), /Pessoa 04 já faz parte do treinamento registrado: marque como dispensado/);
+  assert.throws(() => server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '3', situacao: 'rascunho' }), /não volta a rascunho/);
+  assert.throws(() => server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '3', projetoId: 'P2' }), /projeto de um treinamento já registrado não muda/);
+  assert.throws(() => server.cancelarRegulatorioTreinamento({ id: TREINO.id, versao: '3', motivo: '  ' }), /motivo do cancelamento/);
+  assert.throws(() => server.cancelarRegulatorioTreinamento({ id: TREINO.id, versao: '1', motivo: 'Engano' }), /alterado por outro usuário/);
+  assert.equal(server.cancelarRegulatorioTreinamento({ id: TREINO.id, versao: '3', motivo: 'Projeto errado' }).message, 'Treinamento cancelado.');
+  const t = painel().treinamentos[0];
+  assert.deepEqual([t.situacao, t.canceladoMotivo, t.participantes.length], ['cancelado', 'Projeto errado', 2]);
+  assert.equal(f.linhas('Regulatorio_Treinamentos').length, 1);
+  assert.throws(() => server.salvarRegulatorioTreinamento({ id: TREINO.id, versao: '4', observacoes: 'x' }), /cancelado e não pode ser alterado/);
+  assert.throws(() => server.gerarRegulatorioTreinamentoFg181(TREINO.id), /cancelado: o FG 181/);
+});
+
+test('treinamentos: falha entre as pessoas e o treinamento não duplica ao repetir', () => {
+  const f = cenarioTreino(), { server, painel } = f;
+  const salvar = server.regSalvar_;
+  server.regSalvar_ = () => { throw new Error('Planilha indisponível'); };
+  assert.throws(() => server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1), pessoaTreino(2)])), /indisponível/);
+  assert.deepEqual(painel().treinamentos, []);
+  server.regSalvar_ = salvar;
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1), pessoaTreino(2)]));
+  assert.equal(f.linhas('Regulatorio_Treinamento_Participantes').length, 2);
+  assert.equal(painel().treinamentos[0].participantes.length, 2);
+});
+
+test('treinamentos: texto livre sai escapado no FG 181 e na lista, e o nome do arquivo é limpo', () => {
+  const { server, estado, painel } = cenarioTreino();
+  const mau = '<img src=x onerror=alert(1)>';
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1, { funcao: 'Outro: ' + mau })], { tipoDocumento: 'outro', documentoComplemento: mau, versaoDocumento: mau, metodo: 'outro', metodoOutro: mau,
+    protocoloTexto: mau, centroNumero: mau, instrutorNome: mau }));
+  const doc = server.gerarRegulatorioTreinamentoFg181(TREINO.id);
+  assert.ok(!estado.html.includes('<img src=x'));
+  assert.equal(vezes(estado.html, '&lt;img src=x'), 7);
+  assert.match(doc.fileName, /^IPS - FG 181 - [\w ().-]+\.pdf$/);
+  const vm = require('node:vm');
+  const context = vm.createContext({ document: { addEventListener() {}, getElementById: () => null }, window: {}, esc: server.codexEscapeHtml_, norm: (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() });
+  vm.runInContext(readProjectFile('IndexRegulatorioScripts.html').replace(/^\s*<script>/i, '').replace(/<\/script>\s*$/i, ''), context);
+  context.REG.dados = painel();
+  const itens = context.regItens('treinos', '');
+  assert.ok(!(context.regHtmlTreinos(itens, false) + context.regTreinoPessoasHtml(itens[0], true, true)).includes('<img src=x'));
+});
+
+test('treinamentos: filtros da aba e equipe do estudo pelo cadastro do projeto e pelo último treinamento', () => {
+  const f = cenarioTreino(), { server, painel } = f;
+  server.salvarRegulatorioProfissional({ id: id(1050), versao: '', categoria: 'medico', medicoId: 'MED-2' });
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(7, { funcao: 'Enfermeiro(a)' }), pessoaTreino(8, { aplicabilidade: 'dispensado', motivoDispensa: 'X' })]));
+  server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1, { id: id(1191) })], { id: id(1202), projetoId: '', formato: 'plataforma_externa' }));
+  server.salvarRegulatorioTreinamento(treinoCom([], { id: id(1203), projetoId: 'P2', situacao: 'rascunho' }));
+  const m = moduloComSiv(painel(), {});
+  assert.deepEqual(plain(m.regTreinoEquipeEstudo('P1')), { [id(1002)]: 'Coordenador(a) de Estudo', [id(1050)]: 'Subinvestigador(a)', [id(1007)]: 'Enfermeiro(a)' });
+  assert.deepEqual(plain(m.regTreinoEquipeEstudo('')), {});
+  // Nome que serve a mais de uma pessoa não escolhe ninguém.
+  assert.equal(m.regTreinoPessoaPorNome('Pessoa'), null);
+  const itens = (q) => m.regItens('treinos', q || '');
+  assert.deepEqual(['ativo', 'rascunho', 'cancelado', ''].map((x) => m.regContar('treinos', x, itens())), [2, 1, 0, 3]);
+  assert.equal(itens('pessoa 07').length, 1);
+  m.REG.tipo = m.REG_TREINO_GERAL;
+  assert.deepEqual(plain(itens().map((t) => t.id)), [id(1202)]);
+  m.REG.tipo = '';
+  m.REG.status = 'fg181';
+  assert.equal(itens().length, 2);
 });

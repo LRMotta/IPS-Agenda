@@ -4,7 +4,7 @@
 // siv: datas de SIV por ID de projeto (getProjetosSivDatas), em segunda etapa; null até chegar. estudo: janela do projeto aberta.
 // status: status do Cadastro de Projetos escolhido no select da aba Projetos.
 var REG = { dados: null, aba: 'fazer', filtro: '', ano: '', tipo: '', status: '', ordem: '', ordemPrazo: 'prazo', pedido: 0, janela: 0, form: {}, siv: null, pedidoSiv: 0, estudo: null };
-var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars', 'gcp', 'termos'];
+var REG_ABAS = ['fazer', 'estudos', 'cartas', 'emendas', 'susars', 'gcp', 'termos', 'treinos'];
 // Filtros de cada aba: [valor, rótulo]. A regra de cada um está em regPassaFiltro.
 var REG_FILTROS = {
   fazer: [['', 'Tudo'], ['relatorio', 'Relatórios'], ['emenda', 'Submissões'], ['carta', 'Cartas'], ['susar', 'SUSARs'], ['gcp', 'Currículos e GCP']],
@@ -13,9 +13,10 @@ var REG_FILTROS = {
   emendas: [['andamento', 'Em andamento'], ['pendencia', 'Com pendência'], ['concluida', 'Concluídas'], ['', 'Todas']],
   susars: [['andamento', 'Em andamento'], ['assinatura', 'Em assinatura'], ['aguardando', 'Aguardando 1º SUSAR'], ['dispensados', 'Dispensados / Encerrados'], ['', 'Todos']],
   gcp: [['ativos', 'Ativos'], ['pendencia', 'Com pendência'], ['assinatura', 'Em assinatura'], ['inativos', 'Inativos'], ['', 'Todos']],
-  termos: [['pendentes', 'Pendentes'], ['assinados', 'Assinados'], ['cancelados', 'Cancelados'], ['', 'Todos']]
+  termos: [['pendentes', 'Pendentes'], ['assinados', 'Assinados'], ['cancelados', 'Cancelados'], ['', 'Todos']],
+  treinos: [['ativo', 'Ativos'], ['rascunho', 'Rascunho'], ['cancelado', 'Cancelados'], ['', 'Todos']]
 };
-var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento', susars: 'andamento', gcp: 'ativos', termos: 'pendentes' };
+var REG_FILTRO_PADRAO = { estudos: 'andamento', emendas: 'andamento', susars: 'andamento', gcp: 'ativos', termos: 'pendentes', treinos: 'ativo' };
 // Atas de ciência de SUSARs. Situação do ciclo: [valor, rótulo, cor do chip]. Regime e periodicidade ficam no cadastro do projeto.
 var REG_SUSAR_SITUACOES = [['fazer', 'A fazer', 'orange'], ['assinatura', 'Em assinatura', 'blue'], ['zero', 'Sem novos SUSARs', 'green'], ['conferir', 'Conferir', 'yellow'],
   ['concluido', 'Concluído', 'green'], ['previsto', 'Previsto', 'gray']];
@@ -188,9 +189,9 @@ function regAba(aba, filtro) {
   }).join('');
   regEl('regSelects').innerHTML = aba === 'cartas' ? regSelectsCartas() : (aba === 'estudos' ? regSelectStatus() + regSelect('regOrdem', 'Ordenar projetos', regOrdemAtual(), [['', 'Ordem alfabética'], ['prazo', 'Prazo mais urgente']]) :
     (aba === 'emendas' ? regSelect('regFiltroTipo', 'Filtrar por tipo', REG.tipo, REG_TIPOS_SUBMISSAO) : (aba === 'susars' ? regSelectsSusars() :
-      (aba === 'gcp' ? regSelect('regFiltroTipo', 'Filtrar por categoria', REG.tipo, REG_GCP_CATEGORIAS_FILTRO) : (aba === 'termos' ? regSelectTermosProjeto() : '')))));
+      (aba === 'gcp' ? regSelect('regFiltroTipo', 'Filtrar por categoria', REG.tipo, REG_GCP_CATEGORIAS_FILTRO) : (aba === 'termos' ? regSelectTermosProjeto() : (aba === 'treinos' ? regSelectsTreinos() : ''))))));
   var rotulo = { fazer: 'Buscar projeto ou tarefa', estudos: 'Buscar projeto, CAAE ou apelido', cartas: 'Buscar número, projeto, assunto ou signatário', emendas: 'Buscar projeto, submissão, TCLE ou carta',
-    susars: 'Buscar projeto, investigador, plataforma ou observação', gcp: 'Buscar nome, e-mail, especialidade, CREMERS ou situação', termos: 'Buscar pessoa, e-mail, projeto ou código' }[aba];
+    susars: 'Buscar projeto, investigador, plataforma ou observação', gcp: 'Buscar nome, e-mail, especialidade, CREMERS ou situação', termos: 'Buscar pessoa, e-mail, projeto ou código', treinos: 'Buscar documento, projeto ou participante' }[aba];
   regEl('regBusca').placeholder = rotulo;
   regEl('regBusca').setAttribute('aria-label', rotulo);
   var acoes = {
@@ -198,9 +199,10 @@ function regAba(aba, filtro) {
     cartas: regBotao('carta', '', 'Nova carta', 'btn-new', 'add'),
     emendas: regBotao('emenda', '', 'Nova emenda', 'btn-new', 'add'),
     gcp: regBotao('profissional', '', 'Novo profissional', 'btn-new', 'add'),
-    termos: regBotao('termos-buscar', '', 'Buscar respostas', '', 'mark_email_read') + regBotao('termos', '', 'Enviar termos', 'btn-new', 'send')
+    termos: regBotao('termos-buscar', '', 'Buscar respostas', '', 'mark_email_read') + regBotao('termos', '', 'Enviar termos', 'btn-new', 'send'),
+    treinos: regBotao('treino', '', 'Novo treinamento', 'btn-new', 'add')
   };
-  regEl('regBarraAcoes').innerHTML = (aba !== 'cartas' && aba !== 'termos' ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
+  regEl('regBarraAcoes').innerHTML = (['cartas', 'termos', 'treinos'].indexOf(aba) < 0 ? regBotao('imprimir-lista', '', 'Imprimir', '', 'print') : '') + (REG.dados.podeEditar ? acoes[aba] || '' : '');
   regRenderLista();
 }
 
@@ -256,6 +258,11 @@ function regItens(aba, q, todosStatus) {
   if (aba === 'termos') return regTermos(d).filter(function(t) {
     var p = regAchar(d.projetos, t.projetoId) || {};
     return (!REG.tipo || t.projetoId === REG.tipo) && achou([t.nome, t.assinatura, t.funcao, t.email, t.codigo, p.nome || t.projetoId, regCodigo(p), p.investigador, (REG_TERMOS_SITUACAO[t.situacao] || [''])[0]]);
+  });
+  if (aba === 'treinos') return regTreinos(d).filter(function(t) {
+    var p = regAchar(d.projetos, t.projetoId) || {};
+    return (!REG.tipo || (t.projetoId || REG_TREINO_GERAL) === REG.tipo) && (!REG.status || t.formato === REG.status) &&
+      achou([regTreinoTexto(t), t.protocoloTexto, p.nome || t.projetoId, regCodigo(p), regTreinoFormato(t.formato), t.instrutorNome, t.participantes.map(function(x) { return x.nome; }).join(' ')]);
   });
   if (aba === 'estudos') return d.projetos.map(function(p) { return { p: p, f: regAchar(d.estudos, p.id) }; }).filter(function(item) {
     return (item.f || item.p.ativo) && (todosStatus || !REG.status || (item.p.status || '') === REG.status) &&
@@ -317,6 +324,7 @@ function regPassaFiltro(aba, filtro, item) {
   if (aba === 'cartas') return filtro === 'sem_envio' ? regSemEnvio(item) : !!item.modelo && item.situacao !== 'cancelada';
   if (aba === 'gcp') return { ativos: item.ativo, pendencia: item.pendencia, assinatura: item.ativo && item.cv.estado === 'assinatura', inativos: !item.ativo }[filtro];
   if (aba === 'termos') return { pendentes: 'enviado', assinados: 'assinado', cancelados: 'cancelado' }[filtro] === item.situacao;
+  if (aba === 'treinos') return item.situacao === filtro;
   if (aba === 'emendas') return filtro === 'andamento' ? !!item.etapa.proximo : item.etapa.etapa === filtro;
   if (aba === 'susars') {
     var regime = item.f ? item.f.susarRegime || '' : '', fora = regime === 'dispensado' || regime === 'encerrado';
@@ -346,7 +354,7 @@ function regContar(aba, filtro, itens) {
 
 function regRenderLista() {
   if (!REG.dados) return;
-  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars, gcp: regHtmlGcp, termos: regHtmlTermos }[REG.aba];
+  var montar = { fazer: regHtmlFazer, estudos: regHtmlEstudos, cartas: regHtmlCartas, emendas: regHtmlEmendas, susars: regHtmlSusars, gcp: regHtmlGcp, termos: regHtmlTermos, treinos: regHtmlTreinos }[REG.aba];
   var q = norm(regValor('regBusca')), itens = regItens(REG.aba, q);
   regEl('regFiltros').querySelectorAll('button').forEach(function(b) {
     var filtro = b.getAttribute('data-reg-id'), ativo = filtro === REG.filtro;
@@ -2947,6 +2955,406 @@ function regBuscarRespostasTermos(id, botao) {
   });
 }
 
+// ── Treinamentos (IPS - FG 181) ──
+// Listas fechadas, situação e validações são do servidor (RegulatorioTreinamentos.gs, painel.treinoListas); aqui ficam a
+// apresentação, o preenchimento automático e a prévia do texto que sai no formulário.
+var REG_TREINO_SITUACAO = { rascunho: ['Rascunho', 'orange'], ativo: ['Ativo', 'green'], cancelado: ['Cancelado', 'gray'] };
+var REG_TREINO_PESSOA = { pendente: ['Pendente', 'orange'], realizado: ['Realizado', 'blue'], concluido: ['Concluído', 'green'], dispensado: ['Dispensado', 'gray'] };
+var REG_TREINO_GRUPOS = [['equipe', 'Equipe IPS'], ['medico', 'Médicos'], ['outros', 'Outros']];
+var REG_TREINO_SEM_PROJETO = 'Documento geral do IPS (sem projeto)';
+var REG_TREINO_GERAL = '__geral';
+
+function regTreinos(d) { return d.treinamentos || []; }
+function regTreinoListas() { return REG.dados.treinoListas || { documentos: [], metodos: [], funcoes: [], formatos: [] }; }
+function regTreinoRotulo(lista, id) { var item = regAchar(regTreinoListas()[lista], id); return item ? item.rotulo : ''; }
+function regTreinoFormato(id) { var f = regAchar(regTreinoListas().formatos, id); return f ? f.curto : id; }
+function regTreinoFuncao(funcao) { return String(funcao || '').replace(/^Outro:\s*/, ''); }
+
+// Mesma regra de regTreinoTexto_ no servidor.
+function regTreinoTexto(t) {
+  var nome = t.tipoDocumento === 'outro' ? t.documentoComplemento || t.documentoPadrao
+    : t.documentoPadrao + (t.documentoComplemento ? ' (' + t.documentoComplemento + ')' : '');
+  return [nome, t.versaoDocumento ? 'Versão ' + t.versaoDocumento : '', t.dataDocumento ? 'Data: ' + regBr(t.dataDocumento) : ''].filter(Boolean).join(' – ');
+}
+
+// Mesma regra de regSusarAtaProtocolo_ no servidor: "código (nome)", com o subestudo depois do principal.
+function regTreinoProtocolo(p) {
+  function chave(texto) { return norm(texto).replace(/[^a-z0-9]+/g, ''); }
+  function rotulo(x) { return x.codigo && x.nome && chave(x.codigo) !== chave(x.nome) ? x.codigo + ' (' + x.nome + ')' : (x.nome || x.codigo); }
+  var principal = p.principalId ? regAchar(REG.dados.projetos, p.principalId) : null;
+  return principal ? rotulo(principal) + ' – ' + p.codigo : rotulo(p);
+}
+
+function regSelectsTreinos() {
+  var ids = regTreinos(REG.dados).map(function(t) { return t.projetoId || REG_TREINO_GERAL; }).concat(REG.tipo).filter(function(id, i, lista) { return id && lista.indexOf(id) === i; });
+  var projetos = ids.map(function(id) { return [id, id === REG_TREINO_GERAL ? 'Sem projeto' : regProjetoNome(id) || id]; }).sort(regOrdenarNome);
+  return regSelect('regFiltroTipo', 'Filtrar por projeto', REG.tipo, [['', 'Todos os projetos']].concat(projetos)) +
+    regSelect('regFiltroStatus', 'Filtrar por formato', REG.status, [['', 'Todos os formatos']].concat(regTreinoListas().formatos.map(function(f) { return [f.id, f.curto]; })));
+}
+
+function regTreinoAndamento(t) {
+  var obrigatorios = t.participantes.filter(function(p) { return p.aplicabilidade === 'obrigatorio'; }), dispensados = t.participantes.length - obrigatorios.length;
+  function n(situacao) { return obrigatorios.filter(function(p) { return p.situacao === situacao; }).length; }
+  var pendentes = n('pendente'), realizados = n('realizado'), concluidos = n('concluido');
+  var chip = !obrigatorios.length ? '' : (concluidos === obrigatorios.length ? regChip('Concluído', 'green') : (pendentes ? regChip(regQtd(pendentes, 'pendente', 'pendentes'), 'orange') : regChip('Falta arquivar', 'blue')));
+  return '<strong>' + regQtd(obrigatorios.length, 'participante', 'participantes') + '</strong> ' + (t.situacao === 'ativo' ? chip : '') +
+    regSub([realizados ? regQtd(realizados, 'realizado', 'realizados') : '', concluidos ? concluidos + ' com evidência' : '', dispensados ? regQtd(dispensados, 'dispensado', 'dispensados') : ''].filter(Boolean).join(' · '));
+}
+
+function regTreinoTemObrigatorio(t) { return t.participantes.some(function(p) { return p.aplicabilidade === 'obrigatorio'; }); }
+
+function regHtmlTreinos(itens, filtrada) {
+  var d = REG.dados;
+  var linhas = itens.slice().sort(function(a, b) { return a.criadoEm < b.criadoEm ? 1 : (a.criadoEm > b.criadoEm ? -1 : 0); }).map(function(t) {
+    var p = regAchar(d.projetos, t.projetoId), s = REG_TREINO_SITUACAO[t.situacao] || REG_TREINO_SITUACAO.rascunho, cancelado = t.situacao === 'cancelado';
+    var apoio = cancelado ? t.canceladoMotivo : (t.metodo === 'outro' ? t.metodoOutro : regTreinoRotulo('metodos', t.metodo));
+    var documento = '<div class="reg-prof"><span class="reg-prof-avatar" aria-hidden="true"><span class="material-symbols-outlined">school</span></span><span class="reg-prof-texto"><strong>' + esc(regTreinoTexto(t)) + '</strong>' +
+      (t.situacao === 'ativo' ? '' : ' ' + regChip(s[0], s[1])) + regSub(apoio) + '</span></div>';
+    var baixar = t.situacao === 'ativo' && t.formato === 'fg181' && regTreinoTemObrigatorio(t);
+    var acoes = (baixar ? regBotao('baixar-treino', t.id, 'FG 181', 'tc-acao reg-acao-primaria', 'print') : '') + regBotao('treino', t.id, d.podeEditar && !cancelado ? 'Editar' : 'Abrir', 'tc-acao');
+    return '<tr' + (cancelado ? ' class="reg-cancelada"' : '') + '>' + regTd('Treinamento', documento) +
+      regTd('Projeto', t.projetoId ? regProjetoCelula(t.projetoId, p ? p.nome : t.projetoId) + regSub(p ? regCodigo(p) : '') : '<span class="reg-sub">Sem projeto</span>') +
+      regTd('Evidência', '<span class="chip reg-chip-contorno">' + esc(regTreinoFormato(t.formato)) + '</span>') +
+      regTd('Participantes', '<div>' + regTreinoAndamento(t) + '</div>') + '<td class="reg-col-acao"><div class="reg-termo-acoes">' + acoes + '</div></td></tr>';
+  });
+  return regTabela(['Treinamento', 'Projeto', 'Evidência', 'Participantes', ''], linhas, filtrada ? 'Nenhum treinamento encontrado.' : 'Nenhum treinamento registrado ainda.', filtrada ? '' : 'school');
+}
+
+// ── Treinamentos: janela ──
+
+function regAbrirTreino(id) {
+  var d = REG.dados, L = regTreinoListas(), t = id ? regAchar(regTreinos(d), id) : null;
+  if (id && !t) return;
+  var projetoFiltro = !t && REG.aba === 'treinos' && regAchar(d.projetos, REG.tipo) ? REG.tipo : '';
+  var v = t || { projetoId: projetoFiltro, formato: 'fg181', instrutorNa: 'Nao', participantes: [], situacao: '' };
+  var cancelado = v.situacao === 'cancelado', ativo = v.situacao === 'ativo', edita = d.podeEditar && !cancelado;
+  function opcoes(lista, vazio) { return (vazio ? [['', vazio]] : []).concat(lista.map(function(o) { return [o.id, o.rotulo]; })); }
+  var ativos = regEquipe(d).filter(function(r) { return r.ativo; });
+  var instrutores = ativos.map(function(r) { return [r.id, r.nome]; }).sort(regOrdenarNome);
+  if (v.instrutorId && !regAchar(ativos, v.instrutorId)) instrutores.unshift([v.instrutorId, v.instrutorNome]);
+  regAbrirJanela({
+    titulo: t ? 'Treinamento' : 'Novo treinamento', icone: 'school', larga: true, leitura: cancelado,
+    sub: cancelado ? 'Cancelado: ' + v.canceladoMotivo : (t ? (REG_TREINO_SITUACAO[t.situacao] || [''])[0] + ' · ' + (regProjetoNome(t.projetoId) || 'sem projeto') : 'IPS - FG 181 ou evidência do patrocinador'),
+    form: { id: t ? t.id : regNovoId(), versao: t ? t.versao : '', situacao: v.situacao, protocoloAuto: '', centroAuto: '' },
+    corpo: '<div class="form-grid">' +
+      (ativo || cancelado ? regCampo('regTreinoProjetoFixo', 'Projeto', v.projetoId ? regProjetoNome(v.projetoId) || v.projetoId : REG_TREINO_SEM_PROJETO, { inteiro: true, fixo: true })
+        : regCampo('regTreinoProjeto', 'Projeto', v.projetoId, { opcoes: regOpcoesEstudo(REG_TREINO_SEM_PROJETO), projeto: 'vazio', inteiro: true, aoMudar: 'regTreinoMudarProjeto()', dica: 'Em branco: documento geral do IPS.' })) +
+      regCampo('regTreinoTipo', 'Documento', v.tipoDocumento, { opcoes: opcoes(L.documentos, 'Selecione…'), obrigatorio: true, inteiro: true, aoMudar: 'regTreinoMudarCampos()' }) +
+      regCampo('regTreinoComplemento', 'Complemento', v.documentoComplemento, { max: 120, inteiro: true, aoMudar: 'regTreinoPrevia()' }) +
+      regCampo('regTreinoVersao', 'Versão do documento', v.versaoDocumento, { max: 30, exemplo: '3.0', aoMudar: 'regTreinoPrevia()' }) +
+      regCampo('regTreinoDataDoc', 'Data do documento', v.dataDocumento, { data: true, futura: true, aoMudar: 'regTreinoPrevia()' }) +
+      '<p class="reg-treino-previa full" id="regTreinoPrevia" aria-live="polite"></p>' +
+      regCampo('regTreinoMetodo', 'Método de treinamento', v.metodo, { opcoes: opcoes(L.metodos, 'Selecione…'), obrigatorio: true, aoMudar: 'regTreinoMudarCampos()' }) +
+      regCampo('regTreinoFormato', 'Formato da evidência', v.formato, { opcoes: opcoes(L.formatos), obrigatorio: true, aoMudar: 'regTreinoMudarCampos()' }) +
+      regCampo('regTreinoMetodoOutro', 'Qual método', v.metodoOutro, { max: 80, obrigatorio: true, inteiro: true }) +
+      '<p class="reg-treino-aviso full" id="regTreinoAviso" role="note" hidden></p>' +
+      regCampo('regTreinoProtocolo', 'Identificação do protocolo', v.protocoloTexto, { max: 120 }) +
+      regCampo('regTreinoCentro', 'Número do centro', v.centroNumero, { max: 40 }) +
+      '</div>' + regSecao('Instrutor') +
+      '<label class="reg-treino-na"><input type="checkbox" id="regTreinoNa"' + (v.instrutorNa === 'Sim' ? ' checked' : '') + ' onchange="regTreinoMudarInstrutor()"> Não aplicável</label>' +
+      '<div class="form-grid cols-3" id="regTreinoInstrutorCampos">' +
+      regCampo('regTreinoInstrutor', 'Quem ministrou', v.instrutorId, { opcoes: [['', 'Externo ou nome livre']].concat(instrutores), aoMudar: 'regTreinoMudarInstrutor()' }) +
+      regCampo('regTreinoInstrutorNome', 'Nome do instrutor', v.instrutorNome, { max: 120, exemplo: 'Em branco, preenche-se à mão' }) +
+      regCampo('regTreinoInstrutorData', 'Data do instrutor', v.instrutorData, { data: true, futura: true }) + '</div>' +
+      regSecao('Participantes') + (edita ? regTreinoBarraHtml(v) : '') + '<div class="reg-treino-lista" id="regTreinoLista">' + regTreinoPessoasHtml(v, edita, ativo) + '</div>' +
+      '<div class="form-grid single reg-treino-obs">' + regCampo('regObs', 'Observações', v.observacoes, { area: true, linhas: 2, max: 500 }) + '</div>',
+    acoes: (t && edita ? regBotao('treino-cancelar', t.id, 'Cancelar treinamento', 'tc-acao vermelho') : '') +
+      (edita ? (ativo ? '' : regBotao('salvar-treino-rascunho', '', 'Salvar rascunho', 'tc-acao')) + regBotao('treino-fg181', '', 'Gerar FG 181 (PDF)', 'tc-acao reg-acao-primaria', 'print') + regBotao('salvar-treino', '', ativo ? 'Salvar' : 'Registrar', 'btn-save')
+        : (ativo && v.formato === 'fg181' && regTreinoTemObrigatorio(v) ? regBotao('baixar-treino-janela', v.id, 'Baixar FG 181', 'tc-acao', 'print') : ''))
+  });
+  if (!t && v.projetoId) regTreinoMudarProjeto();
+  regTreinoMudarCampos();
+  regTreinoMudarInstrutor(true);
+  if (edita) regTreinoContar();
+}
+
+function regTreinoBarraHtml(v) {
+  return '<div class="reg-treino-barra"><div class="reg-termo-topo"><div class="search-wrap"><span class="material-symbols-outlined" aria-hidden="true">search</span>' +
+    '<input type="text" id="regTreinoBusca" aria-label="Filtrar profissionais" placeholder="Filtrar pessoa ou categoria" autocomplete="off" oninput="regTreinoFiltrar()"></div>' +
+    regBotao('treino-equipe', '', 'Selecionar equipe do estudo', 'tc-acao tc-pilula') + '<span class="reg-termo-resumo" id="regTreinoResumo" aria-live="polite"></span></div>' +
+    '<div class="reg-treino-lote"><label class="field-label" for="regTreinoDataPadrao">Data padrão</label><input type="date" class="f-input" id="regTreinoDataPadrao" value="' + esc(v.dataPadrao || '') + '" onchange="regTreinoRotuloData()">' +
+    regBotao('treino-data-todos', '', 'Aplicar data padrão a todos', 'tc-acao tc-pilula') + '<p class="reg-dica">Data em branco sai em branco no FG 181, para preencher à mão.</p></div></div>';
+}
+
+// Consulta mostra só quem está no treinamento; na edição, todos os ativos e quem já estava, mesmo que hoje inativo.
+function regTreinoPessoasHtml(t, edita, registrado) {
+  var equipe = regEquipe(REG.dados), noTreino = {};
+  t.participantes.forEach(function(p) { noTreino[p.profissionalId] = p; });
+  var pessoas = t.participantes.map(function(p) {
+    var prof = regAchar(equipe, p.profissionalId);
+    return { id: p.profissionalId, nome: p.nome, categoria: prof ? prof.categoria : 'outros', prof: prof, p: p };
+  });
+  if (edita) pessoas = pessoas.concat(equipe.filter(function(r) { return r.ativo && !noTreino[r.id]; }).map(function(r) { return { id: r.id, nome: r.nome, categoria: r.categoria, prof: r }; }));
+  if (!pessoas.length) return '<div class="tc-empty">' + (edita ? 'Nenhum profissional ativo em Currículos e GCP.' : 'Nenhum participante.') + '</div>';
+  return REG_TREINO_GRUPOS.map(function(g) {
+    var grupo = pessoas.filter(function(x) { return x.categoria === g[0]; }).sort(function(a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+    if (!grupo.length) return '';
+    return '<section class="reg-treino-grupo" aria-label="' + g[1] + '"><h4>' + g[1] + '</h4>' + grupo.map(function(x) {
+      var pid = esc(x.id), s = x.p && REG_TREINO_PESSOA[x.p.situacao], preso = registrado && x.p, especialidade = x.prof && x.prof.especialidade || '';
+      return '<div class="reg-treino-pessoa' + (x.p ? ' marcada' : '') + '" data-reg-treino-pessoa="' + pid + '" data-reg-treino-busca="' + esc(norm([x.nome, g[1], especialidade].join(' '))) + '">' +
+        '<div class="reg-treino-nome"><input type="checkbox" id="regTreinoMarca-' + pid + '"' + (x.p ? ' checked' : '') + (preso ? ' disabled title="Já registrado: marque Dispensado em vez de remover"' : '') + ' onchange="regTreinoMarcar(this)">' +
+        '<label for="regTreinoMarca-' + pid + '">' + esc(x.nome) + '</label>' + regSub(especialidade) +
+        (s && registrado ? regChip(s[0], s[1]) : '') + (x.p && x.prof && !x.prof.ativo ? regChip('Inativo', 'gray') : '') + '</div>' +
+        '<div class="reg-treino-campos">' + (x.p ? regTreinoCamposHtml(x.nome, x.p) : '') + '</div></div>';
+    }).join('') + '</section>';
+  }).join('');
+}
+
+// Os campos da pessoa só são montados quando ela é marcada: a lista tem dezenas de nomes.
+function regTreinoCamposHtml(nome, p) {
+  var outro = /^Outro:/.test(p.funcao || '');
+  function rotulo(texto) { return ' aria-label="' + esc(texto + ' de ' + nome) + '"'; }
+  function opcao(valor, texto, atual) { return '<option value="' + esc(valor) + '"' + (valor === atual ? ' selected' : '') + '>' + esc(texto) + '</option>'; }
+  return '<select class="f-input f-select" data-campo="funcao"' + rotulo('Função no estudo') + ' onchange="regTreinoPessoaMudou(this)">' + opcao('', 'Função no estudo…', p.funcao || '') +
+      regTreinoListas().funcoes.map(function(f) { return opcao(f, f, outro ? 'Outro' : p.funcao || ''); }).join('') + '</select>' +
+    '<input type="date" class="f-input" data-campo="data"' + rotulo('Data do treinamento') + ' value="' + esc(p.data || '') + '">' +
+    '<select class="f-input f-select" data-campo="aplicabilidade"' + rotulo('Aplicabilidade') + ' onchange="regTreinoPessoaMudou(this)">' + opcao('obrigatorio', 'Obrigatório', p.aplicabilidade) + opcao('dispensado', 'Dispensado', p.aplicabilidade) + '</select>' +
+    '<input type="text" class="f-input" data-campo="evidenciaRef" maxlength="200" autocomplete="off" placeholder="Evidência arquivada em…"' + rotulo('Evidência arquivada') + ' value="' + esc(p.evidenciaRef || '') + '">' +
+    '<input type="text" class="f-input reg-treino-longo" data-campo="funcaoOutro" maxlength="80" autocomplete="off" placeholder="Qual função"' + rotulo('Qual função') + ' value="' + esc(outro ? regTreinoFuncao(p.funcao) : '') + '"' + (outro || p.funcao === 'Outro' ? '' : ' hidden') + '>' +
+    '<input type="text" class="f-input reg-treino-longo" data-campo="motivoDispensa" maxlength="200" autocomplete="off" aria-required="true" placeholder="Motivo da dispensa (obrigatório)"' + rotulo('Motivo da dispensa') + ' value="' + esc(p.motivoDispensa || '') + '"' + (p.aplicabilidade === 'dispensado' ? '' : ' hidden') + '>';
+}
+
+function regTreinoCampoPessoa(linha, campo) { return linha.querySelector('[data-campo="' + campo + '"]'); }
+function regTreinoObrigatoria(linha) { return regTreinoCampoPessoa(linha, 'aplicabilidade').value === 'obrigatorio'; }
+
+function regTreinoPessoaMudou(el) {
+  var linha = el.closest('[data-reg-treino-pessoa]');
+  regTreinoCampoPessoa(linha, 'funcaoOutro').hidden = regTreinoCampoPessoa(linha, 'funcao').value !== 'Outro';
+  regTreinoCampoPessoa(linha, 'motivoDispensa').hidden = regTreinoObrigatoria(linha);
+  regTreinoContar();
+}
+
+// Desmarcar só esconde: marcar de novo traz o que já tinha sido preenchido.
+function regTreinoMarcar(caixa, funcao) {
+  var linha = caixa.closest('[data-reg-treino-pessoa]'), id = linha.getAttribute('data-reg-treino-pessoa'), campos = linha.querySelector('.reg-treino-campos');
+  linha.classList.toggle('marcada', caixa.checked);
+  if (caixa.checked && !campos.innerHTML) {
+    var prof = regAchar(regEquipe(REG.dados), id);
+    campos.innerHTML = regTreinoCamposHtml(prof ? prof.nome : '', { funcao: funcao || regTreinoEquipeEstudo(regTreinoProjetoAtual())[id] || '', aplicabilidade: 'obrigatorio' });
+  }
+  regTreinoContar();
+}
+
+// Último treinamento registrado do projeto, sem contar o que está aberto.
+function regTreinoUltimo(projetoId) {
+  return regTreinos(REG.dados).filter(function(t) { return projetoId && t.projetoId === projetoId && t.situacao === 'ativo' && t.id !== REG.form.id; })
+    .sort(function(a, b) { return a.criadoEm < b.criadoEm ? 1 : -1; })[0] || null;
+}
+
+// Um nome do cadastro do projeto: igual ou, se só um profissional ativo combina, o começo do nome. Empate não escolhe ninguém.
+function regTreinoPessoaPorNome(nome) {
+  var alvo = norm(regTermoNome(nome));
+  if (!alvo) return null;
+  var ativos = regEquipe(REG.dados).filter(function(r) { return r.ativo; });
+  function nomeDe(r) { return norm(regTermoNome(r.nome)); }
+  var iguais = ativos.filter(function(r) { return nomeDe(r) === alvo; });
+  var perto = iguais.length ? iguais : ativos.filter(function(r) { var n = nomeDe(r); return n.indexOf(alvo + ' ') === 0 || alvo.indexOf(n + ' ') === 0; });
+  return perto.length === 1 ? perto[0] : null;
+}
+
+// Equipe do estudo, por ID → função: PI, subinvestigadores e coordenador do cadastro, mais quem participou do último
+// treinamento do projeto, com a função usada lá.
+function regTreinoEquipeEstudo(projetoId) {
+  var p = regAchar(REG.dados.projetos, projetoId), funcoes = {}, ultimo = regTreinoUltimo(projetoId);
+  if (!p) return funcoes;
+  [[p.coordenador, 'Coordenador(a) de Estudo']].concat((p.subinvestigadores || []).map(function(nome) { return [nome, 'Subinvestigador(a)']; }), [[p.investigador, 'Investigador Principal (PI)']]).forEach(function(x) {
+    var r = regTreinoPessoaPorNome(x[0]);
+    if (r) funcoes[r.id] = x[1];
+  });
+  (ultimo ? ultimo.participantes : []).forEach(function(x) {
+    var r = regAchar(regEquipe(REG.dados), x.profissionalId);
+    if (r && r.ativo && x.aplicabilidade === 'obrigatorio') funcoes[r.id] = x.funcao || funcoes[r.id] || '';
+  });
+  return funcoes;
+}
+
+function regTreinoProjetoAtual() {
+  var t = regAchar(regTreinos(REG.dados), REG.form.id);
+  return regEl('regTreinoProjeto') ? regValor('regTreinoProjeto') : (t ? t.projetoId : '');
+}
+
+function regTreinoSelecionarEquipe() {
+  var projetoId = regTreinoProjetoAtual();
+  if (!projetoId) return regErro('Escolha o projeto para selecionar a equipe do estudo.');
+  var funcoes = regTreinoEquipeEstudo(projetoId), n = 0;
+  if (!Object.keys(funcoes).length) return regErro('Ninguém do cadastro do projeto foi encontrado em Currículos e GCP. Marque as pessoas na lista.');
+  document.querySelectorAll('#regTreinoLista [data-reg-treino-pessoa]').forEach(function(linha) {
+    var id = linha.getAttribute('data-reg-treino-pessoa'), caixa = linha.querySelector('input[type="checkbox"]');
+    if (!Object.prototype.hasOwnProperty.call(funcoes, id) || caixa.checked) return;
+    caixa.checked = true;
+    regTreinoMarcar(caixa, funcoes[id]);
+    n++;
+  });
+  if (n) appMarkUnsavedChanges('modalRegulatorio');
+  appSetStatus('regModalStatus', '');
+  snack(n ? regQtd(n, 'pessoa marcada', 'pessoas marcadas') + '. Confira a lista e as funções.' : 'A equipe do estudo já está marcada.');
+}
+
+function regTreinoFiltrar() {
+  var q = norm(regValor('regTreinoBusca'));
+  document.querySelectorAll('#regTreinoLista .reg-treino-grupo').forEach(function(grupo) {
+    var visiveis = 0;
+    grupo.querySelectorAll('[data-reg-treino-pessoa]').forEach(function(linha) {
+      linha.hidden = !!q && linha.getAttribute('data-reg-treino-busca').indexOf(q) < 0;
+      if (!linha.hidden) visiveis++;
+    });
+    grupo.hidden = !visiveis;
+  });
+}
+
+function regTreinoMarcadas() {
+  return Array.from(document.querySelectorAll('#regTreinoLista [data-reg-treino-pessoa]')).filter(function(linha) { return linha.querySelector('input[type="checkbox"]').checked; });
+}
+
+function regTreinoContar() {
+  var resumo = regEl('regTreinoResumo');
+  if (!resumo) return;
+  var linhas = regTreinoMarcadas(), assinam = linhas.filter(regTreinoObrigatoria).length;
+  resumo.textContent = linhas.length ? regQtd(assinam, 'obrigatório', 'obrigatórios') + (linhas.length > assinam ? ' · ' + regQtd(linhas.length - assinam, 'dispensado', 'dispensados') : '') : 'Ninguém marcado';
+  regTreinoRotuloData();
+}
+
+// Sem data padrão, o mesmo botão limpa as datas: o rótulo diz qual das duas coisas vai acontecer.
+function regTreinoRotuloData() {
+  var botao = document.querySelector('#regModalCorpo [data-reg-acao="treino-data-todos"]');
+  if (botao) botao.textContent = regValor('regTreinoDataPadrao') ? 'Aplicar data padrão a todos' : 'Deixar todas em branco';
+}
+
+function regTreinoAplicarData() {
+  var data = regValor('regTreinoDataPadrao'), linhas = regTreinoMarcadas().filter(regTreinoObrigatoria);
+  if (!linhas.length) return regErro('Marque os participantes antes de aplicar a data.');
+  linhas.forEach(function(l) { regTreinoCampoPessoa(l, 'data').value = data; });
+  appMarkUnsavedChanges('modalRegulatorio');
+  appSetStatus('regModalStatus', '');
+}
+
+// Preenche protocolo e centro pelo projeto, sem trocar o que foi digitado.
+function regTreinoMudarProjeto() {
+  var p = regAchar(REG.dados.projetos, regValor('regTreinoProjeto')), f = REG.form;
+  [['regTreinoProtocolo', 'protocoloAuto', p ? regTreinoProtocolo(p) : ''], ['regTreinoCentro', 'centroAuto', p ? p.centro || '' : '']].forEach(function(item) {
+    var el = regEl(item[0]);
+    if (el.value.trim() && el.value !== f[item[1]]) return;
+    el.value = f[item[1]] = item[2];
+  });
+}
+
+function regTreinoMostrar(id, sim) { regEl(id).closest('.field').style.display = sim ? '' : 'none'; }
+function regTreinoRotularCampo(id, texto, obrigatorio) {
+  document.querySelector('label[for="' + id + '"]').innerHTML = esc(texto) + (obrigatorio ? ' <span class="required-star">*</span>' : '');
+}
+
+function regTreinoMudarCampos() {
+  var doc = regAchar(regTreinoListas().documentos, regValor('regTreinoTipo')) || {}, formato = regValor('regTreinoFormato'), aviso = regEl('regTreinoAviso');
+  regTreinoMostrar('regTreinoComplemento', !!doc.complemento);
+  if (doc.complemento) {
+    regTreinoRotularCampo('regTreinoComplemento', doc.complemento, doc.exige);
+    regEl('regTreinoComplemento').placeholder = doc.exemplo || '';
+  }
+  regTreinoRotularCampo('regTreinoVersao', 'Versão do documento', doc.datado);
+  regTreinoRotularCampo('regTreinoDataDoc', 'Data do documento', doc.datado);
+  regTreinoMostrar('regTreinoMetodoOutro', regValor('regTreinoMetodo') === 'outro');
+  aviso.hidden = formato === 'fg181';
+  aviso.textContent = formato === 'fg181' ? '' : 'Este formato não gera o FG 181. A evidência é ' + (formato === 'patrocinador' ? 'o formulário próprio do patrocinador' : 'o registro da plataforma externa (LMS)') + ': anote em cada participante onde ela está arquivada.';
+  var gerar = document.querySelector('#regModalAcoes [data-reg-acao="treino-fg181"]');
+  if (gerar) gerar.hidden = formato !== 'fg181';
+  regTreinoPrevia();
+}
+
+function regTreinoPrevia() {
+  var tipo = regValor('regTreinoTipo'), doc = regAchar(regTreinoListas().documentos, tipo), gravado = regAchar(regTreinos(REG.dados), REG.form.id);
+  regEl('regTreinoPrevia').textContent = !doc ? 'Escolha o documento: o texto do formulário é montado com a versão e a data.' : 'No formulário: ' + regTreinoTexto({ tipoDocumento: tipo,
+    documentoPadrao: gravado && gravado.tipoDocumento === tipo ? gravado.documentoPadrao : doc.rotulo, documentoComplemento: doc.complemento ? regValor('regTreinoComplemento') : '',
+    versaoDocumento: regValor('regTreinoVersao').replace(/^v(?:ers[aã]o|\.)?\s*(?=\d)/i, ''), dataDocumento: regValor('regTreinoDataDoc') });
+}
+
+function regTreinoMudarInstrutor(abrindo) {
+  var nome = regEl('regTreinoInstrutorNome'), id = regValor('regTreinoInstrutor'), gravado = regAchar(regTreinos(REG.dados), REG.form.id);
+  regEl('regTreinoInstrutorCampos').style.display = regEl('regTreinoNa').checked ? 'none' : '';
+  if (regEl('regTreinoInstrutor').disabled) return;
+  if (id) nome.value = gravado && gravado.instrutorId === id ? gravado.instrutorNome : (regAchar(regEquipe(REG.dados), id) || { nome: '' }).nome;
+  else if (!abrindo && nome.disabled) nome.value = '';
+  nome.disabled = !!id;
+}
+
+function regPayloadTreino(situacao) {
+  var f = REG.form, gravado = regAchar(regTreinos(REG.dados), f.id), na = regEl('regTreinoNa').checked;
+  var payload = { id: f.id, versao: f.versao, situacao: situacao, tipoDocumento: regValor('regTreinoTipo'), documentoComplemento: regValor('regTreinoComplemento'), versaoDocumento: regValor('regTreinoVersao'),
+    dataDocumento: regValor('regTreinoDataDoc'), metodo: regValor('regTreinoMetodo'), metodoOutro: regValor('regTreinoMetodoOutro'), formato: regValor('regTreinoFormato'),
+    protocoloTexto: regValor('regTreinoProtocolo'), centroNumero: regValor('regTreinoCentro'), instrutorNa: na ? 'Sim' : 'Nao', instrutorId: na ? '' : regValor('regTreinoInstrutor'),
+    instrutorNome: na ? '' : regValor('regTreinoInstrutorNome'), instrutorData: na ? '' : regValor('regTreinoInstrutorData'), dataPadrao: regValor('regTreinoDataPadrao'), observacoes: regValor('regObs') };
+  if (regEl('regTreinoProjeto')) payload.projetoId = regValor('regTreinoProjeto');
+  // O mesmo ID de participação em cada tentativa: repetir depois de uma resposta perdida não duplica.
+  f.participacoes = f.participacoes || {};
+  payload.participantes = regTreinoMarcadas().map(function(l) {
+    var id = l.getAttribute('data-reg-treino-pessoa'), velho = gravado && gravado.participantes.find(function(p) { return p.profissionalId === id; });
+    function valor(campo) { return regTreinoCampoPessoa(l, campo).value.trim(); }
+    var outro = valor('funcaoOutro');
+    f.participacoes[id] = f.participacoes[id] || (velho ? velho.id : regNovoId());
+    return { id: f.participacoes[id], profissionalId: id, funcao: valor('funcao') === 'Outro' && outro ? 'Outro: ' + outro : valor('funcao'), data: valor('data'),
+      aplicabilidade: valor('aplicabilidade'), motivoDispensa: valor('motivoDispensa'), evidenciaRef: valor('evidenciaRef') };
+  });
+  return payload;
+}
+
+// O que dá para avisar antes de chamar o servidor, que confere tudo de novo.
+function regTreinoErro(p) {
+  var doc = regAchar(regTreinoListas().documentos, p.tipoDocumento), ativo = p.situacao === 'ativo', x;
+  function nome(item) { var r = regAchar(regEquipe(REG.dados), item.profissionalId); return r ? r.nome : 'participante'; }
+  if (!doc) return 'Selecione o documento do treinamento.';
+  if (doc.exige && !p.documentoComplemento) return 'Informe o ' + doc.complemento.toLowerCase() + '.';
+  if (ativo && doc.datado && (!p.versaoDocumento || !p.dataDocumento)) return 'Informe a versão e a data do documento.';
+  if (!p.metodo) return 'Selecione o método de treinamento.';
+  if (p.metodo === 'outro' && !p.metodoOutro) return 'Especifique o método de treinamento.';
+  if (ativo && !p.participantes.length) return 'Selecione ao menos um participante.';
+  x = p.participantes.find(function(i) { return i.aplicabilidade === 'dispensado' && !i.motivoDispensa; });
+  if (x) return 'Informe o motivo da dispensa de ' + nome(x) + '.';
+  x = ativo && p.participantes.find(function(i) { return i.aplicabilidade === 'obrigatorio' && !i.funcao; });
+  return x ? 'Selecione a função no estudo de ' + nome(x) + '.' : '';
+}
+
+function regSalvarTreino(situacao, seguir) {
+  var payload = regPayloadTreino(situacao), erro = regTreinoErro(payload);
+  if (erro) return regErro(erro);
+  regGravar({ method: 'salvarRegulatorioTreinamento', payload: payload }, seguir);
+}
+
+// Registra (ou salva o que mudou) e baixa o PDF; sem mudanças num treinamento já registrado, só baixa.
+function regGerarTreino(id, botao) {
+  var treinoId = REG.form.id;
+  if (!regTreinoMarcadas().some(regTreinoObrigatoria)) return regErro('Marque ao menos um participante obrigatório para gerar o FG 181.');
+  if (REG.form.situacao === 'ativo' && !appHasUnsavedChanges('modalRegulatorio')) return regBaixar('gerarRegulatorioTreinamentoFg181', treinoId, botao);
+  regSalvarTreino('ativo', function(res) {
+    appClearUnsavedChanges('modalRegulatorio');
+    fecharOverlay('modalRegulatorio');
+    snack(res.message + ' Gerando o FG 181…');
+    carregarRegulatorio();
+    regBaixarSemJanela('gerarRegulatorioTreinamentoFg181', treinoId);
+  });
+}
+
+// Botão da lista: sem janela aberta, trava só o próprio botão.
+function regBaixarTreinoLista(id, botao) {
+  botao.disabled = true;
+  snack('Gerando o FG 181…');
+  appServerRun({
+    method: 'gerarRegulatorioTreinamentoFg181',
+    args: [id],
+    onSuccess: function(res) { botao.disabled = false; regSalvarArquivo(res); },
+    onFailure: function(erro) { botao.disabled = false; snackErro(erro); }
+  });
+}
+
+function regAbrirTreinoCancelar(id) {
+  var t = regAchar(regTreinos(REG.dados), id);
+  if (!t) return;
+  regAbrirJanela({
+    titulo: 'Cancelar treinamento', sub: regTreinoTexto(t), icone: 'block', form: { id: t.id, versao: t.versao },
+    corpo: '<div class="form-grid single">' + regCampo('regMotivo', 'Motivo', '', { max: 300, obrigatorio: true, area: true, linhas: 2, exemplo: 'Ex.: registrado no projeto errado' }) +
+      '<p class="reg-dica full">O registro e os participantes ficam guardados em Cancelados e não podem mais ser alterados.</p></div>',
+    acoes: regBotao('treino', t.id, 'Voltar') + regBotao('treino-cancelar-salvar', '', 'Cancelar treinamento', 'tc-acao vermelho')
+  });
+}
+
 // ── Cliques ──
 
 // Trocam o conteúdo da janela aberta: com mudanças não salvas, confirmam antes.
@@ -2960,7 +3368,8 @@ var REG_ABRIR = {
   'relatorio-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirAnterior(c.projetoId, regTipoRelatorioDaCarta(c), { carta: c }); },
   'emenda-carta': function(id) { var c = regAchar(REG.dados.cartas, id); if (c) regAbrirEmenda('', c.projetoId, { carta: c }); },
   profissional: function(id) { regAbrirProfissional(id); },
-  termos: function(id) { regAbrirTermos(id); }, 'termo-assinado': regAbrirTermoAssinado, 'termo-cancelar': regAbrirTermoCancelar
+  termos: function(id) { regAbrirTermos(id); }, 'termo-assinado': regAbrirTermoAssinado, 'termo-cancelar': regAbrirTermoCancelar,
+  treino: regAbrirTreino, 'treino-cancelar': regAbrirTreinoCancelar
 };
 var REG_EXECUTAR = {
   filtrar: function(filtro) { REG.filtro = filtro; REG.ordemPrazo = 'prazo'; regRenderLista(); }, indicador: regAbrirIndicador,
@@ -2972,6 +3381,12 @@ var REG_EXECUTAR = {
   'salvar-profissional': regSalvarProfissional, 'gcp-atalho': regAtalhoGcp, 'salvar-carta': regSalvarCarta, 'salvar-emenda': regSalvarEmenda, 'salvar-relatorio': function() { regSalvarRelatorio(); },
   'termos-buscar': regBuscarRespostasTermos, 'termos-enviar': regEnviarTermos, 'termos-marcar': regTermosMarcarVisiveis, 'termo-assinado-salvar': regSalvarTermoAssinado,
   'termo-cancelar-salvar': function() { regGravar({ method: 'cancelarRegulatorioTermo', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } }); },
+  'salvar-treino': function() { regSalvarTreino('ativo'); }, 'salvar-treino-rascunho': function() { regSalvarTreino('rascunho'); }, 'treino-fg181': regGerarTreino, 'baixar-treino': regBaixarTreinoLista,
+  'baixar-treino-janela': function(id, botao) { regBaixar('gerarRegulatorioTreinamentoFg181', id, botao); }, 'treino-equipe': regTreinoSelecionarEquipe, 'treino-data-todos': regTreinoAplicarData,
+  'treino-cancelar-salvar': function() {
+    if (!regValor('regMotivo')) return regErro('Informe o motivo do cancelamento.');
+    regGravar({ method: 'cancelarRegulatorioTreinamento', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });
+  },
   numerar: regNumerar, enviar: regRegistrarEnvio, prorrogar: function(id, botao) { regProrrogar(id, botao, false); }, 'desfazer-prorrogacao': function(id, botao) { regProrrogar(id, botao, true); }, baixar: function(id, botao) { regBaixar('gerarRegulatorioRelatorio', id, botao); }, 'baixar-carta': function(id, botao) { regBaixar('gerarRegulatorioCarta', id, botao); },
   'confirmar-cancelamento': function() {
     regGravar({ method: 'cancelarRegulatorioCarta', payload: { id: REG.form.id, versao: REG.form.versao, motivo: regValor('regMotivo') } });

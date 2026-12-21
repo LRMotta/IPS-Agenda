@@ -2,7 +2,7 @@
 
 Cadastro ético do projeto, relatórios parciais e final, cartas numeradas (Protocolo IPS/Reg.), emendas, o controle das atas
 periódicas de ciência de SUSARs e os currículos assinados e certificados GCP E6(R3) da equipe e dos médicos investigadores.
-Código: `Regulatorio.gs`, `RegulatorioEquipe.gs` (Currículos e GCP), `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
+Código: `Regulatorio.gs`, `RegulatorioEquipe.gs` (Currículos e GCP), `RegulatorioTreinamentos.gs` e `RegulatorioTreinamentoFg181.gs` (Treinamentos), `RegulatorioWord.gs`, `IndexRegulatorio*.html` e a janela `modalRegulatorio` em `IndexContentAfterStock.html`.
 Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Acesso
@@ -14,7 +14,7 @@ Testes: `tests/regulatorio.test.js` e `tests/e2e/regulatorio.test.js`.
 
 ## Dados
 
-Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas`, `Regulatorio_Susars`, `Regulatorio_Equipe` e `Regulatorio_Termos`, criadas
+Abas `Regulatorio_Estudos`, `Regulatorio_Cartas`, `Regulatorio_Relatorios`, `Regulatorio_Emendas`, `Regulatorio_Susars`, `Regulatorio_Equipe`, `Regulatorio_Termos`, `Regulatorio_Treinamentos` e `Regulatorio_Treinamento_Participantes`, criadas
 somente na primeira gravação. Células em formato texto; datas em `aaaa-mm-dd`. Cada registro tem versão: salvar
 sobre uma versão antiga é recusado. O ID dos registros novos nasce no navegador, para que repetir a chamada
 depois de uma resposta perdida não duplique. Colunas fora do esperado interrompem leitura e gravação.
@@ -386,6 +386,42 @@ profissionais ativos de Currículos e GCP. Começou do zero: os termos antigos n
 - **Pasta:** propriedade do script `REGULATORIO_TERMOS_PASTA_ID` (ID ou link da pasta "Termos de sigilo"). Sem ela, ou sem acesso de edição de
   quem clica, o envio para com aviso; nada vai ao Meu Drive.
 
+## Treinamentos (IPS - FG 181)
+
+Aba "Treinamentos" (21/12/2026), em `RegulatorioTreinamentos.gs` (regras e gravação) e `RegulatorioTreinamentoFg181.gs` (PDF). Registra o
+treinamento da equipe em um documento e gera, quando a evidência é do IPS, o formulário IPS - FG 181 (Rev 00, Dezembro/2024) para imprimir,
+assinar e datar à mão.
+
+- **Abas da planilha:** `Regulatorio_Treinamentos` (um por documento e sessão) e `Regulatorio_Treinamento_Participantes` (um por pessoa),
+  criadas na primeira gravação; abrir o módulo ou gerar o PDF não cria nada.
+- **Listas fechadas** (`REG_TREINO_*`, enviadas à tela pelo painel e conferidas de novo no servidor):
+  - Documento: Protocolo, Emenda, Brochura do Investigador, TCLE, Manual do Laboratório, Manual de Farmácia, Manual de Procedimentos,
+    Manual de Sistema, POP e Outro. "Outro" exige o nome; Emenda e POP aceitam complemento. Protocolo, Emenda, Brochura e TCLE exigem
+    versão e data para registrar.
+  - Método: reunião presencial, reunião online, SIV, leitura e compreensão, plataforma do patrocinador e Outro (especificar).
+  - Função no estudo: 11 opções; "Outro" especificado é gravado como "Outro: <função>" e sai no formulário só com a função.
+  - Formato da evidência: `fg181`, `patrocinador` e `plataforma_externa`. Só o primeiro gera o FG 181; nos outros, anota-se em cada
+    participante onde a evidência está arquivada.
+- **Texto padronizado** (`regTreinoTexto_`, igual a `regTreinoTexto` na tela): "<documento> (<complemento>) – Versão <x> – Data: <dd/mm/aaaa>",
+  sem a parte que não foi informada. "v3.0" e "Versão 3.0" são gravados como "3.0". O protocolo e o número do centro são sugeridos pelo
+  Cadastro de Projetos e podem ser corrigidos. Projeto em branco é documento geral do IPS.
+- **Equipe do estudo:** o botão marca o investigador, os subinvestigadores e o coordenador do Cadastro de Projetos encontrados em
+  Currículos e GCP, mais quem participou do último treinamento ativo do projeto, com a função usada lá. Nome que serve a mais de uma pessoa não marca
+  ninguém. Só profissionais ativos podem ser incluídos.
+- **Situação do treinamento:** rascunho (campos podem faltar, não gera PDF) → ativo; ou cancelado, com motivo. Ativo não volta a rascunho nem
+  muda de projeto. Não há exclusão de treinamento; cancelado não é editado.
+- **Situação do participante**, calculada na leitura: pendente (sem data ou com data futura), realizado (com data), concluído (com data e
+  evidência arquivada) ou dispensado. Dispensar exige motivo, e o dispensado não sai no FG 181. Em treinamento ativo o participante não é
+  removido, só dispensado; no rascunho pode sair, com registro na auditoria.
+- **Registro do dia:** nome e função do participante, nome do instrutor, nome padrão do documento e versão do modelo (`REG_TREINO_MODELO_`)
+  ficam gravados; mudar o cadastro depois não altera o treinamento.
+- **PDF** (`gerarRegulatorioTreinamentoFg181`, leitura do módulo; quem só consulta também baixa): recusa rascunho, cancelado, formato externo e
+  treinamento sem participante obrigatório. São 12 participantes por página, com linhas em branco até completar e cabeçalho, detalhes e
+  instrutor repetidos com "Página X de Y". Data em branco sai em branco. Instrutor: marca "Nome" ou "Não aplicável". O arquivo se chama
+  "IPS - FG 181 - <projeto>_<documento>_v<versão>.pdf" e não é guardado no Drive: o PDF é gerado de novo a cada pedido.
+  "Gerar FG 181 (PDF)" registra o que mudou antes de baixar. O cabeçalho do formulário é o mesmo código do FG 170 (`regFormularioCabecalho_`).
+- **Diferenças do Word:** o modelo tem 10 linhas de participantes por página; o app usa 12, mais baixas. "PROTOCLO", no modelo, sai "PROTOCOLO".
+
 ## Documento
 
 Visual único nas cartas e nos relatórios, em Word e PDF (aprovado em 08/12/2026): textos justificados; protocolo à direita, no tamanho do texto, e a data
@@ -445,5 +481,5 @@ Os números do último relatório não estavam nas planilhas e são digitados no
 
 ## Fora desta etapa
 
-Ata de SUSAR (FG 170) em Word e assinatura eletrônica dela, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
+Treinamentos: envio por e-mail, cópia do FG 181 no Drive e assinatura eletrônica. Ata de SUSAR (FG 170) em Word e assinatura eletrônica dela, aviso de novo TCLE na Agenda, relato detalhado de EAG e desvio, envio à
 Plataforma Brasil, senhas e assinatura eletrônica.
