@@ -273,7 +273,7 @@ test('cartas: continuam a planilha, reiniciam no ano, não repetem e não duplic
 test('emenda: treinamento antes da submissão e vigência conforme o papel', () => {
   const { server, painel } = comFicha();
   const nova = { id: id(1), versao: '', projetoId: 'P1', titulo: 'Emenda 1', recebidaEm: '2026-11-01' };
-  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { submetidaEm: '2026-11-20' })), /treinamento da equipe antes/);
+  assert.throws(() => server.salvarRegulatorioEmenda(Object.assign({}, nova, { submetidaEm: '2026-11-20' })), /Equipe treinada em/);
   server.salvarRegulatorioEmenda(nova);
   assert.equal(painel().emendas[0].etapa.etapa, 'recebida');
   const submeter = (extra) => server.salvarRegulatorioEmenda(Object.assign({ id: id(1), versao: '1', treinamentoEm: '2026-11-10', submetidaEm: '2026-11-20' }, extra));
@@ -348,7 +348,26 @@ test('emenda submetida antes do campo da aprovação continua editável, e a aba
   assert.equal(painel().emendas[0].etapa.vigenteDesde, '2026-11-20');
   server.salvarRegulatorioEmenda({ id: id(1), versao: '1', observacoes: 'Conferida', aprovadaCepEm: '' });
   assert.deepEqual([painel().emendas[0].observacoes, painel().emendas[0].aprovadaCepEm], ['Conferida', '']);
-  assert.deepEqual(plain(aba.rows[0].slice(20)), ['Aprovada_CEP_Responsavel_Em', 'Implementada_Seguranca_Em', 'Aprovada_ANVISA']);
+  assert.deepEqual(plain(aba.rows[0].slice(20)), ['Aprovada_CEP_Responsavel_Em', 'Implementada_Seguranca_Em', 'Aprovada_ANVISA', 'Treinamento_Nao_Se_Aplica']);
+});
+
+test('emenda: treinamento que não se aplica libera a submissão e pula o passo', () => {
+  const { server, ss, painel } = comFicha();
+  const nova = { projetoId: 'P1', titulo: 'Materiais de recrutamento', recebidaEm: '2026-11-01', treinamentoNa: 'Sim' };
+  const salvar = (n, versao, campos) => server.salvarRegulatorioEmenda(Object.assign({ id: id(n), versao }, campos));
+  assert.throws(() => salvar(1, '', Object.assign({}, nova, { treinamentoEm: '2026-11-02' })), /não os dois/);
+  assert.throws(() => salvar(1, '', Object.assign({}, nova, { treinamentoNa: 'talvez' })), /treinamento se aplica/);
+  assert.throws(() => salvar(1, '', Object.assign({}, nova, { submetidaEm: '2026-11-20' })), /quando o CEP responsável aprovou/);
+  salvar(1, '', nova);
+  const etapa = () => { const e = painel().emendas[0]; return [e.etapa.etapa, e.etapa.rotulo, e.etapa.proximo, e.etapa.vigenteDesde]; };
+  assert.deepEqual(etapa(), ['treinada', 'Treinamento não se aplica', 'Registrar a aprovação do CEP responsável', '']);
+  salvar(1, '1', { aprovadaCepEm: '2026-11-10', submetidaEm: '2026-11-20' });
+  assert.equal(painel().emendas[0].treinamentoNa, 'Sim', 'campo omitido preserva o valor');
+  assert.deepEqual(etapa().slice(1), ['Submetida e vigente', 'Arquivar a manifestação do CEP-UCS', '2026-11-20']);
+  assert.throws(() => salvar(1, '2', { treinamentoNa: '' }), /Equipe treinada em/);
+  // Aba criada antes da coluna: lida sem ela, e a emenda volta a exigir o treinamento.
+  ss.getSheetByName('Regulatorio_Emendas').rows.forEach((linha) => { linha.length = 23; });
+  assert.deepEqual([painel().emendas[0].treinamentoNa, etapa()[0]], ['', 'recebida']);
 });
 
 test('emenda: ANVISA pendente ou que não aprovou suspende a vigência; Sim devolve', () => {
