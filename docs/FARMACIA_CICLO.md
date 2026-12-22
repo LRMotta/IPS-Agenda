@@ -275,12 +275,19 @@ Substituem o cabeçalho da planilha de dispensação de cada projeto. Servidor e
   Conferência, horários, BUD, doses, insumos, rótulos, status e assinaturas ficam em branco
   para caneta e não são digitados no app.
   Campo preenchido com N/A (ou NA, N.A.) aparece como "Não aplicável"; vazio, como "Não informado".
-  Na ficha e nos cards da aba, os campos N/A da linha de instrução saem juntos em uma única nota.
-  Na aba, a via aparece em chip e o armazenamento ganha chip quando o texto indica refrigerado ou
-  congelado (vale a primeira condição citada; é só destaque visual, o texto não é alterado).
-  A dupla checagem fica junto do nome. A partir de 1440 px, cards com até 6 campos preenchidos
+  Na ficha e nos cards da aba, os campos N/A da linha de instrução saem juntos em uma única nota;
+  na aba, três ou mais ficam recolhidos ("9 campos não aplicáveis"). Na aba, os vazios de cada
+  seção saem juntos em "Não informado: …".
+  Na aba, a via aparece em chip e o armazenamento ganha chip quando o texto indica refrigeração,
+  congelado ou temperatura ambiente (vale a primeira condição citada; é só destaque visual).
+  "Exige dupla checagem" fica junto do nome, em laranja: é exigência, não conferência feita.
+  Referência, versão e vigência do manual aparecem na barra da versão do protocolo. A partir de 1440 px, cards com até 6 campos preenchidos
   ficam em duas colunas, na ordem do protocolo. Sistema IRT, ações e descrição dos LOGs aparecem
   só em Contatos e IRT; o resumo de baixo mostra LOGs exigidos e cegamento.
+- **Siglas de temperatura**: em Tempo de equilíbrio, Armazenamento e Estabilidade / BUD, `REF` e
+  `T.A.`/`TA` (maiúsculas) aparecem como "Refrigeração" e "Temperatura ambiente" na aba e na
+  ficha (`farmaciaPrepTempText`). As versões gravadas no ledger não são reescritas; a edição e a
+  importação já abrem com o texto completo, que é gravado na próxima revisão.
 - **Sem ficha**: com worksheet do patrocinador o app só mostra a referência; sem protocolo
   cadastrado, orienta o cadastro.
 - Uma versão do app anterior a esta não reconhece `PREP_PROTOCOL` e recusa o ledger do
@@ -296,7 +303,8 @@ tela em `IndexFarmaciaPreparo.html`. Não há cadastro novo.
 - **Monitores**: `getFarmaciaContatosEstudo(studyId, restricted)` lê a aba `Monitores` só depois
   de validar estudo e classe. Devolve nome, e-mail, telefone e Blinded/Unblinded do contato
   neste estudo; não informa os outros estudos da pessoa. **Unblinded é informação de
-  contato**, igual à de Cadastros › Monitores, e nunca concede acesso.
+  contato**, igual à de Cadastros › Monitores, e nunca concede acesso. A partir de 1000 px, dois
+  cards por linha; e-mail e telefone são links quando o formato permite.
 - **IWRS/IRT**: `irtSystem`, `irtActions` e `logDescription` do protocolo de preparo já
   carregado, da mesma classe.
 - **Vínculo**: `ID_Projeto_1..4` decide. Sem ID, vale só o rótulo idêntico ao nome ou código de

@@ -37,7 +37,10 @@ test('Contatos e IRT: monitores Blinded/Unblinded, IRT do protocolo, escape de H
     await answer(page,result({unresolved:1,monitors:[{name:'Ana <img src=x onerror=alert(1)>',email:'ana@example.invalid',phone:'54999990000',unblinded:false},{name:'Bia Demo',email:'',phone:'',unblinded:true}]}));
     const items=page.locator('.farmacia-prep-contatos li');
     assert.equal(await items.count(),2);assert.equal(await page.locator('.farmacia-prep-contatos img').count(),0);
-    assert.match(await items.nth(0).innerText(),/Ana <img[\s\S]*ana@example\.invalid[\s\S]*Blinded/);assert.match(await items.nth(1).innerText(),/Bia Demo[\s\S]*não informado[\s\S]*Unblinded/);
+    assert.match(await items.nth(0).innerText(),/Ana <img[\s\S]*Blinded[\s\S]*ana@example\.invalid/);assert.match(await items.nth(1).innerText(),/Bia Demo[\s\S]*Unblinded[\s\S]*Sem contato cadastrado/);
+    assert.equal(await items.nth(0).locator('a[href="mailto:ana@example.invalid"]').count(),1);assert.equal(await items.nth(0).locator('a[href="tel:+5554999990000"]').count(),1);
+    const [a,b]=await items.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y};}));
+    if(width>=1000){assert.equal(a.y,b.y);assert.ok(b.x>a.x);}else{assert.equal(a.x,b.x);assert.ok(b.y>a.y);}
     assert.match(await block(page).innerText(),/1 monitor cita este estudo por um nome ou código repetido/);
     assert.equal(await page.getByRole('button',{name:'Cadastrar monitor'}).count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);await capture(page,'lista-'+width);

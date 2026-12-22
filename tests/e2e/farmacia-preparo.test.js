@@ -83,7 +83,7 @@ test('protocolo: consulta, edição com motivo e recarga após salvar; leitura s
   }finally{await browser.close();}
 });
 
-test('consulta: N/A em uma linha no rodapé, chips de via e armazenamento e resumo em duas colunas no desktop',async()=>{
+test('consulta: N/A recolhido no rodapé, chips de via e armazenamento e resumo em duas colunas no desktop',async()=>{
   const browser=await loadPlaywright().chromium.launch({headless:true});
   try{for(const width of [1920,1280,390]){
     const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);
@@ -96,16 +96,17 @@ test('consulta: N/A em uma linha no rodapé, chips de via e armazenamento e resu
     ]}))}));
     await page.locator('[data-pane="protocol"]').click();
     const cards=page.locator('#farmaciaCyclePane .farmacia-prep-linha'),oral=cards.nth(0),short=cards.nth(1),sc=cards.nth(2),iv=cards.nth(3);
-    assert.equal(await oral.locator('.farmacia-prep-na').innerText(),'Não aplicável: Diluente permitido, Reconstituição, Tempo de equilíbrio, Equipo / filtro, Tempo de infusão, Estabilidade / BUD, Concentração final, Insumos padrão.');
-    assert.deepEqual(await oral.locator('dt').allInnerTexts(),['Dose / faixa','Apresentação','Armazenamento','Horários obrigatórios a registrar']);
-    assert.equal(await oral.locator('dd').last().innerText(),'Não informado');
+    assert.equal(await oral.locator('.farmacia-prep-na summary').innerText(),'8 campos não aplicáveis');assert.equal(await oral.locator('.farmacia-prep-na details p').isVisible(),false);
+    await oral.locator('.farmacia-prep-na summary').click();assert.equal(await oral.locator('.farmacia-prep-na details p').innerText(),'Diluente permitido, Reconstituição, Tempo de equilíbrio, Equipo / filtro, Tempo de infusão, Estabilidade / BUD, Concentração final, Insumos padrão.');
+    assert.deepEqual(await oral.locator('dt').allInnerTexts(),['Dose / faixa','Apresentação','Armazenamento']);
+    assert.equal(await oral.locator('p.farmacia-prep-na').first().innerText(),'Não informado: Horários obrigatórios a registrar.');
     assert.equal(await sc.locator('.farmacia-prep-na').count(),0);assert.equal(await iv.locator('.farmacia-prep-na').count(),1);
     assert.deepEqual((await cards.locator('.farmacia-prep-via').allTextContents()),['Via: VO','Via: SC','Via: SC','Via: IV']);
-    assert.equal(await oral.locator('.farmacia-temp-chip').count(),0);
-    assert.match(await sc.locator('.farmacia-temp-chip').innerText(),/REF$/);
+    assert.match(await oral.locator('.farmacia-temp-chip').innerText(),/Temperatura ambiente$/);
+    assert.match(await sc.locator('.farmacia-temp-chip').innerText(),/Refrigeração$/);
     assert.match(await iv.locator('.farmacia-temp-chip').innerText(),/Congelado$/);assert.equal(await iv.locator('.farmacia-prep-armazenamento').innerText(),'Congelador a -20 °C, ao abrigo da luz');
     // Dupla checagem ao lado do nome, com ícone; cards curtos lado a lado só em tela larga, longos na largura toda.
-    assert.match(await oral.locator('.farmacia-prep-linha-nome .farmacia-prep-check').innerText(),/Dupla checagem$/);assert.equal(await oral.locator('.farmacia-prep-check .material-symbols-outlined').count(),1);
+    assert.match(await oral.locator('.farmacia-prep-linha-nome .farmacia-prep-check').innerText(),/Exige dupla checagem$/);assert.equal(await oral.locator('.farmacia-prep-check .material-symbols-outlined').count(),1);
     assert.equal(await short.locator('.farmacia-prep-linha-nome .chip-gray').innerText(),'Sem dupla checagem');
     const box=async(card)=>card.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width};});
     const [b0,b1,b2]=[await box(oral),await box(short),await box(sc)];
