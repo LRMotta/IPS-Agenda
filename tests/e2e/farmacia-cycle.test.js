@@ -441,7 +441,7 @@ test('contabilidade na tela: grupo por produto com subtotal, zeros suaves, venci
     assert.equal(await lot('AG-ATEN').getAttribute('class'),null);assert.equal(await lot('AG-ATEN').locator('.chip-orange').textContent(),'Vence em 66 dias');
     assert.equal(await lot('AG-ESG').getAttribute('class'),'farmacia-account-esgotado');assert.equal(await lot('AG-ESG').locator('.chip').allTextContents().then(t=>t.join('|')),'Esgotado');
     // A partir de 1280 px a tabela cabe sem rolagem lateral, com Quarentena à vista.
-    if(width>=1280)assert.equal(await page.locator('#farmaciaAccountLots .farmacia-stock-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    if(width>=1280)assert.equal(await page.locator('#farmaciaAccountResults .farmacia-stock-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
     await capture(page,'contabilidade-grupos',width);
     // Situação e busca locais; o foco fica no campo e a planilha continua completa.
     const calls=await page.evaluate(()=>window.pending.length),shown=()=>page.locator('#farmaciaCyclePane tr[data-account-lot]').count(),status=page.locator('#farmaciaAccountFilterStatus');
@@ -468,6 +468,55 @@ test('contabilidade na tela: grupo por produto com subtotal, zeros suaves, venci
   }}finally{await browser.close();}
 });
 
+test('contabilidade por participante na tela: retorno pendente, contexto, busca, filtro, participante e ciclo do lote',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,1280,390]){
+    const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);
+    const data=cycleData();
+    // Hoje no fixture: 26/10/2026. Kit do lote DEMO-001 / K-77 para conferir busca e atalho.
+    data.positions.push({...data.positions[0],id:'KIT',revision:'KIT',lot:'KT-9',kit:'K-77',physical:3,available:3,blocked:0});
+    const event=(id,detail,date,extra={})=>data.movements.push({id,type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:date+'T12:00:00.000Z',data:{positionId:'IN1',occurredOn:date,...detail},...extra});
+    const dispense=(id,participant,date,detail)=>event(id,{action:'dispense',quantity:10,participantId:'CAD-'+participant,participantLabel:'DEMO-'+participant,visit:'C1D1',...detail},date);
+    dispense('LATE','099','2026-10-16',{validThrough:'2026-10-22',prescription:'<img src=x onerror="window.bad=1">',platformReference:'IRT-551'});
+    dispense('USE','099','2026-10-20',{validThrough:'2026-11-02',positionId:'KIT',visit:'C2D1'});
+    dispense('DONE','099','2026-10-20',{validThrough:'2026-10-22',visit:'C3D1'});event('DONE-R',{action:'return',dispenseId:'DONE',quantity:10},'2026-10-25',{adherenceResult:{days:4,consumed:0,expected:10,percent:0}});
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
+    await page.locator('[data-pane="report"]').click();await page.locator('#farmaciaAccountView').selectOption('participant');
+    const table=page.locator('#farmaciaCyclePane table'),row=text=>page.locator('#farmaciaCyclePane tr[data-account-dispense]').filter({hasText:text}),shown=()=>page.locator('#farmaciaCyclePane tr[data-account-dispense]').count();
+    assert.deepEqual(await table.locator('tr.farmacia-report-grupos th').allTextContents(),['Dispensação','Movimento e retorno','Avaliação']);
+    assert.equal(await table.locator('thead tr').last().locator('th').count(),await row('IRT-551').locator('td').count());assert.equal(await page.locator('#farmaciaCyclePane h2').count(),0);
+    // Pendente: uso encerrado em 22/10 e nada devolvido. Em uso e tudo retornado não são cobrados.
+    assert.equal(await row('IRT-551').getAttribute('class'),'reg-linha-semana');assert.equal(await row('IRT-551').locator('.chip-red').textContent(),'Retorno pendente');
+    assert.deepEqual(await row('IRT-551').locator('td').nth(1).locator('.reg-sub').allTextContents(),['Uso até 22/10/2026','Prescrição <img src=x onerror="window.bad=1">','IRT IRT-551']);
+    assert.equal(await page.evaluate(()=>window.bad),undefined);assert.equal(await page.locator('#farmaciaCyclePane img').count(),0);
+    assert.equal(await row('C2D1').getAttribute('class'),null);assert.equal(await row('C2D1').locator('.chip').count(),0);assert.deepEqual(await row('C2D1').locator('td').nth(1).locator('.reg-sub').allTextContents(),['Uso até 02/11/2026']);
+    assert.equal(await row('C3D1').locator('.chip-green').textContent(),'Tudo retornado');assert.equal(await row('C3D1').locator('.chip-orange').textContent(),'0%');
+    const groups=table.locator('tr.farmacia-account-group');assert.deepEqual(await groups.allTextContents(),['DEMO-014 · 1 dispensação','DEMO-099 · 3 dispensações1 retorno pendente']);
+    if(width>=1280)assert.equal(await page.locator('#farmaciaAccountResults .farmacia-stock-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await capture(page,'contabilidade-participante-situacao',width);
+    // Filtro e busca locais, sem chamada ao servidor; planilha e impressão seguem completas.
+    const calls=await page.evaluate(()=>window.pending.length),mostrar=page.locator('#farmaciaAccountSituation'),search=page.locator('#farmaciaAccountSearch'),status=page.locator('#farmaciaAccountFilterStatus');
+    assert.deepEqual(await mostrar.locator('option').allTextContents(),['Todas (4)','Retorno pendente (1)','Em aberto (3)','Adesão fora da faixa (1)']);
+    await mostrar.selectOption('late');assert.equal(await shown(),1);assert.match(await groups.textContent(),/· 1 de 3 dispensações/);assert.match(await status.textContent(),/^1 de 4 dispensações\. A planilha e a impressão trazem todas/);
+    await mostrar.selectOption('open');assert.equal(await shown(),3);await mostrar.selectOption('adherence');assert.equal(await shown(),1);await mostrar.selectOption('');
+    await search.pressSequentially('irt-551');assert.equal(await shown(),1);assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaAccountSearch');
+    assert.equal(await page.evaluate(()=>farmaciaAccountParticipantRows(farmaciaAccountPeriod()).length),4);assert.match(await page.evaluate(()=>farmaciaAccountPrintHtml()),/C3D1/);assert.doesNotMatch(await page.evaluate(()=>farmaciaAccountPrintHtml()),/Retorno pendente|Uso até/);
+    await search.fill('CAD-099');assert.equal(await shown(),0);assert.match(await table.locator('tr.empty-row').textContent(),/Nenhuma dispensação encontrada/);
+    // Período que termina antes do retorno: o que voltou depois não é cobrado como pendente.
+    await search.fill('');await page.locator('#farmaciaAccountTo').fill('2026-10-24');await page.locator('#farmaciaAccountTo').dispatchEvent('change');
+    assert.equal(await row('C3D1').getAttribute('class'),null);assert.equal(await row('C3D1').locator('.chip').textContent(),'Retornado após o período');
+    // Lote abre o ciclo da entrada dispensada; a busca continua ao voltar. Trocar de visão recomeça a busca.
+    await search.fill('k-77');assert.equal(await shown(),1);await page.getByRole('button',{name:'Abrir ciclo do lote: KT-9 / K-77'}).click();
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Ciclo do lote');assert.equal(await page.locator('#farmaciaCyclePosition').inputValue(),'KIT');
+    await page.locator('[data-pane="report"]').click();assert.equal(await search.inputValue(),'k-77');
+    await page.locator('#farmaciaAccountView').selectOption('lot');assert.equal(await search.inputValue(),'');await page.locator('#farmaciaAccountView').selectOption('participant');
+    await page.getByRole('button',{name:'Abrir linha do tempo de DEMO-099'}).click();
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Participantes');assert.equal(await page.locator('#farmaciaParticipantSelect').inputValue(),'CAD-099');
+    assert.equal(await page.evaluate(()=>window.pending.length),calls);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
+});
+
 test('contabilidade por participante: dispensações por visita, retornos por tipo, adesão destacada, filtro, CSV e impressão',async()=>{
   const browser=await loadPlaywright().chromium.launch({headless:true});
   try{
@@ -489,7 +538,9 @@ test('contabilidade por participante: dispensações por visita, retornos por ti
     assert.equal(await page.locator('#farmaciaCyclePane .chip-orange').allInnerTexts().then(t=>t.join('|')),'75%');
     // Zero em traço nas colunas numéricas; o 0 segue para o leitor de tela.
     assert.equal(await page.locator('#farmaciaCyclePane tbody tr').last().locator('td.farmacia-num-zero').innerText().then(t=>t.replace(/\s/g,'')),'—0');
-    assert.equal(await page.locator('.farmacia-cycle-dias').textContent(),'15 dias');assert.equal(await page.locator('#farmaciaAccountSearch').count(),0);
+    assert.equal(await page.locator('.farmacia-cycle-dias').textContent(),'15 dias');
+    // 22/12/2026: esta visão também ganhou busca e filtro (antes o campo não existia aqui). Sem retorno pendente, a faixa segue só com o resumo.
+    assert.equal(await page.locator('#farmaciaAccountSearch').count(),1);assert.equal(await page.locator('#farmaciaCyclePane tr.farmacia-account-group .chip').count(),0);
     await capture(page,'contabilidade-participante',1536);
     // Filtro por participante e fim do período antes do retorno não administrado.
     await page.locator('#farmaciaAccountParticipant').selectOption('CAD-099');

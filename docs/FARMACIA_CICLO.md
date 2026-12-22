@@ -116,6 +116,13 @@ nova, e nada é dito sobre a outra classe.
   rodam só no navegador e somem ao trocar de estudo ou classe. Com filtro, os subtotais somam só os
   lotes visíveis; a planilha e a impressão continuam com todos os lotes e com zeros numéricos.
 - Clicar no lote / kit abre o Ciclo do lote na entrada com saldo que não é retorno.
+- Na visão **Por participante**, cada linha mostra, quando registrados, "Uso até", prescrição e IRT.
+  "Retorno pendente" segue a regra da aba Participantes (`farmaciaParticipantReturnState`), sempre
+  pela data de hoje e com todos os retornos já registrados: o que voltou depois do fim do período
+  aparece como "Retornado após o período", não como pendente.
+- **Mostrar** filtra Todas, Retorno pendente, Em aberto (não retornado, exceto material entregue) e
+  Adesão fora da faixa. O código do participante abre a aba Participantes; o lote / kit, o Ciclo do
+  lote da entrada dispensada. Trocar de visão recomeça a busca. A impressão não traz esses destaques.
 
 ## Operações
 
