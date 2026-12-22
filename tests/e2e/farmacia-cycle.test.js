@@ -820,3 +820,36 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     assert.deepEqual(errors,[]);await page.close();
   }}finally{await browser.close();}
 });
+
+test('listas de registros não espremem o evento: palavras inteiras no celular, sem rolagem no computador, botões alinhados e emprestados no padrão',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,1280,768,390]){
+    const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);
+    const d=cycleData(),add=(id,data)=>d.movements.push({id,type:'LIFECYCLE',registeredAt:'2026-10-26T12:00:00.000Z',author:'farm@example.invalid',data});
+    d.products.push({id:'PR-LOAN',name:'Mochila térmica fictícia',category:'material',materialUse:'loan',presentation:'1 mochila',unit:'unidade',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''}});
+    d.positions.push({id:'IN-LOAN',revision:'DISP-LOAN',productId:'PR-LOAN',lot:'MOCH-1',expiry:'2030-12-31',location:'IPS AF-01 → Gaveta 12',locationRef:{unitId:'UNIT-1',position:'Gaveta 12'},physical:1,available:1,pending:0,blocked:0,origin:'initial',countedOn:'2026-10-12',registeredAt:'2026-10-12T16:10:00.000Z',author:'farm@example.invalid'});
+    add('DISP-LOAN',{action:'dispense',positionId:'IN-LOAN',quantity:1,participantId:'CAD-014',participantLabel:'DEMO-014',visit:'Week 4',occurredOn:'2026-10-20',document:''});
+    add('DEP1',{action:'transport_departure',operation:'administration',positionId:'IN1',quantity:10,occurredOn:'2026-10-26',departureTime:'09:00',origin:'Farmácia',destination:'Local de teste',min:15,max:25});
+    add('ARR1',{action:'transport_arrival',departureId:'DEP1',positionId:'IN1',occurredOn:'2026-10-26',arrivalTime:'09:40',currentTemperature:22});
+    add('DEP2',{action:'transport_departure',operation:'administration',positionId:'IN1',quantity:5,occurredOn:'2026-10-26',departureTime:'10:00',origin:'Farmácia',destination:'Ambulatório',min:15,max:25});
+    add('DES1',{action:'destination',memoId:'M1',memoNumber:'MEMO-DEMO-01',destination:'sponsor',reasonCategory:'expired',positionId:'IN1',quantity:3,authorization:'AUT-1',occurredOn:'2026-10-26'});
+    await page.evaluate(data=>{FARMACIA_STOCK.data=data;renderFarmaciaEstoque(data);},d);
+    for(const pane of ['dispense','return','destination','transport']){
+      await page.locator('[data-pane="'+pane+'"]').click();
+      const m=await page.evaluate(()=>({
+        rows:Array.from(document.querySelectorAll('#farmaciaCyclePane tbody tr')).map(r=>r.offsetHeight),
+        text:Array.from(document.querySelectorAll('#farmaciaCyclePane .farmacia-evento>span:last-child')).map(e=>e.offsetWidth),
+        tops:Array.from(document.querySelectorAll('#farmaciaCyclePane tbody tr')).map(r=>Array.from(r.querySelectorAll('td:last-child .tc-acao')).map(b=>Math.round(b.getBoundingClientRect().top))),
+        scroll:Array.from(document.querySelectorAll('#farmaciaCyclePane .farmacia-stock-scroll')).map(s=>s.scrollWidth-s.clientWidth),
+        page:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
+      const at=pane+' '+width+' '+JSON.stringify(m);
+      assert.ok(m.rows.length&&m.rows.every(h=>h<=125),'linha alta demais: '+at);assert.ok(m.text.every(w=>w>=120),'evento espremido: '+at);
+      assert.ok(m.tops.every(t=>t.length<2||t[1]===t[0]||t[1]-t[0]>=30),'botões desalinhados: '+at);assert.ok(m.page<=0,at);if(width>=1280)assert.ok(m.scroll.every(n=>n<=0),'rolagem lateral: '+at);
+      await capture(page,'lista-'+pane,width);
+    }
+    await page.locator('[data-pane="return"]').click();
+    const loan=page.locator('.farmacia-cycle-loans tbody tr');assert.equal(await loan.locator('.farmacia-evento').count(),1);assert.match(await loan.textContent(),/Week 4.*Lote MOCH-1.*1 unidade/);
+    await page.locator('.farmacia-cycle-loans').scrollIntoViewIfNeeded();await capture(page,'emprestados',width);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
+});

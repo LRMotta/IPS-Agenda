@@ -165,7 +165,7 @@ test('fluxo completo: bloqueios do cadastro, e-mail aos autorizados de Config_Ap
   assert.equal(s.enviados.length, 1);
   const email = s.enviados[0];
   assert.equal(email.to, ALINE + ',' + LEO);
-  assert.equal(email.subject, '[PETICIONAMENTO] CLEOPATTRA (NN6019-4958) - AWB 120447 - Envio 30/11/2026');
+  assert.equal(email.subject, '[PETICIONAMENTO] CLEOPATTRA (NN6019-4958) - AWB 120447 - Envio 30NOV2026');
   assert.match(email.attachments[0].nome, /^Peticao_Fiscalizacao_120447\.pdf$/);
   assert.equal(email.attachments[1].nome, 'Commercial_Invoice_assinada_120447.pdf');
   assert.match(email.attachments[0].html, /CE 150\/2025/);

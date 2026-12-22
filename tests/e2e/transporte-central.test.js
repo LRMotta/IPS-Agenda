@@ -43,7 +43,7 @@ async function abrir(browser, width) {
 }
 
 const RESPOSTA = {
-  ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 3, visitas: 2, primeiraData: '13/10/2026' },
+  ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, acompanhar: { peticionamento: [{ agendaId: 'g1' }, { agendaId: 'g2' }] },
   tarefas: [
     { agendaId: 'a1', data: '02/10/2026', hora: '09:00', participante: 'Pessoa A', projeto: 'Estudo X', visita: 'V1', titulo: 'Preparar 2 transportes',
       prazoLabel: 'Em 3h', comPessoa: 'Ana', parouNoPasso: 2, parouNoPassoNome: 'gerar', parouNoPassoTotal: 3,
@@ -54,7 +54,7 @@ const RESPOSTA = {
   ]
 };
 
-test('Transporte (piloto): próxima tarefa, lista, etiquetas e em breve', async () => {
+test('Transporte (piloto): próxima tarefa, lista, etiquetas e aviso de peticionamento', async () => {
   // Browser plugin not available: Chromium local com rede bloqueada e RPCs simuladas.
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   try {
@@ -136,14 +136,15 @@ test('Transporte (piloto): próxima tarefa, lista, etiquetas e em breve', async 
       assert.deepEqual(fila, [[0, [], 2, false], [1, [], 0, false], [0, ['Enviar pedido de coleta'], 2, false]]);
       assert.equal(await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = transpCentralHtmlFazer({ tarefas: [{ agendaId: 'z', titulo: 'Pedir a coleta à PINEX', transportes: [{ slot: '1', situacao: 'pinex_pedir' }] }] }); return d.querySelectorAll('.tc-next .tc-tr-etapa').length; }), 0, 'no card o título já diz a etapa');
       assert.equal(await page.locator('.tc-item.urgent').count(), 0);
-      assert.match(await page.locator('.tc-footer').innerText(), /3 transportes viram tarefa em breve/);
+      assert.match(await page.locator('.tc-footer').innerText(), /2 transportes aguardando peticionamento \(GRU e extrato\)/);
       await page.locator('[data-tc-abrir]').click();
       assert.equal(await page.evaluate(() => window.__aberto), 'a1');
-      // O link do rodapé abre a aba; as demais seções ainda são casca.
-      await page.locator('[data-tc-ir="adiante"]').click();
-      assert.equal(await page.locator('#tcPanelAdiante').isVisible(), true);
+      // A aba "Em breve" não existe mais; o aviso do peticionamento leva a Acompanhar.
+      assert.equal(await page.locator('#tcTabs [role="tab"]').count(), 5);
+      assert.equal(await page.locator('#tcAdiante').count(), 0, 'sem envios futuros, sem a seção');
+      await page.locator('[data-tc-ir="acompanhar"]').click();
+      assert.equal(await page.locator('#tcPanelAcompanhar').isVisible(), true);
       assert.equal(await page.locator('#tcPanelFazer').isVisible(), false);
-      assert.equal(await page.locator('#tcTabAdiante').getAttribute('aria-selected'), 'true');
       await page.evaluate(() => transpCentralAba('fazer'));
       const overflow = await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; });
       assert.equal(overflow, false, 'sem rolagem horizontal em ' + width + 'px');
@@ -191,9 +192,10 @@ const ITEM = (extra) => Object.assign({ agendaId: 'x1', data: '06/10/2026', hora
 
 const COMPLETA = {
   ok: true, janelaDiasUteis: 7, tarefas: [],
-  maisAdiante: { transportes: 3, visitas: 3, primeiraData: '13/10/2026', semanas: [
+  maisAdiante: { transportes: 4, visitas: 3, primeiraData: '13/10/2026', semanas: [
     { chave: '12/10/2026', rotulo: 'Semana de 12/10 a 18/10', itens: [ITEM({ agendaId: 's1', data: '16/10/2026', viraTarefaEm: '09/10/2026' }), ITEM({ agendaId: 's2', data: '16/10/2026', viraTarefaEm: '09/10/2026' })] },
-    { chave: '19/10/2026', rotulo: 'Semana de 19/10 a 25/10', itens: [ITEM({ agendaId: 's3', data: '19/10/2026', viraTarefaEm: '12/10/2026' })] }] },
+    { chave: '19/10/2026', rotulo: 'Semana de 19/10 a 25/10', itens: [ITEM({ agendaId: 's3', data: '19/10/2026', viraTarefaEm: '12/10/2026', situacao: 'preparar' }),
+      ITEM({ agendaId: 's3', data: '19/10/2026', viraTarefaEm: '12/10/2026', slot: '2', slotRotulo: 'Transporte II', courier: 'PINEX', situacao: 'pinex_pedir' })] }] },
   acompanhar: {
     confirmacao: [ITEM({ agendaId: 'c1', prazoLabel: 'Em 3h', envioSemVinculo: true, podeCancelar: true })],
     pinex: [ITEM({ agendaId: 'p1', courier: 'PINEX (Agendamento)', awb: '', podeCancelar: true })],
@@ -202,7 +204,7 @@ const COMPLETA = {
   backups: [ITEM({ agendaId: 'b1', slotRotulo: 'Backup', prazoLabel: 'Atrasada', awb: '' }), ITEM({ agendaId: 'b2', slotRotulo: 'Backup II', awb: '' })]
 };
 
-test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e abertura da Agenda', async () => {
+test('Acompanhar, Mais adiante e Backups: seções, acordeão, rastreio, entrega e abertura da Agenda', async () => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   try {
     for (const width of [1280, 390]) {
@@ -214,10 +216,9 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
       await page.evaluate(() => transpCentralCarregar(false));
       await page.evaluate((resposta) => window.__pedidos[0].ok(resposta), COMPLETA);
       // Contagens nas abas.
-      assert.equal(await page.locator('#tcTabFazer').innerText(), 'Para fazer', 'sem tarefas, sem contagem');
+      assert.equal(await page.locator('#tcTabFazer').innerText(), 'Para fazer', 'os futuros não iniciados não entram na contagem');
       assert.equal(await page.locator('#tcTabAcompanhar').innerText(), 'Acompanhar (2)');
       assert.equal(await page.locator('#tcTabTransito').innerText(), 'Em trânsito (2)');
-      assert.equal(await page.locator('#tcTabAdiante').innerText(), 'Em breve (3)');
       assert.equal(await page.locator('#tcTabBackups').innerText(), 'Backups não agendados (2)');
       // Acompanhar.
       await page.evaluate(() => transpCentralAba('acompanhar'));
@@ -264,23 +265,38 @@ test('Acompanhar, Em breve e Backups: seções, acordeão, rastreio, entrega e a
       await page.evaluate((resposta) => window.__pedidos[1].ok(resposta), Object.assign({}, COMPLETA, { acompanhar: Object.assign({}, COMPLETA.acompanhar, { transito: [] }) }));
       assert.match(await page.locator('#tcTransito').innerText(), /Nenhum transporte em trânsito/i);
       assert.equal(await page.locator('#tcTabTransito').innerText(), 'Em trânsito');
-      // Em breve: primeira semana aberta, uma por vez, só consulta; uma linha por visita.
-      await page.evaluate(() => transpCentralAba('adiante'));
+      // Mais adiante, no fim do Para fazer: semanas recolhidas, uma aberta por vez; uma linha por visita, com Começar.
+      await page.evaluate(() => transpCentralAba('fazer'));
+      assert.match(await page.locator('#tcFazer').innerText(), /Tudo feito por agora[\s\S]*Mais adiante/i);
+      assert.equal(await page.locator('.tc-semana-cab[aria-expanded="true"]').count(), 0);
+      assert.equal(await page.locator('#tcSemana0').isVisible(), false);
+      await page.locator('.tc-semana-cab').first().click();
       assert.equal(await page.locator('.tc-semana-cab').first().getAttribute('aria-expanded'), 'true');
-      assert.equal(await page.locator('.tc-semana-cab').nth(1).getAttribute('aria-expanded'), 'false');
-      assert.match(await page.locator('#tcSemana0').innerText(), /16\/10\/2026[\s\S]*Pessoa X[\s\S]*Transporte I[\s\S]*OCASA[\s\S]*CONGELADO[\s\S]*LAB X[\s\S]*Entra em Para fazer em[\s\S]*09\/10\/2026/i);
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'tcSemanaBtn0', 'o foco fica no botão da semana');
+      assert.match(await page.locator('#tcSemana0').innerText(), /16\/10\/2026[\s\S]*Pessoa X[\s\S]*Transporte I[\s\S]*OCASA[\s\S]*CONGELADO[\s\S]*LAB X[\s\S]*Começar[\s\S]*No prazo a partir de 09\/10\/2026/i);
       // Mesmo desenho do Para fazer: um transporte por linha, temperatura com a cor da Agenda e cabeçalho com as colunas.
       assert.match(await page.locator('#tcSemana0 .tc-tr-temp').first().getAttribute('class'), /temp-congelado/);
-      if (width >= 1280) assert.equal(await page.locator('#tcSemana0 .tc-thead').innerText(), 'ENVIO\nPARTICIPANTE\nTRANSPORTE\nTEMPERATURA\nDESTINO\nENTRA EM PARA FAZER');
-      assert.doesNotMatch(await page.locator('#tcSemana0').innerText(), /Preparar/, 'Em breve não mostra o rótulo da situação');
+      if (width >= 1280) assert.equal(await page.locator('#tcSemana0 .tc-thead').innerText(), 'ENVIO\nPARTICIPANTE\nTRANSPORTE\nTEMPERATURA\nDESTINO');
       // s1 e s2 são visitas diferentes no mesmo dia: duas linhas; a data em destaque vem de dataOrdem quando houver.
       assert.equal(await page.locator('#tcSemana0 .tc-breve-linha').count(), 2);
-      assert.equal(await page.locator('#tcAdiante button:not(.tc-semana-cab)').count(), 0, 'sem ações: só consulta');
+      fs.mkdirSync(process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'), { recursive: true });
+      await page.screenshot({ path: path.join(process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'), 'transporte-adiante-' + width + '.png'), fullPage: true });
       await page.locator('.tc-semana-cab').nth(1).click();
       assert.equal(await page.locator('.tc-semana-cab').first().getAttribute('aria-expanded'), 'false');
       assert.equal(await page.locator('.tc-semana-cab').nth(1).getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('#tcSemana0').isVisible(), false);
       assert.equal(await page.locator('#tcSemana1').isVisible(), true);
+      // Dois transportes na visita: cada um é o atalho do seu slot; a exceção leva a etapa.
+      assert.match(await page.locator('#tcSemana1 [data-tc-slot="2"]').innerText(), /TRANSPORTE II\s+PINEX/);
+      assert.equal(await page.locator('#tcSemana1 .tc-tr-etapa').innerText(), 'Pedir a coleta');
+      // Começar um envio futuro abre o passo a passo dele, mesmo sem a visita estar na lista de tarefas.
+      await page.getByRole('button', { name: 'Começar os transportes de Pessoa X' }).click();
+      assert.deepEqual(await page.evaluate(() => window.__pedidos[window.__pedidos.length - 1].args), ['s3', '1']);
+      await page.evaluate(() => { window.TC_ENVIO.aberto = false; document.getElementById('tcWizard').hidden = true; document.getElementById('tcTabs').hidden = false; });
+      // Clicar na semana aberta recolhe.
+      await page.evaluate(() => transpCentralAba('fazer'));
+      await page.locator('.tc-semana-cab').nth(1).click();
+      assert.equal(await page.locator('.tc-semana-cab[aria-expanded="true"]').count(), 0);
       // Backups não agendados.
       await page.evaluate(() => transpCentralAba('backups'));
       // Rótulo do slot em maiúsculas pelo CSS: a comparação ignora caixa.
@@ -410,7 +426,7 @@ test('Confirmadas: ordem da aba, Marcar como enviada e Cancelar com caixas de co
       await page.evaluate((resposta) => window.__rpc[0].ok(resposta), Object.assign({}, COMPLETA, { acompanhar: Object.assign({}, COMPLETA.acompanhar, { confirmadas }) }));
       assert.equal(await page.locator('#tcTabConfirmadas').innerText(), 'Confirmadas (3)');
       assert.deepEqual(await page.locator('.tc-tab').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-tab'))),
-        ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups']);
+        ['fazer', 'acompanhar', 'confirmadas', 'transito', 'backups']);
       // Acompanhar: o mesmo Cancelar para quem aguarda a courier ou a PINEX, com a mesma caixa.
       await page.evaluate(() => transpCentralAba('acompanhar'));
       for (const [n, id] of ['c1', 'p1'].entries()) {
@@ -546,7 +562,7 @@ test('Em trânsito: Confirmar entrega tira o item na hora e relê a lista, mesmo
   } finally { await browser.close(); }
 });
 
-test('Caixa especial no Para fazer e no Em breve: nome, prazo para pedir e alerta quando passou', async () => {
+test('Caixa especial no Para fazer e no Mais adiante: nome, prazo para pedir e alerta quando passou', async () => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   const extreme = { tipo: 'EXTREME_AMBIENT', rotulo: 'Extreme Ambient', pedirAte: '20/11/2026', atrasado: false };
   const credo = { tipo: 'CREDO_CUBE', rotulo: 'Crēdo Cube', pedirAte: '19/11/2026', atrasado: true };
@@ -570,10 +586,9 @@ test('Caixa especial no Para fazer e no Em breve: nome, prazo para pedir e alert
       assert.equal(await lista.count(), 1);
       assert.match(await lista.innerText(), /Caixa Crēdo Cube · prazo para pedir passou \(19\/11\)/);
       assert.match(await lista.getAttribute('class'), /chip-red/);
-      // Em breve: caixa sem prazo mostra só o nome.
-      await page.evaluate(() => transpCentralAba('adiante'));
-      assert.match(await page.locator('#tcPanelAdiante .tc-chip-caixa').innerText(), /Caixa Sepio$/);
-      await page.evaluate(() => transpCentralAba('fazer'));
+      // Mais adiante: caixa sem prazo mostra só o nome.
+      await page.locator('.tc-semana-cab').click();
+      assert.match(await page.locator('#tcAdiante .tc-chip-caixa').innerText(), /Caixa Sepio$/);
       const overflow = await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; });
       assert.equal(overflow, false, 'sem rolagem horizontal em ' + width + 'px');
       const saida = path.join(process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'));

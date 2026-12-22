@@ -90,7 +90,7 @@ test('lista de autorizados: uma linha por pessoa, e-mail normalizado, sem repeti
 
 test('assunto e corpo do e-mail: data e dia da semana do transporte, iniciais, logística e "Solicitado por"', () => {
   const s = servidor();
-  assert.equal(s.transportePeticionamentoAssunto_(registro()), '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
+  assert.equal(s.transportePeticionamentoAssunto_(registro()), '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16NOV2026');
   const linha = Array(s.AGENDA_CFG.lastCol).fill('');
   const idx = s.AGENDA_CFG.idx;
   linha[idx.visita] = 'V3';
@@ -100,7 +100,7 @@ test('assunto e corpo do e-mail: data e dia da semana do transporte, iniciais, l
   s.gerarHtmlCouriers_ = () => '<div>LOGISTICA</div>';
   const html = s.transportePeticionamentoHtml_(registro(), linha, { sexo: 'Feminino', link: 'https://app.example.invalid/x?a=1&b=2', solicitante: ADMIN });
   assert.match(html, /Peticionamento - Envio de Amostras/);
-  assert.match(html, /Data do transporte<\/b><\/td><td[^>]*>16\/11\/2026/);
+  assert.match(html, /Data do transporte<\/b><\/td><td[^>]*>16\/nov\.\/2026</, 'mês por extenso: o tradutor do navegador invertia dia e mês');
   assert.match(html, /Dia da Semana<\/b><\/td><td[^>]*>Segunda-feira/, '16/11/2026 é segunda-feira');
   assert.match(html, /Maria da Silva \(M\.S\.\)/);
   assert.match(html, /Sexo<\/b><\/td><td[^>]*>Feminino/);
@@ -127,7 +127,7 @@ test('concluir o ANVISA: e-mail aos autorizados com o formulário, depois o stat
   assert.equal(s.enviados.length, 1);
   const mensagem = s.enviados[0];
   assert.equal(mensagem.to, ALINE + ',' + LUIZ);
-  assert.equal(mensagem.subject, '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
+  assert.equal(mensagem.subject, '[PETICIONAMENTO] Estudo X - AWB PK2AAA000001 - Envio 16NOV2026');
   assert.equal(mensagem.attachments.length, 2);
   assert.deepEqual([mensagem.attachments[1].nome, mensagem.attachments[1].tipo], ['Proforma_Invoice_assinada_PK2AAA000001.pdf', 'application/pdf']);
   assert.match(mensagem.htmlBody, /formulário da ANVISA e a Proforma Invoice assinada/);
@@ -314,7 +314,8 @@ test('"GRU e extrato prontos": só autorizado pela lista; devolve o status e mar
   assert.equal(s.enviados.length, 2);
   const aviso = s.enviados[1];
   assert.equal(aviso.to, ADMIN);
-  assert.equal(aviso.subject, '[GRU PRONTA] Estudo X - AWB PK2AAA000001 - Envio 16/11/2026');
+  assert.equal(aviso.subject, '[GRU PRONTA] Estudo X - AWB PK2AAA000001 - Envio 16NOV2026');
+  assert.match(aviso.htmlBody, /Data do transporte<\/b><\/td><td[^>]*>16\/nov\.\/2026</);
   assert.equal(aviso.attachments, undefined);
   assert.match(aviso.htmlBody, /Transp\. Amostras[\s\S]*Para fazer[\s\S]*Continuar/);
   assert.match(aviso.htmlBody, /M\.S\./);
@@ -394,7 +395,7 @@ test('"GRU e extrato prontos": com webhook, avisa no Chat e não manda e-mail; C
   assert.equal(postados[0].url, WEBHOOK);
   const texto = postados[0].mensagem.text;
   assert.match(texto, /GRU e extrato prontos/);
-  assert.match(texto, /\*Envio:\* 16\/11\/2026 · \*Protocolo:\* Estudo X · \*Participante:\* M\.S\./);
+  assert.match(texto, /\*Envio:\* 16NOV2026 · \*Protocolo:\* Estudo X · \*Participante:\* M\.S\./);
   assert.match(texto, /\*AWB:\* PK2AAA000001/);
   assert.match(texto, /Marcado por aline@example\.invalid · preparado por admin@example\.invalid/);
   assert.match(texto, /Transp\. Amostras → Para fazer[\s\S]*Continuar/);

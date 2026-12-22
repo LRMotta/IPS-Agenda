@@ -78,7 +78,7 @@ var TRANSPORTE_PETICIONAMENTO_RESERVA_MS_ = 5 * 60 * 1000;
 
 function transportePeticionamentoAssunto_(registro) {
   return '[PETICIONAMENTO] ' + String(registro.protocolo || '').trim() + ' - AWB ' + String(registro.awb || '').trim() +
-    ' - Envio ' + transportePeticionamentoDataBr_(registro.dataEnvio);
+    ' - Envio ' + transporteCodexFormatDateTitle_(transporteEmailData_(registro.dataEnvio));
 }
 
 /**
@@ -98,7 +98,8 @@ function transportePeticionamentoHtml_(registro, linhaAgenda, opcoes) {
   var rotulos = { '1': 'Transporte I', '2': 'Transporte II', '3': 'Transporte III', '4': 'Transporte IV' };
   var material = linhaAgenda && cfg ? agendaMaterialSummaryFromJson_(linhaAgenda[cfg.matBio], linhaAgenda[cfg.material]) : '';
   var linhas = [
-    ['Data do transporte', transportePeticionamentoDataBr_(registro.dataEnvio)],
+    // Mes por extenso: com 07/01/2027 o tradutor automatico do navegador invertia dia e mes.
+    ['Data do transporte', formatarDataMesCurtoPt_(transportePeticionamentoDataBr_(registro.dataEnvio))],
     ['Dia da Semana', diaSemana],
     ['Protocolo', registro.protocolo || ''],
     ['Participante', (registro.paciente || '') + ' (' + extrairIniciais_(registro.paciente) + ')'],
@@ -439,7 +440,7 @@ function transportePeticionamentoLinkTransporte_() {
 
 function transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, link) {
   var linhas = [
-    ['Data do transporte', transportePeticionamentoDataBr_(registro.dataEnvio)],
+    ['Data do transporte', formatarDataMesCurtoPt_(transportePeticionamentoDataBr_(registro.dataEnvio))],
     ['Protocolo', registro.protocolo || ''],
     ['Participante', extrairIniciais_(registro.paciente)],
     ['Courier', registro.courier || ''],
@@ -479,7 +480,7 @@ function transportePeticionamentoAvisoGruChatTexto_(registro, marcadoPor, link) 
   var preparadoPor = transportePeticionamentoEmailNorm_(registro && registro.peticionamentoEnviadoPor);
   var linhas = [
     '✅ *GRU e extrato prontos* · Envio de Amostras',
-    '*Envio:* ' + v(transportePeticionamentoDataBr_(registro.dataEnvio)) + ' · *Protocolo:* ' + v(registro.protocolo) + ' · *Participante:* ' + v(extrairIniciais_(registro.paciente)),
+    '*Envio:* ' + v(transporteCodexFormatDateTitle_(transporteEmailData_(registro.dataEnvio))) + ' · *Protocolo:* ' + v(registro.protocolo) + ' · *Participante:* ' + v(extrairIniciais_(registro.paciente)),
     '*Courier:* ' + v(registro.courier) + ' · *AWB:* ' + v(registro.awb),
     'Marcado por ' + v(marcadoPor) + (preparadoPor ? ' · preparado por ' + v(preparadoPor) : ''),
     'Para concluir: em *Transp. Amostras → Para fazer*, clique em *Continuar* na tarefa "Anexar a GRU e o extrato e enviar à courier".'
@@ -522,7 +523,7 @@ function transportePeticionamentoAvisarPreparoEmail_(registro, marcadoPor, link)
     CodexExternalEffects_.sendEmail({
       to: destino,
       subject: '[GRU PRONTA] ' + String(registro.protocolo || '').trim() + ' - AWB ' + String(registro.awb || '').trim() +
-        ' - Envio ' + transportePeticionamentoDataBr_(registro.dataEnvio),
+        ' - Envio ' + transporteCodexFormatDateTitle_(transporteEmailData_(registro.dataEnvio)),
       htmlBody: transportePeticionamentoAvisoGruHtml_(registro, marcadoPor, link),
       name: 'IPS | UCS'
     });

@@ -38,7 +38,7 @@ Armadilhas conhecidas:
 
 ### Tarefas
 
-- Um envio vira tarefa **7 dias úteis** antes da data (eram 5; alterado pelo usuário em 2026-11-10) (sem fim de semana e feriados operacionais). Depois disso, fica em "Mais adiante".
+- Um envio vira tarefa **7 dias úteis** antes da data (eram 5; alterado pelo usuário em 2026-11-10) (sem fim de semana e feriados operacionais). Antes disso, fica em "Mais adiante", no fim do Para fazer, salvo se já foi iniciado: envio iniciado (parado num passo, aberto por alguém ou com documentos gerados) aparece sempre na lista (decisão do usuário em 2026-12-22, que acabou com a aba "Em breve"). Aguardando os números da PINEX não conta como iniciado: já está em Acompanhar.
 - A equipe agenda perto do envio para reduzir cancelamentos: "Courier não agendada" é horizonte, não atraso.
 - Unidade da tarefa é a visita. Uma visita com vários transportes é uma tarefa com um passo a passo por transporte.
 - Preparações simultâneas são permitidas, mas não duas pessoas no mesmo transporte.
@@ -69,7 +69,7 @@ Armadilhas conhecidas:
 
 ### E-mail de peticionamento
 
-- Assunto: `[PETICIONAMENTO] <estudo> - AWB <awb> - Envio dd/MM/yyyy`.
+- Assunto: `[PETICIONAMENTO] <estudo> - AWB <awb> - Envio ddMMMyyyy` (ex.: `07JAN2027`, como nos pedidos de coleta); na tabela, a data sai como `07/jan./2027`.
 - Layout dos e-mails existentes, título "Peticionamento - Envio de Amostras". Tabela com data do transporte, dia da semana do **transporte**, protocolo, participante com iniciais, sexo, número de identificação, visita. Logística no padrão de `gerarHtmlCouriers_`, com material no resumo dos agendamentos (`Plasma: 2 tubo(s), 2,00 mL`), link para abrir o envio e rodapé "Solicitado por".
 - Destinatários: lista em Configurações, grupo Transporte, chave `Autorizado a peticionar`, uma linha por pessoa: `lrmotta@ucs.br` e `agregor1@ucs.br` (Aline). Só eles veem e usam "GRU e extrato prontos".
 
@@ -112,7 +112,7 @@ Uma página nova no app, "Transporte", com quatro abas. Admin no piloto.
 | PINEX aguardando colar números | Informar os números da PINEX |
 | GRU e extrato prontos | Anexar a GRU e o extrato e enviar à courier |
 
-Etiquetas: "Parou no passo N" e "Com <pessoa> agora". Rodapé: "N transportes mais adiante" e link para a aba.
+Etiquetas: "Parou no passo N" e "Com <pessoa> agora". No fim da lista: aviso "N transportes aguardando peticionamento", com link para Acompanhar, e a seção "Mais adiante".
 
 **Passo a passo.** Ordem: Conferir → [AWB ou Números, se faltar] → Gerar → [ANVISA, se internacional] → Enviar. Painel lateral "Este envio" e botão "Sair e continuar depois".
 
@@ -126,7 +126,7 @@ Etiquetas: "Parou no passo N" e "Com <pessoa> agora". Rodapé: "N transportes ma
 
 Em trânsito reutiliza a regra do cartão `awbEnviadaNaoEntregue`: lupa `travel_explore` só com `trackingUrl`; "Confirmar entrega" com o mesmo modal de `modalConfirmarEntregaPendencia` e a RPC `confirmarEntregaTransportePendencia` (Transportes I a IV). Backup não tem tratamento especial aqui: quando enviado, aparece como o transporte do seu agendamento, normalmente Envio de Amostras. Não criar rótulo nem linha duplicada.
 
-**Mais adiante.** Semanas em acordeão, uma aberta por vez, a primeira aberta. Cada linha: data, participante e visita, estudo, courier e temperatura, tipo de transporte, destino. "Viram tarefa a partir de <data>". Só consulta.
+**Mais adiante.** Seção no fim do Para fazer (não é aba e não entra na contagem da aba). Semanas em acordeão, recolhidas ao carregar, uma aberta por vez. Cada linha: data, participante e visita, estudo, courier e temperatura, tipo de transporte, destino. "No prazo a partir de <data>" e botão "Começar", para adiantar.
 
 **Backups não agendados.** Mesmos dados e ordem do cartão `transporteBackupNaoAgendado`, incluindo Backup II, com o aviso de prazo. Botão "Abrir agendamento" leva ao registro na Agenda, onde já estão "Criar novo Envio de Amostras" e "Usar agendamento futuro". Não duplicar essas opções. Sem aviso no "Para fazer".
 

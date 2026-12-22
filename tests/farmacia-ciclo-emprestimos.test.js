@@ -41,11 +41,12 @@ function cliente({ operate = true, outstanding = {} } = {}) {
     farmaciaCycleToday: () => '2026-11-26',
     farmaciaStockDate: (d) => d.split('-').reverse().join('/'),
     farmaciaStockNumber: (n) => String(n),
+    farmaciaCycleIcon: (nome) => '<i>' + nome + '</i>',
     farmaciaTable: (headers, rows, label) => '<table aria-label="' + label + '"><tr>' + headers.map((h) => '<th>' + h + '</th>').join('') + '</tr>' + rows + '</table>'
   });
   vm.runInContext(funcao('IndexFarmaciaScripts.html', 'farmaciaStockQuantity'), ctx);
   vm.runInContext(['farmaciaCycleParticipantSubs', 'farmaciaCycleSubs'].map((nome) => linha('IndexFarmaciaCiclo.html', nome)).join('\n'), ctx);
-  vm.runInContext(funcao('IndexFarmaciaCiclo.html', 'farmaciaCycleLoansHtml'), ctx);
+  ['farmaciaCycleEventCell', 'farmaciaCycleProductCell', 'farmaciaCycleListCard', 'farmaciaCycleLoansHtml'].forEach((nome) => vm.runInContext(funcao('IndexFarmaciaCiclo.html', nome), ctx));
   return ctx;
 }
 
@@ -55,11 +56,11 @@ test('materiais emprestados em uso: só empréstimos não devolvidos, o mais ant
   assert.doesNotMatch(html, /076-002/, 'devolvido sai da lista');
   assert.doesNotMatch(html, /076-003/, 'medicamento não é empréstimo');
   assert.ok(html.indexOf('076-001') < html.indexOf('076-004'), 'mais antigo primeiro');
-  assert.match(html, /04\/11\/2026<small>há 22 dias/);
-  assert.match(html, /25\/11\/2026<small>há 1 dia/);
-  assert.match(html, /<td>1 unidade<\/td>/);
-  assert.match(cliente({ outstanding: { 'D-BACK': 0, 'D-OLD': 2 } }).farmaciaCycleLoansHtml(), /<td>2 unidades<\/td>/, 'unidade concorda com a quantidade');
-  assert.match(html, /data-reference="D-OLD" onclick="farmaciaCycleStart\('return',this.dataset.reference\)">Registrar devolução/);
+  assert.match(html, /04\/11\/2026<\/span><span class="reg-sub">há 22 dias/);
+  assert.match(html, /25\/11\/2026<\/span><span class="reg-sub">há 1 dia</);
+  assert.match(html, />1 unidade<\/strong>/);
+  assert.match(cliente({ outstanding: { 'D-BACK': 0, 'D-OLD': 2 } }).farmaciaCycleLoansHtml(), />2 unidades<\/strong>/, 'unidade concorda com a quantidade');
+  assert.match(html, /data-reference="D-OLD" onclick="farmaciaCycleStart\('return',this.dataset.reference\)"><i>assignment_return<\/i>Registrar devolução/);
 });
 
 test('materiais emprestados em uso: sem empréstimo em aberto não aparece; leitura não registra devolução', () => {
