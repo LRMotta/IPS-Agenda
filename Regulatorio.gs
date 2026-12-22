@@ -59,12 +59,14 @@ var REG_TABELAS_ = {
     ['situacaoEstudo', 'Situacao_Estudo'], ['investigador', 'Investigador'], ['referencia', 'Referencia'],
     ['origem', 'Origem'], ['erratas', 'Erratas_JSON']
   ].concat(REG_RASTRO_, [['consolidado', 'Consolidado_JSON'], ['termos', 'Termos']]) },
-  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 3, campos: [
+  emendas: { aba: 'Regulatorio_Emendas', acrescentadas: 4, campos: [
     ['id', 'Emenda_ID'], ['projetoId', 'Projeto_ID'], ['titulo', 'Titulo'], ['papel', 'Papel_IPS'], ['recebidaEm', 'Recebida_Em'],
     ['treinamentoEm', 'Treinamento_Em'], ['submetidaEm', 'Submetida_Em'], ['cartaId', 'Carta_ID'],
     ['manifestacaoEm', 'Manifestacao_Em'], ['manifestacaoTipo', 'Manifestacao_Tipo'], ['respostaEm', 'Resposta_Pendencia_Em'],
     ['tcleVersao', 'TCLE_Versao'], ['observacoes', 'Observacoes'], ['situacao', 'Situacao'], ['origem', 'Origem']
-  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA']]) },
+  ].concat(REG_RASTRO_, [['aprovadaCepEm', 'Aprovada_CEP_Responsavel_Em'], ['segurancaEm', 'Implementada_Seguranca_Em'], ['anvisa', 'Aprovada_ANVISA'],
+    // 'Sim': a emenda não exige treinamento da equipe (ex.: materiais de recrutamento).
+    ['treinamentoNa', 'Treinamento_Nao_Se_Aplica']]) },
   // Currículos assinados (CV) e GCP E6(R3) da equipe do IPS e dos médicos investigadores (RegulatorioEquipe.gs).
   // Médico: Medico_ID é o ID de "🩺 Médicos" (MED-...), e Nome/Email são só espelho do cadastro. Acompanhar = Nao é inativo.
   // Genero e Titulacao (15/12): equipe e outros; o gênero do médico fica em "🩺 Médicos". Usados nos termos de sigilo.
@@ -458,7 +460,7 @@ function regPrazoRelatorio_(ficha, relatorios, hoje) {
 // ANVISA pendente ou que não aprovou: a emenda não vale ainda (só a implementação por segurança, com a ANVISA pendente).
 function regEmendaEtapa_(emenda, feriados) {
   var coordenador = emenda.papel === 'coordenador';
-  var soPlanilha = emenda.origem === 'importada' && !!emenda.submetidaEm && !emenda.treinamentoEm;
+  var soPlanilha = emenda.origem === 'importada' && !!emenda.submetidaEm && !emenda.treinamentoEm && emenda.treinamentoNa !== 'Sim';
   var semAnvisa = emenda.anvisa === 'pendente' || emenda.anvisa === 'nao';
   var out = { vigenteDesde: '', prazo: '' };
   if (soPlanilha || semAnvisa) out.vigenteDesde = '';
@@ -466,8 +468,8 @@ function regEmendaEtapa_(emenda, feriados) {
   else if (emenda.manifestacaoTipo === 'aprovada') out.vigenteDesde = emenda.manifestacaoEm;
   if (emenda.segurancaEm && emenda.manifestacaoTipo !== 'nao_aprovada' && emenda.anvisa !== 'nao') out.vigenteDesde = emenda.segurancaEm;
   if (emenda.situacao === 'cancelada') return { etapa: 'cancelada', rotulo: 'Cancelada', proximo: '', vigenteDesde: '', prazo: '' };
-  if (!emenda.treinamentoEm && !soPlanilha) { out.etapa = 'recebida'; out.rotulo = 'Recebida'; out.proximo = 'Registrar o treinamento da equipe'; return out; }
-  if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = 'Equipe treinada'; out.proximo = coordenador || emenda.aprovadaCepEm ? 'Submeter ao CEP-UCS' : 'Registrar a aprovação do CEP responsável'; return out; }
+  if (!emenda.treinamentoEm && emenda.treinamentoNa !== 'Sim' && !soPlanilha) { out.etapa = 'recebida'; out.rotulo = 'Recebida'; out.proximo = 'Registrar o treinamento da equipe'; return out; }
+  if (!emenda.submetidaEm) { out.etapa = 'treinada'; out.rotulo = emenda.treinamentoNa === 'Sim' ? 'Treinamento não se aplica' : 'Equipe treinada'; out.proximo = coordenador || emenda.aprovadaCepEm ? 'Submeter ao CEP-UCS' : 'Registrar a aprovação do CEP responsável'; return out; }
   if (emenda.manifestacaoEm && emenda.manifestacaoTipo !== 'pendencia') {
     out.etapa = 'concluida';
     out.rotulo = emenda.manifestacaoTipo === 'nao_aprovada' ? 'Não aprovada' : (coordenador ? 'Aprovada' : 'Manifestação arquivada');
@@ -1188,7 +1190,7 @@ function cancelarRegulatorioCarta(payload) {
 
 function regEmendaNova_(id) {
   return { id: id, projetoId: '', titulo: '', papel: '', recebidaEm: '', treinamentoEm: '', submetidaEm: '', cartaId: '', manifestacaoEm: '', manifestacaoTipo: '',
-    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '', anvisa: '' };
+    respostaEm: '', tcleVersao: '', observacoes: '', situacao: 'ativa', origem: 'app', aprovadaCepEm: '', segurancaEm: '', anvisa: '', treinamentoNa: '' };
 }
 
 // Recebimento, treinamento e aprovação do CEP responsável não existem na planilha: só a emenda importada pode ficar sem eles.
@@ -1198,7 +1200,8 @@ function regValidarEmenda_(emenda, anterior) {
   var semAprovacao = !!anterior && !!anterior.submetidaEm && !anterior.aprovadaCepEm;
   if (!emenda.titulo) throw new Error('Informe a emenda (ex.: Emenda 2, protocolo v3.0).');
   if (!emenda.recebidaEm && !importada) throw new Error('Informe quando a emenda foi recebida.');
-  if (emenda.submetidaEm && !emenda.treinamentoEm && !importada) throw new Error('Registre o treinamento da equipe antes da submissão: a emenda passa a valer com ela.');
+  if (emenda.treinamentoNa === 'Sim' && emenda.treinamentoEm) throw new Error('Informe a data do treinamento ou marque que ele não se aplica, não os dois.');
+  if (emenda.submetidaEm && !emenda.treinamentoEm && emenda.treinamentoNa !== 'Sim' && !importada) throw new Error('Informe "Equipe treinada em" ou marque que o treinamento não se aplica a esta emenda.');
   if (emenda.submetidaEm && emenda.submetidaEm < emenda.treinamentoEm) throw new Error('A submissão não pode ser anterior ao treinamento da equipe.');
   if (coordenador && emenda.aprovadaCepEm) throw new Error('Com o IPS como coordenador ou unicêntrico, registre a aprovação no parecer do CEP.');
   if (emenda.submetidaEm && !coordenador && !emenda.aprovadaCepEm && !importada && !semAprovacao) throw new Error('Informe quando o CEP responsável aprovou a emenda: a submissão ao CEP-UCS vem depois.');
@@ -1233,6 +1236,7 @@ function salvarRegulatorioEmenda(payload) {
       ['aprovadaCepEm', 'Aprovação do CEP responsável'], ['segurancaEm', 'Implementação por segurança']].forEach(function(campo) {
       if (regTem_(payload, campo[0])) emenda[campo[0]] = regData_(payload[campo[0]], campo[1], ctx.hoje);
     });
+    if (regTem_(payload, 'treinamentoNa')) emenda.treinamentoNa = regOpcao_(payload.treinamentoNa, ['', 'Sim'], 'Informe se o treinamento se aplica à emenda.');
     if (regTem_(payload, 'manifestacaoTipo')) {
       emenda.manifestacaoTipo = regOpcao_(payload.manifestacaoTipo, [''].concat(emenda.papel === 'coordenador' ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']), 'Selecione o tipo da manifestação do CEP.');
     }

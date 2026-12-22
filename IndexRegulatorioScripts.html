@@ -1067,7 +1067,7 @@ function regResumoEmenda(e) {
   } else if (e.situacao !== 'cancelada' && e.manifestacaoTipo !== 'nao_aprovada') {
     // Falta o passo do CEP: ele vem antes. Feito o do CEP, só a ANVISA pendente segura a vigência ("Não" já aparece no chip).
     var cepFeito = e.papel === 'coordenador' ? e.manifestacaoTipo === 'aprovada' : !!e.submetidaEm;
-    if (e.origem === 'importada' && e.submetidaEm && !e.treinamentoEm) semTreino = true;
+    if (e.origem === 'importada' && e.submetidaEm && !e.treinamentoEm && e.treinamentoNa !== 'Sim') semTreino = true;
     else if (e.etapa.proximo && !cepFeito) vigencia = e.papel === 'coordenador' ? 'aguarda aprovação' : 'aguarda submissão';
     else if (e.anvisa === 'pendente') vigencia = 'aguarda ANVISA';
   }
@@ -1561,7 +1561,7 @@ function regAbrirEmenda(id, projetoId, opts) {
   var tipos = (coordenador ? ['aprovada', 'pendencia', 'nao_aprovada'] : ['ciencia', 'pendencia']).map(function(t) { return [t, REG_MANIFESTACAO[t]]; });
   var cartas = d.cartas.filter(function(c) { return e && c.projetoId === e.projetoId && c.situacao !== 'cancelada'; }).map(function(c) { return [c.id, regNumeroCarta(c) + ' · ' + c.assunto]; });
   var andamento = !e ? '' : (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', v.aprovadaCepEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessária antes da submissão ao CEP.' })) +
-    regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
+    regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, aoMudar: 'regMostrarExigenciasEmenda()', dica: coordenador ? 'A emenda só vale com a aprovação.' : (importada && !v.treinamentoEm && v.treinamentoNa !== 'Sim' ? 'Veio da planilha: a vigência não é calculada sem o treinamento.' : 'A emenda vale desta data em diante.') }) +
     regCampo('regCarta', 'Carta', v.cartaId, { inteiro: true, opcoes: [['', 'Sem carta vinculada']].concat(cartas), dica: 'Carta ainda sem envio recebe a data da submissão ao salvar.' }) +
     regCampo('regManifTipo', coordenador ? 'Parecer do CEP' : 'Manifestação do CEP', v.manifestacaoTipo, { opcoes: [['', 'Ainda não recebida']].concat(tipos) }) +
     regCampo('regManif', coordenador ? 'Parecer do CEP em' : 'Manifestação do CEP em', v.manifestacaoEm, { data: true, dica: v.respostaEm ? 'Chegou outra manifestação? Troque o tipo e a data: a resposta anterior sai ao salvar.' : '' }) +
@@ -1570,31 +1570,51 @@ function regAbrirEmenda(id, projetoId, opts) {
   // Da carta: projeto e carta fixos; a submissão vem do envio da carta. A manifestação do CEP fica para depois, na emenda.
   if (deCarta) {
     andamento = (coordenador ? '' : regCampo('regAprovadaCep', 'Aprovada pelo CEP responsável em', '', { data: true, dica: 'Necessária antes da submissão ao CEP.' })) +
-      regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, dica: deCarta.enviadaEm ? 'Data do envio da carta.' : 'Carta ainda sem envio recebe esta data ao salvar.' }) +
+      regCampo('regSubmetida', 'Submetida ao CEP em', v.submetidaEm, { data: true, aoMudar: 'regMostrarExigenciasEmenda()', dica: deCarta.enviadaEm ? 'Data do envio da carta.' : 'Carta ainda sem envio recebe esta data ao salvar.' }) +
       regCampo('regCarta', 'Carta', deCarta.id, { fixo: true, inteiro: true, opcoes: [[deCarta.id, regNumeroCarta(deCarta) + ' · ' + deCarta.assunto]] });
   }
   regAbrirJanela({
     titulo: e ? e.titulo : (deCarta ? 'Emenda da carta ' + regNumeroCarta(deCarta) : 'Nova emenda'),
     sub: e ? regProjetoNome(e.projetoId) + ' · ' + e.etapa.rotulo : (deCarta ? regProjetoNome(deCarta.projetoId) : 'O projeto precisa ter cadastro preenchido'),
-    form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e, carta: deCarta ? deCarta.id : '' },
+    form: { id: e ? e.id : regNovoId(), versao: e ? e.versao : '', nova: !e, carta: deCarta ? deCarta.id : '',
+      // O que a submissão exige, como em regValidarEmenda_: importada não tem os dados, e a submetida antes do campo da aprovação segue sem ela.
+      exigeTreino: !importada, exigeAprovacao: !importada && !(e && e.submetidaEm && !e.aprovadaCepEm) },
     corpo: (opts.nota ? '<p class="reg-nota">' + esc(opts.nota) + '</p>' : '') + '<div class="form-grid">' +
       (e ? '' : regCampo('regProjeto', 'Projeto', v.projetoId, { opcoes: deCarta ? [regOpcaoProjeto(deCarta.projetoId)] : [['', 'Selecione']].concat(estudos),
         fixo: !!deCarta, obrigatorio: true, inteiro: true, projeto: true })) +
       regCampo('regTitulo', 'Emenda', v.titulo, { max: 200, obrigatorio: true, exemplo: 'Emenda 2, protocolo v3.0' }) +
       regCampo('regTcle', 'Versão do TCLE', v.tcleVersao, { max: 120 }) +
       regCampo('regRecebida', 'Recebida no IPS em', v.recebidaEm, { data: true, obrigatorio: !importada }) +
-      regCampo('regTreinamento', 'Equipe treinada em', v.treinamentoEm, { data: true, dica: importada ? 'Não consta na planilha.' : 'Necessário antes da submissão.' }) + andamento +
+      regCampo('regTreinamento', 'Equipe treinada em', v.treinamentoEm, { data: true, fixo: v.treinamentoNa === 'Sim', dica: importada ? 'Não consta na planilha.' : 'Necessário antes da submissão.',
+        depois: '<label class="reg-treino-na reg-emenda-na"><input type="checkbox" id="regTreinamentoNa"' + (v.treinamentoNa === 'Sim' ? ' checked' : '') + ' onchange="regMostrarExigenciasEmenda()"> Não se aplica a esta emenda</label>' }) + andamento +
       regCampo('regAnvisa', 'Aprovado pela ANVISA', v.anvisa, { opcoes: REG_ANVISA, dica: 'Pendente ou Não: a emenda ainda não vale no centro.' }) +
       regCampo('regSeguranca', 'Implementada antes, por segurança, em', v.segurancaEm, { data: true, inteiro: true, dica: 'Só quando a segurança do participante exigiu implementação imediata (art. 16, § 1º, da Lei 14.874/2024). A emenda vale desta data, e a aprovação e a submissão continuam necessárias.' }) +
       regCampo('regObs', 'Observações', v.observacoes, { area: true, max: 2000, inteiro: true }) + '</div>',
     acoes: d.podeEditar ? regBotao('salvar-emenda', '', e ? 'Salvar' : 'Registrar emenda', 'btn-save') : ''
+  });
+  regMostrarExigenciasEmenda();
+}
+
+// Treinamento e aprovação do CEP responsável só são obrigatórios com a submissão preenchida: o asterisco acompanha.
+// "Não se aplica" (ex.: materiais de recrutamento) limpa e trava a data do treinamento.
+function regMostrarExigenciasEmenda() {
+  var submetida = !!(regEl('regSubmetida') && regValor('regSubmetida')), treino = regEl('regTreinamento'), semTreino = regEl('regTreinamentoNa').checked;
+  if (semTreino) treino.value = '';
+  treino.disabled = semTreino || !REG.dados.podeEditar;
+  [['regTreinamento', REG.form.exigeTreino && !semTreino], ['regAprovadaCep', REG.form.exigeAprovacao]].forEach(function(c) {
+    var campo = regEl(c[0]);
+    if (!campo) return;
+    var rotulo = campo.closest('.field').querySelector('.field-label'), estrela = rotulo.querySelector('.required-star'), exige = submetida && c[1];
+    if (exige) campo.setAttribute('aria-required', 'true'); else campo.removeAttribute('aria-required');
+    if (exige && !estrela) rotulo.insertAdjacentHTML('beforeend', ' <span class="required-star">*</span>');
+    if (!exige && estrela) estrela.remove();
   });
 }
 
 function regSalvarEmenda() {
   var f = REG.form;
   var payload = { id: f.id, versao: f.versao, titulo: regValor('regTitulo'), tcleVersao: regValor('regTcle'), recebidaEm: regValor('regRecebida'),
-    treinamentoEm: regValor('regTreinamento'), anvisa: regValor('regAnvisa'), segurancaEm: regValor('regSeguranca'), observacoes: regValor('regObs') };
+    treinamentoEm: regValor('regTreinamento'), treinamentoNa: regEl('regTreinamentoNa').checked ? 'Sim' : '', anvisa: regValor('regAnvisa'), segurancaEm: regValor('regSeguranca'), observacoes: regValor('regObs') };
   if (regEl('regAprovadaCep')) payload.aprovadaCepEm = regValor('regAprovadaCep');
   if (f.nova) payload.projetoId = regValor('regProjeto');
   if (f.carta) Object.assign(payload, { submetidaEm: regValor('regSubmetida'), cartaId: f.carta });

@@ -1475,14 +1475,15 @@ test('estoque Geral registra saída / ajuste de quantidade com motivo, data e re
   } finally {await browser.close();}
 });
 
-test('estoque de estudo não oferece saída / ajuste de quantidade', async()=>{
+test('estoque de estudo oferece perda e recontagem no detalhe do lote, sem consumo', async()=>{
   const browser=await loadPlaywright().chromium.launch({headless:true});
   try {
     const {page,errors}=await fixture(browser,1280);
     await openStock(page,lifecycleData());
     assert.equal(await page.locator('#farmaciaInventoryResults button[data-action="adjust"]').count(),0);
     await page.locator('#farmaciaInventoryResults button[data-position-id="IN1"]').click();
-    assert.equal(await page.locator('#farmaciaAdjustmentForm').count(),0);
+    assert.equal(await page.locator('#farmaciaAdjustmentForm').count(),1);
+    assert.deepEqual(await page.locator('#farmaciaAdjustmentKind option').evaluateAll(o=>o.map(x=>x.value)),['loss','recount']);
     assert.deepEqual(errors,[]); await page.close();
   } finally {await browser.close();}
 });

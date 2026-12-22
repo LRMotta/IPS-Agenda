@@ -79,7 +79,10 @@ for (const method of ['salvarNovoEventoCompleto', 'salvarNovoEventoComFeriado'])
 }
 
 test('edicao bloqueia reagendar Visita para data passada', () => {
-  const { c, sheet, payload } = setup();
+  const { c, i, sheet, payload } = setup();
+  // Data original sempre futura: a data fixa do fixture coincidiria com "hoje - 2" em 22/12/2026.
+  sheet.rows[1][i.data] = c._parseDateHora(isoOffset(10), '08:00');
+  delete payload._recordVersion;
   payloadPara(payload, 'Visita', isoOffset(-2));
   const before = JSON.stringify(sheet.rows);
   assert.match(c.atualizarAgendaEventoCompleto(payload).erro, /data anterior a hoje/);

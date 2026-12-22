@@ -286,7 +286,7 @@ function farmaciaPrepSheetHtml(id,lineIndex) {
   }));
   var lineFields=FARMACIA_PREP_LINE_FIELDS.filter(function(f){return f[0]!=='route'&&f[0]!=='medicine';});
   var lineShown=[],lineNa=[];
-  lineFields.forEach(function(f){var value=line[f[0]];if(farmaciaPrepIsNa(value))lineNa.push(f[1]);else lineShown.push([f[1],value]);});
+  lineFields.forEach(function(f){var value=farmaciaPrepLineText(line,f[0]);if(farmaciaPrepIsNa(value))lineNa.push(f[1]);else lineShown.push([f[1],value]);});
   body+='<h2>2. Instruções do protocolo: '+esc(farmaciaPrepLineTitle(line,lineIndex))+'</h2>'+(lineShown.length?grid(lineShown):'')+(lineNa.length?'<p class="note"><b>Não aplicável:</b> '+esc(lineNa.join(', '))+'.'+'</p>':'');
   // Orientações do estudo: só as preenchidas, para a folha não crescer à toa.
   var extra=[['Manual de Farmácia',join([c.manualReference,c.manualVersion,c.effectiveOn?'vigente desde '+farmaciaDocumentDate(c.effectiveOn):''])],['Via(s) / esquema',join([c.routes,c.schedule,c.cycles,c.cycleInterval])],['Embalagem / etiqueta',join([c.labelRule,c.labelNote])],['IWRS / IRT',join([c.irtSystem,c.irtActions])],['LOGs',join([FARMACIA_PREP_LOG_LABELS[c.logType],c.logDescription])],['Observação das instruções',c.instructionNotes],['Evolução',c.evolution],['Observação geral',c.notes]].filter(function(row){return row[1];}).map(function(row){return [row[0],farmaciaPrepIsNa(row[1])?'Não aplicável':row[1]];});

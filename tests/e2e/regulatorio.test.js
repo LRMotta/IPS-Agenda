@@ -1592,8 +1592,19 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   await page.locator('#regRecebida').fill('2026-11-01');
   await page.locator('#regTreinamento').fill('2026-11-20');
   await page.locator('#regAprovadaCep').fill('2026-11-15');
+  // Asterisco acompanha a submissão; "Não se aplica" limpa e trava a data do treinamento.
+  const exigidos = () => page.evaluate(() => ['regTreinamento', 'regAprovadaCep'].map((id) => { const el = document.getElementById(id); return !!el.closest('.field').querySelector('.required-star') && el.getAttribute('aria-required') === 'true'; }));
+  assert.deepEqual(await exigidos(), [true, true]);
+  await page.locator('#regSubmetida').fill('');
+  assert.deepEqual(await exigidos(), [false, false]);
+  await page.locator('#regSubmetida').fill('2026-12-03');
+  await page.locator('#regTreinamentoNa').check();
+  assert.deepEqual(await exigidos(), [false, true]);
+  assert.deepEqual([await page.locator('#regTreinamento').inputValue(), await page.locator('#regTreinamento').isDisabled()], ['', true]);
+  await page.screenshot({ animations: 'disabled', path: path.join(pasta, 'regulatorio-emenda-sem-treinamento-1280.png') });
   await botao('Registrar emenda').click();
   const enviada = await ultima(page, 'salvarRegulatorioEmenda');
+  assert.deepEqual([enviada.treinamentoEm, enviada.treinamentoNa], ['', 'Sim']);
   assert.deepEqual([enviada.projetoId, enviada.titulo, enviada.submetidaEm, enviada.cartaId, enviada.aprovadaCepEm, enviada.versao],
     ['P1', 'Emenda 4, protocolo v5.0', '2026-12-03', 'carta-ficticia-0006', '2026-11-15', '']);
   await responder(page, 'salvarRegulatorioEmenda', { ok: true, id: enviada.id, message: 'Emenda salva.' });
@@ -1618,6 +1629,8 @@ test('Regulatório: carta de emenda sem emenda registra a emenda com carta e sub
   await responder(page, 'getRegulatorioPainel', Object.assign({}, dados, { podeEditar: false }));
   await page.evaluate(() => window.regAbrirCarta('carta-ficticia-0006'));
   assert.equal(await page.locator('#regModalCorpo .reg-carta-emenda').count(), 0);
+  await page.evaluate(() => window.regAbrirEmenda('emenda-ficticia-01'));
+  assert.deepEqual([await page.locator('#regTreinamento').isDisabled(), await page.locator('#regTreinamentoNa').isDisabled()], [true, true]);
   assert.deepEqual(erros, []);
   await page.close();
 });

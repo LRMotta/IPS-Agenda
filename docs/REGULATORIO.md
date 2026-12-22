@@ -196,7 +196,9 @@ engano, pode ser renomeado ou ficar com "Acompanhar" em Não.
   investigação, pesquisador e centro de pesquisa (IX), que é como a lei chama o IPS. O consolidado é dos eventos do centro.
   Quem assina é "Pesquisador Responsável", expressão que a lei usa no TCLE; "investigador principal" não aparece nela.
   Relatório enviado antes (coluna `Termos` vazia) mantém "pacientes", "nosso centro" e "Investigador Principal".
-- **Emendas:** a submissão exige treinamento registrado. Centro participante: exige também a data em que o CEP responsável
+- **Emendas:** a submissão exige treinamento registrado ou a opção "Não se aplica a esta emenda" (22/12/2026, ex.: materiais de
+  recrutamento; `treinamentoNa`, coluna `Treinamento_Nao_Se_Aplica`). A opção limpa a data e pula o passo do treinamento; a
+  vigência segue as mesmas regras. O asterisco dos campos exigidos aparece quando a submissão está preenchida. Centro participante: exige também a data em que o CEP responsável
   aprovou (Lei 14.874/2024, art. 16; Informe Técnico da Inaep, itens 2.9 e 6.3), e a emenda é vigente desde a submissão ao
   CEP-UCS (PA 107), que só registra. Emenda importada ou submetida antes desse campo fica sem a data. Coordenador ou
   unicêntrico: vigente com a aprovação. Implementação imediata por segurança (art. 16, § 1º): vigente desde ela, com os

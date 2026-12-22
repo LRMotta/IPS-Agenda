@@ -240,6 +240,32 @@ do seletor (que autorizam de novo) e só então aplica aba, filtro, busca e clas
 destino. Prazos em `FARMACIA_PAINEL_LIMITES_`; testes em `tests/farmacia-painel.test.js` e
 `tests/e2e/farmacia-painel.test.js`.
 
+## Contagem física e ajustes nos estudos (22/12/2026)
+
+**Estoque › Contagem física** serve a qualquer estoque (estudos, Geral e classe restrita, cada um com a sua lista).
+Tela em `IndexFarmaciaContagem.html`; servidor em `FarmaciaContagem.gs`.
+
+- **Folha:** escolhe um local ou todo o estoque e imprime em A4 os itens com saldo, uma linha por situação
+  (disponível, aguardando avaliação, quarentena/bloqueado). O saldo do sistema só sai na folha se marcado.
+- **Lançamento:** o saldo fica oculto até a pessoa marcar **Mostrar saldo do sistema**. Item em branco é "não contado"
+  (a quantidade fica registrada); zero é "não encontrado". Divergência exige justificativa. Registros em transporte ficam de fora.
+- **Permissão:** todos consultam e reimprimem; registrar exige `manage`.
+- **RPC:** `registrarContagemFarmacia({studyId, restricted, requestId, data, items})`. Numa única escrita grava uma linha
+  `STOCK_COUNT` (ID `FCT-`, número `CNT-AAAA-NNN`, `CNT-R-` na classe restrita) e um `ADJUSTMENT` de recontagem por divergência,
+  com `countId` e o número em `document`. Limite de 400 itens. Repetir o mesmo `requestId` devolve a contagem existente.
+- **Conferência no servidor:** o saldo esperado de cada item precisa ser o atual. Se mudou, nada é gravado e a tela oferece
+  **Atualizar saldos e manter a contagem**. A data não pode ser futura nem anterior à última operação do lote.
+
+**Perda / recontagem nos estudos:** `registrarAjusteFarmacia` deixou de ser só do Geral. No estudo aceita `loss` e `recount`,
+inclusive do saldo em avaliação (`pending`). `consumption` vale só para material com uso **Consumido no centro** (`materialUse: 'site'`). Recontagem não aumenta retorno de participante (registre outro
+retorno) nem kit, salvo para desfazer um ajuste anterior. O Geral mantém as regras de antes. O efeito aparece no ciclo do lote
+e na Contabilidade do estudo: consumo na coluna **Consumido no centro**, perda e recontagem em **Ajustes**.
+
+**Voltar a versão do app:** a versão anterior não conhece `STOCK_COUNT` nem ajuste em estudo. Se algum já tiver sido gravado,
+ela recusa a leitura daquele estoque. Nesse caso, corrija avançando, sem voltar a implantação.
+
+Testes: `tests/farmacia-contagem.test.js`, `tests/farmacia-ajustes.test.js` e `tests/e2e/farmacia-contagem.test.js`.
+
 ## Armazenamento no arquivo principal
 
 Todos os projetos continuam na aba Projetos do arquivo principal. A Farmácia usa
