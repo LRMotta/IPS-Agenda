@@ -898,6 +898,17 @@ test('transferência parcial divide o registro em linhas separadas, na mesma sit
   assert.deepEqual(f.balances()[1],['2',4,4,0,0]); assert.deepEqual(f.balances()[0],['1',4,1,3,0]);
 });
 
+test('documento é opcional só na transferência; liberar e bloquear continuam exigindo, e o motivo vale para todas', () => {
+  const f=splitFixture(); f.server.registrarRecebimentoFarmacia(f.receipt());
+  const position=f.stock().positions[0];
+  for(const action of ['release','block']) assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.move(position,{action,document:''})),/referência documental/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{document:'',reason:''})),/motivo/);
+  f.server.registrarMovimentacaoFarmacia(f.split(position,{document:''}));
+  f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{document:'',from:'',quantity:6}));
+  assert.deepEqual(f.balances(),[['2',6,0,6,0],['2',4,0,4,0]]);
+  assert.equal(f.stock().movements.at(-1).data.document,'');
+});
+
 test('transferência parcial: vencido sai como bloqueado e fração vale só para mL e g', () => {
   const f=splitFixture(); f.server.registrarRecebimentoFarmacia(f.receipt());
   assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{quantity:1.5})));

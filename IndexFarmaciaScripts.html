@@ -983,6 +983,10 @@ function farmaciaMovementChanged() {
   document.querySelector('#farmaciaMovementForm button[type=submit]').textContent = ({release:'Confirmar liberação',block:'Confirmar bloqueio',transfer:'Confirmar transferência'})[action];
   document.getElementById('farmaciaMovementReason').placeholder = action === 'release' ? 'Ex.: liberação autorizada pelo patrocinador' : 'Descreva o motivo da movimentação';
   document.getElementById('farmaciaMovementFromField').hidden = transfer;
+  document.getElementById('farmaciaMovementDocument').required = !transfer;
+  document.querySelector('label[for="farmaciaMovementDocument"]').textContent = 'Documento de suporte (' + (transfer ? 'opcional' : 'obrigatório') + ')';
+  document.getElementById('farmaciaMovementDocumentHelp').textContent = transfer ? 'Informe quando o Manual de Farmácia do estudo exigir autorização ou aviso ao patrocinador para mudar o local.' :
+    'Qual documento autoriza esta ação? Informe o nome ou número e a versão ou data. Ex.: e-mail do patrocinador de 26/10/2026.';
   ['Unit','Location'].forEach(function(key) {
     document.getElementById('farmaciaMovement' + key + 'Field').hidden = !transfer;
     document.getElementById('farmaciaMovement' + key).required = transfer;

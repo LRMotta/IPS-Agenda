@@ -1298,7 +1298,10 @@ test('ciclo de vida: transferência parcial mostra a prévia, pede a situação 
       await page.locator('#farmaciaMovementLocation').selectOption('Prateleira 2');
       assert.match(await page.locator('#farmaciaMovementHelp').innerText(),/Prateleira 1 fica com 6 frascos\. IPS AF-01 → Prateleira 2 recebe 4 frascos/);
       await page.locator('#farmaciaMovementReason').fill('Divisão fictícia do lote');
-      await page.locator('#farmaciaMovementDocument').fill('REGISTRO-FICTICIO-DIVISAO');
+      // Documento opcional na transferência e obrigatório de novo ao liberar.
+      const documentRequired=()=>page.locator('#farmaciaMovementDocument').evaluate(input=>input.required);
+      assert.equal(await documentRequired(),false);
+      assert.match(await page.locator('label[for="farmaciaMovementDocument"]').innerText(),/opcional/i);
       // Acima do saldo da situação escolhida o envio fica bloqueado; a quantidade digitada permanece.
       const count=await page.evaluate(()=>window.pending.length);
       await page.locator('#farmaciaMovementFrom').selectOption('blocked');
@@ -1312,7 +1315,7 @@ test('ciclo de vida: transferência parcial mostra a prévia, pede a situação 
       await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-transferencia-parcial-'+width+'.png')});
       await page.locator('#farmaciaMovementForm button[type=submit]').click();
       const sent=await page.evaluate(()=>window.pending.at(-1).args[0].data);
-      assert.equal(sent.from,'pending'); assert.equal(sent.quantity,4);
+      assert.equal(sent.from,'pending'); assert.equal(sent.quantity,4); assert.equal(sent.document,'');
       await page.evaluate(()=>window.pending.at(-1).success({ok:true,id:'MV1'}));
       const refreshed=lifecycleData();
       Object.assign(refreshed.positions[0],{revision:'MV1',physical:6,pending:4});
@@ -1324,6 +1327,10 @@ test('ciclo de vida: transferência parcial mostra a prévia, pede a situação 
       await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-transferencia-linhas-'+width+'.png')});
       await page.evaluate(()=>window.farmaciaOpenPosition('MV1'));
       assert.match(await page.locator('#farmaciaPositionDetail').innerText(),/Transferência parcial[\s\S]*Divisão fictícia/i);
+      await page.locator('#farmaciaMovementAction').selectOption('transfer');
+      await page.locator('#farmaciaMovementAction').selectOption('release');
+      assert.equal(await documentRequired(),true);
+      assert.match(await page.locator('label[for="farmaciaMovementDocument"]').innerText(),/obrigatório/i);
       assert.deepEqual(errors,[]); await page.close();
     }
   } finally {await browser.close();}

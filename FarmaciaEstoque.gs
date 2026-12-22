@@ -312,7 +312,8 @@ function farmaciaMovementData_(value) {
     revision: farmaciaText_(value.revision, 'a revisão do saldo', 100), action: value.action,
     quantity: farmaciaQuantity_(value.quantity, true), from: from,
     reason: farmaciaText_(value.reason, 'o motivo da movimentação', 500),
-    document: farmaciaText_(value.document, 'a referência documental da movimentação', 200) };
+    // Mudar de local dentro do IPS é rotina do centro: o documento só é exigido para liberar e bloquear (22/12/2026).
+    document: farmaciaText_(value.document, 'a referência documental da movimentação', 200, value.action === 'transfer') };
   if (!result.quantity) throw new Error('A quantidade deve ser positiva.');
   if (value.action === 'transfer') {
     var ref = value.locationRef || {};

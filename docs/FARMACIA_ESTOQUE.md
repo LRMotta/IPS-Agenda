@@ -187,8 +187,8 @@ unidades distintas. Vencimento zera disponível e pendente na consulta e apresen
 todo o físico como bloqueado, preservando os eventos originalmente registrados.
 
 No histórico da entrada, `manage` pode bloquear uma quantidade disponível/pendente
-ou liberar uma quantidade pendente/bloqueada. Toda ação exige motivo e referência
-documental; liberar é uma declaração explícita do usuário autorizado, baseada nos
+ou liberar uma quantidade pendente/bloqueada. Toda ação exige motivo; liberar e bloquear
+exigem também a referência documental, opcional na transferência de local (22/12/2026); liberar é uma declaração explícita do usuário autorizado, baseada nos
 documentos do estudo, sem aprovação automática por conservação ou contagem.
 Material vencido não pode ser liberado. Não há prescrição, cálculo de dose nem IRT.
 
@@ -206,7 +206,7 @@ e o estoque Geral não usa esta operação.
 - A parte levada não tem correção de cadastro: corrigir depois a validade da entrada de
   origem não muda a da parte levada (igual às chegadas de transporte). Corrija antes de dividir.
 - A nota fiscal continua na entrada de origem. Na Contabilidade do estudo não há entrada nem saída.
-- Uma versão do app anterior a esta recusa o ledger que tiver transferência parcial: corrija
+- Uma versão do app anterior a esta recusa o ledger que tiver transferência parcial ou sem documento: corrija
   avançando, sem voltar a implantação.
 
 Equipamentos continuam compartilhados; o catálogo não expõe lotes, saldos ou classes
