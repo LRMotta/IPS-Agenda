@@ -5813,6 +5813,14 @@ function formatarTelefoneBrasileiro(valor) {
   return '(' + digitos.slice(0, 2) + ') ' + numero.slice(0, corte) + ' ' + numero.slice(corte);
 }
 
+// Cadastro antigo sem DDD, com ramal ou de outro país aparece como foi gravado: a máscara trocaria ou cortaria dígitos.
+function telefoneBrasileiroCompleto(valor) {
+  return /^(?:\d{10,11}|55\d{10,11})$/.test(String(valor == null ? '' : valor).replace(/\D/g, '')) && !/^\s*\+(?!\s*55)/.test(String(valor));
+}
+function monitorTelefoneTexto(valor) {
+  return telefoneBrasileiroCompleto(valor) ? formatarTelefoneBrasileiro(valor) : String(valor == null ? '' : valor).trim();
+}
+
 var SEARCH_CLEAR_HANDLERS = {
   searchMedicos: 'filtrarMedicos',
   searchProjetos: 'filtrarProjetos',
@@ -8718,6 +8726,8 @@ function filtrarMonitores(forceNow) {
       return (m.nome || '').toLowerCase().includes(q)
           || (m.email || '').toLowerCase().includes(q)
           || (m.telefone || '').toLowerCase().includes(q)
+          || monitorTelefoneTexto(m.telefone).includes(q)
+          || (/^[\d\s()+-]+$/.test(q) && /\d/.test(q) && String(m.telefone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '')))
           || monitorProjetosDetalhes(m).map(function(p) { return p.projeto + ' ' + p.unblinded; }).join(' ').toLowerCase().includes(q);
     }) : _monitores;
     renderTabelaMonitores(f);
@@ -8743,7 +8753,7 @@ function renderTabelaMonitores(lista) {
       + '<td><div class="name-cell"><div class="row-avatar" style="border-radius:8px;">' + esc(ini) + '</div>'
       + '<div><div class="row-name">' + esc(m.nome || '—') + '</div></div></div></td>'
       + '<td style="color:#5f6b7c;">' + esc(m.email || '—') + '</td>'
-      + '<td style="color:#5f6b7c;">' + esc(m.telefone ? formatarTelefoneBrasileiro(m.telefone) : '—') + '</td>'
+      + '<td style="color:#5f6b7c;">' + esc(monitorTelefoneTexto(m.telefone) || '—') + '</td>'
       + '<td>' + projetosHtml + '</td>'
       + '<td style="text-align:right;"><div class="action-btns">'
       + '<button class="icon-btn" title="Editar" data-record-action="edit" data-record-index="' + index + '"><span class="material-symbols-outlined">edit</span></button>'
@@ -8794,7 +8804,7 @@ function renderPreviaDuplicidadesMonitores_(resultado) {
       + (divergencias.length ? 'Diferenças a revisar: ' + esc(divergencias.join(', ')) + '.' : 'Registros idênticos nos campos exibidos.') + '</div>'
       + '<table class="data-table"><thead><tr><th>Linha</th><th>E-mail</th><th>Telefone</th></tr></thead><tbody>'
       + (grupo.registros || []).map(function(registro) {
-        return '<tr><td>' + Number(registro.linha || 0) + '</td><td>' + esc(registro.email || '—') + '</td><td>' + esc(registro.telefone ? formatarTelefoneBrasileiro(registro.telefone) : '—') + '</td></tr>';
+        return '<tr><td>' + Number(registro.linha || 0) + '</td><td>' + esc(registro.email || '—') + '</td><td>' + esc(monitorTelefoneTexto(registro.telefone) || '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   });
   conteudo.innerHTML = html;
@@ -8809,8 +8819,10 @@ function abrirFormMonitor(m) {
   ['monNome','monEmail','monTelefone'].forEach(function(id) { document.getElementById(id).value = ''; });
   ['monProjeto1','monProjeto2','monProjeto3','monProjeto4'].forEach(function(id) { preencherSelectMonitorProjeto(id, ''); });
   ['monUnblinded1','monUnblinded2','monUnblinded3','monUnblinded4'].forEach(function(id) { document.getElementById(id).value = 'Não'; });
+  limparErro('monTelefone', 'errMonTelefone');
   ['errMonNome','errMonProjeto1'].forEach(function(id) { document.getElementById(id).classList.remove('visible'); });
   ['monNome','monProjeto1'].forEach(function(id) { document.getElementById(id).classList.remove('invalid'); });
+  delete document.getElementById('monTelefone').dataset.original;
   document.getElementById('statusMonitor').innerHTML = '';
   document.getElementById('btnSalvarMonitor').disabled = false;
   document.getElementById('editMonitorId').value = '';
@@ -8820,7 +8832,8 @@ function abrirFormMonitor(m) {
     document.getElementById('editMonitorId').value = m.id || '';
     document.getElementById('monNome').value = m.nome || '';
     document.getElementById('monEmail').value = m.email || '';
-    document.getElementById('monTelefone').value = m.telefone || '';
+    document.getElementById('monTelefone').value = monitorTelefoneTexto(m.telefone);
+    document.getElementById('monTelefone').dataset.original = monitorTelefoneTexto(m.telefone);
     [1, 2, 3, 4].forEach(function(n) { preencherSelectMonitorProjeto('monProjeto' + n, m['projeto' + n] || '', m['idProjeto' + n] || ''); });
     document.getElementById('monUnblinded1').value = monitorUnblindedValor(m.unblinded1 || '');
     document.getElementById('monUnblinded2').value = monitorUnblindedValor(m.unblinded2 || '');
@@ -8838,8 +8851,12 @@ function salvarMonitorApp() {
   var projeto1 = projetos[0].nome;
   var modalMonitor = document.getElementById('modalMonitor');
   var veioDaAgenda = modalMonitor && modalMonitor.dataset.agendaOrigem === '1';
+  var campoTelefone = document.getElementById('monTelefone'), telefone = campoTelefone.value.trim();
+  var telefoneValido = !telefone || telefone === campoTelefone.dataset.original || telefoneBrasileiroCompleto(telefone);
   if (!appRequiredFeedback([
     { input: 'monNome', error: 'errMonNome', label: 'Nome', value: nome },
+    // Telefone é opcional; preenchido, precisa do DDD. O que já estava gravado e não foi alterado não bloqueia a edição.
+    { input: 'monTelefone', error: 'errMonTelefone', label: 'Telefone com DDD', value: telefoneValido ? 'ok' : '' },
     { input: 'monProjeto1', error: 'errMonProjeto1', label: 'Projeto 1', value: projeto1 }
   ], { status: 'statusMonitor' })) return;
 
@@ -8848,7 +8865,7 @@ function salvarMonitorApp() {
     id: document.getElementById('editMonitorId').value,
     nome: nome,
     email: document.getElementById('monEmail').value.trim(),
-    telefone: document.getElementById('monTelefone').value.trim(),
+    telefone: telefone,
     projeto1: projeto1,
     idProjeto1: projetos[0].id,
     unblinded1: document.getElementById('monUnblinded1').value,

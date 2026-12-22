@@ -1675,7 +1675,8 @@
         <div class="field-row cols-2" style="margin-top:14px">
           <div>
             <label class="field-label" for="monTelefone">Telefone</label>
-            <input type="text" id="monTelefone" class="f-input" placeholder="Telefone">
+            <input type="text" id="monTelefone" class="f-input" inputmode="tel" maxlength="15" placeholder="(00) 00000 0000" oninput="limparErro('monTelefone','errMonTelefone'); this.value=formatarTelefoneBrasileiro(this.value)" aria-describedby="errMonTelefone" aria-invalid="false">
+            <div class="field-error" id="errMonTelefone">Informe o telefone com DDD.</div>
           </div>
         </div>
       </div>
