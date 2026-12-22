@@ -2537,7 +2537,7 @@ test('treinamentos: listas fechadas e campos obrigatórios conferidos no servido
   assert.equal(server.salvarRegulatorioTreinamento(treinoCom([pessoaTreino(1, { funcao: 'Outro: Estatística' })], { projetoId: '', tipoDocumento: 'pop', documentoComplemento: 'POP 012', versaoDocumento: '', dataDocumento: '' })).ok, true);
 });
 
-test('treinamentos: FG 181 com até 12 por página, paginação e linhas em branco', () => {
+test('treinamentos: FG 181 com até 12 por página, paginação e nenhuma linha vazia', () => {
   const { server, estado } = cenarioTreino();
   const gerar = (n) => {
     const treinoId = id(1300 + n);
@@ -2561,10 +2561,11 @@ test('treinamentos: FG 181 com até 12 por página, paginação e linhas em bran
   assert.match(catorze.paginas[1], /^ outra"/, 'a segunda página começa em folha nova');
   assert.ok(catorze.paginas[1].includes('FORMULÁRIO GERAL') && catorze.paginas[1].includes('1. DETALHES DO TREINAMENTO') && catorze.paginas[1].includes('3. INSTRUTOR'));
   const segunda = linhas(catorze.paginas[1]);
-  assert.deepEqual(segunda.slice(0, 3), [['Pessoa 13', 'Farmacêutico(a)', '', ''], ['Pessoa 14', 'Farmacêutico(a)', '', ''], ['', '', '', '']]);
-  assert.equal(segunda.length, 12);
-  // Data informada sai impressa; em branco fica para a mão.
-  assert.deepEqual(linhas(catorze.paginas[0]).slice(0, 2).map((l) => l[2]), ['01/12/2026', '']);
+  assert.deepEqual(segunda, [['Pessoa 13', 'Farmacêutico(a)', '', ''], ['Pessoa 14', 'Farmacêutico(a)', '', '']], 'sem linha vazia para preencher depois');
+  assert.equal(linhas(gerar(1).paginas[0]).length, 1);
+  // A data gravada não sai impressa: cada participante escreve a sua ao assinar.
+  assert.deepEqual(linhas(catorze.paginas[0]).slice(0, 2).map((l) => l[2]), ['', '']);
+  assert.ok(!catorze.html.includes('01/12/2026'));
 });
 
 test('treinamentos: dispensado não assina; formato externo, rascunho e cancelado não geram FG 181', () => {
