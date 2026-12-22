@@ -160,7 +160,7 @@ test('participantes: trocar estudo ou classe descarta a escolha; participante au
   c.FARMACIA_STOCK.studyId = 'P2';
   assert.equal(c.farmaciaParticipantState().participant, '');
   c.farmaciaParticipantState().participant = 'CAD-inexistente';
-  assert.match(corpo(c), /Escolha um participante/);
+  assert.match(corpo(c), /Clique em um participante/);
   assert.doesNotMatch(corpo(c), /farmacia-cycle-timeline/);
 });
 

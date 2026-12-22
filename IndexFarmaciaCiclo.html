@@ -114,6 +114,12 @@
   .farmacia-account-table th,.farmacia-account-table td{padding-left:7px;padding-right:7px}.farmacia-account-table .farmacia-cycle-report-product{min-width:130px}.farmacia-account-table tr.farmacia-account-group td{background:#f4f7fb;color:#0b3f8a;padding-top:8px;padding-bottom:8px}.farmacia-stock-scroll td.farmacia-cycle-report-product{overflow-wrap:normal;word-break:normal;min-width:150px}.farmacia-cycle-panel .farmacia-stock-scroll{margin:0}.farmacia-cycle-panel .farmacia-stock-scroll table{min-width:650px}.farmacia-cycle-empty{padding:32px;text-align:center;color:var(--text-muted);font-size:13px;line-height:1.7}
   @media(max-width:1100px){.farmacia-cycle-columns{grid-template-columns:1.3fr 1fr}.farmacia-cycle-balance{padding:16px 12px}.farmacia-cycle-balance strong{font-size:25px}}
   @media(max-width:760px){.farmacia-cycle-columns{grid-template-columns:1fr}.farmacia-cycle-balances{grid-template-columns:1fr 1fr}.farmacia-cycle-balance:nth-child(2){border-right:0}.farmacia-cycle-balance:nth-child(-n+2){border-bottom:1px solid #edf1f7}.farmacia-cycle-heading h2{font-size:19px}.farmacia-cycle-body{padding:17px}.farmacia-cycle-event-top{align-items:flex-start;flex-direction:column;gap:5px}.farmacia-cycle-timeline{padding:20px 16px}.farmacia-cycle-tabs{gap:16px;padding:0 16px}.farmacia-cycle-kv{font-size:11px}.farmacia-cycle-form .form-grid{grid-template-columns:1fr}.farmacia-cycle-form .full{grid-column:1/-1}.farmacia-guide-item{grid-template-columns:1fr}.farmacia-guide-item.memo{grid-template-columns:repeat(2,minmax(0,1fr))}.farmacia-guide-item.memo>:nth-child(n){grid-column:auto;grid-row:auto}.farmacia-guide-item.memo>:nth-child(1),.farmacia-guide-item.memo>:nth-child(6){grid-column:1/-1}.farmacia-guide-item.memo>:nth-child(5){grid-column:1/-1;justify-self:start;order:1}.farmacia-guide-remove{justify-self:start}}
+  /* Ciclo do lote: lista de lotes / kits, no desenho da Contabilidade; a linha inteira abre o ciclo. */
+  .farmacia-account-table .farmacia-lotes-table thead tr:last-child th{text-align:left}.farmacia-account-table .farmacia-lotes-table thead tr:last-child th.farmacia-num{text-align:right}
+  .farmacia-account-table .farmacia-lotes-table th,.farmacia-account-table .farmacia-lotes-table td{padding-left:14px;padding-right:14px}.farmacia-account-table .farmacia-lotes-table td:first-child,.farmacia-account-table .farmacia-lotes-table th:first-child{padding-left:20px}
+  .farmacia-lotes-table td:last-child{text-align:left;white-space:normal}.farmacia-lotes-table .farmacia-chips{margin-top:0}.farmacia-lotes-table td .reg-sub{display:block}.farmacia-lotes-table td.farmacia-lotes-local{min-width:190px}
+  .farmacia-lotes-table tr[data-lot-position]{cursor:pointer}.farmacia-lotes-table tr[data-lot-position]:hover td{background:#f3f7ff}
+  .farmacia-lotes-voltar{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;padding:4px 0}
   /* Participantes: seletor na barra, resumo e linha do tempo num bloco só. */
   .farmacia-part-seletor{display:contents}.farmacia-part-seletor .farmacia-option-search{width:200px;height:36px;margin:0;font-size:12.5px}.farmacia-part-seletor .farmacia-option-status{order:9;flex:1 1 100%;margin:0}.farmacia-cycle-data select.f-select{padding-right:28px}.farmacia-cycle-data select#farmaciaParticipantSelect{max-width:280px}
   .farmacia-part-cards{border:0;border-bottom:1px solid #edf1f7;border-radius:0;margin:0}.farmacia-part-cards.tres{grid-template-columns:repeat(3,minmax(0,1fr))}.farmacia-part-cards .farmacia-cycle-balance em{font-style:normal;font-size:14px;color:var(--text-muted)}.farmacia-cycle-lista .farmacia-part-cards strong{font-weight:500}.farmacia-part-cards .farmacia-cycle-balance strong.farmacia-part-varios{font-size:16px;line-height:1.5}.farmacia-part-cards .chip{font-weight:500}
@@ -122,6 +128,9 @@
   .farmacia-part-rodape{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-top:6px}.farmacia-part-rodape small{margin:0 auto 0 0}.farmacia-part-rodape .tc-acao{margin-top:0}
   .farmacia-part-itens{list-style:none;margin:0 0 8px;padding:0;border:1px solid #edf1f7;border-radius:8px}.farmacia-part-itens li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px 24px;align-items:center;padding:10px 12px;font-size:13px}.farmacia-part-itens li+li{border-top:1px solid #edf1f7}.farmacia-part-itens .reg-sub{display:block}.farmacia-part-qtd{text-align:right}.farmacia-part-qtd .farmacia-chips{justify-content:flex-end}
   .farmacia-part-ordenar{margin-left:auto}
+  /* Lista de escolha: a linha inteira abre o participante, como no Ciclo do lote. */
+  .farmacia-cycle-lista .farmacia-part-lista .data-table th:last-child,.farmacia-part-lista td:last-child{text-align:left;white-space:normal}.farmacia-part-lista tbody tr{cursor:pointer}.farmacia-part-lista tbody tr:hover td{background:#f3f7ff}.farmacia-part-lista .farmacia-cycle-link{text-align:left;padding:0;font-size:inherit}
+  .farmacia-part-voltar{padding:12px 20px 0}.farmacia-part-voltar .farmacia-lotes-voltar{margin:0}
   .farmacia-part-orienta{margin:0;padding:16px 20px 12px;font-size:13px;color:var(--text-secondary)}
   @media(max-width:1400px){.farmacia-abas .tc-tab{padding-left:10px;padding-right:10px}}
   @media(max-width:1320px){.farmacia-abas.tc-tabs{gap:2px}.farmacia-abas .tc-tab{padding-left:6px;padding-right:6px}}
@@ -221,8 +230,8 @@ function farmaciaLifecycleRender() {
   summary.hidden=!active||!!FARMACIA_CYCLE.form;nav.hidden=!active;pane.hidden=!active||FARMACIA_CYCLE.pane==='overview';
   document.getElementById('farmaciaSummary').hidden=active;
   var note=document.getElementById('farmaciaLifecycleNote');if(note)note.hidden=!active||FARMACIA_CYCLE.pane!=='overview';
-  // Sem barra colada abaixo (Ciclo do lote e formulários), as abas fecham o bloco.
-  nav.classList.toggle('farmacia-abas-fim',active&&(FARMACIA_CYCLE.pane==='cycle'||FARMACIA_CYCLE.pane==='count'||!!FARMACIA_CYCLE.form));
+  // Sem barra colada abaixo (detalhe do lote, contagem e formulários), as abas fecham o bloco.
+  nav.classList.toggle('farmacia-abas-fim',active&&((FARMACIA_CYCLE.pane==='cycle'&&!!farmaciaCycleProduct(farmaciaCyclePosition(FARMACIA_CYCLE.positionId)))||FARMACIA_CYCLE.pane==='count'||!!FARMACIA_CYCLE.form));
   document.getElementById('page-farmacia').classList.toggle('farmacia-cycle-mode',active&&FARMACIA_CYCLE.pane!=='overview');
   document.getElementById('page-farmacia').classList.toggle('farmacia-has-cycle',active);
   if(!active)return;
@@ -428,10 +437,84 @@ function farmaciaCycleGuideRemove(key) {
   farmaciaCycleGuideRenumber();farmaciaCycleUpdateSide();
   if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');
 }
+// Ciclo do lote sem lote aberto: uma linha por lote / kit (a mesma conta do cartão "Todos os lotes"), agrupada por
+// produto A–Z; com saldo primeiro, pela validade mais próxima, e esgotados no fim. Só consulta, sobre o estoque carregado.
+function farmaciaCycleLots() {
+  var data=FARMACIA_STOCK.data||{},byKey={},lots=[];
+  function sum(list,field){return Math.round(list.reduce(function(n,p){return n+(p[field]||0);},0)*1000)/1000;}
+  farmaciaSortPositions(data.positions||[],data.products||[]).forEach(function(p){
+    var key=JSON.stringify([p.productId,p.lot,p.kit]);
+    if(!byKey[key]){byKey[key]={lot:p.lot,kit:p.kit,productId:p.productId,product:farmaciaCycleProduct(p)||{},positions:[]};lots.push(byKey[key]);}
+    byKey[key].positions.push(p);
+  });
+  lots.forEach(function(lot,index){
+    var all=lot.positions,stocked=all.filter(function(p){return p.physical>0;}),valid=stocked.filter(function(p){return !p.expired;}),held=stocked.length?stocked:all;
+    function unique(list){return list.filter(function(x,i){return x&&list.indexOf(x)===i;});}
+    lot.index=index;lot.physical=sum(all,'physical');lot.inTransit=sum(all,'inTransit');lot.ended=!(lot.physical>0||lot.inTransit>0);
+    lot.available=sum(valid,'available');lot.pending=sum(valid,'pending');lot.blocked=sum(valid,'blocked');lot.expired=sum(stocked.filter(function(p){return p.expired;}),'physical');
+    lot.expiries=unique(held.map(function(p){return p.expiry;})).sort();lot.places=unique(stocked.map(function(p){return p.location;}));
+    // Abre pela entrada com saldo que não é retorno, como na Contabilidade.
+    lot.positionId=(stocked.find(function(p){return !p.returned;})||all.find(function(p){return !p.returned;})||all[0]).id;
+    // Uma situação só dispensa o número, que já está em Saldo; com mais de uma, cada cápsula diz quanto.
+    var states=[['green','Disponível',lot.available],['orange','Aguardando avaliação',lot.pending],['orange','Quarentena',lot.blocked],['red','Vencido',lot.expired],['blue','Em transporte',lot.inTransit]].filter(function(s){return s[2]>0;});
+    lot.states=lot.ended?[['gray','Esgotado']]:states.map(function(s){return [s[0],states.length>1?s[1]+': '+farmaciaStockNumber(s[2]):s[1]];});
+  });
+  // A ordem de farmaciaSortPositions (produto, validade, lote, kit) é mantida; só os esgotados descem dentro do produto.
+  return lots.sort(function(a,b){return a.productId===b.productId?(a.ended-b.ended)||(a.index-b.index):a.index-b.index;});
+}
+function farmaciaCycleLotRowHtml(lot) {
+  var name=farmaciaLotLabel(lot.lot),label=esc(name)+(lot.kit?' <span class="farmacia-kit">Kit '+esc(lot.kit)+'</span>':''),known=!!lot.product.id;
+  var soon=lot.positions.filter(function(p){return p.physical>0&&!p.expired;}).map(function(p){return farmaciaExpiryChip(p);}).filter(Boolean)[0]||'';
+  var cls=lot.ended?'farmacia-account-esgotado':lot.expired>0?'reg-linha-vencida':soon?'reg-linha-semana':'';
+  return '<tr'+(known?' data-lot-position="'+esc(lot.positionId)+'" onclick="farmaciaCycleLotOpen(this.dataset.lotPosition)"':'')+(cls?' class="'+cls+'"':'')+'><td class="farmacia-cycle-report-date">'+(known?'<button type="button" class="btn-txt farmacia-cycle-link" aria-label="'+esc('Abrir ciclo do lote: '+name+(lot.kit?' / '+lot.kit:''))+'">'+label+'</button>':label)+'</td>'+
+    '<td class="farmacia-cycle-report-date">'+esc(farmaciaExpiryLabel(lot.expiries[0]))+(lot.expiries.length>1?'<span class="reg-sub">a mais próxima de '+lot.expiries.length+'</span>':'')+soon+'</td>'+
+    '<td class="farmacia-lotes-local">'+(lot.places.length>1?lot.places.length+' locais'+farmaciaCycleSubs(lot.places):lot.places.length?esc(lot.places[0]):'<span aria-hidden="true">—</span><span class="sr-only">Sem saldo em local</span>')+'</td>'+
+    '<td class="farmacia-num'+(lot.physical>0?' farmacia-num-forte':' farmacia-num-zero')+'">'+(lot.physical>0?esc(farmaciaStockQuantity(lot.physical,lot.product.unit)):'<span aria-hidden="true">—</span><span class="sr-only">Sem saldo</span>')+'</td>'+
+    '<td><div class="farmacia-chips">'+lot.states.map(function(s){return farmaciaCycleChip(s[0],s[1]);}).join('')+'</div></td></tr>';
+}
+function farmaciaCycleLotsView() {
+  var lots=farmaciaCycleLots(),terms=farmaciaCycleTerms(farmaciaCycleListFilter('cycle').q),order=[],groups={},totals={};
+  lots.forEach(function(lot){
+    var id=lot.productId,text=farmaciaCycleNorm([lot.product.name||'Produto histórico',farmaciaProductBrief(lot.product),farmaciaLotLabel(lot.lot),lot.kit?'kit '+lot.kit:''].concat(lot.expiries.map(farmaciaStockDate),lot.places,lot.states.map(function(s){return s[1];})).join(' '));
+    totals[id]=(totals[id]||0)+1;
+    if(!terms.every(function(t){return text.indexOf(t)!==-1;}))return;
+    if(!groups[id]){groups[id]=[];order.push(id);}
+    groups[id].push(lot);
+  });
+  var shown=0,body=order.map(function(id){
+    var list=groups[id],total=totals[id],product=list[0].product;shown+=list.length;
+    return '<tr class="farmacia-account-group"><td colspan="5"><strong>'+esc(product.name||'Produto histórico')+'</strong> · '+(list.length<total?list.length+' de ':'')+total+(total===1?' lote / kit':' lotes / kits')+farmaciaCycleSubs([farmaciaProductBrief(product)])+'</td></tr>'+list.map(farmaciaCycleLotRowHtml).join('');
+  }).join('')||'<tr class="empty-row"><td colspan="5">Nenhum lote ou kit encontrado com esta busca.</td></tr>';
+  return {total:lots.length,status:terms.length?shown+' de '+lots.length+(lots.length===1?' lote / kit':' lotes / kits'):'',
+    html:'<div class="farmacia-stock-scroll" role="region" aria-label="Lotes e kits do estoque" tabindex="0"><table class="data-table farmacia-report-table farmacia-lotes-table"><thead><tr><th>Lote / kit</th><th>Validade</th><th>Local</th><th class="farmacia-num">Saldo no IPS</th><th>Situação</th></tr></thead><tbody>'+body+'</tbody></table></div>'};
+}
+function farmaciaCycleLotsHtml() {
+  var view=farmaciaCycleLotsView(),hint='Buscar produto, lote, kit ou local';
+  if(!view.total)return '<div class="toolbar-card farmacia-cycle-toolbar"></div>'+farmaciaCycleListCard('<p class="farmacia-cycle-empty">Nenhum lote ou kit neste estoque.</p>','');
+  return '<div class="toolbar-card farmacia-cycle-toolbar"><div class="farmacia-cycle-filtros" role="search"><div class="search-wrap farmacia-cycle-search">'+farmaciaCycleIcon('search')+'<input id="farmaciaCycleLotsSearch" type="search" autocomplete="off" placeholder="'+hint+'..." aria-label="'+hint+'" value="'+esc(farmaciaCycleListFilter('cycle').q)+'" oninput="farmaciaCycleLotsFilter(this.value)"></div></div><p id="farmaciaCycleLotsStatus" class="farmacia-cycle-filtro-status" role="status" aria-live="polite">'+esc(view.status)+'</p></div>'+
+    farmaciaCycleListCard('<div id="farmaciaCycleLotsResults">'+view.html+'</div>','Clique em um lote ou kit para ver saldos, linha do tempo, contabilidade e documentos. O saldo soma todos os locais do lote; os esgotados ficam no fim de cada produto.','farmacia-account-table');
+}
+function farmaciaCycleLotsFilter(q) {
+  farmaciaCycleListFilter('cycle').q=q;var view=farmaciaCycleLotsView();
+  document.getElementById('farmaciaCycleLotsResults').innerHTML=view.html;document.getElementById('farmaciaCycleLotsStatus').textContent=view.status;
+}
+function farmaciaCycleLotOpen(id) {farmaciaCycleOpen(id);var back=document.getElementById('farmaciaCycleLotsBack');if(back)back.focus();}
+// Volta à lista com a busca mantida e o foco no lote que estava aberto.
+function farmaciaCycleLotsBack() {
+  var ids=farmaciaCycleLotPositions(farmaciaCyclePosition(FARMACIA_CYCLE.positionId)).map(function(p){return p.id;});
+  FARMACIA_CYCLE.positionId='';farmaciaLifecycleRender();
+  var row=Array.from(document.querySelectorAll('#farmaciaCycleLotsResults tr[data-lot-position]')).find(function(tr){return ids.indexOf(tr.dataset.lotPosition)!==-1;});
+  var target=row?row.querySelector('button'):document.getElementById('farmaciaCycleLotsSearch');if(target)target.focus();
+}
+// Só no lote com mais de uma posição: escolhe a que vale para localização, documento e movimentação.
+function farmaciaCyclePositionPanelHtml(p,group,unit) {
+  if(group.length<2)return '';
+  return '<div class="farmacia-cycle-panel farmacia-cycle-below"><div class="farmacia-cycle-body"><div class="field"><label class="field-label" for="farmaciaCyclePosition">Posição deste lote</label><select class="f-input" id="farmaciaCyclePosition" onchange="farmaciaCycleSelectionChanged(this)">'+
+    group.map(function(item){return '<option value="'+esc(item.id)+'"'+(item.id===p.id?' selected':'')+'>'+esc([item.location,farmaciaStockOriginLabel(item.origin),item.physical>0?farmaciaStockQuantity(item.physical,unit):'sem saldo'].filter(Boolean).join(' · '))+'</option>';}).join('')+'</select></div></div></div>';
+}
 function farmaciaCycleDetailHtml() {
   var p=farmaciaCyclePosition(FARMACIA_CYCLE.positionId),product=farmaciaCycleProduct(p);
-  var select=farmaciaCycleLotSelect(p&&p.id,false);
-  if(!p||!product)return farmaciaCycleHeading('Ciclo do lote','Selecione um lote ou kit para consultar saldos, eventos e documentos.')+'<div class="farmacia-cycle-panel farmacia-cycle-body">'+select+'</div>';
+  if(!p||!product)return farmaciaCycleLotsHtml();
   var unit=product.unit,group=farmaciaCycleLotPositions(p),ids=group.map(function(item){return item.id;}),total={physical:0,available:0,pending:0,blocked:0,inTransit:0};
   group.forEach(function(item){Object.keys(total).forEach(function(key){total[key]=Math.round((total[key]+(item[key]||0))*1000)/1000;});});
   var history=((FARMACIA_STOCK.data||{}).movements||[]).filter(function(r){return ids.indexOf(r.id)!==-1||ids.indexOf(r.data.positionId)!==-1;});
@@ -442,10 +525,10 @@ function farmaciaCycleDetailHtml() {
   }
   var expiry=group.every(function(item){return item.expiry===p.expiry;})?farmaciaExpiryLabel(p.expiry):'Validades por posição';
   var sameExpiry=group.every(function(item){return item.expiry===p.expiry;}),chip=sameExpiry&&typeof farmaciaExpiryChip==='function'?farmaciaExpiryChip({expiry:p.expiry,expired:group.some(function(item){return item.expired;})}):'';
-  var html=farmaciaCycleHeading(product.name,'',controls,esc((p.lot?'Lote '+p.lot:'Sem lote')+(p.kit?' · Kit '+p.kit:''))+' · <span class="farmacia-cycle-validade">'+(sameExpiry&&p.expiry?'Validade '+esc(expiry):esc(expiry))+chip+'</span> · Saldo consolidado nas posições do lote');
+  var html='<button type="button" class="btn-txt farmacia-lotes-voltar" id="farmaciaCycleLotsBack" onclick="farmaciaCycleLotsBack()">'+farmaciaCycleIcon('arrow_back')+'Todos os lotes</button>'+farmaciaCycleHeading(product.name,'',controls,esc((p.lot?'Lote '+p.lot:'Sem lote')+(p.kit?' · Kit '+p.kit:''))+' · <span class="farmacia-cycle-validade">'+(sameExpiry&&p.expiry?'Validade '+esc(expiry):esc(expiry))+chip+'</span> · Saldo consolidado nas posições do lote');
   html+='<div class="farmacia-cycle-balances">'+[['physical','Físico no IPS'],['available','Disponível'],['pending','Aguardando avaliação'],['blocked','Quarentena / bloqueio']].map(function(c){var v=total[c[0]]||0;return '<div class="farmacia-cycle-balance'+(v?'':' zero')+'"><span>'+c[1]+'</span>'+(v?'<strong>'+farmaciaStockNumber(v)+'</strong><small>'+esc(farmaciaUnitName(v,unit))+'</small>':'<strong><span aria-hidden="true">—</span><span class="sr-only">0</span></strong><small>nada</small>')+'</div>';}).join('')+'</div>';
   if(total.inTransit)html+='<div class="farmacia-cycle-notice farmacia-cycle-below">'+farmaciaCycleIcon('local_shipping')+'<div>Em transporte: '+esc(farmaciaStockQuantity(total.inTransit,unit))+'. Quantidade reservada e indisponível para nova dispensação.</div></div>';
-  html+='<div class="farmacia-cycle-columns farmacia-cycle-below"><section class="farmacia-cycle-panel"><div class="farmacia-cycle-tabs" role="tablist" aria-label="Detalhes do ciclo">'+[['events','Linha do tempo'],['account','Contabilidade'],['docs','Documentos']].map(function(c){return '<button type="button" role="tab" aria-selected="'+(FARMACIA_CYCLE.tab===c[0])+'" data-tab="'+c[0]+'" onclick="farmaciaCycleTab(this.dataset.tab)">'+c[1]+'</button>';}).join('')+'</div>'+farmaciaCycleHistoryHtml(history,p,product)+'</section><aside><div class="farmacia-cycle-panel"><div class="farmacia-cycle-panel-head"><h3>Localização e conservação</h3></div><div class="farmacia-cycle-body" style="padding-top:0">'+farmaciaCycleKv('Localização atual',p.location)+farmaciaCycleKv('Conservação',farmaciaRangeLabel(product.storage))+farmaciaCycleKv('Origem',p.returned?'Retornado pelo participante':p.origin==='transport'?'Chegada de transporte':p.origin==='revalidation'?'Revalidação':p.origin==='transfer'?'Transferência parcial':p.origin==='receipt'?'Recebimento':'Saldo inicial')+'</div></div><div class="farmacia-cycle-panel farmacia-cycle-below"><div class="farmacia-cycle-body">'+select+'</div></div><div class="farmacia-cycle-notice amber farmacia-cycle-below">'+farmaciaCycleIcon('info')+'<div>'+(p.returned?'Material retornado segregado do estoque ativo. Destinação exige referência documental.':p.expired?'Produto vencido: uso indisponível, aguardando destinação documentada.':'Liberação, bloqueio e transferência preservam motivo, responsável e referência documental.')+'</div></div></aside></div>';
+  html+='<div class="farmacia-cycle-columns farmacia-cycle-below"><section class="farmacia-cycle-panel"><div class="farmacia-cycle-tabs" role="tablist" aria-label="Detalhes do ciclo">'+[['events','Linha do tempo'],['account','Contabilidade'],['docs','Documentos']].map(function(c){return '<button type="button" role="tab" aria-selected="'+(FARMACIA_CYCLE.tab===c[0])+'" data-tab="'+c[0]+'" onclick="farmaciaCycleTab(this.dataset.tab)">'+c[1]+'</button>';}).join('')+'</div>'+farmaciaCycleHistoryHtml(history,p,product)+'</section><aside><div class="farmacia-cycle-panel"><div class="farmacia-cycle-panel-head"><h3>Localização e conservação</h3></div><div class="farmacia-cycle-body" style="padding-top:0">'+farmaciaCycleKv('Localização atual',p.location)+farmaciaCycleKv('Conservação',farmaciaRangeLabel(product.storage))+farmaciaCycleKv('Origem',p.returned?'Retornado pelo participante':p.origin==='transport'?'Chegada de transporte':p.origin==='revalidation'?'Revalidação':p.origin==='transfer'?'Transferência parcial':p.origin==='receipt'?'Recebimento':'Saldo inicial')+'</div></div>'+farmaciaCyclePositionPanelHtml(p,group,unit)+'<div class="farmacia-cycle-notice amber farmacia-cycle-below">'+farmaciaCycleIcon('info')+'<div>'+(p.returned?'Material retornado segregado do estoque ativo. Destinação exige referência documental.':p.expired?'Produto vencido: uso indisponível, aguardando destinação documentada.':'Liberação, bloqueio e transferência preservam motivo, responsável e referência documental.')+'</div></div></aside></div>';
   return html;
 }
 // Data e hora do evento sem segundos, no fuso de São Paulo: "Hoje · 09:00", "Ontem · 09:00" ou "15/10/2026 · 09:00".
@@ -1453,9 +1536,9 @@ function farmaciaParticipantCardsHtml(rows,returns,hoje) {
 function farmaciaParticipantPickerHtml(list,terms) {
   var visible=list.filter(function(s){var text=farmaciaCycleNorm(s.text);return terms.every(function(t){return text.indexOf(t)!==-1;});});
   var rows=visible.map(function(s){
-    return '<tr><td><strong>'+esc(s.label)+'</strong>'+farmaciaCycleSubs([s.text===s.label?'':s.text.slice(s.label.length).replace(/^ · /,'')])+'</td><td class="farmacia-num">'+s.rows.length+'</td><td class="farmacia-num">'+esc(farmaciaStockDate(s.last))+'</td><td>'+(s.late?farmaciaCycleChip('orange',s.late+(s.late===1?' retorno pendente':' retornos pendentes')):'<span class="farmacia-cycle-muted">Sem pendência</span>')+'</td><td><button type="button" class="tc-acao" data-participant-id="'+esc(s.id)+'" onclick="farmaciaParticipantSelect(this.dataset.participantId)" aria-label="'+esc('Ver linha do tempo de '+s.text)+'">'+farmaciaCycleIcon('timeline')+'Ver linha do tempo</button></td></tr>';
+    return '<tr data-participant-id="'+esc(s.id)+'" onclick="farmaciaParticipantSelect(this.dataset.participantId)"><td><button type="button" class="btn-txt farmacia-cycle-link" aria-label="'+esc('Ver linha do tempo de '+s.text)+'"><strong>'+esc(s.label)+'</strong></button>'+farmaciaCycleSubs([s.text===s.label?'':s.text.slice(s.label.length).replace(/^ · /,'')])+'</td><td class="farmacia-num">'+s.rows.length+'</td><td class="farmacia-num">'+esc(farmaciaStockDate(s.last))+'</td><td>'+(s.late?farmaciaCycleChip('orange',s.late+(s.late===1?' retorno pendente':' retornos pendentes')):'<span class="farmacia-cycle-muted">Sem pendência</span>')+'</td></tr>';
   }).join('');
-  return '<p class="farmacia-part-orienta">Escolha um participante para ver a linha do tempo.</p>'+(rows?farmaciaTable(['Participante','Itens dispensados','Última dispensação','Retornos','Ações'],rows,'Participantes com dispensação'):'<p class="farmacia-cycle-empty">Nenhum participante encontrado com esta busca.</p>');
+  return '<p class="farmacia-part-orienta">Clique em um participante para ver a linha do tempo.</p>'+(rows?'<div class="farmacia-part-lista">'+farmaciaTable(['Participante','Itens dispensados','Última dispensação','Retornos'],rows,'Participantes com dispensação')+'</div>':'<p class="farmacia-cycle-empty">Nenhum participante encontrado com esta busca.</p>');
 }
 // Participante em exibição: o escolhido, se ainda existir nos dados carregados, ou o único do escopo.
 function farmaciaParticipantCurrent(list) {
@@ -1471,7 +1554,7 @@ function farmaciaParticipantBodyHtml(list,query) {
   var events=all.filter(function(event){return (!s.from||event.date>=s.from)&&(!s.to||event.date<=s.to);});
   if(s.order!=='asc')events.reverse();
   var status=s.from&&s.to&&s.from>s.to?'A data inicial é depois da final.':(s.from||s.to?events.length+' de ':'')+all.length+(all.length===1?' evento':' eventos')+(s.from||s.to?' no período':'');
-  var html=farmaciaParticipantCardsHtml(current.rows,all.filter(function(event){return event.records[0].data.action==='return';}).length,hoje)+
+  var html=(list.length>1?'<div class="farmacia-part-voltar"><button type="button" class="btn-txt farmacia-lotes-voltar" onclick="farmaciaParticipantBack()">'+farmaciaCycleIcon('arrow_back')+'Todos os participantes</button></div>':'')+farmaciaParticipantCardsHtml(current.rows,all.filter(function(event){return event.records[0].data.action==='return';}).length,hoje)+
     '<div class="farmacia-part-titulo"><h3>'+esc(current.text)+'</h3><span role="status">'+esc(status)+'</span></div>'+
     (events.length?'<div class="farmacia-cycle-timeline">'+events.map(function(event){return farmaciaParticipantEventHtml(event,rowById,arrived,hoje);}).join('')+'</div>':'<p class="farmacia-cycle-empty">Nenhum evento neste período.</p>');
   return farmaciaCycleListCard(html,'O resumo considera todo o histórico do participante neste estoque; o período filtra só a linha do tempo. Não retornado = dispensado − retornos'+(farmaciaCycleCommon()?'.':'. Retorno pendente: período previsto de uso encerrado e nenhum kit devolvido. A adesão é a do último retorno com adesão calculada.'));
@@ -1502,5 +1585,12 @@ function farmaciaParticipantSearch() {if(!document.getElementById('farmaciaParti
 function farmaciaParticipantSelect(id) {
   farmaciaParticipantState().participant=id;farmaciaLifecycleRender();
   var select=document.getElementById('farmaciaParticipantSelect');if(select)select.focus();
+}
+// Volta à lista completa, sem busca, com o foco no participante que estava aberto.
+function farmaciaParticipantBack() {
+  var s=farmaciaParticipantState(),id=s.participant;
+  s.participant='';farmaciaLifecycleRender();
+  var row=Array.from(document.querySelectorAll('.farmacia-part-lista tr[data-participant-id]')).find(function(tr){return tr.dataset.participantId===id;});
+  if(row)row.querySelector('button').focus();
 }
 </script>
