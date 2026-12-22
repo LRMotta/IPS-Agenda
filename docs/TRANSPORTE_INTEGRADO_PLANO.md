@@ -69,7 +69,7 @@ Armadilhas conhecidas:
 
 ### E-mail de peticionamento
 
-- Assunto: `[PETICIONAMENTO] <estudo> - AWB <awb> - Envio dd/MM/yyyy`.
+- Assunto: `[PETICIONAMENTO] <estudo> - AWB <awb> - Envio ddMMMyyyy` (ex.: `07JAN2027`, como nos pedidos de coleta); na tabela, a data sai como `07/jan./2027`.
 - Layout dos e-mails existentes, título "Peticionamento - Envio de Amostras". Tabela com data do transporte, dia da semana do **transporte**, protocolo, participante com iniciais, sexo, número de identificação, visita. Logística no padrão de `gerarHtmlCouriers_`, com material no resumo dos agendamentos (`Plasma: 2 tubo(s), 2,00 mL`), link para abrir o envio e rodapé "Solicitado por".
 - Destinatários: lista em Configurações, grupo Transporte, chave `Autorizado a peticionar`, uma linha por pessoa: `lrmotta@ucs.br` e `agregor1@ucs.br` (Aline). Só eles veem e usam "GRU e extrato prontos".
 
