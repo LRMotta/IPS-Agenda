@@ -1,0 +1,75 @@
+<script>
+// Certificado / MTR do memorando de destruição, incluído ou corrigido depois do registro (22/12/2026).
+// Lê só o estoque já carregado; quem grava é registrarCertificadoMemorandoFarmacia. O memorando original não muda.
+function farmaciaMemoIsForm(form) {return !!form&&form.action==='memo_certificate';}
+function farmaciaMemoComplements(memoId) {return memoId?((FARMACIA_STOCK.data||{}).memoComplements||[]).filter(function(r){return r.data.memoId===memoId;}):[];}
+// Valor vigente: o último complemento ou, sem nenhum, o que foi informado no próprio memorando.
+function farmaciaMemoCertificate(e) {
+  var last=farmaciaMemoComplements(e.memoId).pop();
+  return last?{certificate:last.data.certificate,issuedOn:last.data.issuedOn,id:last.id}:{certificate:e.certificate||'',issuedOn:'',id:''};
+}
+function farmaciaMemoCertificateLabel(e) {
+  var c=farmaciaMemoCertificate(e);
+  return c.certificate?c.certificate+(c.issuedOn?' · '+farmaciaStockDate(c.issuedOn):''):'';
+}
+function farmaciaMemoAccepts(e) {return !!e&&!!e.memoId&&e.destination==='disposal';}
+function farmaciaMemoStatusHtml(e) {
+  if(!farmaciaMemoAccepts(e))return '';
+  var label=farmaciaMemoCertificateLabel(e);
+  return label?farmaciaCycleSubs(['Certificado / MTR: '+label]):'<span class="farmacia-chips">'+farmaciaCycleChip('orange','Certificado / MTR pendente')+'</span>';
+}
+function farmaciaMemoButtonHtml(e) {
+  if(!farmaciaMemoAccepts(e)||!farmaciaCycleCanOperate('destination'))return '';
+  var has=!!farmaciaMemoCertificate(e).certificate,label=has?'Corrigir certificado':'Incluir certificado';
+  return '<button type="button" class="tc-acao" data-memo-id="'+esc(e.memoId)+'" aria-label="'+esc(label+' do memorando '+e.memoNumber)+'" onclick="farmaciaMemoStart(this.dataset.memoId)">'+farmaciaCycleIcon(has?'edit':'note_add')+label+'</button>';
+}
+// Linhas do memorando impresso: quem incluiu cada certificado e, nas correções, o valor anterior e o motivo.
+function farmaciaMemoHistoryFields(e) {
+  var before=e.certificate||'';
+  return farmaciaMemoComplements(e.memoId).map(function(r){
+    var d=r.data,row=[before?'Certificado / MTR corrigido':'Certificado / MTR incluído',[before?'De '+before+' para '+d.certificate:d.certificate,'data '+farmaciaStockDate(d.issuedOn),d.reason?'Motivo: '+d.reason:'','registrado por '+farmaciaDocumentPerson(r.author)+' em '+farmaciaDocumentDate(r.registeredAt,true)].filter(Boolean).join(' · ')];
+    before=d.certificate;return row;
+  });
+}
+function farmaciaMemoRecord(memoId) {return farmaciaCycleRecords('destination').find(function(r){return r.data.memoId===memoId;});}
+function farmaciaMemoStart(memoId) {
+  var record=farmaciaMemoRecord(memoId);
+  if(!record||!farmaciaMemoAccepts(record.data)||!farmaciaCycleCanOperate('destination')||FARMACIA_STOCK.saving)return;
+  FARMACIA_CYCLE.form={action:'memo_certificate',memoId:memoId,previousId:farmaciaMemoCertificate(record.data).id,
+    requestId:farmaciaOperationId(),epoch:FARMACIA_STOCK.epoch,studyId:FARMACIA_STOCK.studyId,restricted:FARMACIA_STOCK.restricted};
+  FARMACIA_CYCLE.pane='destination';FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();
+  var first=document.getElementById('farmaciaCycle-certificate');if(first)first.focus();
+}
+function farmaciaMemoFormHtml(form) {
+  var record=farmaciaMemoRecord(form.memoId),e=record?record.data:{},c=farmaciaMemoCertificate(e),fix=!!c.certificate;
+  return farmaciaCycleHeading((fix?'Corrigir':'Incluir')+' certificado / MTR','Memorando '+(e.memoNumber||'')+' · destruição em '+farmaciaStockDate(e.occurredOn)+' · '+(e.company||''))+
+    '<form id="farmaciaMemoForm" class="farmacia-cycle-form farmacia-cycle-panel" onsubmit="return farmaciaMemoSave(event,this)"><div class="farmacia-cycle-body"><fieldset id="farmaciaMemoFields" style="border:0;margin:0;padding:0;min-width:0"><div class="form-grid">'+
+    farmaciaCycleField('certificate','Nº do certificado de destruição / MTR',c.certificate)+farmaciaCycleField('issuedOn','Data do certificado / MTR',c.issuedOn,'date',false,'max="'+esc(farmaciaCycleToday())+'"')+
+    (fix?farmaciaCycleField('reason','Motivo da correção',''):'')+'</div></fieldset>'+
+    '<p class="farmacia-cycle-help">O memorando e o saldo não mudam. '+(fix?'O número anterior continua no histórico. ':'')+'A próxima impressão já traz o certificado; arquive o documento da empresa junto do exemplar assinado.</p>'+
+    '<p id="farmaciaMemoStatus" class="farmacia-cycle-status" role="alert"></p></div><div class="farmacia-cycle-footer"><button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(\'destination\')">Cancelar</button><button class="btn-save" type="submit">Registrar</button></div></form>';
+}
+function farmaciaMemoBind() {
+  var form=document.getElementById('farmaciaMemoForm');
+  if(form)form.addEventListener('input',function(){if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');});
+}
+function farmaciaMemoSave(event,form) {
+  event.preventDefault();var snapshot=FARMACIA_CYCLE.form;
+  if(!farmaciaMemoIsForm(snapshot)||!farmaciaCycleCanOperate('destination')||FARMACIA_STOCK.saving||!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted))return false;
+  var status=document.getElementById('farmaciaMemoStatus'),fields=document.getElementById('farmaciaMemoFields'),submit=form.querySelector('[type="submit"]'),reason=form.elements.reason;
+  var data={memoId:snapshot.memoId,previousId:snapshot.previousId,certificate:form.elements.certificate.value.trim(),issuedOn:form.elements.issuedOn.value,reason:reason?reason.value.trim():''};
+  if(!data.certificate||(reason&&!data.reason)){status.textContent=data.certificate?'Informe o motivo da correção.':'Informe o número do certificado / MTR.';(data.certificate?reason:form.elements.certificate).focus();return false;}
+  function current(){return FARMACIA_CYCLE.form===snapshot&&farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted);}
+  FARMACIA_STOCK.saving=true;fields.disabled=true;submit.disabled=true;status.textContent='Salvando…';
+  google.script.run.withSuccessHandler(function(){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;
+    if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges('farmaciaCyclePane');
+    farmaciaLifecycleRender();if(typeof snack==='function')snack('Certificado / MTR registrado no memorando.');farmaciaStockRefresh();
+  }).withFailureHandler(function(error){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;fields.disabled=false;submit.disabled=false;status.textContent=appErrorMessage(error)+' O que foi digitado continua na tela.';
+  }).registrarCertificadoMemorandoFarmacia({studyId:snapshot.studyId,restricted:snapshot.restricted,requestId:snapshot.requestId,data:data});
+  return false;
+}
+</script>

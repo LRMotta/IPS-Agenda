@@ -97,7 +97,7 @@ posição à mão não a altera.
 - O cálculo (`farmaciaLastProductLocation`) é feito no cliente sobre `positions` e
   `movements` já carregados, sem RPC nova e sem mudar o ledger. Considera entradas
   (`RECEIPT`, `INITIAL`), transferências integrais (`MOVEMENT`/`transfer`, que movem a
-  posição), chegadas de transporte para armazenamento (`origin: 'transport'`) e
+  posição), parciais (`origin: 'transfer'`, entrada própria no destino), chegadas de transporte para armazenamento (`origin: 'transport'`) e
   revalidações (`origin: 'revalidation'`). Retornos do participante (`returned` ou
   `origin: 'return'`) ficam de fora, para não sugerir a gaveta de quarentena.
 - Vale o registro com saldo físico; entre eles, o de `registeredAt` (da entrada ou da
@@ -187,14 +187,28 @@ unidades distintas. Vencimento zera disponível e pendente na consulta e apresen
 todo o físico como bloqueado, preservando os eventos originalmente registrados.
 
 No histórico da entrada, `manage` pode bloquear uma quantidade disponível/pendente
-ou liberar uma quantidade pendente/bloqueada. Toda ação exige motivo e referência
-documental; liberar é uma declaração explícita do usuário autorizado, baseada nos
+ou liberar uma quantidade pendente/bloqueada. Toda ação exige motivo; liberar e bloquear
+exigem também a referência documental, opcional na transferência de local (22/12/2026); liberar é uma declaração explícita do usuário autorizado, baseada nos
 documentos do estudo, sem aprovação automática por conservação ou contagem.
 Material vencido não pode ser liberado. Não há prescrição, cálculo de dose nem IRT.
 
-A transferência move o **saldo integral da entrada** para outra posição cadastrada;
-preserva situações e quantidades, produto, lote/kit e estudo/classe. Não há
-transferência entre estudos/classes nem fracionamento da entrada nesta etapa.
+A transferência leva o saldo da entrada para outra posição cadastrada; preserva
+produto, lote/kit, validade e estudo/classe. Não há transferência entre estudos/classes
+e o estoque Geral não usa esta operação.
+
+- **Integral** (quantidade igual ao físico, `from: ''`): a própria entrada muda de local.
+- **Parcial** (22/12/2026, quantidade menor, `from` com a situação de onde sai): a origem
+  perde a quantidade e nasce outra entrada no destino (`origin: 'transfer'`, ID do registro
+  `FMV-`), na mesma situação. É sempre uma linha separada, mesmo que o destino já tenha o
+  lote. Herda as datas da origem (entrada e última operação) e, no material retornado, o
+  vínculo com o participante e a quarentena (`origin: 'return'`). Vencido sai como bloqueado.
+  Kit e última unidade não se dividem; entrada em transporte só depois da chegada.
+- A parte levada não tem correção de cadastro: corrigir depois a validade da entrada de
+  origem não muda a da parte levada (igual às chegadas de transporte). Corrija antes de dividir.
+- A nota fiscal continua na entrada de origem. Na Contabilidade do estudo não há entrada nem saída.
+- Uma versão do app anterior a esta recusa o ledger que tiver transferência parcial ou sem documento: corrija
+  avançando, sem voltar a implantação.
+
 Equipamentos continuam compartilhados; o catálogo não expõe lotes, saldos ou classes
 que ocupam cada equipamento (veja a persiana de projetos no catálogo físico).
 

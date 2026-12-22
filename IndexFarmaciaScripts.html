@@ -333,18 +333,18 @@ function farmaciaReceiptStorageCheck() {
 
 // Última localização de armazenamento ativo do produto, derivada só do estoque já carregado (sem RPC).
 // Retorno do participante fica de fora: a gaveta de quarentena não serve de sugestão para entrada nova.
-// Vale a mais recente entre entradas, transferências integrais, chegadas de transporte e revalidações;
+// Vale a mais recente entre entradas, transferências (a parcial é uma entrada própria no destino), chegadas de transporte e revalidações;
 // registros com saldo físico vêm antes dos zerados. Sem locationRef válido, só o rótulo histórico.
 function farmaciaLastProductLocation(data, productId) {
   if (!data || !productId) return null;
   var movements = data.movements || [], units = data.storageUnits || [], best = null;
-  var origins = { receipt:true, initial:true, transport:true, revalidation:true };
+  var origins = { receipt:true, initial:true, transport:true, revalidation:true, transfer:true };
   (data.positions || []).forEach(function(position, index) {
     if (!position || position.productId !== productId || position.returned === true || position.origin === 'return' || !origins[position.origin]) return;
     if (!position.location && !(position.locationRef && position.locationRef.unitId)) return;
     var at = String(position.registeredAt || ''), order = -1;
     movements.forEach(function(movement, movementIndex) {
-      var transfer = movement && movement.type === 'MOVEMENT' && movement.data && movement.data.action === 'transfer' && movement.data.positionId === position.id;
+      var transfer = movement && movement.type === 'MOVEMENT' && movement.data && movement.data.action === 'transfer' && !movement.data.from && movement.data.positionId === position.id;
       if (!transfer && !(movement && movement.id === position.id)) return;
       order = movementIndex;
       if (transfer && String(movement.registeredAt || '') > at) at = String(movement.registeredAt || '');
@@ -800,7 +800,7 @@ function farmaciaOpenPosition(id) {
       var departure = (data.movements || []).find(function(item) { return item.id === event.departureId; });
       quantity = departure ? departure.data.quantity : undefined;
     }
-    return '<tr><td>' + esc(labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + (event.purchaseOrderId ? '<small>' + esc(farmaciaReceiptOrderLabel(event.purchaseOrderId, data)) + '</small>' : '') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
+    return '<tr><td>' + esc(event.action === 'transfer' && event.from ? 'Transferência parcial' : labels[event.action] || labels[record.type] || record.type) + '<small>' + esc(event.reason || event.note || '') + '</small></td><td>' + (quantity === undefined ? '—' : esc(farmaciaStockQuantity(quantity, product.unit))) + '<small>' + esc(event.location || '') + '</small></td><td>' + esc(event.document || 'Não informada') + (event.purchaseOrderId ? '<small>' + esc(farmaciaReceiptOrderLabel(event.purchaseOrderId, data)) + '</small>' : '') + '</td><td>' + esc(farmaciaStockDate(record.registeredAt, true)) + '<small>' + esc(record.author) + '</small></td></tr>';
   }).join('');
   if (!history.length) rows = '<tr><td>Saldo inicial</td><td>' + esc(farmaciaStockQuantity(position.physical, product.unit)) + '</td><td>Registro anterior</td><td>' + esc(position.author) + '<small>' + esc(farmaciaStockDate(position.registeredAt, true)) + '</small></td></tr>';
   var html = farmaciaPositionSummaryHtml(position, product);
@@ -809,11 +809,11 @@ function farmaciaOpenPosition(id) {
   if (position.inTransit) html += '<p class="farmacia-cycle-help">Conclua o transporte em andamento antes de movimentar esta entrada.</p>';
   // O servidor recusa movimentar saldo zerado e bloquear ou liberar vencido (já integralmente bloqueado): resta transferir.
   if (product.supplySource === 'sponsor' && data.farmaciaAccess === 'manage' && !position.inTransit && position.physical > 0) html += '<form id="farmaciaMovementForm" onsubmit="return salvarMovimentacaoFarmaciaApp(event)"><div class="form-section"><div class="section-label">Registrar movimentação</div><fieldset class="form-grid farmacia-movement-fields">' +
-    '<div class="field"><label class="field-label" for="farmaciaMovementAction">Ação</label><select class="f-input" id="farmaciaMovementAction" onchange="farmaciaMovementChanged()">' + (position.expired || position.returned ? '' : '<option value="block">Bloquear</option><option value="release">Liberar conforme documento</option>') + '<option value="transfer">Transferir localização (saldo integral)</option></select></div>' +
-    '<div class="field" id="farmaciaMovementFromField"><label class="field-label" for="farmaciaMovementFrom">Situação atual do saldo</label><select class="f-input" id="farmaciaMovementFrom" onchange="farmaciaMovementQuantityChanged()"></select></div>' +
-    '<div class="field full"><label class="field-label" for="farmaciaMovementQuantity">Quantidade (' + esc(product.unit) + ')</label><input class="f-input" id="farmaciaMovementQuantity" type="number" min="' + (['mL','g'].indexOf(product.unit) !== -1 ? '0.001' : '1') + '" step="' + (['mL','g'].indexOf(product.unit) !== -1 ? '0.001' : '1') + '" required><div class="field-help" id="farmaciaMovementHelp" aria-live="polite"></div></div>' +
+    '<div class="field"><label class="field-label" for="farmaciaMovementAction">Ação</label><select class="f-input" id="farmaciaMovementAction" onchange="farmaciaMovementChanged()">' + (position.expired || position.returned ? '' : '<option value="block">Bloquear</option><option value="release">Liberar conforme documento</option>') + '<option value="transfer">Transferir localização (todo ou parte do saldo)</option></select></div>' +
+    '<div class="field" id="farmaciaMovementFromField"><label class="field-label" for="farmaciaMovementFrom">Situação atual do saldo</label><select class="f-input" id="farmaciaMovementFrom" onchange="farmaciaMovementFromChanged()"></select></div>' +
+    '<div class="field full"><label class="field-label" for="farmaciaMovementQuantity">Quantidade (' + esc(product.unit) + ')</label><input class="f-input" id="farmaciaMovementQuantity" type="number" min="' + (['mL','g'].indexOf(product.unit) !== -1 ? '0.001' : '1') + '" step="' + (['mL','g'].indexOf(product.unit) !== -1 ? '0.001' : '1') + '" required oninput="farmaciaMovementSplitChanged()"><div class="field-help" id="farmaciaMovementHelp" aria-live="polite"></div></div>' +
     '<div class="field" id="farmaciaMovementUnitField" hidden><label class="field-label" for="farmaciaMovementUnit">Equipamento de destino</label><select class="f-input" id="farmaciaMovementUnit" onchange="farmaciaMovementUnitChanged()"></select></div>' +
-    '<div class="field" id="farmaciaMovementLocationField" hidden><label class="field-label" for="farmaciaMovementLocation">Posição de destino</label><select class="f-input" id="farmaciaMovementLocation"></select></div>' +
+    '<div class="field" id="farmaciaMovementLocationField" hidden><label class="field-label" for="farmaciaMovementLocation">Posição de destino</label><select class="f-input" id="farmaciaMovementLocation" onchange="farmaciaMovementSplitChanged()"></select></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaMovementReason">Motivo (obrigatório)</label><input class="f-input" id="farmaciaMovementReason" maxlength="500" required></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaMovementDocument">Documento de suporte (obrigatório)</label><input class="f-input" id="farmaciaMovementDocument" maxlength="200" required aria-describedby="farmaciaMovementDocumentHelp"><div class="field-help" id="farmaciaMovementDocumentHelp">Qual documento autoriza esta ação? Informe o nome ou número e a versão ou data. Ex.: e-mail do patrocinador de 26/10/2026.</div></div></fieldset></div><div class="farmacia-dialog-actions"><button type="submit" class="btn-save">Registrar movimentação</button></div></form>';
   if ((FARMACIA_STOCK.studyId !== '@IPS_COMMON' || product.supplySource !== 'sponsor') && data.farmaciaAccess === 'manage' && !position.inTransit) html += farmaciaAdjustmentFormHtml(position, product);
@@ -968,6 +968,7 @@ function salvarAjusteFarmaciaApp(event) {
 
 function farmaciaMovementUnitChanged() {
   farmaciaPositionOptions('farmaciaMovementUnit', 'farmaciaMovementLocation');
+  farmaciaMovementSplitChanged();
 }
 
 function farmaciaMovementChanged() {
@@ -975,13 +976,17 @@ function farmaciaMovementChanged() {
   var from = document.getElementById('farmaciaMovementFrom');
   var position = FARMACIA_STOCK.positionSnapshot;
   var product = (FARMACIA_STOCK.data.products || []).find(function(item) { return item.id === position.productId; });
-  from.innerHTML = (action === 'release' ? ['pending','blocked'] : ['available','pending']).map(function(key) {
+  from.innerHTML = (action === 'release' ? ['pending','blocked'] : transfer ? ['available','pending','blocked'].filter(function(key) { return position[key] > 0; }) : ['available','pending']).map(function(key) {
     return '<option value="' + key + '">' + ({pending:'Aguardando avaliação',blocked:'Bloqueado',available:'Disponível'})[key] + ' — ' + esc(farmaciaStockQuantity(position[key] || 0, product.unit)) + '</option>';
   }).join('');
   document.querySelector('#farmaciaMovementForm .section-label').textContent = action === 'release' ? 'Liberar saldo para uso' : 'Registrar movimentação';
   document.querySelector('#farmaciaMovementForm button[type=submit]').textContent = ({release:'Confirmar liberação',block:'Confirmar bloqueio',transfer:'Confirmar transferência'})[action];
   document.getElementById('farmaciaMovementReason').placeholder = action === 'release' ? 'Ex.: liberação autorizada pelo patrocinador' : 'Descreva o motivo da movimentação';
   document.getElementById('farmaciaMovementFromField').hidden = transfer;
+  document.getElementById('farmaciaMovementDocument').required = !transfer;
+  document.querySelector('label[for="farmaciaMovementDocument"]').textContent = 'Documento de suporte (' + (transfer ? 'opcional' : 'obrigatório') + ')';
+  document.getElementById('farmaciaMovementDocumentHelp').textContent = transfer ? 'Informe quando o Manual de Farmácia do estudo exigir autorização ou aviso ao patrocinador para mudar o local.' :
+    'Qual documento autoriza esta ação? Informe o nome ou número e a versão ou data. Ex.: e-mail do patrocinador de 26/10/2026.';
   ['Unit','Location'].forEach(function(key) {
     document.getElementById('farmaciaMovement' + key + 'Field').hidden = !transfer;
     document.getElementById('farmaciaMovement' + key).required = transfer;
@@ -989,12 +994,49 @@ function farmaciaMovementChanged() {
   farmaciaMovementQuantityChanged();
 }
 
+function farmaciaMovementFromChanged() {
+  // Na transferência, trocar a situação não apaga a quantidade já digitada.
+  if (document.getElementById('farmaciaMovementAction').value === 'transfer') farmaciaMovementSplitChanged();
+  else farmaciaMovementQuantityChanged();
+}
+
+// Só na transferência: quantidade menor que o saldo divide o registro e pede de qual situação ela sai.
+function farmaciaMovementPartial() {
+  var position = FARMACIA_STOCK.positionSnapshot, value = document.getElementById('farmaciaMovementQuantity').valueAsNumber;
+  return document.getElementById('farmaciaMovementAction').value === 'transfer' && value > 0 && value < position.physical;
+}
+
+function farmaciaMovementSplitChanged() {
+  var position = FARMACIA_STOCK.positionSnapshot, input = document.getElementById('farmaciaMovementQuantity');
+  if (!position || !input) return;
+  input.setCustomValidity('');
+  if (document.getElementById('farmaciaMovementAction').value !== 'transfer') return;
+  var partial = farmaciaMovementPartial(), from = document.getElementById('farmaciaMovementFrom');
+  var unit = ((FARMACIA_STOCK.data.products || []).find(function(item) { return item.id === position.productId; }) || {}).unit;
+  document.getElementById('farmaciaMovementFromField').hidden = !partial;
+  var help = document.getElementById('farmaciaMovementHelp');
+  if (!partial) {
+    help.textContent = 'Todo o saldo físico (' + farmaciaStockQuantity(position.physical, unit) + ') será levado para o local escolhido abaixo.' + (input.readOnly ? '' : ' Para dividir o lote, informe uma quantidade menor.');
+    return;
+  }
+  var quantity = input.valueAsNumber, balance = position[from.value] || 0;
+  if (quantity > balance) {
+    help.textContent = 'Esta situação tem só ' + farmaciaStockQuantity(balance, unit) + '. Diminua a quantidade ou escolha outra situação.';
+    input.setCustomValidity(help.textContent);
+    return;
+  }
+  var ref = document.getElementById('farmaciaMovementLocation').value, unitSelect = document.getElementById('farmaciaMovementUnit');
+  var target = ref && unitSelect.selectedOptions[0] ? unitSelect.selectedOptions[0].textContent + ' → ' + ref : 'O local escolhido abaixo';
+  help.textContent = (position.location || 'O local atual') + ' fica com ' + farmaciaStockQuantity(Math.round((position.physical - quantity) * 1000) / 1000, unit) + '. ' + target + ' recebe ' + farmaciaStockQuantity(quantity, unit) + ', em uma linha separada do estoque.';
+}
+
 function farmaciaMovementQuantityChanged() {
   var position = FARMACIA_STOCK.positionSnapshot;
   if (!position) return;
   var action = document.getElementById('farmaciaMovementAction').value, transfer = action === 'transfer';
   var input = document.getElementById('farmaciaMovementQuantity');
-  input.readOnly = transfer;
+  // Kit ou última unidade: não há o que dividir.
+  input.readOnly = transfer && position.physical <= Number(input.min);
   input.max = String(transfer ? position.physical : position[document.getElementById('farmaciaMovementFrom').value] || 0);
   input.value = transfer ? String(position.physical) : '';
   var product = (FARMACIA_STOCK.data.products || []).find(function(item) { return item.id === position.productId; });
@@ -1002,7 +1044,8 @@ function farmaciaMovementQuantityChanged() {
   document.querySelector('label[for="farmaciaMovementQuantity"]').textContent = (action === 'release' ? 'Quantidade a liberar' : transfer ? 'Quantidade a transferir' : 'Quantidade a bloquear') + ' (' + product.unit + ')';
   var help = document.getElementById('farmaciaMovementHelp');
   input.setAttribute('aria-describedby', 'farmaciaMovementHelp');
-  help.textContent = action === 'release' ? 'Você pode liberar até ' + balance + ' desta situação. Após confirmar, essa quantidade ficará disponível para uso.' : transfer ? 'Todo o saldo físico (' + balance + ') será levado para o local escolhido abaixo.' : 'Você pode bloquear até ' + balance + ' desta situação. Após confirmar, essa quantidade ficará bloqueada para uso.';
+  help.textContent = action === 'release' ? 'Você pode liberar até ' + balance + ' desta situação. Após confirmar, essa quantidade ficará disponível para uso.' : 'Você pode bloquear até ' + balance + ' desta situação. Após confirmar, essa quantidade ficará bloqueada para uso.';
+  farmaciaMovementSplitChanged();
 }
 
 function salvarMovimentacaoFarmaciaApp(event) {
@@ -1012,7 +1055,7 @@ function salvarMovimentacaoFarmaciaApp(event) {
   var action = document.getElementById('farmaciaMovementAction').value;
   var data = {positionId:position.id,revision:position.revision,action:action,
     quantity:document.getElementById('farmaciaMovementQuantity').valueAsNumber,
-    from:action === 'transfer' ? '' : document.getElementById('farmaciaMovementFrom').value,
+    from:action === 'transfer' && !farmaciaMovementPartial() ? '' : document.getElementById('farmaciaMovementFrom').value,
     reason:document.getElementById('farmaciaMovementReason').value,document:document.getElementById('farmaciaMovementDocument').value};
   if (action === 'transfer') {
     data.location = 'Catálogo';

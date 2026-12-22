@@ -116,6 +116,13 @@ nova, e nada é dito sobre a outra classe.
   rodam só no navegador e somem ao trocar de estudo ou classe. Com filtro, os subtotais somam só os
   lotes visíveis; a planilha e a impressão continuam com todos os lotes e com zeros numéricos.
 - Clicar no lote / kit abre o Ciclo do lote na entrada com saldo que não é retorno.
+- Na visão **Por participante**, cada linha mostra, quando registrados, "Uso até", prescrição e IRT.
+  "Retorno pendente" segue a regra da aba Participantes (`farmaciaParticipantReturnState`), sempre
+  pela data de hoje e com todos os retornos já registrados: o que voltou depois do fim do período
+  aparece como "Retornado após o período", não como pendente.
+- **Mostrar** filtra Todas, Retorno pendente, Em aberto (não retornado, exceto material entregue) e
+  Adesão fora da faixa. O código do participante abre a aba Participantes; o lote / kit, o Ciclo do
+  lote da entrada dispensada. Trocar de visão recomeça a busca. A impressão não traz esses destaques.
 
 ## Operações
 
@@ -212,6 +219,17 @@ assinaturas (farmacêutico com CRF, monitor do patrocinador, transportadora ou e
 destruição e investigador principal opcional) e a lista de anexos. Destinações antigas,
 sem memorando, continuam legíveis e aparecem como registros avulsos.
 `registrarCicloFarmacia()` recusa `memoId`.
+
+**Certificado / MTR depois do memorando (22/12/2026):** na lista, o memorando de destruição sem certificado
+mostra "Certificado / MTR pendente" e quem tem `manage` usa **Incluir certificado** (número e data do documento).
+`registrarCertificadoMemorandoFarmacia({studyId, restricted, requestId, data})` (`FarmaciaMemorando.gs`, tela em
+`IndexFarmaciaMemorando.html`) acrescenta um registro `MEMO_COMPLEMENT` (`FMC-`) ligado por `memoId`; as destinações
+gravadas, o saldo e a ordem das operações não mudam. Vale o último. Com certificado já informado, a ação vira
+**Corrigir certificado** e exige motivo; o valor anterior fica no histórico e no memorando impresso. `previousId`
+recusa a gravação se outra pessoa alterou o certificado depois que a tela foi aberta. Não se aplica à devolução ao
+patrocinador nem a destinações antigas sem memorando. O arquivo do certificado não é anexado ao app.
+Uma versão do app anterior a esta não reconhece `MEMO_COMPLEMENT` e recusa o ledger do estudo que já tiver um:
+nesse caso, corrija avançando, sem voltar a implantação.
 
 ### Dispensação e retorno no estoque Geral (26/11/2026)
 

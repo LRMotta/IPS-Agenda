@@ -303,14 +303,17 @@ function registrarNotaRecebimentoFarmacia(payload) {
 function farmaciaMovementData_(value) {
   value = value || {};
   if (['block', 'release', 'transfer'].indexOf(value.action) === -1) throw new Error('Selecione uma movimentação válida.');
-  var from = value.action === 'transfer' ? '' : value.from;
+  // Transferência: sem situação de origem leva todo o saldo; com ela, divide o registro (22/12/2026).
+  var from = value.action === 'transfer' ? value.from || '' : value.from;
+  if (value.action === 'transfer' && ['', 'available', 'pending', 'blocked'].indexOf(from) === -1) throw new Error('Selecione a situação de origem da quantidade.');
   if ((value.action === 'block' && ['available', 'pending'].indexOf(from) === -1) ||
       (value.action === 'release' && ['blocked', 'pending'].indexOf(from) === -1)) throw new Error('Selecione a situação de origem da quantidade.');
   var result = { positionId: farmaciaText_(value.positionId, 'o registro de estoque', 100),
     revision: farmaciaText_(value.revision, 'a revisão do saldo', 100), action: value.action,
     quantity: farmaciaQuantity_(value.quantity, true), from: from,
     reason: farmaciaText_(value.reason, 'o motivo da movimentação', 500),
-    document: farmaciaText_(value.document, 'a referência documental da movimentação', 200) };
+    // Mudar de local dentro do IPS é rotina do centro: o documento só é exigido para liberar e bloquear (22/12/2026).
+    document: farmaciaText_(value.document, 'a referência documental da movimentação', 200, value.action === 'transfer') };
   if (!result.quantity) throw new Error('A quantidade deve ser positiva.');
   if (value.action === 'transfer') {
     var ref = value.locationRef || {};
@@ -330,24 +333,56 @@ function farmaciaEntryState_(record) {
     available: Math.round((data.physical - blocked - pending) * 1000) / 1000 });
 }
 
-function farmaciaApplyMovement_(position, movement, product, id) {
+// Transferência parcial: a parte levada vira outra entrada (ID do próprio registro) no novo local, com a mesma validade,
+// situação e datas de entrada. Nunca se soma a um registro já existente no destino.
+function farmaciaSplitPosition_(ledger, position, movement, quantity, record) {
+  function round(value) { return Math.round(value * 1000) / 1000; }
+  if (!movement.from) throw new Error('Para levar só uma parte, selecione de qual situação sai a quantidade. Sem isso, a transferência deve abranger todo o saldo deste registro.');
+  // Depois da validade a tela mostra tudo bloqueado; o dia vem do registro, para o replay não depender de quando é lido.
+  var expired = farmaciaExpiredOn_(position.expiry, farmaciaRegisteredDay_(record));
+  if (expired && movement.from !== 'blocked') throw new Error('Material vencido só pode ser transferido como bloqueado.');
+  if (!expired && quantity > position[movement.from]) throw new Error('A quantidade excede o saldo na situação selecionada.');
+  var remaining = quantity;
+  (expired ? ['blocked', 'pending', 'available'] : [movement.from]).forEach(function(key) {
+    var take = Math.min(position[key], remaining);
+    position[key] = round(position[key] - take);
+    remaining = round(remaining - take);
+  });
+  position.physical = round(position.physical - quantity);
+  var next = { id: record.id, revision: record.id, productId: position.productId, lot: position.lot, kit: position.kit, expiry: position.expiry,
+    physical: quantity, available: 0, pending: 0, blocked: 0, initialBlocked: movement.from === 'blocked' ? quantity : 0,
+    origin: position.returned ? 'return' : 'transfer', originalPositionId: position.originalPositionId || position.id, sourcePositionId: position.id,
+    locationRef: movement.locationRef, location: movement.location, author: record.author, registeredAt: record.registeredAt };
+  next[movement.from] = quantity;
+  ['receivedOn', 'countedOn', 'occurredOn', 'returned', 'participantId', 'dispenseId'].forEach(function(key) { if (position[key] !== undefined) next[key] = position[key]; });
+  // A ordem cronológica das operações da origem continua valendo para a parte levada.
+  if (ledger.lastLifecycleDate[position.id]) ledger.lastLifecycleDate[next.id] = ledger.lastLifecycleDate[position.id];
+  ledger.positions.push(next);
+}
+
+function farmaciaApplyMovement_(ledger, position, product, record) {
+  var movement = record.data;
   if (!position || !product || product.data.supplySource !== 'sponsor') throw new Error('Movimentações são exclusivas de produtos do patrocinador deste estudo.');
   if (movement.revision !== position.revision) throw new Error('O saldo mudou. Atualize o estoque antes de movimentar.');
   if (position.transportReserved) throw new Error('Conclua o transporte em andamento antes de movimentar esta entrada.');
   if (position.returned && movement.action === 'release') throw new Error('Produtos retornados pelo participante permanecem em quarentena até a destinação documentada.');
   var quantity = farmaciaQuantity_(movement.quantity, ['mL', 'g'].indexOf(product.data.unit) !== -1);
   if (movement.action === 'transfer') {
-    if (quantity !== position.physical) throw new Error('A transferência deve abranger todo o saldo deste registro.');
+    if (quantity > position.physical) throw new Error('A quantidade excede o saldo deste registro.');
     if ((position.locationRef && position.locationRef.unitId === movement.locationRef.unitId && position.locationRef.position === movement.locationRef.position) || position.location === movement.location) throw new Error('Selecione uma localização de destino diferente da atual.');
-    position.locationRef = movement.locationRef;
-    position.location = movement.location;
+    if (quantity < position.physical) farmaciaSplitPosition_(ledger, position, movement, quantity, record);
+    else {
+      if (movement.from) throw new Error('Para levar todo o saldo, transfira o registro inteiro, sem selecionar a situação.');
+      position.locationRef = movement.locationRef;
+      position.location = movement.location;
+    }
   } else {
     if (quantity > position[movement.from]) throw new Error('A quantidade excede o saldo na situação selecionada.');
     position[movement.from] = Math.round((position[movement.from] - quantity) * 1000) / 1000;
     var target = movement.action === 'block' ? 'blocked' : 'available';
     position[target] = Math.round((position[target] + quantity) * 1000) / 1000;
   }
-  position.revision = id;
+  position.revision = record.id;
 }
 
 function farmaciaReceiptKey_(data) {
@@ -368,7 +403,7 @@ function farmaciaSameReceipt_(a, b) {
 
 function farmaciaReadLedger_(context) {
   var sheet = context.ss.getSheetByName(farmaciaLedgerSheetName_(context.studyId));
-  if (!sheet || !sheet.getLastRow()) return { sheet: sheet, records: [], products: [], initial: [], positions: [], movements: [], purchaseOrders: [], prepProtocols: [], counts: [], rows: [], common: context.studyId === FARMACIA_COMMON_SCOPE_ };
+  if (!sheet || !sheet.getLastRow()) return { sheet: sheet, records: [], products: [], initial: [], positions: [], movements: [], purchaseOrders: [], prepProtocols: [], counts: [], memoComplements: [], rows: [], common: context.studyId === FARMACIA_COMMON_SCOPE_ };
   var rows = sheet.getDataRange().getValues();
   var ledger = farmaciaParseLedgerRows_(context, sheet, rows);
   ledger.rows = rows;
@@ -397,7 +432,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
     throw new Error('Estrutura do estoque da Farmácia divergente. Revise o arquivo antes de prosseguir.');
   }
   // Conjuntos para unicidade em O(1): o replay roda a cada leitura e escrita. Posições e produtos continuam em listas porque as correções os substituem/removem.
-  var records = [], products = [], initial = [], positions = [], movements = [], purchaseOrders = [], prepProtocols = [], counts = [];
+  var records = [], products = [], initial = [], positions = [], movements = [], purchaseOrders = [], prepProtocols = [], counts = [], memoComplements = [];
   var ids = new Set(), requests = new Set(), kits = new Set(), receipts = new Map();
   var lastLifecycleDate = {};
   try {
@@ -409,8 +444,8 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       // Nunca desserializar payloads de outros estudos/classes na consulta autorizada.
       if (scope !== context.studyId || row[3] !== context.restricted) return;
       var registeredAt = JSON.parse(row[5]), author = JSON.parse(row[6]), data = JSON.parse(row[7]);
-      var prefixes = { PRODUCT: 'FPR-', INITIAL: 'FIN-', RECEIPT: 'FRC-', MOVEMENT: 'FMV-', LIFECYCLE: 'FLC-', ADJUSTMENT: 'FAJ-', REVALIDATION: 'FRV-', PRODUCT_EDIT: 'FCA-', PRODUCT_DELETE: 'FCA-', INITIAL_EDIT: 'FCA-', INITIAL_DELETE: 'FCA-', RECEIPT_INVOICE: 'FNF-', PURCHASE_ORDER: 'FPC-', PURCHASE_ORDER_CANCEL: 'FPC-', PREP_PROTOCOL: 'FPP-', STOCK_COUNT: 'FCT-' };
-      if (typeof row[0] !== 'string' || !/^F(?:PR|IN|RC|MV|CA|LC|AJ|NF|RV|PC|PP|CT)-[A-Za-z0-9_-]+$/.test(row[0]) ||
+      var prefixes = { PRODUCT: 'FPR-', INITIAL: 'FIN-', RECEIPT: 'FRC-', MOVEMENT: 'FMV-', LIFECYCLE: 'FLC-', ADJUSTMENT: 'FAJ-', REVALIDATION: 'FRV-', PRODUCT_EDIT: 'FCA-', PRODUCT_DELETE: 'FCA-', INITIAL_EDIT: 'FCA-', INITIAL_DELETE: 'FCA-', RECEIPT_INVOICE: 'FNF-', PURCHASE_ORDER: 'FPC-', PURCHASE_ORDER_CANCEL: 'FPC-', PREP_PROTOCOL: 'FPP-', STOCK_COUNT: 'FCT-', MEMO_COMPLEMENT: 'FMC-' };
+      if (typeof row[0] !== 'string' || !/^F(?:PR|IN|RC|MV|CA|LC|AJ|NF|RV|PC|PP|CT|MC)-[A-Za-z0-9_-]+$/.test(row[0]) ||
           !prefixes[row[1]] || row[0].indexOf(prefixes[row[1]]) !== 0 || scope !== context.studyId || row[3] !== context.restricted ||
           typeof row[4] !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(row[4]) ||
           typeof registeredAt !== 'string' || isNaN(Date.parse(registeredAt)) || new Date(registeredAt).toISOString() !== registeredAt ||
@@ -459,6 +494,9 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       } else if (record.type === 'STOCK_COUNT') {
         if (JSON.stringify(farmaciaCountData_(data)) !== record.dataJson) throw new Error('Contagem física inválida.');
         farmaciaApplyCount_({ products: products, positions: positions, counts: counts, lastLifecycleDate: lastLifecycleDate }, record);
+      } else if (record.type === 'MEMO_COMPLEMENT') {
+        if (JSON.stringify(farmaciaMemoComplementData_(data)) !== record.dataJson) throw new Error('Complemento do memorando inválido.');
+        farmaciaApplyMemoComplement_({ movements: movements, memoComplements: memoComplements }, record);
       } else if (record.type === 'REVALIDATION') {
         if (JSON.stringify(farmaciaRevalidationData_(data)) !== record.dataJson) throw new Error('Revalidação inválida.');
         farmaciaApplyRevalidation_({ positions: positions, movements: movements }, record);
@@ -471,7 +509,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
         if (JSON.stringify(farmaciaMovementData_(data)) !== record.dataJson) throw new Error('Movimentação inválida.');
         var position = positions.find(function(item) { return item.id === data.positionId; });
         var source = position && products.find(function(item) { return item.id === position.productId; });
-        farmaciaApplyMovement_(position, data, source, record.id);
+        farmaciaApplyMovement_({ positions: positions, lastLifecycleDate: lastLifecycleDate }, position, source, record);
         movements.push(record);
       }
     });
@@ -480,7 +518,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
     throw new Error('Registros do estoque da Farmácia inconsistentes. Nenhum saldo foi alterado.');
   }
   return { sheet: sheet, records: records, products: products, initial: initial, positions: positions, movements: movements, lastLifecycleDate: lastLifecycleDate,
-    purchaseOrders: purchaseOrders, prepProtocols: prepProtocols, counts: counts, common: context.studyId === FARMACIA_COMMON_SCOPE_ };
+    purchaseOrders: purchaseOrders, prepProtocols: prepProtocols, counts: counts, memoComplements: memoComplements, common: context.studyId === FARMACIA_COMMON_SCOPE_ };
 }
 
 function codexAssertFarmaciaProductsAccess_(studyId, restricted) {
@@ -559,7 +597,7 @@ function getFarmaciaEstoque(studyId, restricted) {
   var locations = farmaciaReadLocations_();
   var productsWithStockHistory = farmaciaProductsWithStock_(data.records || []);
   return { study: context.access.farmaciaStudy, restricted: restricted, configured: !!context.ss,
-    authors: farmaciaAuthors_(data.products.concat(data.movements, data.prepProtocols || [], data.counts || []), readSnapshot.users),
+    authors: farmaciaAuthors_(data.products.concat(data.movements, data.prepProtocols || [], data.counts || [], data.memoComplements || []), readSnapshot.users),
     locationsConfigured: locations.configured, storageUnits: locations.units,
     locationsCanManage: context.access.role === 'admin' || context.access.role === 'user',
     farmaciaAccess: context.access.farmaciaAccess,
@@ -567,6 +605,8 @@ function getFarmaciaEstoque(studyId, restricted) {
     prepProtocol: (data.prepProtocols || []).length ? farmaciaPrepProtocolView_(data.prepProtocols) : null,
     // Contagens físicas: só leitura; as divergências estão nos ajustes com o mesmo countId.
     counts: (data.counts || []).map(function(record) { return { id: record.id, registeredAt: record.registeredAt, author: record.author, data: record.data }; }),
+    // Certificado / MTR incluído depois no memorando de destruição: vale o último de cada memoId.
+    memoComplements: (data.memoComplements || []).map(function(record) { return { id: record.id, registeredAt: record.registeredAt, author: record.author, data: record.data }; }),
     // Pedidos de compra (só existem no Geral): pedido, recebido e cancelamento já calculados no replay.
     purchaseOrders: (data.purchaseOrders || []).map(function(order) { return Object.assign({}, order, { receipts: order.receipts.slice() }); }),
     products: data.products.map(function(record) {
@@ -648,13 +688,14 @@ function farmaciaWrite_(payload, type) {
     if (ledger.records.some(function(record) { return record.id === id; })) throw new Error('Não foi possível gerar um identificador único. Tente novamente.');
     // Pedido de compra conferido antes da gravação, com mensagem própria (o replay repete a mesma regra).
     if (type === 'RECEIPT' && data.purchaseOrderId) farmaciaApplyReceiptOrder_(ledger, { id: id, data: data });
+    var registeredAt = new Date().toISOString();
     if (type === 'MOVEMENT') {
       var position = ledger.positions.find(function(item) { return item.id === data.positionId; });
       var movementProduct = position && ledger.products.find(function(item) { return item.id === position.productId; });
       if (position && farmaciaExpiredOn_(position.expiry, farmaciaToday_()) && data.action !== 'transfer') throw new Error(data.action === 'release' ? 'Material vencido permanece bloqueado e não pode ser liberado.' : 'Material vencido já está integralmente bloqueado.');
-      farmaciaApplyMovement_(position, data, movementProduct, id);
+      farmaciaApplyMovement_(ledger, position, movementProduct, { id: id, data: data, author: context.access.userEmail, registeredAt: registeredAt });
     }
-    var row = [id, type, JSON.stringify(context.studyId), context.restricted, requestId, JSON.stringify(new Date().toISOString()), JSON.stringify(context.access.userEmail), dataJson];
+    var row = [id, type, JSON.stringify(context.studyId), context.restricted, requestId, JSON.stringify(registeredAt), JSON.stringify(context.access.userEmail), dataJson];
     farmaciaAssertLedgerRowReplayable_(context, ledger, row);
     var sheet = ledger.sheet || context.ss.insertSheet(farmaciaLedgerSheetName_(context.studyId));
     // Uma gravação para cabeçalho + primeiro registro, ou uma linha append-only.

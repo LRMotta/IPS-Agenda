@@ -1263,7 +1263,8 @@ test('ciclo de vida: transferência envia o saldo físico integral para uma posi
     assert.equal(await page.getByRole('button',{name:'Confirmar transferência',exact:true}).isVisible(),true);
     assert.match(await page.locator('#farmaciaMovementHelp').innerText(),/Todo o saldo físico \(10 frascos\)/);
     assert.equal(await page.locator('#farmaciaMovementQuantity').inputValue(),'10');
-    assert.equal(await page.locator('#farmaciaMovementQuantity').getAttribute('readonly'),'');
+    assert.equal(await page.locator('#farmaciaMovementQuantity').getAttribute('readonly'),null);
+    assert.equal(await page.locator('#farmaciaMovementFromField').isVisible(),false);
     await page.locator('#farmaciaMovementUnit').selectOption('UNIT-1');
     await page.locator('#farmaciaMovementLocation').selectOption('Prateleira 2');
     await page.locator('#farmaciaMovementReason').fill('Mudança de posição fictícia');
@@ -1279,6 +1280,59 @@ test('ciclo de vida: transferência envia o saldo físico integral para uma posi
     await page.evaluate(result=>window.pending.at(-1).success(result),refreshed);
     assert.match(await page.locator('#farmaciaInventoryResults').innerText(),/Prateleira 2/);
     assert.deepEqual(errors,[]);
+  } finally {await browser.close();}
+});
+
+test('ciclo de vida: transferência parcial mostra a prévia, pede a situação e cria linha separada', async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try {
+    for (const width of [1536,390]) {
+      const {page,errors}=await fixture(browser,width);
+      await openStock(page,lifecycleData());
+      await page.evaluate(()=>window.farmaciaOpenPosition('IN1'));
+      await page.locator('#farmaciaMovementAction').selectOption('transfer');
+      await page.locator('#farmaciaMovementQuantity').fill('4');
+      assert.equal(await page.locator('#farmaciaMovementFromField').isVisible(),true);
+      assert.deepEqual(await page.locator('#farmaciaMovementFrom option').evaluateAll(items=>items.map(item=>item.value)),['pending','blocked']);
+      await page.locator('#farmaciaMovementUnit').selectOption('UNIT-1');
+      await page.locator('#farmaciaMovementLocation').selectOption('Prateleira 2');
+      assert.match(await page.locator('#farmaciaMovementHelp').innerText(),/Prateleira 1 fica com 6 frascos\. IPS AF-01 → Prateleira 2 recebe 4 frascos/);
+      await page.locator('#farmaciaMovementReason').fill('Divisão fictícia do lote');
+      // Documento opcional na transferência e obrigatório de novo ao liberar.
+      const documentRequired=()=>page.locator('#farmaciaMovementDocument').evaluate(input=>input.required);
+      assert.equal(await documentRequired(),false);
+      assert.match(await page.locator('label[for="farmaciaMovementDocument"]').innerText(),/opcional/i);
+      // Acima do saldo da situação escolhida o envio fica bloqueado; a quantidade digitada permanece.
+      const count=await page.evaluate(()=>window.pending.length);
+      await page.locator('#farmaciaMovementFrom').selectOption('blocked');
+      assert.match(await page.locator('#farmaciaMovementHelp').innerText(),/tem só 2 frascos/);
+      await page.locator('#farmaciaMovementForm button[type=submit]').click();
+      assert.equal(await page.evaluate(()=>window.pending.length),count);
+      await page.locator('#farmaciaMovementFrom').selectOption('pending');
+      assert.equal(await page.locator('#farmaciaMovementQuantity').inputValue(),'4');
+      const artifacts=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright'); fs.mkdirSync(artifacts,{recursive:true});
+      await page.locator('#farmaciaMovementHelp').scrollIntoViewIfNeeded();
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-transferencia-parcial-'+width+'.png')});
+      await page.locator('#farmaciaMovementForm button[type=submit]').click();
+      const sent=await page.evaluate(()=>window.pending.at(-1).args[0].data);
+      assert.equal(sent.from,'pending'); assert.equal(sent.quantity,4); assert.equal(sent.document,'');
+      await page.evaluate(()=>window.pending.at(-1).success({ok:true,id:'MV1'}));
+      const refreshed=lifecycleData();
+      Object.assign(refreshed.positions[0],{revision:'MV1',physical:6,pending:4});
+      refreshed.positions.push({...refreshed.positions[0],id:'MV1',origin:'transfer',physical:4,pending:4,blocked:0,location:'IPS AF-01 → Prateleira 2',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}});
+      refreshed.movements.push({id:'MV1',type:'MOVEMENT',registeredAt:'2026-10-26T12:00:00.000Z',author:'farm@example.invalid',data:{...sent,location:'IPS AF-01 → Prateleira 2'}});
+      await page.evaluate(result=>window.pending.at(-1).success(result),refreshed);
+      assert.match(await page.locator('#farmaciaInventoryResults').innerText(),/Prateleira 1[\s\S]*Prateleira 2|Prateleira 2[\s\S]*Prateleira 1/);
+      assert.match(await page.locator('#farmaciaInventoryResults').innerText(),/Transferência parcial/i);
+      await page.screenshot({animations:'disabled',path:path.join(artifacts,'farmacia-transferencia-linhas-'+width+'.png')});
+      await page.evaluate(()=>window.farmaciaOpenPosition('MV1'));
+      assert.match(await page.locator('#farmaciaPositionDetail').innerText(),/Transferência parcial[\s\S]*Divisão fictícia/i);
+      await page.locator('#farmaciaMovementAction').selectOption('transfer');
+      await page.locator('#farmaciaMovementAction').selectOption('release');
+      assert.equal(await documentRequired(),true);
+      assert.match(await page.locator('label[for="farmaciaMovementDocument"]').innerText(),/obrigatório/i);
+      assert.deepEqual(errors,[]); await page.close();
+    }
   } finally {await browser.close();}
 });
 
