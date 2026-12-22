@@ -75,7 +75,7 @@ test('retornos: vínculo mostra participante, visita e a dispensação de origem
 test('dispensações: participante em destaque, kit em cápsula, medalhão e referências; busca sem ícones nem IDs', () => {
   const c = cliente(dados());
   const [linha] = linhas(c.farmaciaCycleListHtml('dispense'));
-  assert.match(linha.cells[0], /^<span class="reg-assunto farmacia-ev-blue"><span class="material-symbols-outlined" aria-hidden="true">medication<\/span><span><strong>Dispensação<\/strong><span class="reg-sub farmacia-num">15\/10\/2026<\/span><span class="reg-sub farmacia-num">Prescrição PRESC-1 · IRT IRT-9<\/span>/);
+  assert.match(linha.cells[0], /^<span class="reg-assunto farmacia-evento farmacia-ev-blue"><span class="material-symbols-outlined" aria-hidden="true">medication<\/span><span><strong>Dispensação<\/strong><span class="reg-sub farmacia-num">15\/10\/2026<\/span><span class="reg-sub farmacia-num">Prescrição PRESC-1 · IRT IRT-9<\/span>/);
   assert.equal(linha.cells[1], '<strong>Medicamento fictício</strong><span class="reg-sub">Lote DEMO-001 · <span class="farmacia-kit">Kit KIT-0042</span></span>');
   assert.equal(linha.cells[2], '<strong>DEMO-014</strong><span class="reg-sub">Visita C2D1</span>');
   assert.match(linha.cells[3], /^<strong class="farmacia-num">30 comprimidos<\/strong>/);
@@ -96,7 +96,7 @@ test('transporte: trajeto, finalidade e participante da dispensação; saída pe
   assert.equal(pendente.cells[2], '<strong>IPS AF-01 → Gaveta 12 → IPS RB-02 → Gaveta 1</strong><span class="reg-sub">Armazenamento</span>');
   assert.match(pendente.cells[0], /farmacia-ev-amber/);
   assert.match(pendente.cells[3], /chip-orange">Aguardando chegada/);
-  assert.match(pendente.cells[5], /class="tc-acao reg-acao-primaria" data-reference="FLC-ffff6666-0000-4000-8000-000000000006"[^>]*>Registrar chegada/);
+  assert.match(pendente.cells[5], /class="tc-acao reg-acao-primaria" data-reference="FLC-ffff6666-0000-4000-8000-000000000006"[^>]*><span class="material-symbols-outlined" aria-hidden="true">task_alt<\/span>Registrar chegada/);
   for (const linha of [pendente, chegada, saida]) assert.doesNotMatch(linha.semAcoes, /FLC-/);
   assert.doesNotMatch(chegada.cells[3], /Aguardando chegada/);
 });

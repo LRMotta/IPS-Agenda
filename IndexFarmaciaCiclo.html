@@ -62,7 +62,9 @@
   .farmacia-cycle-lista .farmacia-stock-scroll{margin-top:0}
   .farmacia-cycle-lista td{vertical-align:middle}.farmacia-cycle-lista td strong{font-weight:600}
   .farmacia-cycle-lista .reg-sub{line-height:1.45;margin-top:2px}.farmacia-num{font-variant-numeric:tabular-nums}
-  .farmacia-cycle-lista .reg-assunto{align-items:center}.farmacia-cycle-lista .reg-assunto>span:last-child{min-width:0}
+  .farmacia-cycle-lista .reg-assunto{align-items:center}.farmacia-cycle-lista .reg-assunto>span:last-child{min-width:0}.farmacia-cycle-lista .farmacia-evento>span:last-child{min-width:120px}
+  @media(max-width:1400px){.farmacia-cycle-lista tr:has(.farmacia-evento)>td:nth-child(2),.farmacia-cycle-lista tr:has(.farmacia-evento)>td:nth-child(3){min-width:125px}}
+  @media(max-width:1100px){.farmacia-cycle-lista .farmacia-evento>span:last-child{min-width:150px}.farmacia-cycle-lista tr:has(.farmacia-evento)>td:nth-child(2),.farmacia-cycle-lista tr:has(.farmacia-evento)>td:nth-child(3){min-width:150px}}
   .farmacia-ev-blue>.material-symbols-outlined{background:#e8f0fe!important;color:var(--primary)!important}
   .farmacia-ev-teal>.material-symbols-outlined{background:#e0f2f1!important;color:#00695c!important}
   .farmacia-ev-green>.material-symbols-outlined{background:#e6f4ea!important;color:#137333!important}
@@ -73,8 +75,10 @@
   .farmacia-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:5px}.farmacia-chips:empty{display:none}.farmacia-chips .chip{padding:1px 8px;line-height:16px;font-size:11px;white-space:nowrap}
   .farmacia-cycle-autor{display:block;min-width:120px;font-size:12.5px;line-height:1.4;overflow-wrap:normal;word-break:normal}
   .farmacia-cycle-muted{color:var(--text-muted);font-style:italic}
+  .table-card.farmacia-cycle-loans{border-top:1px solid #e8edf8;border-radius:var(--r-lg)}.farmacia-cycle-loans-titulo{margin:0;padding:14px 20px;font-size:14px;font-weight:600}
   .farmacia-memo-item{display:block}.farmacia-memo-item+.farmacia-memo-item{margin-top:6px}
-  .farmacia-cycle-lista td:last-child{text-align:right;white-space:nowrap}.farmacia-cycle-lista td:last-child .tc-acao{min-height:30px;padding:0 10px;font-size:12px}.farmacia-cycle-lista td:last-child .tc-acao+.tc-acao{margin-left:6px}
+  .farmacia-cycle-lista td:last-child{text-align:right;white-space:nowrap}.farmacia-cycle-lista td:last-child .tc-acao{vertical-align:middle;min-height:30px;padding:0 10px;font-size:12px}.farmacia-cycle-lista td:last-child .tc-acao+.tc-acao{margin-left:6px}
+  @media(max-width:1400px){.farmacia-cycle-lista tr:has(.farmacia-evento)>td:last-child{white-space:normal}.farmacia-cycle-lista tr:has(.farmacia-evento)>td:last-child .tc-acao{margin:2px 0 2px 6px}}
   .farmacia-option-search{margin-bottom:6px}.farmacia-option-status{display:block;font-size:11px;color:var(--text-muted);margin:-2px 0 6px}.farmacia-option-status:empty{display:none}
   .field:has(> .farmacia-option-search){display:flex;flex-direction:column}.field:has(> .farmacia-option-search) > .farmacia-option-status{order:3;margin:5px 0 0}
   .field > .farmacia-option-search[data-picker]{margin:0;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom-color:#e6ecf5;background:#f8faff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2378849a'%3E%3Cpath d='M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/%3E%3C/svg%3E") no-repeat 10px 50%/17px;padding-left:34px;height:34px;font-size:12.5px}
@@ -581,7 +585,7 @@ function farmaciaCycleTransportCell(links) {
 }
 // Medalhão 30×30 do tipo de evento (como o assunto no Regulatório), com data e referências abaixo.
 function farmaciaCycleEventCell(icon,tone,title,subs) {
-  return '<span class="reg-assunto farmacia-ev-'+tone+'">'+farmaciaCycleIcon(icon)+'<span><strong>'+esc(title)+'</strong>'+subs.filter(Boolean).map(function(text){return '<span class="reg-sub farmacia-num">'+esc(text)+'</span>';}).join('')+'</span></span>';
+  return '<span class="reg-assunto farmacia-evento farmacia-ev-'+tone+'">'+farmaciaCycleIcon(icon)+'<span><strong>'+esc(title)+'</strong>'+subs.filter(Boolean).map(function(text){return '<span class="reg-sub farmacia-num">'+esc(text)+'</span>';}).join('')+'</span></span>';
 }
 function farmaciaCycleProductCell(p,product) {
   return '<strong>'+esc(product.name||'Produto histórico')+'</strong>'+(p?'<span class="reg-sub">'+esc(p.lot?'Lote '+p.lot:'Sem lote')+(p.kit?' · <span class="farmacia-kit">Kit '+esc(p.kit)+'</span>':'')+'</span>':'');
@@ -619,7 +623,7 @@ function farmaciaCycleListHtml(pane) {
     var style=e.action==='dispense'?['medication','blue']:e.action==='return'?['assignment_return','teal']:e.action==='transport_arrival'?['task_alt',r.excursion?'amber':'green']:['local_shipping',pending||r.excursion?'amber':'blue'];
     var quantity=e.quantity===undefined?departure.quantity:e.quantity,chips=farmaciaCycleEventChips(r,pending);
     var context=transport?farmaciaCycleTransportCell(links):farmaciaCycleParticipantCell(r,links);
-    return '<tr data-cycle-row data-date="'+esc(e.occurredOn||'')+'"><td>'+farmaciaCycleEventCell(style[0],style[1],FARMACIA_CYCLE_LABELS[e.action],[when,refs])+'</td><td>'+farmaciaCycleProductCell(p,product)+'</td><td>'+context+'</td><td><strong class="farmacia-num">'+esc(quantity===undefined?'—':farmaciaStockQuantity(quantity,product.unit))+'</strong><span class="farmacia-chips">'+chips+'</span></td><td>'+farmaciaCycleAuthorCell(r.author)+'</td><td>'+farmaciaDocumentButton(r.id,false,'','tc-acao')+(e.action==='dispense'&&typeof farmaciaPrepSheetButton==='function'?farmaciaPrepSheetButton(r.id):'')+(pending&&farmaciaCycleCanOperate('transport_arrival')?'<button type="button" class="tc-acao reg-acao-primaria" data-reference="'+esc(r.id)+'" onclick="farmaciaCycleStart(\'transport_arrival\',this.dataset.reference)">Registrar chegada</button>':'')+'</td></tr>';}).join('');
+    return '<tr data-cycle-row data-date="'+esc(e.occurredOn||'')+'"><td>'+farmaciaCycleEventCell(style[0],style[1],FARMACIA_CYCLE_LABELS[e.action],[when,refs])+'</td><td>'+farmaciaCycleProductCell(p,product)+'</td><td>'+context+'</td><td><strong class="farmacia-num">'+esc(quantity===undefined?'—':farmaciaStockQuantity(quantity,product.unit))+'</strong><span class="farmacia-chips">'+chips+'</span></td><td>'+farmaciaCycleAuthorCell(r.author)+'</td><td>'+farmaciaDocumentButton(r.id,false,'','tc-acao')+(e.action==='dispense'&&typeof farmaciaPrepSheetButton==='function'?farmaciaPrepSheetButton(r.id):'')+(pending&&farmaciaCycleCanOperate('transport_arrival')?'<button type="button" class="tc-acao reg-acao-primaria" data-reference="'+esc(r.id)+'" onclick="farmaciaCycleStart(\'transport_arrival\',this.dataset.reference)">'+farmaciaCycleIcon('task_alt')+'Registrar chegada</button>':'')+'</td></tr>';}).join('');
   var headers=['Evento / Data','Produto / Lote',transport?'Trajeto / Finalidade':'Participante / Visita','Quantidade / Situação','Responsável','Ações'];
   return farmaciaCycleToolbarHtml(pane,!!rows,button,pane==='dispense'?farmaciaCycleMaterialNotice(true):'')+farmaciaCycleListCard(rows?farmaciaTable(headers,rows,title):'<p class="farmacia-cycle-empty">Nenhum registro nesta área.</p>',note)+(pane==='return'?farmaciaCycleLoansHtml():'');
 }
@@ -650,9 +654,9 @@ function farmaciaCycleLoansHtml(hoje) {
   var rows=loans.slice().sort(function(a,b){return a.data.occurredOn<b.data.occurredOn?-1:a.data.occurredOn>b.data.occurredOn?1:0;}).map(function(r){
     var e=r.data,p=farmaciaCyclePosition(e.positionId),product=farmaciaCycleProduct(p)||{};
     var dias=Math.max(0,Math.round((Date.parse(hoje+'T00:00:00Z')-Date.parse(e.occurredOn+'T00:00:00Z'))/86400000));
-    return '<tr><td><strong>'+esc(e.participantLabel||'Participante não informado')+'</strong>'+farmaciaCycleSubs(farmaciaCycleParticipantSubs(e))+'</td><td>'+esc(product.name||'Produto histórico')+'</td><td>'+esc(farmaciaStockQuantity(farmaciaCycleOutstanding(r.id),product.unit))+'</td><td>'+esc(farmaciaStockDate(e.occurredOn))+'<small>'+esc(dias===0?'hoje':dias===1?'há 1 dia':'há '+dias+' dias')+'</small></td><td>'+(canReturn?'<button type="button" class="tc-acao" data-reference="'+esc(r.id)+'" onclick="farmaciaCycleStart(\'return\',this.dataset.reference)">Registrar devolução</button>':'')+'</td></tr>';
+    return '<tr><td>'+farmaciaCycleEventCell('person','amber',e.participantLabel||'Participante não informado',farmaciaCycleParticipantSubs(e))+'</td><td>'+farmaciaCycleProductCell(p,product)+'</td><td><strong class="farmacia-num">'+esc(farmaciaStockQuantity(farmaciaCycleOutstanding(r.id),product.unit))+'</strong></td><td><span class="farmacia-num">'+esc(farmaciaStockDate(e.occurredOn))+'</span>'+farmaciaCycleSubs([dias===0?'hoje':dias===1?'há 1 dia':'há '+dias+' dias'])+'</td><td>'+(canReturn?'<button type="button" class="tc-acao reg-acao-primaria" data-reference="'+esc(r.id)+'" onclick="farmaciaCycleStart(\'return\',this.dataset.reference)">'+farmaciaCycleIcon('assignment_return')+'Registrar devolução</button>':'')+'</td></tr>';
   }).join('');
-  return '<div class="farmacia-cycle-panel farmacia-cycle-loans farmacia-cycle-lista farmacia-cycle-below"><div class="farmacia-cycle-panel-head"><h3>Materiais emprestados em uso</h3></div>'+farmaciaTable(['Participante','Material','Com o participante','Emprestado em','Ações'],rows,'Materiais emprestados em uso')+'</div>';
+  return farmaciaCycleListCard('<h3 class="farmacia-cycle-loans-titulo">Materiais emprestados em uso</h3>'+farmaciaTable(['Participante / Visita','Material / Lote','Com o participante','Emprestado em','Ações'],rows,'Materiais emprestados em uso'),'','farmacia-cycle-loans farmacia-cycle-below');
 }
 var FARMACIA_CYCLE_MAXLENGTH={visit:120,thermometer:100,reason:500,carrier:120,awb:80,packages:200,logger:120,shipTo:300,company:160,method:120,certificate:120};
 function farmaciaCycleField(name,label,value,type,optional,attrs) {

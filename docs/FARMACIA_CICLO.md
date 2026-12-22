@@ -35,7 +35,8 @@ incompleto** segue o retorno de sempre, segregado em quarentena. Só material em
 aceita `returnTo`, e material vencido não volta ao estoque. Retornos anteriores não têm a
 chave. A aba Retornos do participante mostra **Materiais emprestados em uso**: dispensações
 de material emprestado ainda não devolvidas, com participante, visita, quantidade, data e
-dias com o participante, a mais antiga primeiro, e o atalho "Registrar devolução". A
+dias com o participante, a mais antiga primeiro, e o atalho "Registrar devolução", no mesmo
+desenho das demais listas de registros (Dispensações, Retornos, Devolução e Transporte). A
 adesão não aparece no retorno de material. O estoque comum e produtos sem
 classificação mantêm seus contratos anteriores. Nenhum vínculo clínico, cronograma,
 origem ou autorização é inferido a partir de nomes ou de saldos.
