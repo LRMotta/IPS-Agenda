@@ -848,7 +848,7 @@ test('vencimento bloqueia DTO e liberação sem reescrever histórico; retry ant
 test('transferência integral altera localização atual e preserva origem, situações e documentos no histórico', () => {
   const f=lifecycleFixture(); f.server.farmaciaReadLocations_=()=>({configured:true,units:[{id:'UNIT-1',code:'Armário 1',positions:['Prateleira 1','Prateleira 2'],min:null,max:null,status:'active'}]});
   f.server.registrarRecebimentoFarmacia(f.receipt());
-  const position=f.stock().positions[0], request=f.move(position,{action:'transfer',quantity:10,location:'Catálogo',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}});
+  const position=f.stock().positions[0], request=f.move(position,{action:'transfer',quantity:10,from:'',location:'Catálogo',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}});
   assert.throws(()=>f.server.registrarMovimentacaoFarmacia({...request,data:{...request.data,quantity:5}}),/todo o saldo/);
   assert.throws(()=>f.server.registrarMovimentacaoFarmacia({...request,data:{...request.data,locationRef:{unitId:'UNIT-1',position:'Prateleira 1'}}}),/diferente/);
   assert.throws(()=>f.server.registrarMovimentacaoFarmacia({...request,data:{...request.data,locationRef:{unitId:'UNIT-1',position:'Ausente'}}}),/posição cadastrados/);
@@ -862,6 +862,52 @@ test('transferência integral altera localização atual e preserva origem, situ
   // O recebimento transferido continua sendo recebimento: o estoque anterior do mesmo lote pode ser inventariado ao lado.
   f.server.registrarInventarioInicialFarmacia({...f.initial(f.productId),data:{...f.initial(f.productId).data,lot:'L2',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'}}});
   assert.equal(f.stock().positions.map(item=>item.origin).sort().join(),'initial,receipt');
+});
+
+function splitFixture(data) {
+  const f=lifecycleFixture(data); f.server.farmaciaReadLocations_=()=>({configured:true,units:[{id:'UNIT-1',code:'Armário 1',positions:['Prateleira 1','Prateleira 2'],min:null,max:null,status:'active'}]});
+  f.split=(position,overrides)=>f.move(position,{action:'transfer',quantity:4,from:'pending',location:'Catálogo',locationRef:{unitId:'UNIT-1',position:'Prateleira 2'},...overrides});
+  f.server.farmaciaRegisteredDay_=()=>f.state.today;
+  f.balances=()=>Array.from(f.stock().positions,item=>[item.location.slice(-1),item.physical,item.available,item.pending,item.blocked]);
+  return f;
+}
+
+test('transferência parcial divide o registro em linhas separadas, na mesma situação e sem somar ao destino', () => {
+  const f=splitFixture(); const receipt=f.server.registrarRecebimentoFarmacia(f.receipt());
+  f.server.registrarMovimentacaoFarmacia(f.move(f.stock().positions[0],{quantity:3}));
+  const position=f.stock().positions[0], writes=f.sheet().writes;
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{from:''})),/qual situação/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{from:'outra'})),/situação de origem/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{from:'available'})),/excede o saldo na situação/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{quantity:11})),/excede o saldo deste registro/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{quantity:10})),/registro inteiro/);
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(position,{locationRef:{unitId:'UNIT-1',position:'Prateleira 1'}})),/diferente/);
+  assert.equal(f.sheet().writes,writes);
+  const request=f.split(position), saved=f.server.registrarMovimentacaoFarmacia(request);
+  assert.deepEqual(f.balances(),[['1',6,3,3,0],['2',4,0,4,0]]);
+  const part=f.stock().positions[1];
+  assert.equal(part.id,saved.id); assert.equal(part.origin,'transfer'); assert.equal(part.lot,'L2'); assert.equal(part.expiry,'2027-01-31');
+  assert.equal(part.receivedOn,'2026-10-21'); assert.equal(part.originalPositionId,receipt.id); assert.equal(part.sourcePositionId,receipt.id);
+  assert.equal(f.stock().positions[0].revision,saved.id);
+  assert.equal(f.server.registrarMovimentacaoFarmacia(request).repeated,true); assert.equal(f.stock().positions.length,2);
+  // Segunda parte para o mesmo local: outra linha.
+  f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{quantity:2,from:'available'}));
+  assert.deepEqual(f.balances(),[['1',4,1,3,0],['2',4,0,4,0],['2',2,2,0,0]]);
+  // Cada parte segue com o próprio saldo.
+  f.server.registrarMovimentacaoFarmacia(f.move(f.stock().positions[1],{quantity:4}));
+  assert.deepEqual(f.balances()[1],['2',4,4,0,0]); assert.deepEqual(f.balances()[0],['1',4,1,3,0]);
+});
+
+test('transferência parcial: vencido sai como bloqueado e fração vale só para mL e g', () => {
+  const f=splitFixture(); f.server.registrarRecebimentoFarmacia(f.receipt());
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{quantity:1.5})));
+  f.state.today='2027-02-01';
+  assert.throws(()=>f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{from:'pending'})),/vencido/i);
+  f.server.registrarMovimentacaoFarmacia(f.split(f.stock().positions[0],{from:'blocked'}));
+  assert.deepEqual(f.balances(),[['1',6,0,0,6],['2',4,0,0,4]]);
+  const liquid=splitFixture({unit:'mL'}); liquid.server.registrarRecebimentoFarmacia(liquid.receipt());
+  liquid.server.registrarMovimentacaoFarmacia(liquid.split(liquid.stock().positions[0],{quantity:2.5}));
+  assert.deepEqual(liquid.balances(),[['1',7.5,0,7.5,0],['2',2.5,0,2.5,0]]);
 });
 
 test('movimentações e recebimentos revalidam ACL sob lock sem substituir permissões por perfil geral', () => {

@@ -420,6 +420,13 @@ test('contabilidade do estudo: saldo por lote / kit no período, retornos por ti
     assert.deepEqual(await rows(),[
       {lot:'DEMO-001',initial:0,received:140,dispensed:30,used:5,stock:3,sponsor:2,relot:-113,final:3},
       {lot:'DEMO-002',initial:0,received:0,dispensed:0,used:0,stock:0,sponsor:0,relot:113,final:113}]);
+    // Transferência parcial antes da revalidação: total do lote igual, e só o que ficou na origem troca de lote.
+    const split=await page.evaluate(()=>{const d=FARMACIA_STOCK.data,at=d.movements.findIndex(r=>r.id==='FRV-1'),count=d.positions.length;
+      d.movements.splice(at,0,{id:'FMV-1',type:'MOVEMENT',author:'farm@example.invalid',registeredAt:'2026-10-26T12:00:00.000Z',data:{positionId:'IN1',action:'transfer',from:'available',quantity:13,location:'IPS AF-01 → Gaveta 2'}});
+      d.positions.push({...d.positions.find(p=>p.id==='IN1'),id:'FMV-1',origin:'transfer',physical:13,available:13,pending:0,blocked:0});
+      const out=farmaciaAccountRows(farmaciaAccountPeriod()).map(r=>[r.received,r.dispensed,r.relot,r.final]);
+      d.movements.splice(at,1);d.positions.length=count;return out;});
+    assert.deepEqual(split,[[140,30,-100,16],[0,0,100,100]]);
     // Coluna de troca de lote aparece porque houve revalidação; ajustes não.
     const headers=await page.locator('#farmaciaCyclePane thead th').allInnerTexts();
     assert.ok(headers.some(h=>/Troca de lote/i.test(h)));assert.ok(!headers.some(h=>/^Ajustes$/i.test(h)));

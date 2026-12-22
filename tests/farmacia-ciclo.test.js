@@ -708,3 +708,30 @@ test('recebimento de material sem lote e sem validade entra aguardando avaliaç�
   const at=f.stock().positions.find(p=>p.id===id);
   assert.deepEqual([at.lot,at.expiry,at.pending,at.blocked],['','',5,0]);
 });
+
+test('transferência parcial no ciclo: dispensação sai da parte levada; retorno dividido segue em quarentena; transporte bloqueia',()=>{
+  const f=fixture(),stock=()=>f.stock().positions;
+  const move=(position,data)=>f.movement({positionId:position.id,revision:position.revision,action:'transfer',location:'Catálogo',locationRef:{unitId:'UNIT-1',position:'Quarentena'},...data});
+  f.write({quantity:10});
+  move(stock()[0],{from:'available',quantity:40});
+  let part=stock()[1];
+  assert.equal(part.countedOn,'2026-10-12');
+  assert.throws(()=>f.write({positionId:part.id,revision:part.revision,quantity:41}),/indisponível|excede|disponível/i);
+  // A ordem das operações da origem vale também para a parte levada.
+  assert.throws(()=>f.write({positionId:part.id,revision:part.revision,quantity:5,occurredOn:'2026-10-25'}),/última operação/);
+  const dispensed=f.write({positionId:part.id,revision:part.revision,quantity:30});
+  assert.equal(stock().map(item=>item.physical).join(),'90,10');
+  f.write({action:'return',positionId:part.id,revision:stock()[1].revision,dispenseId:dispensed.id,quantity:6,locationRef:{unitId:'UNIT-1',position:'Quarentena'},location:'Catálogo',occurredOn:'2026-10-26'});
+  const returned=stock()[2];
+  assert.equal(returned.returned,true);
+  move(returned,{from:'blocked',quantity:2,locationRef:{unitId:'UNIT-1',position:'Gaveta 1'}});
+  const half=stock()[3];
+  assert.equal(half.returned,true);assert.equal(half.origin,'return');assert.equal(half.dispenseId,dispensed.id);assert.equal(half.participantId,returned.participantId);
+  assert.equal(half.blocked,2);assert.equal(stock()[2].physical,4);
+  assert.throws(()=>f.movement({positionId:half.id,revision:half.revision,action:'release',from:'blocked',quantity:1}),/quarentena/);
+  const origem=stock()[0];
+  departure(f,{positionId:origem.id,revision:origem.revision,quantity:5});
+  assert.throws(()=>move(stock()[0],{from:'available',quantity:5}),/transporte em andamento/);
+  const kit=fixture({unit:'kit',control:'kit'});
+  assert.throws(()=>kit.movement({action:'transfer',from:'available',quantity:1,location:'Catálogo',locationRef:{unitId:'UNIT-1',position:'Quarentena'}}),/registro inteiro/);
+});

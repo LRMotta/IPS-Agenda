@@ -303,7 +303,9 @@ function registrarNotaRecebimentoFarmacia(payload) {
 function farmaciaMovementData_(value) {
   value = value || {};
   if (['block', 'release', 'transfer'].indexOf(value.action) === -1) throw new Error('Selecione uma movimentação válida.');
-  var from = value.action === 'transfer' ? '' : value.from;
+  // Transferência: sem situação de origem leva todo o saldo; com ela, divide o registro (22/12/2026).
+  var from = value.action === 'transfer' ? value.from || '' : value.from;
+  if (value.action === 'transfer' && ['', 'available', 'pending', 'blocked'].indexOf(from) === -1) throw new Error('Selecione a situação de origem da quantidade.');
   if ((value.action === 'block' && ['available', 'pending'].indexOf(from) === -1) ||
       (value.action === 'release' && ['blocked', 'pending'].indexOf(from) === -1)) throw new Error('Selecione a situação de origem da quantidade.');
   var result = { positionId: farmaciaText_(value.positionId, 'o registro de estoque', 100),
@@ -330,24 +332,56 @@ function farmaciaEntryState_(record) {
     available: Math.round((data.physical - blocked - pending) * 1000) / 1000 });
 }
 
-function farmaciaApplyMovement_(position, movement, product, id) {
+// Transferência parcial: a parte levada vira outra entrada (ID do próprio registro) no novo local, com a mesma validade,
+// situação e datas de entrada. Nunca se soma a um registro já existente no destino.
+function farmaciaSplitPosition_(ledger, position, movement, quantity, record) {
+  function round(value) { return Math.round(value * 1000) / 1000; }
+  if (!movement.from) throw new Error('Para levar só uma parte, selecione de qual situação sai a quantidade. Sem isso, a transferência deve abranger todo o saldo deste registro.');
+  // Depois da validade a tela mostra tudo bloqueado; o dia vem do registro, para o replay não depender de quando é lido.
+  var expired = farmaciaExpiredOn_(position.expiry, farmaciaRegisteredDay_(record));
+  if (expired && movement.from !== 'blocked') throw new Error('Material vencido só pode ser transferido como bloqueado.');
+  if (!expired && quantity > position[movement.from]) throw new Error('A quantidade excede o saldo na situação selecionada.');
+  var remaining = quantity;
+  (expired ? ['blocked', 'pending', 'available'] : [movement.from]).forEach(function(key) {
+    var take = Math.min(position[key], remaining);
+    position[key] = round(position[key] - take);
+    remaining = round(remaining - take);
+  });
+  position.physical = round(position.physical - quantity);
+  var next = { id: record.id, revision: record.id, productId: position.productId, lot: position.lot, kit: position.kit, expiry: position.expiry,
+    physical: quantity, available: 0, pending: 0, blocked: 0, initialBlocked: movement.from === 'blocked' ? quantity : 0,
+    origin: position.returned ? 'return' : 'transfer', originalPositionId: position.originalPositionId || position.id, sourcePositionId: position.id,
+    locationRef: movement.locationRef, location: movement.location, author: record.author, registeredAt: record.registeredAt };
+  next[movement.from] = quantity;
+  ['receivedOn', 'countedOn', 'occurredOn', 'returned', 'participantId', 'dispenseId'].forEach(function(key) { if (position[key] !== undefined) next[key] = position[key]; });
+  // A ordem cronológica das operações da origem continua valendo para a parte levada.
+  if (ledger.lastLifecycleDate[position.id]) ledger.lastLifecycleDate[next.id] = ledger.lastLifecycleDate[position.id];
+  ledger.positions.push(next);
+}
+
+function farmaciaApplyMovement_(ledger, position, product, record) {
+  var movement = record.data;
   if (!position || !product || product.data.supplySource !== 'sponsor') throw new Error('Movimentações são exclusivas de produtos do patrocinador deste estudo.');
   if (movement.revision !== position.revision) throw new Error('O saldo mudou. Atualize o estoque antes de movimentar.');
   if (position.transportReserved) throw new Error('Conclua o transporte em andamento antes de movimentar esta entrada.');
   if (position.returned && movement.action === 'release') throw new Error('Produtos retornados pelo participante permanecem em quarentena até a destinação documentada.');
   var quantity = farmaciaQuantity_(movement.quantity, ['mL', 'g'].indexOf(product.data.unit) !== -1);
   if (movement.action === 'transfer') {
-    if (quantity !== position.physical) throw new Error('A transferência deve abranger todo o saldo deste registro.');
+    if (quantity > position.physical) throw new Error('A quantidade excede o saldo deste registro.');
     if ((position.locationRef && position.locationRef.unitId === movement.locationRef.unitId && position.locationRef.position === movement.locationRef.position) || position.location === movement.location) throw new Error('Selecione uma localização de destino diferente da atual.');
-    position.locationRef = movement.locationRef;
-    position.location = movement.location;
+    if (quantity < position.physical) farmaciaSplitPosition_(ledger, position, movement, quantity, record);
+    else {
+      if (movement.from) throw new Error('Para levar todo o saldo, transfira o registro inteiro, sem selecionar a situação.');
+      position.locationRef = movement.locationRef;
+      position.location = movement.location;
+    }
   } else {
     if (quantity > position[movement.from]) throw new Error('A quantidade excede o saldo na situação selecionada.');
     position[movement.from] = Math.round((position[movement.from] - quantity) * 1000) / 1000;
     var target = movement.action === 'block' ? 'blocked' : 'available';
     position[target] = Math.round((position[target] + quantity) * 1000) / 1000;
   }
-  position.revision = id;
+  position.revision = record.id;
 }
 
 function farmaciaReceiptKey_(data) {
@@ -474,7 +508,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
         if (JSON.stringify(farmaciaMovementData_(data)) !== record.dataJson) throw new Error('Movimentação inválida.');
         var position = positions.find(function(item) { return item.id === data.positionId; });
         var source = position && products.find(function(item) { return item.id === position.productId; });
-        farmaciaApplyMovement_(position, data, source, record.id);
+        farmaciaApplyMovement_({ positions: positions, lastLifecycleDate: lastLifecycleDate }, position, source, record);
         movements.push(record);
       }
     });
@@ -653,13 +687,14 @@ function farmaciaWrite_(payload, type) {
     if (ledger.records.some(function(record) { return record.id === id; })) throw new Error('Não foi possível gerar um identificador único. Tente novamente.');
     // Pedido de compra conferido antes da gravação, com mensagem própria (o replay repete a mesma regra).
     if (type === 'RECEIPT' && data.purchaseOrderId) farmaciaApplyReceiptOrder_(ledger, { id: id, data: data });
+    var registeredAt = new Date().toISOString();
     if (type === 'MOVEMENT') {
       var position = ledger.positions.find(function(item) { return item.id === data.positionId; });
       var movementProduct = position && ledger.products.find(function(item) { return item.id === position.productId; });
       if (position && farmaciaExpiredOn_(position.expiry, farmaciaToday_()) && data.action !== 'transfer') throw new Error(data.action === 'release' ? 'Material vencido permanece bloqueado e não pode ser liberado.' : 'Material vencido já está integralmente bloqueado.');
-      farmaciaApplyMovement_(position, data, movementProduct, id);
+      farmaciaApplyMovement_(ledger, position, movementProduct, { id: id, data: data, author: context.access.userEmail, registeredAt: registeredAt });
     }
-    var row = [id, type, JSON.stringify(context.studyId), context.restricted, requestId, JSON.stringify(new Date().toISOString()), JSON.stringify(context.access.userEmail), dataJson];
+    var row = [id, type, JSON.stringify(context.studyId), context.restricted, requestId, JSON.stringify(registeredAt), JSON.stringify(context.access.userEmail), dataJson];
     farmaciaAssertLedgerRowReplayable_(context, ledger, row);
     var sheet = ledger.sheet || context.ss.insertSheet(farmaciaLedgerSheetName_(context.studyId));
     // Uma gravação para cabeçalho + primeiro registro, ou uma linha append-only.

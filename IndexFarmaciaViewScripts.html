@@ -312,13 +312,13 @@ function farmaciaStockGroups(positions, products) {
 }
 
 function farmaciaStockOriginLabel(origin) {
-  return origin === 'return' ? 'Retorno do participante' : origin === 'transport' ? 'Chegada de transporte' : origin === 'revalidation' ? 'Revalidação' : origin === 'receipt' ? 'Recebimento' : 'Saldo inicial';
+  return origin === 'return' ? 'Retorno do participante' : origin === 'transport' ? 'Chegada de transporte' : origin === 'revalidation' ? 'Revalidação' : origin === 'transfer' ? 'Transferência parcial' : origin === 'receipt' ? 'Recebimento' : 'Saldo inicial';
 }
 
 function farmaciaStockPositionRow(position, product, data, lifecycle, child, collapsed) {
   var urgency = farmaciaPositionUrgency(position), classes = [child ? 'reg-filho farmacia-lote-filho' : '', urgency].filter(Boolean).join(' ');
   var lot = esc(farmaciaLotLabel(position.lot)) + (position.kit ? '<small>Kit ' + esc(position.kit) + '</small>' : '');
-  var origin = position.origin === 'return' || position.origin === 'transport' || position.origin === 'revalidation' ? '<span class="reg-sub">' + esc(farmaciaStockOriginLabel(position.origin)) + '</span>' : '';
+  var origin = position.origin === 'return' || position.origin === 'transport' || position.origin === 'revalidation' || position.origin === 'transfer' ? '<span class="reg-sub">' + esc(farmaciaStockOriginLabel(position.origin)) + '</span>' : '';
   var first = child
     ? '<td class="farmacia-lote-id" colspan="2"><span class="sr-only">' + esc(product.name) + ' · </span><strong>' + esc(farmaciaLotLabel(position.lot)) + '</strong>' + (position.kit ? ' <span class="farmacia-kit">Kit ' + esc(position.kit) + '</span>' : '') + origin + '</td>'
     : '<td class="farmacia-cycle-product"><strong>' + esc(product.name) + '</strong>' + (typeof farmaciaMinimumChip === 'function' ? farmaciaMinimumChip(product, [position]) : '') + '<span class="reg-sub">' + esc(farmaciaProductBrief(product)) + '</span></td><td class="farmacia-lote">' + lot + '</td>';
