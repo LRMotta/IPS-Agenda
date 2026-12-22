@@ -157,7 +157,7 @@
     .tc-tr-etapa-tarefa { justify-self: start; width: fit-content; }
     .tc-tr-cab { gap: 12px; }
 
-    /* Em breve: semanas em acordeão */
+    /* Mais adiante: semanas em acordeão */
     .tc-acordeao { display: grid; gap: 10px; }
     .tc-semana h3 { margin: 0; }
     .tc-semana-cab { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #e8edf8; background: var(--surface); border-radius: var(--r-md); padding: 10px 14px; font: 600 13px 'Roboto', sans-serif; color: var(--text); cursor: pointer; text-align: left; }
@@ -169,10 +169,10 @@
     .tc-semana-resumo { font-size: 12px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
     .tc-breve { margin-top: 8px; }
     .tc-breve[hidden] { display: none; }
-    .tc-vira { display: inline-flex; align-items: center; gap: 8px; justify-self: end; padding: 6px 10px; border-radius: var(--r-sm); background: #f5f8ff; border: 1px solid #d6e2fb; color: var(--text-muted); font-size: 11.5px; line-height: 1.25; }
-    .tc-vira .material-symbols-outlined { font-size: 18px; color: var(--primary); }
-    .tc-vira > span:last-child { display: flex; flex-direction: column; }
-    .tc-vira strong { font-size: 13px; color: var(--text); }
+    .tc-adiante { margin-top: 26px; }
+    .tc-breve-fim { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .tc-vira { color: var(--text-muted); font-size: 11.5px; line-height: 1.3; text-align: right; }
+    .tc-vira strong { color: var(--text); font-weight: 600; }
 
     /* Passo a passo do envio */
     .tc-wizard[hidden] { display: none; }
@@ -278,9 +278,9 @@
     @media (max-width: 1240px) {
       .tc-thead { display: none; }
       .tc-grade-fila, .tc-grade-fila-sem { grid-template-columns: 120px minmax(0, 1fr); }
-      .tc-acomp .tc-trans-acoes, .tc-acomp .tc-vira, .tc-acomp .tc-fila-tarefa, .tc-acomp .tc-fila-chips { grid-column: 1 / -1; }
+      .tc-acomp .tc-trans-acoes, .tc-acomp .tc-breve-fim, .tc-acomp .tc-fila-tarefa, .tc-acomp .tc-fila-chips { grid-column: 1 / -1; }
       .tc-acomp .tc-trans-acoes, .tc-fila-chips .tc-badges { justify-content: flex-start; }
-      .tc-acomp .tc-vira { justify-self: start; }
+      .tc-acomp .tc-breve-fim { flex-direction: row; flex-wrap: wrap; align-items: center; }
     }
     @media (max-width: 760px) {
       .tc-mat-linha { grid-template-columns: 1fr 1fr; }

@@ -4,7 +4,8 @@
  * Unidade da tarefa: a visita (agendaId). Uma visita com varios transportes e uma tarefa, com a
  * lista de transportes. Um transporte entra na lista "Para fazer" ate 7 dias uteis antes da data (TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_)
  * (depois fica em "Mais adiante"); com caixa especial que tem prazo, a janela conta ate o "pedir ate" da caixa.
- * Documentos ja gerados e ainda nao enviados aparecem sempre.
+ * Documentos ja gerados e ainda nao enviados aparecem sempre, e tambem o transporte ja iniciado no passo a passo
+ * (ex.: preparado antes das ferias), para a equipe ver em que passo esta e com quem.
  * Backup nao gera tarefa. Somente leitura: nao cria aba, nao adquire lock e nao escreve.
  */
 var TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_ = 7;
@@ -318,7 +319,7 @@ function transporteTarefasConstruir_(ctx) {
       }, data, ctx.feriados);
       var dentroSlot = dentro || (!!pedirCaixaAte &&
         diasUteisAtePendencia_(hoje, pedirCaixaAte, ctx.feriados, TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_) <= TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_);
-      if (!dentroSlot && situacao !== 'enviar_doc') {
+      if (!dentroSlot && !transporteTarefaIniciada_(preparoEnvio, situacao, status, ctx.agora)) {
         transportesAdiante++;
         adianteItens.push({ agendaId: agendaId, data: String(r[i.data] || ''), hora: String(r[i.hora] || ''), dataOrdem: data.getTime(),
           participante: String(r[i.participante] || ''), projeto: String(r[i.projeto] || ''), visita: String(r[i.visita] || ''),
@@ -394,6 +395,16 @@ function transporteTarefasConstruir_(ctx) {
   return { tarefas: tarefas, maisAdiante: adiante, acompanhar: { peticionamento: acompanhar.peticionamento, confirmacao: acompanhar.confirmacao, pinex: acompanhar.pinex, transito: acompanhar.transito, confirmadas: acompanhar.confirmadas }, backups: acompanhar.backups };
 }
 
+/**
+ * Envio ja iniciado: parado num passo, aberto por alguem agora ou com documentos gerados. Aguardar os numeros da PINEX
+ * nao conta: o pedido ja saiu, nao ha o que fazer ate a resposta, e o envio ja aparece em Acompanhar.
+ */
+function transporteTarefaIniciada_(preparo, situacao, status, agora) {
+  if (situacao === 'pinex_numeros') return false;
+  if (situacao === 'enviar_doc' || status === 'docsgerados') return true;
+  return !!preparo && (preparo.passoNumero > 0 || !!transporteRegistroDonoAtivo_(preparo, agora));
+}
+
 // Prazo para pedir a caixa especial do transporte (Date) pela regra do projeto; null sem regras, sem caixa ou sem prazo.
 function transporteTarefaCaixaPedirAte_(regras, item, coleta, feriados) {
   regras = (regras || []).filter(function(regra) { return regra && !regra.erro; });
@@ -419,7 +430,7 @@ function transporteCaixaPedirAte_(coleta, dias, feriados) {
 }
 
 /**
- * Caixa especial de cada transporte do Para fazer e do Em breve, pela regra do projeto (como nas Pendencias):
+ * Caixa especial de cada transporte do Para fazer e do Mais adiante, pela regra do projeto (como nas Pendencias):
  * { tipo, rotulo, pedirAte, atrasado }. Serve para conferir a disponibilidade antes do envio; nao le a nota da Agenda.
  * Reordena o Para fazer: a tarefa cujo prazo da caixa vence antes de outros envios sobe na fila.
  */

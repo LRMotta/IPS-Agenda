@@ -370,6 +370,38 @@ test('PINEX aguardando resposta: a tarefa respeita a janela de dias úteis e for
   assert.deepEqual(r.maisAdiante.semanas.flatMap((w) => w.itens.map((i) => [i.agendaId, i.situacao])), [['q2', 'pinex_numeros']]);
 });
 
+test('envio iniciado fora da janela aparece no Para fazer com o passo e a pessoa; o não iniciado fica em Mais adiante', () => {
+  const s = servidor();
+  const ativo = new FakeDate().toISOString();
+  const preparo = (extra) => Object.assign({ passo: '', passoNumero: 0, passoTotal: 0, versao: 1, emPreparoPor: '', emPreparoDesde: '', fasePinex: '', gruPronta: false }, extra);
+  // Caso real (22/12): envios de 07/01 preparados antes das festas sumiam em "Em breve", sem passo nem botão.
+  const r = construir(s, [
+    linha(s, 'i0', '06/10/2026', [{ nome: 'MARKEN' }]),
+    linha(s, 'i1', '30/11/2026', [{ nome: 'OCASA' }, { nome: 'MARKEN' }]),
+    linha(s, 'i2', '30/11/2026', [{ nome: 'OCASA' }]),
+    linha(s, 'i3', '01/12/2026', [{ nome: 'OCASA', status: 'Docs gerados', awb: '1' }]),
+    linha(s, 'i4', '01/12/2026', [{ nome: 'OCASA', status: 'Aguardando peticionamento', awb: '2' }]),
+    linha(s, 'i5', '02/12/2026', [{ nome: 'OCASA' }])
+  ], {
+    preparos: {
+      'i1|1': preparo({ passo: 'gerar', passoNumero: 2, passoTotal: 4 }),
+      // Aberto agora, ainda sem passo gravado.
+      'i2|1': preparo({ emPreparoPor: 'ana@example.invalid', emPreparoDesde: ativo }),
+      // Parado no formulário ANVISA, por concluir.
+      'i3|1': preparo({ passo: 'anvisa', passoNumero: 3, passoTotal: 3 }),
+      'i4|1': preparo({ passo: 'peticionando', passoNumero: 3, passoTotal: 3 }),
+      // Posse antiga, já expirada, sem passo: não conta como iniciado.
+      'i5|1': preparo({ emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-09-01T10:00:00.000Z' })
+    },
+    nomes: { 'ana@example.invalid': 'Ana' }
+  });
+  assert.deepEqual(r.tarefas.map((t) => [t.agendaId, t.transportes.map((x) => x.slot), t.parouNoPassoNome, t.comPessoa]),
+    [['i0', ['1'], '', ''], ['i1', ['1'], 'gerar', ''], ['i2', ['1'], '', 'Ana'], ['i3', ['1'], 'anvisa', '']], 'a mais próxima continua primeiro');
+  assert.deepEqual(r.maisAdiante.semanas.flatMap((w) => w.itens.map((i) => [i.agendaId, i.slot])), [['i1', '2'], ['i5', '1']]);
+  assert.equal(r.maisAdiante.transportes, 2);
+  assert.deepEqual(r.acompanhar.peticionamento.map((x) => x.agendaId), ['i4'], 'peticionamento em qualquer data, em Acompanhar');
+});
+
 test('"Pronto, enviei" sem o e-mail identificado: conferir o envio, com quem marcou e quando; sem marca segue "Enviar"', () => {
   const s = servidor();
   const operacao = (agendaId, slot) => ({ agendaId, slot, estado: 'ATIVA', pdfId: 'PDF', emailEnviadoEm: '', emailIdentificadoEm: '' });
@@ -440,7 +472,7 @@ const CAIXA = {
   CREDO_CUBE: { nome: 'Crēdo Cube', prazoDiasUteis: 2 }, EXTREME_AMBIENT: { nome: 'Extreme Ambient', prazoDiasUteis: 3 }
 };
 
-test('caixa especial pela regra do projeto no Para fazer e no Em breve, com o prazo para pedir à courier', () => {
+test('caixa especial pela regra do projeto no Para fazer e no Mais adiante, com o prazo para pedir à courier', () => {
   const s = servidor();
   const regra = (courier, temperatura, tipoCaixa) => ({ nomeAbreviado: 'Estudo X', codigo: '', courier, temperatura, destino: 'LAB X', tipoCaixa, ...CAIXA[tipoCaixa] });
   const regras = [regra('MARKEN', 'AMBIENTE', 'EXTREME_AMBIENT'), regra('MARKEN', 'REFRIGERADO', 'CREDO_CUBE'), regra('OCASA', 'AMBIENTE', 'SEPIO'),
@@ -461,7 +493,7 @@ test('caixa especial pela regra do projeto no Para fazer e no Em breve, com o pr
   assert.deepEqual(porId.x2, [{ tipo: 'EXTREME_AMBIENT', rotulo: 'Extreme Ambient', pedirAte: '01/10/2026', atrasado: true }, null]);
   // Crēdo Cube (2 dias úteis) na terça 06/10: pedir até quinta 01/10.
   assert.deepEqual(porId.x3, [{ tipo: 'CREDO_CUBE', rotulo: 'Crēdo Cube', pedirAte: '01/10/2026', atrasado: true }]);
-  // Sepio não tem prazo; o Em breve também recebe a caixa.
+  // Sepio não tem prazo; o Mais adiante também recebe a caixa.
   assert.deepEqual(plano(r.maisAdiante.semanas[0].itens[0].caixa), { tipo: 'SEPIO', rotulo: 'Sepio', pedirAte: '', atrasado: false });
 });
 
@@ -537,7 +569,7 @@ test('caixa especial com prazo antecipa a entrada no Para fazer: a janela conta 
     [['c1', 'Transporte I', '09/10/2026'], ['c1', 'Transporte II', '09/10/2026'], ['c2', 'Transporte I', '16/10/2026']]);
   const r = construir(s, linhas(), { caixasRegras: regras });
   // c1: Extreme Ambient com 5 dias úteis -> pedir até terça 13/10, a 6 dias úteis de hoje: o Transporte I já é tarefa.
-  // O Transporte II (congelado, sem caixa) segue a data do envio e fica no Em breve.
+  // O Transporte II (congelado, sem caixa) segue a data do envio e fica no Mais adiante.
   assert.deepEqual(r.tarefas.map((t) => [t.agendaId, t.transportes.map((x) => x.slotRotulo)]), [['c1', ['Transporte I']]]);
   // c2: pedir até terça 20/10; entra no Para fazer em 09/10 (7 dias úteis antes do prazo da caixa), não em 16/10.
   assert.deepEqual(r.maisAdiante.semanas.flatMap((w) => w.itens.map((x) => [x.agendaId, x.slotRotulo, x.viraTarefaEm])),

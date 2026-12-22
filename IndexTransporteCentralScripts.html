@@ -11,7 +11,7 @@
       button.setAttribute('aria-selected', ativa ? 'true' : 'false');
       button.tabIndex = ativa ? 0 : -1;
     });
-    ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups'].forEach(function(nome) {
+    ['fazer', 'acompanhar', 'confirmadas', 'transito', 'backups'].forEach(function(nome) {
       var painel = document.getElementById('tcPanel' + nome.charAt(0).toUpperCase() + nome.slice(1));
       if (painel) painel.hidden = nome !== aba;
     });
@@ -159,12 +159,14 @@
 
   function transpCentralHtmlFazer(dados) {
     var tarefas = dados.tarefas || [];
-    var adiante = dados.maisAdiante || { transportes: 0 };
-    var rodape = adiante.transportes
-      ? '<p class="tc-footer"><span class="material-symbols-outlined" aria-hidden="true">event_upcoming</span>' + esc(adiante.transportes) +
-        (adiante.transportes === 1 ? ' transporte vira tarefa em breve. ' : ' transportes viram tarefa em breve. ') +
-        '<button type="button" class="tc-link" data-tc-ir="adiante">Ver Em breve</button></p>'
-      : '';
+    // Peticionamento em curso (GRU e extrato) fica em Acompanhar: aqui só o aviso, para ninguém achar que o envio sumiu.
+    var peticionando = ((dados.acompanhar || {}).peticionamento || []).length;
+    var adiante = transpCentralHtmlAdiante(dados);
+    var rodape = (peticionando
+      ? '<p class="tc-footer"><span class="material-symbols-outlined" aria-hidden="true">gavel</span>' + esc(peticionando) +
+        (peticionando === 1 ? ' transporte aguardando peticionamento (GRU e extrato). ' : ' transportes aguardando peticionamento (GRU e extrato). ') +
+        '<button type="button" class="tc-link" data-tc-ir="acompanhar">Ver em Acompanhar</button></p>'
+      : '') + (adiante ? '<section class="tc-secao tc-adiante" id="tcAdiante" aria-label="Mais adiante">' + adiante + '</section>' : '');
     if (!tarefas.length) {
       return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Tudo feito por agora.</div>' + rodape;
     }
@@ -245,7 +247,9 @@
         (it.awb ? transpCentralAwbHtml(it) : '') +
         (it.extraDetalhe ? '<span class="tc-tr-detalhe">' + esc(it.extraDetalhe) + '</span>' : '') +
         (acao ? acao(it) : '');
-      return transpCentralHtmlTransporteFila(grupo, it, false, '', fim);
+      // Mais adiante (grupo.comecar): como no Para fazer, cada transporte é o atalho e as exceções levam a etapa.
+      return transpCentralHtmlTransporteFila(grupo, it, !!grupo.comecar && grupo.itens.length > 1,
+        grupo.comecar && it.situacao !== 'preparar' ? (TC_SITUACAO[it.situacao] || '') : '', fim);
     }).join('') + '</span>';
   }
 
@@ -707,30 +711,31 @@
       (hora ? '<span class="tc-data-hora">' + esc(hora) + '</span>' : '') + '</span></span>';
   }
 
-  // Em breve: semanas em acordeão (uma aberta por vez, a primeira ao carregar), uma linha por visita com a data
-  // do envio em destaque e quando vira tarefa à direita. Só consulta.
+  // Mais adiante (fim do Para fazer): envios fora do prazo de preparo e ainda não iniciados, recolhidos por semana
+  // (uma aberta por vez, nenhuma ao carregar). Dá para adiantar: "Começar" abre o passo a passo.
   function transpCentralHtmlAdiante(dados) {
     var semanas = (dados.maisAdiante && dados.maisAdiante.semanas) || [];
-    if (!semanas.length) return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Nenhum transporte em breve.</div>';
+    if (!semanas.length) return '';
     var aberta = TRANSP_CENTRAL_STATE.semanaAberta;
-    if (!semanas.some(function(s) { return s.chave === aberta; })) aberta = semanas[0].chave;
-    TRANSP_CENTRAL_STATE.semanaAberta = aberta;
-    var cabecalho = transpCentralHtmlCabecalho('Em breve', 'event_upcoming', (dados.maisAdiante && dados.maisAdiante.transportes) || 0,
-      'Envios dos próximos dias, só para consulta. Cada um entra em Para fazer ' + esc(dados.janelaDiasUteis || 7) + ' dias úteis antes da data do envio (com caixa especial, antes do prazo para pedir a caixa); até lá, não há nada a preparar.');
-    var vira = function(g) {
-      return '<span class="tc-vira"><span class="material-symbols-outlined" aria-hidden="true">event_upcoming</span><span>Entra em Para fazer em<strong>' + esc(g.viraTarefaEm || '') + '</strong></span></span>';
+    var cabecalho = transpCentralHtmlCabecalho('Mais adiante', 'event_upcoming', (dados.maisAdiante && dados.maisAdiante.transportes) || 0,
+      'Ainda sem pressa: cada envio sobe para a lista acima ' + esc(dados.janelaDiasUteis || 7) + ' dias úteis antes da data (com caixa especial, antes do prazo para pedir a caixa) ou assim que alguém começar.');
+    var fim = function(g) {
+      var varios = g.itens.length > 1;
+      return '<span class="tc-breve-fim"><button type="button" class="tc-acao" data-tc-comecar="' + esc(g.agendaId) + '" data-tc-slot="' + esc(g.itens[0].slot) + '" aria-label="' +
+        esc('Começar ' + (varios ? 'os transportes de ' : 'a tarefa de ') + g.participante) + '"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>' + (varios ? 'Começar todos' : 'Começar') + '</button>' +
+        (g.viraTarefaEm ? '<span class="tc-vira">No prazo a partir de <strong>' + esc(g.viraTarefaEm) + '</strong></span>' : '') + '</span>';
     };
     return cabecalho + '<div class="tc-acordeao">' + semanas.map(function(s, n) {
       var aberto = s.chave === aberta;
-      // Em breve não há nada a fazer: sem o rótulo da situação ("Preparar").
-      var grupos = transpCentralAgruparVisitas(s.itens.map(function(it) { return Object.assign({}, it, { situacao: '' }); }));
+      var grupos = transpCentralAgruparVisitas(s.itens);
+      grupos.forEach(function(g) { g.comecar = true; });
       var resumo = (s.itens.length === 1 ? '1 transporte' : s.itens.length + ' transportes') + ' · ' + (grupos.length === 1 ? '1 visita' : grupos.length + ' visitas');
       return '<section class="tc-semana"><h3><button type="button" class="tc-semana-cab" id="tcSemanaBtn' + n + '" aria-expanded="' + (aberto ? 'true' : 'false') + '" aria-controls="tcSemana' + n + '" data-tc-semana="' + esc(s.chave) + '">' +
         '<span class="tc-semana-tit"><span class="material-symbols-outlined" aria-hidden="true">' + (aberto ? 'expand_more' : 'chevron_right') + '</span>' + esc(s.rotulo) + '</span>' +
         '<span class="tc-semana-resumo">' + esc(resumo) + '</span></button></h3>' +
         '<div class="tc-tabela tc-breve" id="tcSemana' + n + '" role="region" aria-labelledby="tcSemanaBtn' + n + '"' + (aberto ? '' : ' hidden') + '>' +
-        transpCentralHtmlTheadFila(true, 'Entra em Para fazer') +
-        grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, null, null, vira).replace('class="tc-acomp ', 'class="tc-acomp tc-breve-linha '); }).join('') + '</div></section>';
+        transpCentralHtmlTheadFila(true) +
+        grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, null, null, fim).replace('class="tc-acomp ', 'class="tc-acomp tc-breve-linha '); }).join('') + '</div></section>';
     }).join('') + '</div>';
   }
 
@@ -750,7 +755,7 @@
   function transpCentralContagem(aba, total) {
     var botao = document.querySelector('.tc-tab[data-tc-tab="' + aba + '"]');
     if (!botao) return;
-    var rotulo = { fazer: 'Para fazer', acompanhar: 'Acompanhar', transito: 'Em trânsito', confirmadas: 'Confirmadas', adiante: 'Em breve', backups: 'Backups não agendados' }[aba];
+    var rotulo = { fazer: 'Para fazer', acompanhar: 'Acompanhar', transito: 'Em trânsito', confirmadas: 'Confirmadas', backups: 'Backups não agendados' }[aba];
     botao.textContent = rotulo + (total ? ' (' + total + ')' : '');
   }
 
@@ -760,7 +765,7 @@
     if (!alvo) return;
     alvo.innerHTML = transpCentralHtmlFazer(dados);
     alvo.setAttribute('aria-busy', 'false');
-    var secoes = { tcAcompanhar: transpCentralHtmlAcompanhar, tcTransito: transpCentralHtmlTransito, tcConfirmadas: transpCentralHtmlConfirmadas, tcAdiante: transpCentralHtmlAdiante, tcBackups: transpCentralHtmlBackups };
+    var secoes = { tcAcompanhar: transpCentralHtmlAcompanhar, tcTransito: transpCentralHtmlTransito, tcConfirmadas: transpCentralHtmlConfirmadas, tcBackups: transpCentralHtmlBackups };
     Object.keys(secoes).forEach(function(id) {
       var el = document.getElementById(id);
       if (el) el.innerHTML = secoes[id](dados);
@@ -770,7 +775,6 @@
     transpCentralContagem('acompanhar', (a.peticionamento || []).length + (a.confirmacao || []).length + (a.pinex || []).length);
     transpCentralContagem('transito', (a.transito || []).length);
     transpCentralContagem('confirmadas', (a.confirmadas || []).length);
-    transpCentralContagem('adiante', (dados.maisAdiante && dados.maisAdiante.transportes) || 0);
     transpCentralContagem('backups', (dados.backups || []).length);
   }
 
@@ -861,7 +865,7 @@
 
   // Aba pedida no link (?pagina=transporte-central&aba=acompanhar, do e-mail de peticionamento): lida uma vez, na
   // primeira abertura da tela. A URL vem do google.script.url (a página roda num iframe do Apps Script).
-  var TC_ABAS = ['fazer', 'acompanhar', 'confirmadas', 'transito', 'adiante', 'backups'];
+  var TC_ABAS = ['fazer', 'acompanhar', 'confirmadas', 'transito', 'backups'];
   var TC_ABA_DO_LINK_LIDA = false;
 
   function transpCentralAbaDoLink() {
@@ -914,9 +918,16 @@
       return;
     }
     if (alvo.hasAttribute('data-tc-semana')) {
-      TRANSP_CENTRAL_STATE.semanaAberta = alvo.getAttribute('data-tc-semana');
+      // Clicar na semana aberta recolhe.
+      var semana = alvo.getAttribute('data-tc-semana');
+      TRANSP_CENTRAL_STATE.semanaAberta = TRANSP_CENTRAL_STATE.semanaAberta === semana ? '' : semana;
       var el = document.getElementById('tcAdiante');
-      if (el && TRANSP_CENTRAL_STATE.dados) el.innerHTML = transpCentralHtmlAdiante(TRANSP_CENTRAL_STATE.dados);
+      if (el && TRANSP_CENTRAL_STATE.dados) {
+        el.innerHTML = transpCentralHtmlAdiante(TRANSP_CENTRAL_STATE.dados);
+        // O botão foi redesenhado: devolve o foco a ele (teclado).
+        var botaoSemana = document.getElementById(alvo.id);
+        if (botaoSemana) botaoSemana.focus();
+      }
       return;
     }
     if (alvo.hasAttribute('data-tc-rastreio')) { abrirPendenciaTracking(event, alvo.getAttribute('data-tc-rastreio')); return; }
