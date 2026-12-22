@@ -472,6 +472,7 @@ function farmaciaOperationId() {
 }
 
 var FARMACIA_ADJUSTMENT_LABELS = { consumption:'Saída por consumo', loss:'Perda', recount:'Recontagem' };
+var FARMACIA_ADJUSTMENT_BALANCES = { available:'Disponível', pending:'Aguardando avaliação', blocked:'Bloqueado' };
 
 function farmaciaAdjustmentLabel(record) {
   return 'Ajuste: ' + (FARMACIA_ADJUSTMENT_LABELS[record.data.kind] || 'quantidade');
@@ -484,7 +485,7 @@ function farmaciaSignedQuantity(delta, unit) {
 function farmaciaStockSave(type, data) {
   var catalogAction = type === 'location' || type === 'status' || type === 'probe' || type === 'calibration';
   var currentData = farmaciaCurrentData();
-  if (FARMACIA_STOCK.saving || !currentData || (catalogAction ? !currentData.locationsConfigured || !currentData.locationsCanManage : !currentData.configured || (type === 'receipt' || type === 'invoice' ? ['operate', 'manage'] : ['manage']).indexOf(currentData.farmaciaAccess) === -1 || (type === 'adjustment' && FARMACIA_STOCK.studyId !== '@IPS_COMMON'))) return;
+  if (FARMACIA_STOCK.saving || !currentData || (catalogAction ? !currentData.locationsConfigured || !currentData.locationsCanManage : !currentData.configured || (type === 'receipt' || type === 'invoice' ? ['operate', 'manage'] : ['manage']).indexOf(currentData.farmaciaAccess) === -1)) return;
   var epoch = FARMACIA_STOCK.epoch, studyId = FARMACIA_STOCK.studyId, restricted = FARMACIA_STOCK.restricted;
   function isCurrentSave() {
     return catalogAction ? epoch === FARMACIA_STOCK.epoch && getCurrentPage() === 'farmacia' : farmaciaStockCurrent(epoch, studyId, restricted);
@@ -794,7 +795,7 @@ function farmaciaOpenPosition(id) {
     if (record.type === 'RECEIPT_INVOICE') return '<tr><td>Nota fiscal informada<small>' + esc(event.reason || '') + '</small></td><td>—</td><td>' + esc(farmaciaInvoiceLabel(event.invoice)) + '</td><td>' + esc(record.author) + '<small>' + esc(farmaciaStockDate(record.registeredAt, true)) + '</small></td></tr>';
     var quantity = event.quantity === undefined ? event.physical : event.quantity;
     if (record.type === 'REVALIDATION') return '<tr><td>Revalidação<small>' + esc(event.reason || '') + '</small></td><td>' + esc(farmaciaRevalidationSummary(record, data)) + '</td><td>' + esc(event.document) + '</td><td>' + esc(farmaciaStockDate(event.occurredOn)) + '<small>Registrado por ' + esc(record.author) + ' em ' + esc(farmaciaStockDate(record.registeredAt, true)) + '</small></td></tr>';
-    if (record.type === 'ADJUSTMENT') return '<tr><td>' + esc(farmaciaAdjustmentLabel(record)) + '<small>' + esc(event.reason || '') + '</small></td><td>' + esc(farmaciaSignedQuantity(record.adjustmentDelta, product.unit)) + '<small>' + esc((event.from === 'blocked' ? 'Bloqueado' : 'Disponível') + (event.kind === 'recount' ? ' · contado: ' + farmaciaStockQuantity(event.quantity, product.unit) : '')) + '</small></td><td>' + esc(event.document || 'Não informada') + '</td><td>' + esc(farmaciaStockDate(event.occurredOn)) + '<small>Responsável: ' + esc(event.responsible) + '</small><small>Registrado por ' + esc(record.author) + ' em ' + esc(farmaciaStockDate(record.registeredAt, true)) + '</small></td></tr>';
+    if (record.type === 'ADJUSTMENT') return '<tr><td>' + esc(farmaciaAdjustmentLabel(record)) + '<small>' + esc(event.reason || '') + '</small></td><td>' + esc(farmaciaSignedQuantity(record.adjustmentDelta, product.unit)) + '<small>' + esc(FARMACIA_ADJUSTMENT_BALANCES[event.from] + (event.kind === 'recount' ? ' · contado: ' + farmaciaStockQuantity(event.quantity, product.unit) : '')) + '</small></td><td>' + esc(event.document || 'Não informada') + '</td><td>' + esc(farmaciaStockDate(event.occurredOn)) + '<small>Responsável: ' + esc(event.responsible) + '</small><small>Registrado por ' + esc(record.author) + ' em ' + esc(farmaciaStockDate(record.registeredAt, true)) + '</small></td></tr>';
     if (event.action === 'transport_arrival') {
       var departure = (data.movements || []).find(function(item) { return item.id === event.departureId; });
       quantity = departure ? departure.data.quantity : undefined;
@@ -815,7 +816,7 @@ function farmaciaOpenPosition(id) {
     '<div class="field" id="farmaciaMovementLocationField" hidden><label class="field-label" for="farmaciaMovementLocation">Posição de destino</label><select class="f-input" id="farmaciaMovementLocation"></select></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaMovementReason">Motivo (obrigatório)</label><input class="f-input" id="farmaciaMovementReason" maxlength="500" required></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaMovementDocument">Documento de suporte (obrigatório)</label><input class="f-input" id="farmaciaMovementDocument" maxlength="200" required aria-describedby="farmaciaMovementDocumentHelp"><div class="field-help" id="farmaciaMovementDocumentHelp">Qual documento autoriza esta ação? Informe o nome ou número e a versão ou data. Ex.: e-mail do patrocinador de 26/10/2026.</div></div></fieldset></div><div class="farmacia-dialog-actions"><button type="submit" class="btn-save">Registrar movimentação</button></div></form>';
-  if (FARMACIA_STOCK.studyId === '@IPS_COMMON' && product.supplySource !== 'sponsor' && data.farmaciaAccess === 'manage' && !position.inTransit) html += farmaciaAdjustmentFormHtml(position, product);
+  if ((FARMACIA_STOCK.studyId !== '@IPS_COMMON' || product.supplySource !== 'sponsor') && data.farmaciaAccess === 'manage' && !position.inTransit) html += farmaciaAdjustmentFormHtml(position, product);
   if (data.farmaciaAccess === 'manage' && !position.inTransit && !position.returned && position.physical > 0 && position.expiry) html += farmaciaRevalidationFormHtml(position, product);
   document.getElementById('farmaciaPositionDetail').innerHTML = html;
   if (document.getElementById('farmaciaAdjustmentForm')) farmaciaAdjustmentKindChanged();
@@ -874,17 +875,18 @@ function salvarNotaRecebimentoFarmaciaApp(event) {
   return false;
 }
 
-// Estoque Geral: consumo, perda e recontagem ficam no histórico; nenhum registro anterior é apagado.
+// Consumo (no Geral e, nos estudos, só de material consumido no centro), perda e recontagem ficam no histórico; nenhum registro anterior é apagado.
 function farmaciaAdjustmentFormHtml(position, product) {
-  var fractional = ['mL','g'].indexOf(product.unit) !== -1, today = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  return '<form id="farmaciaAdjustmentForm" onsubmit="return salvarAjusteFarmaciaApp(event)"><div class="form-section"><div class="section-label">Saída / ajuste de quantidade</div><fieldset class="form-grid farmacia-movement-fields">' +
-    '<div class="field"><label class="field-label" for="farmaciaAdjustmentKind">Motivo</label><select class="f-input" id="farmaciaAdjustmentKind" onchange="farmaciaAdjustmentKindChanged()">' + (position.expired ? '' : '<option value="consumption">Consumo (saída para uso)</option>') + '<option value="loss">Perda (avaria, quebra, extravio)</option><option value="recount">Recontagem (corrigir o saldo contado)</option></select></div>' +
+  var common = FARMACIA_STOCK.studyId === '@IPS_COMMON', fractional = ['mL','g'].indexOf(product.unit) !== -1, today = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  var consumption = common || (product.category === 'material' && product.materialUse === 'site');
+  return '<form id="farmaciaAdjustmentForm" onsubmit="return salvarAjusteFarmaciaApp(event)"><div class="form-section"><div class="section-label">' + (common ? 'Saída / ajuste de quantidade' : consumption ? 'Consumo / perda / recontagem' : 'Perda / recontagem') + '</div><fieldset class="form-grid farmacia-movement-fields">' +
+    '<div class="field"><label class="field-label" for="farmaciaAdjustmentKind">Motivo</label><select class="f-input" id="farmaciaAdjustmentKind" onchange="farmaciaAdjustmentKindChanged()">' + (position.expired || !consumption ? '' : '<option value="consumption">Consumo (saída para uso)</option>') + '<option value="loss">Perda (avaria, quebra, extravio)</option><option value="recount">Recontagem (corrigir o saldo contado)</option></select></div>' +
     '<div class="field"><label class="field-label" for="farmaciaAdjustmentFrom">Situação do saldo</label><select class="f-input" id="farmaciaAdjustmentFrom" onchange="farmaciaAdjustmentQuantityChanged()"></select></div>' +
     '<div class="field"><label class="field-label" for="farmaciaAdjustmentQuantity">Quantidade (' + esc(product.unit) + ')</label><input class="f-input" id="farmaciaAdjustmentQuantity" type="number" step="' + (fractional ? '0.001' : '1') + '" required aria-describedby="farmaciaAdjustmentHelp" oninput="farmaciaAdjustmentQuantityChanged(true)"></div>' +
-    '<div class="field"><label class="field-label" for="farmaciaAdjustmentDate">Data</label><input class="f-input" id="farmaciaAdjustmentDate" type="date" value="' + today + '" max="' + today + '" min="' + esc(position.countedOn || position.receivedOn || '') + '" required></div>' +
+    '<div class="field"><label class="field-label" for="farmaciaAdjustmentDate">Data</label><input class="f-input" id="farmaciaAdjustmentDate" type="date" value="' + today + '" max="' + today + '" min="' + esc(position.countedOn || position.receivedOn || position.occurredOn || '') + '" required></div>' +
     '<div class="field full"><div class="field-help" id="farmaciaAdjustmentHelp" aria-live="polite"></div></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaAdjustmentResponsible">Responsável</label><input class="f-input" id="farmaciaAdjustmentResponsible" maxlength="120" required value="' + esc((typeof CURRENT_ACCESS === 'object' && CURRENT_ACCESS && CURRENT_ACCESS.name) || '') + '"></div>' +
-    '<div class="field full"><label class="field-label" for="farmaciaAdjustmentReason">Justificativa (obrigatória)</label><input class="f-input" id="farmaciaAdjustmentReason" maxlength="500" required placeholder="Ex.: uso no procedimento da visita, frasco quebrado, contagem mensal"></div>' +
+    '<div class="field full"><label class="field-label" for="farmaciaAdjustmentReason">Justificativa (obrigatória)</label><input class="f-input" id="farmaciaAdjustmentReason" maxlength="500" required placeholder="Ex.: ' + (consumption ? 'uso no procedimento da visita, ' : '') + 'frasco quebrado, contagem mensal"></div>' +
     '<div class="field full"><label class="field-label" for="farmaciaAdjustmentDocument">Referência documental (opcional)</label><input class="f-input" id="farmaciaAdjustmentDocument" maxlength="200"></div></fieldset></div><div class="farmacia-dialog-actions"><button type="submit" class="btn-save">Registrar ajuste</button></div></form>';
 }
 
@@ -922,10 +924,10 @@ function farmaciaAdjustmentKindChanged() {
   if (!position) return;
   var kind = document.getElementById('farmaciaAdjustmentKind').value;
   var product = (FARMACIA_STOCK.data.products || []).find(function(item) { return item.id === position.productId; }) || {};
-  document.getElementById('farmaciaAdjustmentFrom').innerHTML = (kind === 'consumption' ? ['available'] : ['available','blocked']).map(function(key) {
-    return '<option value="' + key + '">' + ({available:'Disponível',blocked:'Bloqueado'})[key] + ' — ' + esc(farmaciaStockQuantity(position[key] || 0, product.unit)) + '</option>';
+  document.getElementById('farmaciaAdjustmentFrom').innerHTML = (kind === 'consumption' ? ['available'] : FARMACIA_STOCK.studyId !== '@IPS_COMMON' && position.pending ? ['available','pending','blocked'] : ['available','blocked']).map(function(key) {
+    return '<option value="' + key + '">' + FARMACIA_ADJUSTMENT_BALANCES[key] + ' — ' + esc(farmaciaStockQuantity(position[key] || 0, product.unit)) + '</option>';
   }).join('');
-  if (kind !== 'consumption' && position.expired) document.getElementById('farmaciaAdjustmentFrom').value = 'blocked';
+  if (kind !== 'consumption' && !position.available) document.getElementById('farmaciaAdjustmentFrom').value = position.pending ? 'pending' : position.blocked || position.expired ? 'blocked' : 'available';
   document.querySelector('label[for="farmaciaAdjustmentQuantity"]').textContent = ({consumption:'Quantidade consumida',loss:'Quantidade perdida',recount:'Quantidade contada'})[kind] + ' (' + product.unit + ')';
   document.getElementById('farmaciaAdjustmentQuantity').value = '';
   farmaciaAdjustmentQuantityChanged();
@@ -941,7 +943,7 @@ function farmaciaAdjustmentQuantityChanged(typing) {
   input.min = recount ? '0' : fractional ? '0.001' : '1';
   if (recount) input.removeAttribute('max'); else input.max = String(current);
   var value = input.valueAsNumber, help = document.getElementById('farmaciaAdjustmentHelp');
-  var situation = from === 'blocked' ? 'bloqueado' : 'disponível';
+  var situation = ({blocked:'bloqueado', pending:'aguardando avaliação'})[from] || 'disponível';
   if (!typing || !Number.isFinite(value)) {
     help.textContent = recount ? 'Informe a quantidade encontrada na contagem física do saldo ' + situation + ' (hoje registrado: ' + farmaciaStockQuantity(current, product.unit) + '). A diferença entra no histórico.' :
       'Saldo ' + situation + ' atual: ' + farmaciaStockQuantity(current, product.unit) + '. A quantidade informada sai do estoque e fica registrada no histórico.';

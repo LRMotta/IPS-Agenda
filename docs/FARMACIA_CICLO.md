@@ -312,6 +312,11 @@ tela em `IndexFarmaciaPreparo.html`. Não há cadastro novo.
 
 Testes: `tests/monitores-id-projeto.test.js` e `tests/e2e/farmacia-contatos.test.js`.
 
+### Perda, recontagem e contagem física (22/12/2026)
+
+Nos estudos, a perda e a recontagem são lançadas no detalhe do lote ou pela **Contagem física** da aba Estoque.
+Elas contam como operação do lote: as seguintes não podem ter data anterior. Regras em [FARMACIA_ESTOQUE.md](FARMACIA_ESTOQUE.md).
+
 ## Persistência, concorrência e segurança
 
 Os eventos usam o mesmo cabeçalho do ledger da Farmácia, com tipo `LIFECYCLE`, prefixo

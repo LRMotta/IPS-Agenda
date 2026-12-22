@@ -1,0 +1,236 @@
+<style>
+  .farmacia-count-form .farmacia-stock-scroll{margin-top:0;border-top:1px solid #edf1f7}
+  .farmacia-count-table{min-width:820px}.farmacia-count-table td{vertical-align:middle}
+  .farmacia-count-table td:nth-child(5){width:120px}.farmacia-count-table td:nth-child(6){width:290px}
+  .farmacia-count-table input[type="number"]{width:104px;text-align:right;font-variant-numeric:tabular-nums}
+  .farmacia-count-table .farmacia-count-reason{margin-top:6px}
+  .farmacia-count-table tr.farmacia-count-diff td{background:#fff8ed}
+  .farmacia-count-form.farmacia-count-blind .farmacia-count-saldo{display:none}
+  .farmacia-count-barra{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 20px;border-top:1px solid #edf1f7}
+  .farmacia-count-barra .search-wrap{flex:1 1 240px;max-width:380px}
+  .farmacia-count-barra label.farmacia-count-mostrar{display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+  .farmacia-count-progresso{margin:0 0 0 auto;font-size:13px;color:var(--text-muted)}
+  .data-table.farmacia-count-table th:last-child,.data-table.farmacia-count-table td:last-child{text-align:left}
+  @media(max-width:700px){
+    .farmacia-count-form .farmacia-stock-scroll .data-table.farmacia-count-table{display:block;min-width:0;width:100%}.farmacia-count-table thead{display:none}.farmacia-count-table tbody{display:block}
+    .farmacia-count-table tbody tr:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 124px;gap:4px 14px;padding:14px 20px;border-bottom:1px solid #edf1f7}
+    .farmacia-count-table tr.farmacia-count-diff{background:#fff8ed}
+    .data-table.farmacia-count-table tbody td,.data-table.farmacia-count-table tbody td:last-child{display:block;width:auto;padding:0;border:0;background:none;white-space:normal}
+    .farmacia-count-table tbody td:nth-child(1){grid-column:1/-1;font-size:12px;color:var(--text-muted)}.farmacia-count-table tbody td:nth-child(2){grid-column:1/-1}
+    .farmacia-count-table tbody td:nth-child(3){grid-column:1;grid-row:3}.farmacia-count-table tbody td:nth-child(4){grid-column:1;grid-row:4}.farmacia-count-table tbody td:nth-child(4)::before{content:'Sistema: '}
+    .farmacia-count-table tbody td:nth-child(5){grid-column:2;grid-row:3/span 2}.farmacia-count-table tbody td:nth-child(6){grid-column:1/-1;grid-row:5}
+    .farmacia-count-blind .farmacia-count-table tbody td.farmacia-count-saldo{display:none}
+  }
+  .farmacia-count-form .farmacia-count-fim{border-top:1px solid #edf1f7}
+</style>
+<script>
+// Contagem física do estoque (22/12/2026): folha para levar ao armário, lançamento do contado e lista das contagens.
+// Funções chamadas em onclick/onchange não podem ter o mesmo nome do id de um campo do formulário (o campo as encobre).
+// Lê só o estoque já carregado do estudo e da classe autorizados; quem grava é registrarContagemFarmacia.
+var FARMACIA_COUNT_SITUATIONS={available:'Disponível',pending:'Aguardando avaliação',blocked:'Quarentena / bloqueado'};
+var FARMACIA_COUNT_MAX=400;
+
+function farmaciaCountIsForm(form) {return !!form&&form.action==='count';}
+function farmaciaCountCanManage() {var d=FARMACIA_STOCK.data;return !!d&&d.configured&&d.farmaciaAccess==='manage';}
+function farmaciaCountUnitLabel(unitId) {
+  if(!unitId)return 'Todo o estoque';
+  var unit=((FARMACIA_STOCK.data||{}).storageUnits||[]).find(function(u){return u.id===unitId;});
+  return unit?unit.code:'Equipamento não localizado';
+}
+function farmaciaCountUnitOf(position) {return position.locationRef?position.locationRef.unitId:'';}
+// Uma linha por situação com saldo: o mesmo lote pode ter parte disponível e parte segregada, em lugares separados.
+// Saldo com transporte em aberto fica de fora até a chegada.
+function farmaciaCountRows(unitId) {
+  var rows=[];
+  ((FARMACIA_STOCK.data||{}).positions||[]).forEach(function(p){
+    if(p.inTransit||(unitId&&farmaciaCountUnitOf(p)!==unitId))return;
+    var product=farmaciaCycleProduct(p)||{};
+    Object.keys(FARMACIA_COUNT_SITUATIONS).forEach(function(from){if(p[from]>0)rows.push({key:p.id+'|'+from,position:p,product:product,from:from,expected:p[from]});});
+  });
+  return rows.sort(function(a,b){return farmaciaNaturalCompare(a.position.location||'',b.position.location||'')||String(a.product.name||'').localeCompare(String(b.product.name||''),'pt-BR')||
+    farmaciaNaturalCompare(a.position.lot||'',b.position.lot||'')||farmaciaNaturalCompare(a.position.kit||'',b.position.kit||'');});
+}
+function farmaciaCountInTransit(unitId) {return ((FARMACIA_STOCK.data||{}).positions||[]).filter(function(p){return p.inTransit&&(!unitId||farmaciaCountUnitOf(p)===unitId);}).length;}
+function farmaciaCountUnits() {
+  var used={};farmaciaCountRows('').forEach(function(r){used[farmaciaCountUnitOf(r.position)]=true;});
+  return farmaciaUnitsSorted(((FARMACIA_STOCK.data||{}).storageUnits||[]).filter(function(u){return used[u.id];}));
+}
+function farmaciaCountSituation(row) {return FARMACIA_COUNT_SITUATIONS[row.from]+(row.position.expired?' · vencido':row.position.returned?' · retornado':'');}
+function farmaciaCountLot(position) {return position?farmaciaLotLabel(position.lot)+(position.kit?' / Kit '+position.kit:''):'Registro não localizado';}
+// Vazio = não contado; zero é uma contagem.
+function farmaciaCountValue(row) {
+  var entry=(FARMACIA_CYCLE.form.values||{})[row.key]||{},text=String(entry.counted===undefined?'':entry.counted).trim(),counted=text===''?null:Number(text);
+  return {counted:counted,reason:entry.reason||'',delta:counted===null?null:Math.round((counted-row.expected)*1000)/1000};
+}
+
+// ── Lista de contagens ──
+function farmaciaCountViewHtml() {
+  var counts=((FARMACIA_STOCK.data||{}).counts||[]).slice().reverse(),can=farmaciaCountCanManage(),any=farmaciaCountRows('').length;
+  var actions='<button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(\'overview\')">'+farmaciaCycleIcon('arrow_back')+'Voltar ao estoque</button>'+
+    (can&&any?'<button type="button" class="btn-new" onclick="farmaciaCountStart()">'+farmaciaCycleIcon('add')+'Nova contagem</button>':'');
+  var rows=counts.map(function(r){
+    var e=r.data,diff=e.items.filter(function(i){return i[2]!==i[3];}).length;
+    return '<tr><td>'+farmaciaCycleEventCell('fact_check',diff?'amber':'green',e.number,[farmaciaStockDate(e.occurredOn)])+'</td><td>'+esc(farmaciaCountUnitLabel(e.unitId))+farmaciaCycleSubs([e.note])+'</td>'+
+      '<td><strong>'+e.items.length+(e.items.length===1?' item contado':' itens contados')+'</strong><span class="farmacia-chips">'+farmaciaCycleChip(diff?'orange':'green',diff?diff+(diff===1?' divergência':' divergências'):'Tudo confere')+(e.uncounted?farmaciaCycleChip('gray',e.uncounted+(e.uncounted===1?' não contado':' não contados')):'')+'</span></td>'+
+      '<td>'+esc(e.responsible)+farmaciaCycleSubs([e.checkedBy?'Conferido por '+e.checkedBy:''])+'</td><td>'+farmaciaCycleAuthorCell(r.author)+'</td>'+
+      '<td><button type="button" class="tc-acao" data-count-id="'+esc(r.id)+'" onclick="farmaciaCountPrint(this.dataset.countId)">'+farmaciaCycleIcon('print')+'Imprimir</button></td></tr>';
+  }).join('');
+  var empty=!any?'Não há saldo em estoque para contar.':'Nenhuma contagem registrada.';
+  return farmaciaCycleHeading('Contagem física','Confira o que está no armário com o saldo do sistema.',actions)+
+    farmaciaCycleListCard(rows?farmaciaTable(['Contagem / Data','Local','Resultado','Contado por','Registrado por','Ações'],rows,'Contagens físicas'):'<p class="farmacia-cycle-empty">'+esc(empty)+'</p>','Cada divergência vira um ajuste no histórico do lote, com a justificativa. O que confere também fica registrado.');
+}
+
+// ── Lançamento ──
+function farmaciaCountStart() {
+  if(!farmaciaCountCanManage()||FARMACIA_STOCK.saving||!farmaciaCountRows('').length)return;
+  FARMACIA_CYCLE.form={action:'count',unitId:'',occurredOn:farmaciaCycleToday(),responsible:String((typeof CURRENT_ACCESS==='object'&&CURRENT_ACCESS&&CURRENT_ACCESS.name)||''),checkedBy:'',note:'',show:false,values:{},
+    requestId:farmaciaOperationId(),epoch:FARMACIA_STOCK.epoch,studyId:FARMACIA_STOCK.studyId,restricted:FARMACIA_STOCK.restricted};
+  FARMACIA_CYCLE.pane='count';FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();
+}
+function farmaciaCountResultHtml(row,index) {
+  var v=farmaciaCountValue(row);
+  if(v.counted===null)return '<span class="reg-sub">Não contado</span>';
+  if(!v.delta)return farmaciaCycleChip('green','Confere');
+  return farmaciaCycleChip('orange','Diferença '+farmaciaSignedQuantity(v.delta,row.product.unit)+' · sistema '+farmaciaStockNumber(row.expected))+
+    '<input class="f-input farmacia-count-reason" data-count-reason="'+esc(row.key)+'" aria-label="Justificativa da divergência, item '+(index+1)+'" placeholder="Justificativa (obrigatória)" maxlength="500" required value="'+esc(v.reason)+'">';
+}
+function farmaciaCountTableHtml() {
+  var form=FARMACIA_CYCLE.form,rows=farmaciaCountRows(form.unitId);
+  if(!rows.length)return '<p class="farmacia-cycle-empty">Não há saldo para contar neste local.</p>';
+  return '<div class="farmacia-stock-scroll" role="region" aria-label="Itens da contagem" tabindex="0"><table class="data-table farmacia-count-table"><thead><tr><th>Local</th><th>Produto / lote / kit</th><th>Situação</th><th class="farmacia-count-saldo">Saldo do sistema</th><th>Contado</th><th>Resultado</th></tr></thead><tbody>'+rows.map(function(row,index){
+    var p=row.position,v=farmaciaCountValue(row),fractional=['mL','g'].indexOf(row.product.unit)!==-1,name=[row.product.name,farmaciaCountLot(p)].join(', ');
+    return '<tr data-count-row="'+esc(row.key)+'"'+(v.delta?' class="farmacia-count-diff"':'')+'><td>'+esc(p.location||'Sem local')+'</td><td><strong>'+esc(row.product.name||'Produto histórico')+'</strong>'+farmaciaCycleSubs([row.product.presentation,farmaciaCountLot(p)+' · '+(p.expiry?'val. '+farmaciaStockDate(p.expiry):'sem validade')])+'</td>'+
+      '<td>'+esc(farmaciaCountSituation(row))+'</td><td class="farmacia-count-saldo farmacia-num">'+esc(farmaciaStockQuantity(row.expected,row.product.unit))+'</td>'+
+      '<td><input class="f-input" type="number" inputmode="'+(fractional?'decimal':'numeric')+'" min="0" max="'+(row.product.control==='kit'?1:1000000000)+'" step="'+(fractional?'0.001':'1')+'" data-count-key="'+esc(row.key)+'" aria-label="Quantidade contada em '+esc(row.product.unit||'unidades')+': '+esc(name)+', '+esc(farmaciaCountSituation(row))+'" value="'+(v.counted===null?'':esc(String(v.counted)))+'"><span class="reg-sub">'+esc(farmaciaUnitName(2,row.product.unit))+'</span></td>'+
+      '<td data-count-result>'+farmaciaCountResultHtml(row,index)+'</td></tr>';
+  }).join('')+'</tbody></table></div>';
+}
+function farmaciaCountFormHtml(form) {
+  var units=farmaciaCountUnits(),transit=farmaciaCountInTransit(form.unitId);
+  function field(id,label,control,help){return '<div class="field"><label class="field-label" for="'+id+'">'+label+'</label>'+control+(help?'<div class="field-help">'+esc(help)+'</div>':'')+'</div>';}
+  return farmaciaCycleHeading('Nova contagem física','Estoque: '+farmaciaCurrentStudyLabel(),'<button type="button" class="btn-txt" onclick="farmaciaCountSheetPrint()">'+farmaciaCycleIcon('print')+'Imprimir folha de contagem</button>')+
+    '<form id="farmaciaCountForm" class="farmacia-cycle-form farmacia-cycle-panel farmacia-count-form'+(form.show?'':' farmacia-count-blind')+'" novalidate onsubmit="return farmaciaCountSave(event,this)"><fieldset id="farmaciaCountFields" style="border:0;margin:0;padding:0;min-width:0"><div class="farmacia-cycle-body"><div class="form-grid">'+
+    field('farmaciaCountUnit','Local','<select class="f-input f-select" id="farmaciaCountUnit" onchange="farmaciaCountUnitChanged(this.value)"><option value="">Todo o estoque</option>'+units.map(function(u){return '<option value="'+esc(u.id)+'"'+(u.id===form.unitId?' selected':'')+'>'+esc([u.code,u.room].filter(Boolean).join(' · '))+'</option>';}).join('')+'</select>')+
+    field('farmaciaCountDate','Data da contagem','<input class="f-input" id="farmaciaCountDate" type="date" max="'+esc(farmaciaCycleToday())+'" required value="'+esc(form.occurredOn)+'">')+
+    field('farmaciaCountResponsible','Contado por','<input class="f-input" id="farmaciaCountResponsible" maxlength="120" required value="'+esc(form.responsible)+'">')+
+    field('farmaciaCountChecked','Conferido por (opcional)','<input class="f-input" id="farmaciaCountChecked" maxlength="120" value="'+esc(form.checkedBy)+'">')+
+    '<div class="field full"><label class="field-label" for="farmaciaCountNote">Observação (opcional)</label><input class="f-input" id="farmaciaCountNote" maxlength="500" placeholder="Ex.: contagem mensal, visita de monitoria" value="'+esc(form.note)+'"></div></div>'+
+    '<p class="farmacia-cycle-help">Registre antes as dispensações e os retornos que ainda não foram lançados. Item em branco fica como não contado; se não encontrou nada, digite 0.'+(transit?' '+(transit===1?'1 registro em transporte fica':transit+' registros em transporte ficam')+' de fora até a chegada.':'')+'</p></div>'+
+    '<div class="farmacia-count-barra"><div class="search-wrap">'+farmaciaCycleIcon('search')+'<input id="farmaciaCountSearch" type="search" data-picker autocomplete="off" placeholder="Buscar produto, lote, kit ou local..." aria-label="Buscar item da contagem" oninput="farmaciaCountFilter()"></div>'+
+    '<label class="farmacia-count-mostrar"><input type="checkbox" id="farmaciaCountShow" data-picker'+(form.show?' checked':'')+' onchange="farmaciaCountToggleSaldo(this.checked)">Mostrar saldo do sistema</label><p id="farmaciaCountProgress" class="farmacia-count-progresso" role="status" aria-live="polite"></p></div>'+
+    '<div id="farmaciaCountItems">'+farmaciaCountTableHtml()+'</div>'+
+    '<div class="farmacia-cycle-body farmacia-count-fim"><label class="farmacia-confirm"><input name="confirmed" type="checkbox" required>Contei fisicamente os itens informados e conferi as divergências.</label><p id="farmaciaCountStatus" class="farmacia-cycle-status" role="alert"></p><button type="button" class="btn-txt" id="farmaciaCountReload" hidden onclick="farmaciaCountRefreshBalances()">'+farmaciaCycleIcon('refresh')+'Atualizar saldos e manter a contagem</button></div></fieldset>'+
+    '<div class="farmacia-cycle-footer"><button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(\'count\')">Cancelar</button><button class="btn-save" type="submit">Registrar contagem</button></div></form>';
+}
+function farmaciaCountBind() {
+  var form=document.getElementById('farmaciaCountForm');if(!form)return;
+  form.addEventListener('input',farmaciaCountInput);
+  // Enter passa ao próximo item, como numa planilha; nunca envia a contagem pela metade.
+  form.addEventListener('keydown',function(event){
+    if(event.key!=='Enter'||event.target.tagName!=='INPUT'||event.target.type==='checkbox')return;
+    event.preventDefault();if(!event.target.dataset.countKey)return;
+    var inputs=Array.from(form.querySelectorAll('tr:not([hidden]) [data-count-key]')),next=inputs[inputs.indexOf(event.target)+1];if(next){next.focus();next.select();}
+  });
+  farmaciaCountProgress();
+}
+// O estado acompanha a digitação: trocar de local, buscar ou atualizar o saldo não perde o que foi contado.
+function farmaciaCountInput(event) {
+  var form=FARMACIA_CYCLE.form,el=event.target;if(!farmaciaCountIsForm(form))return;
+  var own={farmaciaCountDate:'occurredOn',farmaciaCountResponsible:'responsible',farmaciaCountChecked:'checkedBy',farmaciaCountNote:'note'}[el.id];
+  if(own||el.dataset.countReason||el.dataset.countKey){if(typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');}
+  if(own){form[own]=el.value;return;}
+  if(el.dataset.countReason){(form.values[el.dataset.countReason]=form.values[el.dataset.countReason]||{}).reason=el.value;return;}
+  var key=el.dataset.countKey;if(!key)return;
+  (form.values[key]=form.values[key]||{}).counted=el.value;
+  var rows=farmaciaCountRows(form.unitId),index=rows.findIndex(function(r){return r.key===key;}),tr=el.closest('tr');if(index<0)return;
+  tr.classList.toggle('farmacia-count-diff',!!farmaciaCountValue(rows[index]).delta);
+  tr.querySelector('[data-count-result]').innerHTML=farmaciaCountResultHtml(rows[index],index);
+  farmaciaCountProgress();
+}
+function farmaciaCountProgress() {
+  var node=document.getElementById('farmaciaCountProgress');if(!node)return;
+  var rows=farmaciaCountRows(FARMACIA_CYCLE.form.unitId),values=rows.map(farmaciaCountValue),done=values.filter(function(v){return v.counted!==null;}).length,diff=values.filter(function(v){return v.delta;}).length;
+  node.textContent=done+' de '+rows.length+(rows.length===1?' item contado':' itens contados')+(diff?' · '+diff+(diff===1?' divergência':' divergências'):'');
+}
+function farmaciaCountUnitChanged(unitId) {
+  FARMACIA_CYCLE.form.unitId=unitId;document.getElementById('farmaciaCountItems').innerHTML=farmaciaCountTableHtml();
+  farmaciaCountFilter();farmaciaCountProgress();
+}
+function farmaciaCountToggleSaldo(show) {FARMACIA_CYCLE.form.show=show;document.getElementById('farmaciaCountForm').classList.toggle('farmacia-count-blind',!show);}
+function farmaciaCountFilter() {
+  var terms=farmaciaCycleTerms(document.getElementById('farmaciaCountSearch').value),rows={};
+  farmaciaCountRows(FARMACIA_CYCLE.form.unitId).forEach(function(r){rows[r.key]=farmaciaCycleNorm([r.product.name,r.product.presentation,r.position.lot,r.position.kit,r.position.location,farmaciaCountSituation(r)].join(' '));});
+  document.querySelectorAll('#farmaciaCountItems [data-count-row]').forEach(function(tr){tr.hidden=!terms.every(function(t){return (rows[tr.dataset.countRow]||'').indexOf(t)!==-1;});});
+}
+function farmaciaCountRefreshBalances() {if(!FARMACIA_STOCK.saving)farmaciaStockRefresh(true);}
+function farmaciaCountSave(event,form) {
+  event.preventDefault();var snapshot=FARMACIA_CYCLE.form;
+  if(!farmaciaCountIsForm(snapshot)||!farmaciaCountCanManage()||FARMACIA_STOCK.saving||!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted))return false;
+  var status=document.getElementById('farmaciaCountStatus'),fields=document.getElementById('farmaciaCountFields'),submit=form.querySelector('[type="submit"]'),reload=document.getElementById('farmaciaCountReload');
+  function refuse(message,el){status.textContent=message;if(el){var tr=el.closest('tr');if(tr)tr.hidden=false;el.focus();}return false;}
+  reload.hidden=true;
+  var invalid=Array.from(form.querySelectorAll('[data-count-key]')).find(function(el){return !el.validity.valid;});
+  if(invalid)return refuse(invalid.max==='1'?'Kit individualizado: informe 1 se encontrou ou 0 se não encontrou.':'Confira a quantidade contada: use número igual ou maior que zero.',invalid);
+  var date=document.getElementById('farmaciaCountDate'),responsible=document.getElementById('farmaciaCountResponsible');
+  if(!date.validity.valid)return refuse('Informe a data da contagem, até hoje.',date);
+  if(!responsible.value.trim())return refuse('Informe quem fez a contagem.',responsible);
+  var items=farmaciaCountRows(snapshot.unitId).map(function(r){return {row:r,value:farmaciaCountValue(r)};}).filter(function(i){return i.value.counted!==null;});
+  if(!items.length)return refuse('Informe a quantidade contada de pelo menos um item.',form.querySelector('[data-count-key]'));
+  if(items.length>FARMACIA_COUNT_MAX)return refuse('São '+items.length+' itens; o limite é '+FARMACIA_COUNT_MAX+' por contagem. Escolha um local e registre um por vez.',document.getElementById('farmaciaCountUnit'));
+  var missing=items.find(function(i){return i.value.delta&&!i.value.reason.trim();});
+  if(missing)return refuse('Informe a justificativa de cada divergência.',Array.from(form.querySelectorAll('[data-count-reason]')).find(function(el){return el.dataset.countReason===missing.row.key;}));
+  if(!form.elements.confirmed.checked)return refuse('Confirme a contagem antes de registrar.',form.elements.confirmed);
+  function current(){return FARMACIA_CYCLE.form===snapshot&&farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted);}
+  FARMACIA_STOCK.saving=true;fields.disabled=true;submit.disabled=true;status.textContent='Salvando…';
+  google.script.run.withSuccessHandler(function(result){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;
+    if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges('farmaciaCyclePane');
+    farmaciaLifecycleRender();if(typeof snack==='function')snack('Contagem '+result.number+' registrada'+(result.divergences?' com '+result.divergences+(result.divergences===1?' ajuste.':' ajustes.'):'. Tudo confere.'));farmaciaStockRefresh();
+  }).withFailureHandler(function(error){
+    if(!current())return;
+    var message=appErrorMessage(error);
+    FARMACIA_STOCK.saving=false;fields.disabled=false;submit.disabled=false;reload.hidden=!/saldo mudou/i.test(message);
+    status.textContent=message+' O que foi digitado continua na tela.';
+  }).registrarContagemFarmacia({studyId:snapshot.studyId,restricted:snapshot.restricted,requestId:snapshot.requestId,
+    data:{occurredOn:snapshot.occurredOn,responsible:snapshot.responsible.trim(),checkedBy:snapshot.checkedBy.trim(),unitId:snapshot.unitId,note:snapshot.note.trim()},
+    items:items.map(function(i){return {positionId:i.row.position.id,from:i.row.from,expected:i.row.expected,counted:i.value.counted,reason:i.value.delta?i.value.reason.trim():''};})});
+  return false;
+}
+
+// ── Impressos ──
+function farmaciaCountEmitter() {
+  return {name:typeof CURRENT_ACCESS!=='undefined'&&CURRENT_ACCESS.ok?String(CURRENT_ACCESS.name||'').trim():'',on:new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(new Date())};
+}
+function farmaciaCountTable(heads,widths,rows) {
+  return '<table><colgroup>'+widths.map(function(w){return '<col style="width:'+w+'%">';}).join('')+'</colgroup><thead><tr>'+heads.map(function(h){return '<th>'+esc(h)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(cells){return '<tr>'+cells.map(function(v){return '<td>'+esc(v)+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table>';
+}
+function farmaciaCountSignatures(names) {
+  return '<section class="signatures"><h2>Assinaturas manuais</h2>'+['Contado por','Conferido por'].map(function(label,i){return '<div class="signature"><strong>'+label+'</strong><p>Assinatura:<span class="signature-line"></span></p><p>Nome legível:<span class="signature-name">'+esc(names[i]||'')+'</span></p><p>Data: ____ / ____ / ________</p></div>';}).join('')+'</section>';
+}
+// Folha para preencher à mão. Sem o saldo do sistema, salvo se a pessoa marcou para mostrar.
+function farmaciaCountSheetHtml(unitId,show) {
+  var rows=farmaciaCountRows(unitId),emitter=farmaciaCountEmitter();
+  var body=farmaciaDocumentFields([['Estoque',farmaciaCurrentStudyLabel()],['Local',farmaciaCountUnitLabel(unitId)],['Itens',String(rows.length)],['Data da contagem','____ / ____ / ________']])+
+    farmaciaCountTable(['Local','Produto / apresentação','Lote / kit','Validade','Situação'].concat(show?['Saldo do sistema']:[]).concat(['Contado','Observação']),show?[15,22,13,9,12,9,9,11]:[16,24,14,10,13,10,13],rows.map(function(r){
+      return [r.position.location||'Sem local',[r.product.name,r.product.presentation].filter(Boolean).join(' · '),farmaciaCountLot(r.position),r.position.expiry?farmaciaStockDate(r.position.expiry):'Sem validade',farmaciaCountSituation(r)].concat(show?[farmaciaStockQuantity(r.expected,r.product.unit)]:[]).concat(['____ '+farmaciaUnitName(2,r.product.unit),'']);
+    }))+farmaciaCountSignatures([]);
+  return farmaciaDocumentPage('Folha de contagem física',farmaciaCountUnitLabel(unitId),body,emitter.on,emitter.name,'Folha de contagem v1. Lista os itens com saldo no sistema na emissão. Item encontrado no armário e fora da lista deve ser anotado e conferido à parte. Lance o resultado na Farmácia em Contagem física.',{css:'td{padding:8px 5px}',pageLabel:'IPS | Farmácia · Folha de contagem física'});
+}
+function farmaciaCountSheetPrint() {var form=FARMACIA_CYCLE.form;if(farmaciaCountIsForm(form)&&!FARMACIA_STOCK.saving)farmaciaDocumentShow(farmaciaCountSheetHtml(form.unitId,form.show));}
+function farmaciaCountRecordHtml(id) {
+  var record=((FARMACIA_STOCK.data||{}).counts||[]).find(function(r){return r.id===id;});if(!record)return '';
+  var e=record.data,emitter=farmaciaCountEmitter(),adjustments=((FARMACIA_STOCK.data||{}).movements||[]).filter(function(r){return r.type==='ADJUSTMENT'&&r.data.countId===id;});
+  var diff=e.items.filter(function(i){return i[2]!==i[3];}).length;
+  var fields=[['Contagem nº',e.number],['Estoque',farmaciaCurrentStudyLabel()],['Local',farmaciaCountUnitLabel(e.unitId)],['Data da contagem',farmaciaDocumentDate(e.occurredOn)],['Contado por',e.responsible],['Conferido por',e.checkedBy],['Resultado',e.items.length+(e.items.length===1?' item contado':' itens contados')+' · '+(diff?diff+(diff===1?' divergência':' divergências'):'tudo confere')],['Itens com saldo não contados',String(e.uncounted)],['Registrado por',farmaciaDocumentPerson(record.author)],['Registro no sistema (Brasília)',farmaciaDocumentDate(record.registeredAt,true)]];
+  if(e.note)fields.push(['Observação',e.note]);
+  var rows=e.items.map(function(i){
+    var p=farmaciaCyclePosition(i[0]),product=farmaciaCycleProduct(p)||{},delta=Math.round((i[3]-i[2])*1000)/1000;
+    var adjustment=adjustments.find(function(r){return r.data.positionId===i[0]&&r.data.from===i[1];});
+    return [[product.name,product.presentation].filter(Boolean).join(' · ')||'Produto histórico',farmaciaCountLot(p),p&&p.expiry?farmaciaStockDate(p.expiry):p?'Sem validade':'—',FARMACIA_COUNT_SITUATIONS[i[1]],farmaciaStockQuantity(i[2],product.unit),farmaciaStockQuantity(i[3],product.unit),delta?farmaciaSignedQuantity(delta,product.unit):'Confere',adjustment?adjustment.data.reason:'—'];
+  });
+  var body=farmaciaDocumentFields(fields)+'<h2>Itens contados ('+rows.length+')</h2>'+farmaciaCountTable(['Produto / apresentação','Lote / kit','Validade','Situação','Saldo do sistema','Contado','Diferença','Justificativa'],[22,13,9,12,10,9,10,15],rows)+farmaciaCountSignatures([e.responsible,e.checkedBy]);
+  return farmaciaDocumentPage('Contagem física do estoque',e.number,body,emitter.on,emitter.name,'Contagem física v1. O saldo do sistema é o do momento do registro. Produto, lote e validade refletem o cadastro atual. As assinaturas são manuais. Guarde o PDF ou o exemplar assinado para preservar esta emissão.');
+}
+function farmaciaCountPrint(id) {if(FARMACIA_STOCK.saving)return;var html=farmaciaCountRecordHtml(id);if(html)farmaciaDocumentShow(html);}
+</script>

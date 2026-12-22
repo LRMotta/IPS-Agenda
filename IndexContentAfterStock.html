@@ -42,6 +42,7 @@
       <div class="toolbar-card farmacia-view-toolbar">
         <h2 id="farmaciaViewTitle" hidden></h2>
         <div class="search-wrap"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="farmaciaSearch" placeholder="Buscar produto, lote ou localização..." aria-label="Buscar na Farmácia" oninput="farmaciaApplySearch()"></div>
+        <button id="farmaciaCountAction" class="btn-txt" type="button" hidden onclick="farmaciaCycleNavigate('count')"><span class="material-symbols-outlined" aria-hidden="true">fact_check</span> Contagem física</button>
         <button id="farmaciaReceiptAction" class="btn-txt" type="button" hidden onclick="farmaciaOpenReceipt()"><span class="material-symbols-outlined" aria-hidden="true">move_to_inbox</span> Registrar recebimento</button>
         <button id="farmaciaPrimaryAction" class="btn-new" type="button" hidden onclick="farmaciaOpenPrimary()"><span class="material-symbols-outlined" aria-hidden="true">add</span><span id="farmaciaPrimaryLabel">Registrar inventário</span></button>
       </div>

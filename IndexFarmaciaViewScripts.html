@@ -117,6 +117,8 @@ function farmaciaUpdateSummary() {
   action.hidden = !canManage;
   action.disabled = !known || FARMACIA_STOCK.saving || document.getElementById('farmacia' + ({initial:'Initial', product:'Product', location:'Location', probe:'Probe'})[config.form] + 'Fields').disabled;
   action.title = action.disabled ? 'Conclua a configuração e os cadastros necessários antes de continuar.' : config.action;
+  var count = document.getElementById('farmaciaCountAction');
+  if (count) count.hidden = FARMACIA_VIEW !== 'stock' || !data || !data.configured || !((data.positions || []).length || (data.counts || []).length);
   var receipt = document.getElementById('farmaciaReceiptAction');
   receipt.hidden = FARMACIA_VIEW !== 'stock' || !data || ['operate', 'manage'].indexOf(data.farmaciaAccess) === -1 || !products.some(farmaciaReceiptProductAllowed);
   receipt.disabled = !known || FARMACIA_STOCK.saving || !data || !data.locationsConfigured || !units.length;

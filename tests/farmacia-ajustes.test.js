@@ -88,9 +88,36 @@ test('revisão antiga é recusada depois de outro ajuste no mesmo lote', () => {
   assert.throws(() => f.server.registrarAjusteFarmacia({studyId:COMMON,restricted:false,requestId:'adjust-stale-00001',data:{positionId:f.initial.id,revision:stale,kind:'consumption',from:'available',quantity:1,occurredOn:'2026-11-10',responsible:'Letícia',reason:'Uso',document:''}}), /saldo mudou|validação/);
 });
 
-test('ajuste é exclusivo do estoque Geral', () => {
-  const f = fixture();
-  assert.throws(() => f.server.registrarAjusteFarmacia({studyId:'P1',restricted:false,requestId:'adjust-study-00001',data:{}}), /exclusivo do estoque Geral/);
+test('no estudo o ajuste aceita perda e recontagem, inclusive do saldo em avaliação, mas não consumo', () => {
+  const f = fixture(), scope = {studyId:'P1',restricted:false};
+  f.server.farmaciaRegisteredDay_ = () => f.state.today;
+  const product = f.server.cadastrarProdutoFarmacia({...scope,requestId:'product-study-0001',data:{name:'Produto do estudo',presentation:'Frasco',category:'medicine',unit:'frasco',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''}}});
+  const entry = f.server.registrarInventarioInicialFarmacia({...scope,requestId:'initial-study-0001',data:{productId:product.id,lot:'E1',expiry:'2027-01-31',location:'Catálogo',locationRef:{unitId:'U1',position:'A'},kit:'',physical:10,blocked:0,countedOn:'2026-11-01',confirmed:true,note:''}});
+  const position = () => f.server.getFarmaciaEstoque('P1', false).positions[0];
+  const adjust = (requestId, data) => f.server.registrarAjusteFarmacia({...scope,requestId,data:{positionId:entry.id,revision:position().revision,kind:'loss',from:'pending',quantity:1,occurredOn:'2026-11-10',responsible:'Letícia',reason:'Frasco quebrado',document:'',...data}});
+  assert.throws(() => adjust('adjust-study-00001', {kind:'consumption',from:'available'}), /só para material consumido no centro/);
+  adjust('adjust-study-00002', {});
+  adjust('adjust-study-00003', {kind:'recount',quantity:8});
+  assert.deepEqual([position().physical, position().pending], [8, 8]);
+});
+
+test('no estudo o consumo vale só para material consumido no centro, e sai do disponível', () => {
+  const f = fixture(), scope = {studyId:'P1',restricted:false};
+  f.server.farmaciaRegisteredDay_ = () => f.state.today;
+  let n = 0;
+  const lot = (materialUse) => {
+    n += 1;
+    const product = f.server.cadastrarProdutoFarmacia({...scope,requestId:'product-use-000'+n,data:{name:'Material '+n,presentation:'Pacote',category:'material',materialUse,unit:'unidade',control:'quantity',supplySource:'sponsor',storage:{min:2,max:8,instructions:''}}});
+    return f.server.registrarInventarioInicialFarmacia({...scope,requestId:'initial-use-000'+n,data:{productId:product.id,lot:'M'+n,expiry:'2027-01-31',location:'Catálogo',locationRef:{unitId:'U1',position:'A'},kit:'',physical:10,blocked:0,countedOn:'2026-11-01',confirmed:true,note:''}}).id;
+  };
+  const position = (id) => f.server.getFarmaciaEstoque('P1', false).positions.find(item => item.id === id);
+  const consume = (id, data) => f.server.registrarAjusteFarmacia({...scope,requestId:'consume-use-000'+(++n),data:{positionId:id,revision:position(id).revision,kind:'consumption',from:'available',quantity:4,occurredOn:'2026-11-10',responsible:'Farmácia',reason:'Uso na visita',document:'',...data}});
+  const site = lot('site'), participant = lot('participant');
+  assert.throws(() => consume(site), /excede o saldo/, 'ainda aguarda avaliação');
+  f.server.registrarMovimentacaoFarmacia({...scope,requestId:'release-use-0001',data:{positionId:site,revision:position(site).revision,action:'release',from:'pending',quantity:10,reason:'Liberado',document:'DOC'}});
+  consume(site);
+  assert.deepEqual([position(site).physical, position(site).available], [6, 6]);
+  assert.throws(() => consume(participant), /só para material consumido no centro/);
 });
 
 test('material vencido não registra consumo; perda e recontagem partem do saldo bloqueado', () => {
@@ -111,7 +138,7 @@ test('lote com ajuste preserva o inventário: correção e exclusão são recusa
   assert.throws(() => action('INITIAL_EDIT', {lot:'L2', expiry:'2027-01-31', note:''}), /movimentações preservam/);
 });
 
-test('replay recusa ajuste adulterado ou fora do estoque Geral', () => {
+test('replay recusa ajuste adulterado', () => {
   const f = fixture();
   f.adjust({});
   const sheet = f.ledger().sheet, row = sheet.rows[sheet.rows.length - 1];
@@ -127,6 +154,5 @@ test('cliente envia o ajuste pelo RPC público e exibe o histórico do ajuste', 
   const scripts = fs.readFileSync(path.join(__dirname, '..', 'IndexFarmaciaScripts.html'), 'utf8');
   const cycle = fs.readFileSync(path.join(__dirname, '..', 'IndexFarmaciaCiclo.html'), 'utf8');
   assert.match(scripts, /runner\.registrarAjusteFarmacia\(payload\)/);
-  assert.match(scripts, /type === 'adjustment' && FARMACIA_STOCK\.studyId !== '@IPS_COMMON'/);
   assert.match(cycle, /delta=r\.type==='ADJUSTMENT'\?r\.adjustmentDelta/);
 });
