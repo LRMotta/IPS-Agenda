@@ -60,6 +60,16 @@ treinamento ou a documentação exigida pelo estudo.
   identifica a entrada usada em cada nova operação; a localização e a revisão
   continuam específicas dessa entrada. Validades divergentes são indicadas,
   sem escolher automaticamente uma delas.
+- **Ciclo do lote** abre com a lista do estoque, sem precisar escolher em um seletor: uma
+  linha por produto + lote + kit (a mesma conta do cartão Todos os lotes), agrupada por
+  produto (A–Z), com validade, local (ou os locais, quando há mais de um), saldo físico no
+  IPS e situação. Lotes com saldo vêm primeiro, pela validade mais próxima; os esgotados
+  ficam no fim de cada produto, em tom mais claro. Com mais de uma situação, cada cápsula
+  traz a quantidade. A busca (produto, lote, kit, local, validade ou situação) filtra
+  enquanto se digita, só no navegador. A linha abre o ciclo pela entrada com saldo que não
+  é retorno; **Todos os lotes** volta à lista com a busca mantida. No detalhe, o seletor
+  **Posição deste lote** só aparece quando o lote tem mais de uma posição e define a
+  localização, o documento e a movimentação mostrados. A lista é só consulta.
 - A referência de documento não representa upload, assinatura eletrônica ou substituição
   dos formulários e documentos originais do estudo.
 
@@ -90,6 +100,8 @@ nova, e nada é dito sobre a outra classe.
 - Identidade: `participantId`. Na tela, só o código (`participantLabel`) e, no Geral, o estudo.
   Códigos iguais em cadastros diferentes não se misturam; se o texto ainda coincidir, recebe "(cadastro 2)".
 - Sem escolha, aparece a lista de participantes com itens, última dispensação e retornos pendentes.
+  A linha inteira abre a linha do tempo (o código é o botão, para teclado e leitor de tela);
+  **Todos os participantes** volta à lista, sem busca e com o foco no participante que estava aberto.
   Com um só participante, a linha do tempo abre direto. A escolha é mantida ao trocar de aba e
   descartada ao trocar de estudo ou classe.
 - Eventos: dispensações, retornos (`dispenseId`) e transportes (`dispenseId` / `departureId`).

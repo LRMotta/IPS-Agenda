@@ -32,6 +32,53 @@ test('ciclo visual filtra sem somar unidades e mostra contabilidade de origem e 
   }}finally{await browser.close();}
 });
 
+test('ciclo do lote abre com uma linha por lote / kit, agrupada por produto, com busca e volta à lista',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,390]){
+    const {page,errors}=await cycleFixture(browser,width);await installMaterialIcons(page);
+    const data=cycleData(),base=data.positions[0];
+    data.products.push({...data.products[0],id:'PR0',name:'Água <b>fictícia</b>',presentation:'Ampola',unit:'ampola'});
+    const add=(id,detail)=>data.positions.push({...base,id,revision:id,physical:3,available:3,blocked:0,...detail});
+    // Hoje no fixture: 26/10/2026.
+    add('ZERO',{lot:'A-ESG',expiry:'2026-12-01',physical:0,available:0});
+    add('SOON',{lot:'C-PERTO',expiry:'2026-11-05'});
+    add('OLD',{lot:'B-VENC',expiry:'2026-10-01',expired:true,available:0,blocked:3});
+    add('W1',{productId:'PR0',lot:'AG-1',kit:'K-01',physical:1,available:1});add('W2',{productId:'PR0',lot:'AG-1',kit:'K-02',physical:1,available:0,pending:1});
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;renderFarmaciaEstoque(d);},data);
+    const calls=await page.evaluate(()=>window.pending.length);
+    await page.locator('[data-pane="cycle"]').click();
+    const pane=page.locator('#farmaciaCyclePane'),rows=pane.locator('tr[data-lot-position]'),search=page.locator('#farmaciaCycleLotsSearch');
+    // Sem pulldown; IN1 e RET1 são o mesmo lote e a contagem é a do cartão.
+    assert.equal(await pane.locator('select').count(),0);assert.equal(String(await rows.count()),await page.locator('[data-filter="all"] .stat-value').textContent());
+    assert.deepEqual(await rows.locator('button').allTextContents(),['AG-1 Kit K-01','AG-1 Kit K-02','B-VENC','C-PERTO','DEMO-001','A-ESG']);
+    assert.match(await pane.locator('tr.farmacia-account-group').first().textContent(),/^Água <b>fictícia<\/b> · 2 lotes \/ kits/);
+    const row=text=>rows.filter({hasText:text}),chips=text=>row(text).locator('td').last().locator('.chip').allTextContents();
+    assert.match(await row('DEMO-001').textContent(),/2 locais.*Gaveta 12.*Área segregada.*115 comprimidos/);assert.deepEqual(await chips('DEMO-001'),['Disponível: 100','Quarentena: 15']);
+    assert.deepEqual(await chips('B-VENC'),['Vencido']);assert.equal(await row('B-VENC').getAttribute('class'),'reg-linha-vencida');
+    assert.deepEqual(await chips('C-PERTO'),['Disponível']);assert.match(await row('C-PERTO').textContent(),/Vence em 10 dias/);
+    assert.deepEqual(await chips('K-02'),['Aguardando avaliação']);assert.deepEqual(await chips('A-ESG'),['Esgotado']);assert.equal(await row('A-ESG').getAttribute('class'),'farmacia-account-esgotado');
+    if(width===1536)assert.equal(await pane.locator('.farmacia-stock-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    await capture(page,'lotes',width);
+    // Busca enquanto digita, sem perder o foco.
+    await search.pressSequentially('agua k-02');assert.equal(await rows.count(),1);assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaCycleLotsSearch');
+    assert.equal(await page.locator('#farmaciaCycleLotsStatus').textContent(),'1 de 6 lotes / kits');
+    await search.fill('zzz');assert.match(await pane.locator('tr.empty-row').textContent(),/Nenhum lote ou kit encontrado/);
+    // A linha inteira abre o ciclo pela entrada, não pelo retorno; o seletor traz só as posições do lote.
+    await search.fill('demo-001');await row('DEMO-001').locator('td').nth(1).click();
+    assert.match(await pane.locator('.farmacia-cycle-heading').textContent(),/Lote DEMO-001/);assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaCycleLotsBack');
+    assert.equal(await page.locator('#farmaciaCyclePosition').inputValue(),'IN1');assert.equal(await page.locator('#farmaciaCyclePosition option').count(),2);
+    await capture(page,'lote-aberto',width);
+    await page.getByRole('button',{name:'Todos os lotes',exact:true}).click();
+    assert.equal(await search.inputValue(),'demo-001');assert.equal(await rows.count(),1);assert.equal(await page.evaluate(()=>document.activeElement.closest('tr').dataset.lotPosition),'IN1');
+    await page.keyboard.press('Enter');assert.match(await pane.locator('.farmacia-cycle-heading').textContent(),/Lote DEMO-001/);
+    // Estoque sem lotes: orientação, sem busca.
+    await page.evaluate(d=>{FARMACIA_STOCK.data={...d,positions:[],movements:[]};farmaciaLifecycleRender();},data);
+    assert.match(await pane.textContent(),/Nenhum lote ou kit neste estoque/);
+    assert.equal(await page.evaluate(()=>window.pending.length),calls);assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
+});
+
 test('dispensação preserva formulário e requestId em falha e descarta respostas após trocar estudo',async()=>{
   const browser=await loadPlaywright().chromium.launch({headless:true});
   try{
@@ -552,7 +599,7 @@ test('contabilidade por participante na tela: retorno pendente, contexto, busca,
     assert.equal(await row('C3D1').getAttribute('class'),null);assert.equal(await row('C3D1').locator('.chip').textContent(),'Retornado após o período');
     // Lote abre o ciclo da entrada dispensada; a busca continua ao voltar. Trocar de visão recomeça a busca.
     await search.fill('k-77');assert.equal(await shown(),1);await page.getByRole('button',{name:'Abrir ciclo do lote: KT-9 / K-77'}).click();
-    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Ciclo do lote');assert.equal(await page.locator('#farmaciaCyclePosition').inputValue(),'KIT');
+    assert.equal(await page.locator('#farmaciaCycleNav [aria-selected="true"]').textContent(),'Ciclo do lote');assert.match(await page.locator('.farmacia-cycle-heading').textContent(),/Lote KT-9 · Kit K-77/);assert.equal(await page.locator('#farmaciaCyclePosition').count(),0);
     await page.locator('[data-pane="report"]').click();assert.equal(await search.inputValue(),'k-77');
     await page.locator('#farmaciaAccountView').selectOption('lot');assert.equal(await search.inputValue(),'');await page.locator('#farmaciaAccountView').selectOption('participant');
     await page.getByRole('button',{name:'Abrir linha do tempo de DEMO-099'}).click();
@@ -730,7 +777,7 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     if(width>=1280)assert.equal(await page.locator('#farmaciaCycleNav').evaluate(n=>n.scrollWidth<=n.clientWidth),true,'as nove abas cabem sem rolagem');
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.pane),'participant');
-    assert.match(await pane.innerText(),/Escolha um participante/);assert.equal(await pane.locator('tbody tr').count(),2);await capture(page,'participantes-lista',width);
+    assert.match(await pane.innerText(),/Clique em um participante/);assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await pane.locator('thead th').last().evaluate(n=>window.getComputedStyle(n).textAlign),'left');await capture(page,'participantes-lista',width);
     await search.pressSequentially('demo-09');
     assert.equal(await select.inputValue(),'CAD-099');assert.equal(await search.inputValue(),'demo-09');assert.equal(await search.evaluate(n=>n===document.activeElement),true);
     assert.equal(await events.count(),3);assert.equal(await events.last().locator('.farmacia-part-itens li').count(),2);
@@ -746,8 +793,13 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     await search.fill('demo');assert.equal(await select.inputValue(),'CAD-099');
     await search.fill('zzz');assert.equal(await select.inputValue(),'');assert.match(await pane.innerText(),/Nenhum participante encontrado/);
     await search.fill('');assert.equal(await pane.locator('tbody tr').count(),2);
-    await pane.getByRole('button',{name:'Ver linha do tempo de DEMO-099'}).click();
-    assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaParticipantSelect');
+    // A linha inteira abre; "Todos os participantes" volta à lista com o foco no mesmo participante; Enter abre pelo teclado.
+    const linha=pane.locator('tr[data-participant-id="CAD-099"]');
+    await linha.locator('td').nth(1).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'farmaciaParticipantSelect');assert.equal(await select.inputValue(),'CAD-099');
+    await pane.getByRole('button',{name:'Todos os participantes',exact:true}).click();
+    assert.equal(await select.inputValue(),'');assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await page.evaluate(()=>document.activeElement.closest('tr').dataset.participantId),'CAD-099');
+    await page.keyboard.press('Enter');assert.equal(await select.inputValue(),'CAD-099');
     // Atalhos: documento e Ciclo do lote; ao voltar, a escolha continua.
     await pane.getByRole('button',{name:'Imprimir registro'}).first().click();await page.keyboard.press('Escape');
     await page.locator('#farmaciaParticipantFrom').fill('');await page.locator('#farmaciaParticipantFrom').dispatchEvent('change');
