@@ -46,6 +46,7 @@ function farmaciaDocumentEvent(record,records,unit) {
   if(a==='transport_departure'||a==='transport_arrival')rows.push(['Excursão de temperatura',record.excursion===undefined?'Não informada':record.excursion?'Identificada — requer avaliação documentada':'Não identificada no registro']);
   if(a==='destination')rows.push(['Destinação',({sponsor:'Devolução ao patrocinador / ORPC',disposal:'Descarte documentado'})[e.destination]],['Situação de origem',({blocked:'Quarentena / bloqueado',pending:'Aguardando avaliação'})[e.from]],['Referência da autorização',e.authorization]);
   if(a==='destination'&&e.memoNumber)rows.push(['Memorando',e.memoNumber],['Condição do item',FARMACIA_DESTINATION_CONDITION_LABELS[e.condition]],['Observação do item',e.itemNote]);
+  if(a==='destination'&&e.memoId&&e.destination==='disposal')rows.push(['Certificado de destruição / MTR',farmaciaMemoCertificateLabel(e)||'Pendente']);
   if(record.retroactive)rows.push(['Lançamento retroativo','Sim — data anterior à última operação registrada para a entrada. Conferir o motivo informado.']);
   if(e.document)rows.push(['Referência documental',e.document]);
   if(e.reason||e.note)rows.push(['Motivo / observação',e.reason||e.note]);
@@ -193,12 +194,12 @@ function farmaciaDocumentMemoHtml(record,records) {
   body+='<p><strong>Total:</strong> '+esc(Object.keys(totals).map(function(unit){return farmaciaStockQuantity(totals[unit],unit);}).join(' · '))+'</p>';
   var pending='______________________ (preencher após a destruição)';
   body+=sponsor?'<h2>Envio ao patrocinador</h2>'+farmaciaDocumentFields([['Transportadora',e.carrier],['AWB / conhecimento',e.awb],['Volumes e lacres',e.packages],['Registrador de temperatura',e.logger],['Destino',e.shipTo]]):
-    '<h2>Destruição</h2>'+farmaciaDocumentFields([['Empresa responsável',e.company],['Método',e.method],['Certificado de destruição / MTR',e.certificate||pending]]);
+    '<h2>Destruição</h2>'+farmaciaDocumentFields([['Empresa responsável',e.company],['Método',e.method],['Certificado de destruição / MTR',farmaciaMemoCertificateLabel(e)||pending]].concat(farmaciaMemoHistoryFields(e)));
   body+='<h2>Declaração</h2><p>Declaro que a contagem dos itens acima foi conferida e reconciliada com os registros de dispensação e de retorno do estudo, que o material permaneceu segregado do estoque ativo até a saída e que '+(sponsor?'a devolução foi autorizada pelo patrocinador.':'a destruição foi autorizada pelo patrocinador e será comprovada pelo certificado da empresa responsável.')+'</p>';
   var signatures=[['Farmacêutico(a) responsável',true],['Monitor(a) do patrocinador (CRA) · reconciliação',false],[sponsor?'Recebido por (transportadora)':'Empresa responsável pela destruição',false],['Investigador(a) principal (opcional)',false]];
   body+='<section class="signatures"><h2>Assinaturas manuais</h2>'+signatures.map(function(item,index){return '<div class="signature"><strong>'+esc(item[0])+'</strong><p>Assinatura:<span class="signature-line"></span></p><p>Nome legível:<span class="signature-name">'+(index===0&&emitterName?esc(emitterName):'')+'</span></p>'+(item[1]?'<p>CRF:<span class="signature-name">'+esc(farmaciaDocumentEmitterRegistration())+'</span></p>':'')+'<p>Data: ____ / ____ / ________</p></div>';}).join('')+'</section>';
   body+='<h2>Anexos</h2><ul><li>Autorização do patrocinador ('+esc(e.authorization||'referência não informada')+')</li>'+(sponsor?'<li>Comprovante de coleta / AWB</li><li>Registro de temperatura do envio</li>':'<li>Certificado de destruição / MTR emitido pela empresa responsável</li>')+'</ul><p>Arquivar o exemplar assinado com os anexos na pasta da farmácia do estudo.</p>';
-  return farmaciaDocumentPage(title,e.memoNumber,body,emitted,emitterName,'Memorando v1. Gerado a partir dos registros de destinação gravados com o mesmo número. As assinaturas são manuais. Os dados do estudo refletem o cadastro no momento do registro; produto e apresentação refletem o cadastro atual. Guarde o PDF ou exemplar assinado para preservar esta emissão.');
+  return farmaciaDocumentPage(title,e.memoNumber,body,emitted,emitterName,'Memorando v1. Gerado a partir dos registros de destinação gravados com o mesmo número e do certificado / MTR incluído depois, quando houver. As assinaturas são manuais. Os dados do estudo refletem o cadastro no momento do registro; produto e apresentação refletem o cadastro atual. Guarde o PDF ou exemplar assinado para preservar esta emissão.');
 }
 function farmaciaDocumentOpen(id,lot) {
   if(FARMACIA_STOCK.saving)return;

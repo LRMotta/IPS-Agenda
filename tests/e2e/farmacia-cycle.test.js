@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, FARMACIA_STOCK, FARMACIA_CYCLE, farmaciaEstoqueReset, farmaciaLifecycleRender, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaCycleDispenseOptions, farmaciaCycleOutstanding, appClearUnsavedChanges, farmaciaAccountRows, farmaciaAccountPeriod, farmaciaAccountPrintHtml, farmaciaAccountParticipantRows */
+/* global document, window, FARMACIA_STOCK, FARMACIA_CYCLE, farmaciaEstoqueReset, farmaciaLifecycleRender, renderFarmaciaEstoque, farmaciaCycleNavigate, farmaciaCycleDispenseOptions, farmaciaCycleOutstanding, appClearUnsavedChanges, farmaciaDocumentHtml, farmaciaAccountRows, farmaciaAccountPeriod, farmaciaAccountPrintHtml, farmaciaAccountParticipantRows */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -258,6 +258,44 @@ test('memorando impresso reúne os itens, o cadastro do estudo e as assinaturas'
     await memo.screenshot({path:require('node:path').join(process.env.PLAYWRIGHT_ARTIFACTS_DIR||require('node:path').join(os.tmpdir(),'ips-agenda-playwright'),'farmacia-ciclo-memorando-impresso.png'),fullPage:true});
     await memo.close();assert.deepEqual(errors,[]);
   }finally{await browser.close();}
+});
+
+test('memorando de destruição: inclui e corrige o certificado / MTR depois do registro',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,390]){
+    const {page,errors}=await cycleFixture(browser,width);const data=cycleData();
+    const event={type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:'2026-10-26T12:00:00.000Z'};
+    const common={action:'destination',positionId:'IN1',revision:'IN1',quantity:5,condition:'intact',itemNote:'',occurredOn:'2026-10-20',document:'SOP-FARM-07',reason:'',from:'blocked',authorization:'AUT-9',reasonCategory:'expired',memoStudy:{}};
+    data.movements.push({...event,id:'MEM1',data:{...common,destination:'disposal',memoId:'memo-request-0001',memoNumber:'MEM-2026-004',company:'Empresa Fictícia',method:'Incineração',certificate:''}},
+      {...event,id:'MEM2',data:{...common,destination:'sponsor',memoId:'memo-request-0002',memoNumber:'MEM-2026-005'}});
+    const load=d=>page.evaluate(x=>{FARMACIA_STOCK.data=x;farmaciaCycleNavigate('destination');},d),pane=page.locator('#farmaciaCyclePane');
+    await load({...data,farmaciaAccess:'operate'});assert.equal(await pane.locator('[data-memo-id]').count(),0,'só o Responsável inclui');
+    await load(data);assert.equal(await pane.locator('[data-memo-id]').count(),1,'devolução não tem certificado');
+    assert.match(await pane.innerText(),/Certificado \/ MTR pendente/);await capture(page,'certificado-lista',width);
+    await pane.locator('[data-memo-id]').click();
+    assert.equal(await pane.locator('[name="reason"]').count(),0);
+    await page.fill('[name="certificate"]','CDF <b>10</b>');await page.fill('[name="issuedOn"]','2026-10-25');await capture(page,'certificado-form',width);
+    await pane.locator('[type="submit"]').click();
+    const call=await page.evaluate(()=>window.pending.at(-1));assert.equal(call.method,'registrarCertificadoMemorandoFarmacia');
+    assert.deepEqual(call.args[0].data,{memoId:'memo-request-0001',previousId:'',certificate:'CDF <b>10</b>',issuedOn:'2026-10-25',reason:''});
+    await page.evaluate(()=>window.pending.pop().failure({message:'Falha simulada.'}));
+    assert.match(await page.locator('#farmaciaMemoStatus').textContent(),/Falha simulada/);assert.equal(await page.inputValue('[name="certificate"]'),'CDF <b>10</b>');
+    await pane.locator('[type="submit"]').click();
+    assert.equal(await page.evaluate(()=>window.pending.at(-1).args[0].requestId),call.args[0].requestId);
+    await page.evaluate(()=>window.pending.pop().success({ok:true}));
+    const saved={...data,memoComplements:[{id:'FMC-1',author:'farm@example.invalid',registeredAt:'2026-10-26T15:00:00.000Z',data:call.args[0].data}]};
+    await page.evaluate(d=>window.pending.pop().success(d),saved);
+    assert.match(await pane.innerText(),/Certificado \/ MTR: CDF <b>10<\/b> · 25\/10\/2026/);assert.equal(await pane.locator('tbody b').count(),0);
+    // Correção: parte do valor vigente e exige motivo.
+    await pane.locator('[data-memo-id]').click();assert.match(await pane.locator('h2').textContent(),/Corrigir/);
+    assert.equal(await page.inputValue('[name="issuedOn"]'),'2026-10-25');
+    await page.fill('[name="certificate"]','CDF-11');await page.fill('[name="reason"]','Digitação');await pane.locator('[type="submit"]').click();
+    const fix=await page.evaluate(()=>window.pending.pop());assert.equal(fix.args[0].data.previousId,'FMC-1');
+    const html=await page.evaluate(([d,c])=>{FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;d.memoComplements.push({id:'FMC-2',author:'farm@example.invalid',registeredAt:'2026-10-26T16:00:00.000Z',data:c});FARMACIA_STOCK.data=d;return farmaciaDocumentHtml('MEM1',false);},[saved,fix.args[0].data]);
+    assert.match(html,/CDF-11 · 25\/10\/2026/);assert.match(html,/De CDF &lt;b.*para CDF-11.*Motivo: Digitação/);assert.doesNotMatch(html,/preencher após a destruição/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
 });
 
 test('material emprestado: lista de emprestados em uso, devolução ao estoque sem posição segregada e avariado segregado',async()=>{

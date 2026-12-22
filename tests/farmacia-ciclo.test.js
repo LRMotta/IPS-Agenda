@@ -13,7 +13,7 @@ function fixture(overrides = {}) {
   ]) });
   const state = {today:'2026-10-26',permission:'manage',uuid:0,restricted:true,location:true};
   const lock = fakeDocumentLock();
-  const server = runFiles(['FarmaciaEstoque.gs','FarmaciaLocais.gs','FarmaciaCatalogActions.gs','FarmaciaCiclo.gs'], {
+  const server = runFiles(['FarmaciaEstoque.gs','FarmaciaLocais.gs','FarmaciaCatalogActions.gs','FarmaciaCiclo.gs','FarmaciaMemorando.gs'], {
     FARMACIA_COMMON_SCOPE_:'@IPS_COMMON',
     Utilities:{getUuid:()=>String(++state.uuid)},
     getCodexSpreadsheet_:()=>app,
@@ -486,6 +486,44 @@ test('destinação antiga, sem memorando, continua legível ao lado dos memorand
   const records=f.stock().movements.filter(r=>r.type==='LIFECYCLE'&&r.data.action==='destination');
   assert.equal(records.length,2);assert.equal(records[0].data.memoId,undefined);assert.equal(records[1].data.memoNumber,'MEM-2026-001');
   assert.equal(f.stock().positions[0].blocked,10);
+});
+
+test('certificado / MTR é incluído e corrigido depois, sem mudar o memorando nem o saldo',()=>{
+  const f=fixture();f.movement({action:'block',from:'available',quantity:20});
+  f.server.registrarDestinacaoFarmacia(memo(f,[[f.position,5]],{destination:'disposal',company:'Empresa licenciada',method:'Incineração',certificate:''}));
+  const before=JSON.stringify([f.stock().positions,f.stock().movements]),writes=f.sheet().writes;
+  const p=(data={},requestId='memo-cert-request-1')=>({studyId:'P1',restricted:false,requestId,data:{memoId:'memo-request-0001',previousId:'',certificate:'CDF-10',issuedOn:'2026-10-26',reason:'',...data}});
+  const save=(...args)=>f.server.registrarCertificadoMemorandoFarmacia(p(...args));
+  assert.throws(()=>save({certificate:''}),/certificado/);
+  assert.throws(()=>save({issuedOn:'2026-10-27'}),/futura/);
+  assert.throws(()=>save({memoId:'memo-request-9999'}),/não encontrado/);
+  f.state.permission='operate';assert.throws(()=>save(),/permissão/);f.state.permission='manage';
+  assert.throws(()=>f.server.registrarCertificadoMemorandoFarmacia({...p(),restricted:true}),/não encontrado/);
+  assert.equal(f.sheet().writes,writes);
+
+  const first=save();
+  assert.equal(first.memoNumber,'MEM-2026-001');assert.equal(f.sheet().writes,writes+1);
+  assert.equal(save().repeated,true);assert.equal(f.sheet().writes,writes+1);
+  assert.throws(()=>save({certificate:'CDF-11'}),/outros dados/);
+  // Tela aberta antes da inclusão, correção sem motivo e valor igual são recusados.
+  assert.throws(()=>save({certificate:'CDF-11',reason:'Digitação'},'memo-cert-request-2'),/outra pessoa/);
+  assert.throws(()=>save({certificate:'CDF-11',previousId:first.id},'memo-cert-request-2'),/motivo/);
+  assert.throws(()=>save({previousId:first.id,reason:'Igual'},'memo-cert-request-2'),/igual/);
+  save({certificate:'CDF-11',previousId:first.id,reason:'Digitação'},'memo-cert-request-2');
+  const stock=f.stock();
+  assert.deepEqual([...stock.memoComplements.map(r=>r.data.certificate)],['CDF-10','CDF-11']);
+  assert.equal(JSON.stringify([stock.positions,stock.movements]),before);
+  assert.equal(f.lock.acquired,f.lock.released);
+});
+
+test('certificado informado no próprio memorando só muda com motivo; devolução ao patrocinador não aceita',()=>{
+  const f=fixture();f.movement({action:'block',from:'available',quantity:20});
+  f.server.registrarDestinacaoFarmacia(memo(f,[[f.position,5]],{destination:'disposal',company:'Empresa',method:'Incineração',certificate:'MTR-1'}));
+  f.server.registrarDestinacaoFarmacia(memo(f,[[f.position,5]],{},'memo-request-0002'));
+  const save=(memoId,reason)=>f.server.registrarCertificadoMemorandoFarmacia({studyId:'P1',restricted:false,requestId:'memo-cert-request-3',data:{memoId,previousId:'',certificate:'CDF-9',issuedOn:'2026-10-20',reason}});
+  assert.throws(()=>save('memo-request-0002',''),/só do memorando de destruição/);
+  assert.throws(()=>save('memo-request-0001',''),/motivo/);
+  assert.equal(save('memo-request-0001','Certificado final').repeated,false);
 });
 
 test('memorando dispensa a observação geral, exceto quando o motivo é Outro',()=>{
