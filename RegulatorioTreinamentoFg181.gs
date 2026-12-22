@@ -1,18 +1,16 @@
 // IPS - FG 181, Treinamento Específico de Protocolo de Pesquisa Clínica (revisão 00, Dezembro/2024), em PDF para imprimir,
 // assinar e datar à mão. Refeito a cada geração a partir do que está gravado (RegulatorioTreinamentos.gs); nada é salvo no Drive.
 // Cabeçalho, logo e faixa cinza são os do FG 170 (RegulatorioSusarAta.gs). O modelo em Word tem 10 linhas por página; aqui são
-// 12, mais baixas, e a lista maior continua em outra página com o cabeçalho e os detalhes repetidos.
+// no máximo 12, mais baixas, e a lista maior continua em outra página com o cabeçalho e os detalhes repetidos.
+// Só saem as linhas de quem está na lista: linha vazia em lista assinada permitiria incluir alguém depois (22/12/2026).
+// A data do participante nunca sai impressa, mesmo gravada: cada um escreve a sua ao assinar (22/12/2026).
 
 var REG_FG181_LINHAS_ = 12;
 
-// Divide em páginas de 12 e completa a última com linhas em branco. Sem ninguém, uma página em branco.
+// Divide em páginas de até 12, sem completar a última com linhas vazias.
 function regFg181Paginas_(participantes) {
   var paginas = [];
-  for (var i = 0; i === 0 || i < participantes.length; i += REG_FG181_LINHAS_) {
-    var linhas = participantes.slice(i, i + REG_FG181_LINHAS_);
-    while (linhas.length < REG_FG181_LINHAS_) linhas.push(null);
-    paginas.push(linhas);
-  }
+  for (var i = 0; i < participantes.length; i += REG_FG181_LINHAS_) paginas.push(participantes.slice(i, i + REG_FG181_LINHAS_));
   return paginas;
 }
 
@@ -47,7 +45,7 @@ function regFg181Html_(t, participantes, logoSrc) {
       '<table class="sec part"><colgroup><col style="width:32%"><col style="width:25%"><col style="width:18%"><col style="width:25%"></colgroup>' + regFg181Faixa_('2. LISTA DE PARTICIPANTES', 4) +
       '<tr class="cabec"><td>NOME</td><td>FUNÇÃO NO ESTUDO</td><td>DATA DO TREINAMENTO</td><td>ASSINATURA</td></tr>' +
       linhas.map(function(p) {
-        return '<tr class="pessoa"><td>' + (p ? e(p.nome) : '') + '</td><td>' + (p ? e(regTreinoFuncaoTexto_(p.funcao)) : '') + '</td><td>' + (p ? e(regDataBr_(p.data)) : '') + '</td><td></td></tr>';
+        return '<tr class="pessoa"><td>' + e(p.nome) + '</td><td>' + e(regTreinoFuncaoTexto_(p.funcao)) + '</td><td></td><td></td></tr>';
       }).join('') + '</table>' + instrutor + '<div class="rodape">SISTEMA DE GESTÃO DOS LABORATÓRIOS</div></div>';
   }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm 14mm 10mm 20mm}' +

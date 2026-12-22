@@ -418,11 +418,11 @@ assinar e datar à mão.
 - **Registro do dia:** nome e função do participante, nome do instrutor, nome padrão do documento e versão do modelo (`REG_TREINO_MODELO_`)
   ficam gravados; mudar o cadastro depois não altera o treinamento.
 - **PDF** (`gerarRegulatorioTreinamentoFg181`, leitura do módulo; quem só consulta também baixa): recusa rascunho, cancelado, formato externo e
-  treinamento sem participante obrigatório. São 12 participantes por página, com linhas em branco até completar e cabeçalho, detalhes e
-  instrutor repetidos com "Página X de Y". Data em branco sai em branco. Instrutor: marca "Nome" ou "Não aplicável". O arquivo se chama
+  treinamento sem participante obrigatório. São até 12 participantes por página, só com as linhas de quem está na lista (sem linhas vazias, que permitiriam incluir alguém depois da assinatura), e cabeçalho, detalhes e
+  instrutor repetidos com "Página X de Y". A data do participante nunca sai impressa, mesmo gravada no app: cada um escreve a sua ao assinar. Instrutor: marca "Nome" ou "Não aplicável". O arquivo se chama
   "IPS - FG 181 - <projeto>_<documento>_v<versão>.pdf" e não é guardado no Drive: o PDF é gerado de novo a cada pedido.
   "Gerar FG 181 (PDF)" registra o que mudou antes de baixar. O cabeçalho do formulário é o mesmo código do FG 170 (`regFormularioCabecalho_`).
-- **Diferenças do Word:** o modelo tem 10 linhas de participantes por página; o app usa 12, mais baixas. "PROTOCLO", no modelo, sai "PROTOCOLO".
+- **Diferenças do Word:** o modelo tem 10 linhas de participantes por página; o app usa até 12, mais baixas, e não imprime linhas vazias. "PROTOCLO", no modelo, sai "PROTOCOLO".
 
 ## Documento
 

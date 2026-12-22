@@ -3096,7 +3096,7 @@ function regTreinoBarraHtml(v) {
     '<input type="text" id="regTreinoBusca" aria-label="Filtrar profissionais" placeholder="Filtrar pessoa ou categoria" autocomplete="off" oninput="regTreinoFiltrar()"></div>' +
     regBotao('treino-equipe', '', 'Selecionar equipe do estudo', 'tc-acao tc-pilula') + '<span class="reg-termo-resumo" id="regTreinoResumo" aria-live="polite"></span></div>' +
     '<div class="reg-treino-lote"><label class="field-label" for="regTreinoDataPadrao">Data padrão</label><input type="date" class="f-input" id="regTreinoDataPadrao" value="' + esc(v.dataPadrao || '') + '" onchange="regTreinoRotuloData()">' +
-    regBotao('treino-data-todos', '', 'Aplicar data padrão a todos', 'tc-acao tc-pilula') + '<p class="reg-dica">Data em branco sai em branco no FG 181, para preencher à mão.</p></div></div>';
+    regBotao('treino-data-todos', '', 'Aplicar data padrão a todos', 'tc-acao tc-pilula') + '<p class="reg-dica">A data fica só no app: no FG 181 ela sai em branco, para cada pessoa escrever ao assinar.</p></div></div>';
 }
 
 // Consulta mostra só quem está no treinamento; na edição, todos os ativos e quem já estava, mesmo que hoje inativo.

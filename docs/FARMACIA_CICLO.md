@@ -103,6 +103,20 @@ nova, e nada é dito sobre a outra classe.
   sem alerta. Material emprestado fica pendente até voltar por completo; material entregue ao
   participante não tem retorno previsto; no Geral a devolução da sobra é opcional.
 
+### Contabilidade do estudo (22/12/2026)
+
+- Na tela, a visão **Por lote / kit** agrupa os lotes por produto (ID do produto). A faixa do produto
+  traz os subtotais nas próprias colunas; produtos diferentes nunca se somam e produto sem cadastro
+  não recebe subtotal. Zero aparece como "—" (0 para leitores de tela).
+- Destaques, sempre pela data de hoje e só com saldo hoje ou no fim do período: vencido em vermelho;
+  até 30 dias em âmbar com etiqueta vermelha; de 31 a 90 dias só a etiqueta laranja. Sem saldo hoje
+  nem no fim do período: "Esgotado", em cinza. "Em trânsito" e "aguard. avaliação" aparecem sob o
+  saldo de hoje quando existem.
+- A busca (produto, lote ou kit) e o filtro **Mostrar** (Todos, Com saldo hoje, Vencidos / quarentena)
+  rodam só no navegador e somem ao trocar de estudo ou classe. Com filtro, os subtotais somam só os
+  lotes visíveis; a planilha e a impressão continuam com todos os lotes e com zeros numéricos.
+- Clicar no lote / kit abre o Ciclo do lote na entrada com saldo que não é retorno.
+
 ## Operações
 
 ### Dispensação
