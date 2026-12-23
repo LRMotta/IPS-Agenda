@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
+const { installMaterialIcons } = require('../helpers/material-icons');
 const { readProjectFile } = require('../helpers/load-app-script');
 
 function script(nome) {
@@ -930,5 +931,36 @@ test('abas: setas, Home e End trocam de aba e levam o foco; aba pedida no link a
     assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#tcPanelFazer').isHidden(), false);
     assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('Reagendar: data antiga em destaque no Para fazer, botão próprio e Continuar depois de começado', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const dia = (d) => new Date(2027, 0, d).getTime();
+  const tr = (situacao, slot) => ({ slot: slot || '1', slotRotulo: 'Transporte ' + (slot === '2' ? 'II' : 'I'), courier: 'Marken', temperatura: 'Congelado', destino: 'LAB X', awb: '620X1', situacao });
+  const tarefa = (id, extra) => Object.assign({ agendaId: id, data: '12/01/2027', hora: '08:00', dataOrdem: dia(12), participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V4',
+    titulo: 'Reagendar: era 05/01, agora 12/01', reagendaDe: '05/01', prazoLabel: '', parouNoPasso: 0, transportes: [tr('reagendar')] }, extra);
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await installMaterialIcons(page);
+      await page.evaluate(() => transpCentralCarregar(false));
+      await page.evaluate((r) => window.__pedidos[0].ok(r), { ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, tarefas: [
+        tarefa('r1'), tarefa('r2', { parouNoPasso: 2, parouNoPassoNome: 'gerar', parouNoPassoTotal: 3 }),
+        tarefa('r3', { transportes: [tr('reagendar'), tr('preparar', '2')] }), tarefa('n1', { reagendaDe: '', titulo: 'Preparar o transporte', transportes: [tr('preparar')] })] });
+      assert.equal(await page.locator('.tc-title').innerText(), 'Reagendar: era 05/01, agora 12/01');
+      assert.match(await page.locator('.tc-next .tc-badges').innerText(), /A courier ainda tem a data de 05\/01/);
+      assert.match(await page.locator('.tc-next .btn-new').innerText(), /Reagendar$/);
+      assert.match(await page.locator('[data-tc-id="r2"] .tc-trans-acoes [data-tc-comecar]').innerText(), /Continuar$/);
+      assert.match(await page.locator('[data-tc-id="r3"] .tc-trans-acoes [data-tc-comecar]').innerText(), /Começar todos$/);
+      assert.match(await page.locator('[data-tc-id="r2"]').innerText(), /Reagendar: era 05\/01, agora 12\/01/);
+      assert.doesNotMatch(await page.locator('[data-tc-id="r2"]').innerText(), /courier ainda tem/, 'uma etiqueta só');
+      assert.match(await page.locator('[data-tc-id="r3"]').innerText(), /courier ainda tem/);
+      assert.doesNotMatch(await page.locator('[data-tc-id="n1"]').innerText(), /courier ainda tem/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      if (process.env.TC_SHOT) await page.screenshot({ path: process.env.TC_SHOT + '/reagendar-' + width + '.png', fullPage: true });
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
   } finally { await browser.close(); }
 });

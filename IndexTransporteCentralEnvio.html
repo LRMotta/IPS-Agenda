@@ -122,7 +122,7 @@
   function transpCentralAbrirEnvio(agendaId, slot) {
     var seq = ++TC_ENVIO.seq;
     TC_ENVIO.aberto = true; TC_ENVIO.agendaId = agendaId; TC_ENVIO.slot = slot; TC_ENVIO.dados = null;
-    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.guia = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; TC_ENVIO.corrigindo = false; transpCentralTirarPendentes();
+    TC_ENVIO.resultado = null; TC_ENVIO.awbUltima = null; TC_ENVIO.pinex = null; TC_ENVIO.pinexSalvando = false; TC_ENVIO.gerando = false; TC_ENVIO.matEdit = null; TC_ENVIO.ajuste = null; TC_ENVIO.aguardaPinex = false; TC_ENVIO.reagendado = false; TC_ENVIO.anvisa = null; TC_ENVIO.aguardaPeticionamento = false; TC_ENVIO.awbAviso = null; TC_ENVIO.guia = null; TC_ENVIO.checks = {}; TC_ENVIO.checksAnvisa = {}; TC_ENVIO.impressos = {}; TC_ENVIO.invoiceEnvio = {}; TC_ENVIO.ocupado = null; TC_ENVIO.corrigindo = false; transpCentralTirarPendentes();
     transpCentralMostrarWizard(true);
     transpCentralRenderWizard('<div class="tc-empty">Abrindo o transporte…</div>');
     google.script.run
@@ -896,7 +896,7 @@
     var outras = transpCentralOutrasTarefas();
     var botoes = proximo ? '<button type="button" class="btn-new" data-tc-act="proximo-transporte" data-tc-slot="' + esc(proximo.slot) + '">Ir ao próximo transporte desta visita</button>'
       : (outras.length ? '<button type="button" class="btn-new" data-tc-act="proxima-tarefa">Ir à próxima tarefa</button>' : '');
-    var texto = TC_ENVIO.aguardaPeticionamento ? 'O formulário ANVISA foi enviado por e-mail a quem peticiona. Quando a GRU e o extrato estiverem prontos, esta tarefa volta para você: anexar e enviar à courier.' : TC_ENVIO.aguardaPinex ? 'O Formulário foi enviado. A PINEX responde por e-mail com os números no título; quando chegar, abra este transporte em Acompanhar e cole a linha.' : 'O monitor de e-mails reconhece o envio pelo Gmail.';
+    var texto = TC_ENVIO.aguardaPeticionamento ? 'O formulário ANVISA foi enviado por e-mail a quem peticiona. Quando a GRU e o extrato estiverem prontos, esta tarefa volta para você: anexar e enviar à courier.' : TC_ENVIO.aguardaPinex ? 'O Formulário foi enviado. A PINEX responde por e-mail com os números no título; quando chegar, abra este transporte em Acompanhar e cole a linha.' : TC_ENVIO.reagendado ? 'Reagendamento registrado. O envio fica em Acompanhar até a courier confirmar a nova data.' : 'O monitor de e-mails reconhece o envio pelo Gmail.';
     // Com próxima tarefa, ela é a ação principal; sem nenhuma, voltar à lista é a principal.
     var voltar = '<button type="button" class="' + (botoes ? 'tc-acao' : 'btn-new') + '" data-tc-act="fechar">Voltar às tarefas</button>';
     return '<section class="tc-bloco tc-fim"><span class="tc-fim-icone" aria-hidden="true">✓</span>' +
@@ -1334,6 +1334,7 @@
         TC_ENVIO.ocupado = null;
         if (resposta && resposta.versao) TC_ENVIO.dados.versao = resposta.versao;
         TC_ENVIO.aguardaPinex = !!(resposta && resposta.aguardaPinex);
+        TC_ENVIO.reagendado = !!(resposta && resposta.reagendado);
         if (resposta && resposta.agendaAtualizada) transpCentralAgendaMudou(); // PINEX: Agendado na Agenda
         // PINEX: o envio ficou marcado, mas o status da Agenda não mudou (falha na gravação da Agenda).
         if (resposta && resposta.aviso) snackErro(resposta.aviso);

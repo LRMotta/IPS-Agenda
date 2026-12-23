@@ -801,3 +801,76 @@ test('salvar AWB com conferência: duplicada volta o aviso sem gravar; livre gra
   const semAviso = plano(s.salvarTransporteEnvio('ab12cd34', '1', confirmada.versao, { awb: '222222222222' }, 'gerar', { conferirAwb: true }));
   assert.equal(semAviso.versao, v + 3);
 });
+
+function agendaReagenda(s, status) {
+  const linha = Array(s.AGENDA_CFG.lastCol).fill('');
+  linha[s.AGENDA_CFG.idx.id] = 'ab12cd34';
+  linha[s.AGENDA_CFG.idx.status] = 'Agendado';
+  linha[s.AGENDA_CFG.idx.c1.nome] = 'MARKEN';
+  linha[s.AGENDA_CFG.idx.c1.status] = status;
+  s.getAgendaSheet_ = () => ({ getRange: (_l, col) => ({ getDisplayValues: () => [linha.slice()], setValue: (v) => { assert.equal(s.lockAtivo(), true); linha[col - 1] = v; } }) });
+  s.encontrarLinhaPorId = () => 2;
+  s.auditoria = [];
+  s.codexWriteAuditChanges_ = (...a) => s.auditoria.push(plano(a));
+  return () => linha[s.AGENDA_CFG.idx.c1.status];
+}
+
+test('reagendamento: refaz os documentos, rascunho próprio e volta a Agendado no "Pronto, enviei"', () => {
+  const s = servidor();
+  const status = agendaReagenda(s, 'Confirmado');
+  const g = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', abrir(s).versao, TOKEN));
+  plano(s.concluirEnvioTransporte('ab12cd34', '1', g.versao));
+  assert.equal(status(), 'Confirmado', 'envio comum não mexe no status');
+  const nova = { dataEnvio: '2026-11-30', dataColeta: '2026-11-30' };
+  const mudou = plano(abrir(s, nova));
+  assert.deepEqual([mudou.passo, mudou.registro.reagendaDe, mudou.registro.reagendaPara, mudou.registro.reagendaAwb], ['conferir', '2026-11-16', '2026-11-30', '111122223333']);
+  assert.match(mudou.avisos[0], /^Reagendamento: a courier ainda tem a coleta em 16\/11\/2026, e a Agenda está em 30\/11\/2026/);
+  assert.equal(mudou.avisos.some((a) => /documentos anteriores/.test(a)), false, 'um aviso só');
+  // Reabrir no meio mantém a marca.
+  const de = plano(abrir(s, nova));
+  assert.equal(de.registro.reagendaDe, '2026-11-16');
+  const g2 = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', de.versao, 'b'.repeat(32)));
+  assert.match(s.eventos.filter((e) => e[0] === 'rascunho').pop()[3], /^REAGENDAMENTO - de 16\/11\/2026 para 30\/11\/2026 - /);
+  const antes = Date.now();
+  const fim = plano(s.concluirEnvioTransporte('ab12cd34', '1', g2.versao));
+  assert.deepEqual([fim.reagendado, fim.agendaAtualizada, status()], [true, true, 'Agendado']);
+  assert.match(s.auditoria[0][4], /16\/11\/2026 para 30\/11\/2026/);
+  const lido = plano(s.transporteRegistroLer_('ab12cd34', '1')).registro;
+  assert.deepEqual([lido.reagendaDe, lido.reagendaPara, lido.reagendaAwb, lido.dataAvisada], [undefined, undefined, undefined, '2026-11-30']);
+  assert.ok(Date.parse(lido.reagendaAvisadoEm) >= antes);
+  assert.equal(plano(abrir(s, nova)).registro.reagendaDe, undefined, 'avisada: nada a reagendar');
+  // Segunda mudança: parte da data já avisada.
+  assert.equal(plano(abrir(s, { dataEnvio: '2026-12-07', dataColeta: '2026-12-07' })).registro.reagendaDe, '2026-11-30');
+  // Voltou à data que a courier já tem.
+  assert.equal(plano(abrir(s, nova)).registro.reagendaDe, undefined);
+});
+
+test('reagendamento com AWB trocada guarda a antiga e avisa do cancelamento; materiais alterados não são reagendamento', () => {
+  const s = servidor();
+  agendaReagenda(s, 'Agendado');
+  const g = plano(s.gerarDocumentosTransporteEnvio('ab12cd34', '1', abrir(s).versao, TOKEN));
+  plano(s.concluirEnvioTransporte('ab12cd34', '1', g.versao));
+  assert.equal(plano(abrir(s, { materiais: [{ ativo: true, material: 'Sangue', quantidade: 2 }] })).registro.reagendaDe, undefined);
+  const t = servidor();
+  agendaReagenda(t, 'Agendado');
+  const h = plano(t.gerarDocumentosTransporteEnvio('ab12cd34', '1', abrir(t).versao, TOKEN));
+  plano(t.concluirEnvioTransporte('ab12cd34', '1', h.versao));
+  const mudou = plano(abrir(t, { dataEnvio: '2026-11-30', dataColeta: '2026-11-30', awb: '444455556666' }));
+  assert.equal(mudou.registro.reagendaAwb, '111122223333');
+  assert.match(mudou.avisos[0], /cancelamento da coleta antiga \(AWB 111122223333\)/);
+});
+
+test('reagendamento depois do formulário ANVISA: só avisa, e "Pronto, enviei" registra a nova data', () => {
+  const s = servidor();
+  agendaReagenda(s, 'Confirmado');
+  const aberto = abrir(s);
+  const pronto = Object.assign({}, plano(aberto.registro), { peticionamentoEnviadoEm: '2026-11-10T12:00:00.000Z', gruPronta: true });
+  s.transporteRegistroGravar_('ab12cd34', '1', pronto, { versaoEsperada: aberto.versao, usuario: A, passo: 'concluido' });
+  const nova = { dataEnvio: '2026-11-30', dataColeta: '2026-11-30' };
+  const mudou = plano(abrir(s, nova));
+  assert.deepEqual([mudou.passo, mudou.dadosAtualizados, mudou.registro.dataEnvio, mudou.registro.reagendaDe], ['concluido', false, '2026-11-16', '2026-11-16']);
+  assert.match(mudou.avisos.join(' '), /não são refeitos pelo app/);
+  plano(s.concluirEnvioTransporte('ab12cd34', '1', mudou.versao));
+  const depois = plano(abrir(s, nova));
+  assert.deepEqual([depois.registro.reagendaDe, depois.registro.dataAvisada], [undefined, '2026-11-30']);
+});

@@ -45,6 +45,39 @@ function transporteEmailData_(value) {
   return texto;
 }
 
+/**
+ * Texto que transforma o pedido de coleta em reagendamento (AWB mantida) ou em cancelamento com nova coleta (AWB
+ * trocada). Sem ele a courier le um pedido novo e pode manter as duas coletas. null quando nao e reagendamento.
+ */
+function transporteEmailReagendamento_(registro) {
+  var de = String(registro.reagendaDe || '').slice(0, 10);
+  var para = String(registro.dataEnvio || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(para) || de === para) return null;
+  function br(iso) { return iso.split('-').reverse().join('/'); }
+  function chave(awb) { return String(awb || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  var esc = transporteCodexEmailEsc_;
+  var awb = String(registro.awb || '').trim();
+  var awbAntiga = String(registro.reagendaAwb || '').trim();
+  var janela = String(registro.horaEnvio || '').trim();
+  var anexos = transporteIsDhl_(registro.courier) ? '' : 'Seguem os documentos atualizados. Por favor, desconsiderem os enviados anteriormente. ';
+  if (chave(awbAntiga) && chave(awbAntiga) !== chave(awb)) {
+    return {
+      assunto: 'CANCELAMENTO de ' + br(de) + ' E NOVA COLETA em ' + br(para) + ' - ',
+      html: '<p>Solicitamos o <strong>cancelamento</strong> da coleta abaixo e o agendamento de uma <strong>nova coleta</strong>, que a substitui.</p>' +
+        '<p><strong>Coleta a cancelar:</strong> ' + br(de) + ', AWB ' + esc(awbAntiga) + '<br>' +
+        '<strong>Nova coleta:</strong> ' + br(para) + (janela ? ', ' + esc(janela) : '') + (awb ? ', AWB ' + esc(awb) : '') + '</p>' +
+        '<p>' + anexos + 'Por favor, confirmem o cancelamento e a nova coleta.</p>'
+    };
+  }
+  return {
+    assunto: 'REAGENDAMENTO - de ' + br(de) + ' para ' + br(para) + ' - ',
+    html: '<p>Solicitamos o <strong>reagendamento</strong> da coleta abaixo. Este pedido <strong>substitui</strong> o anterior; não se trata de uma nova coleta.</p>' +
+      '<p><strong>Data anterior:</strong> ' + br(de) + '<br><strong>Nova data:</strong> ' + br(para) + (janela ? ', ' + esc(janela) : '') +
+      (awb ? '<br><strong>AWB:</strong> ' + esc(awb) + (awbAntiga ? ' (mantida)' : '') : '') + '</p>' +
+      '<p>' + anexos + 'Por favor, confirmem a nova data.</p>'
+  };
+}
+
 function transporteEmailMatriz_(linhas, fn) {
   return linhas.map(function(_linha, i) { return fn(i); });
 }
@@ -176,6 +209,12 @@ function transporteEmailDoRegistro_(registro, opcoes) {
     return { courier: courier, semRascunho: true, ok: true, motivo: 'Rascunho nao criado para PINEX; anexe os documentos na thread original do agendamento.' };
   } else {
     return { courier: courier, semRascunho: true, ok: false, erro: 'COURIER_DRAFT_NOT_CONFIGURED', motivo: 'Transportadora sem rascunho configurado: ' + (courier || '-') };
+  }
+  var reagenda = transporteEmailReagendamento_(registro);
+  if (reagenda) {
+    assunto = reagenda.assunto + assunto;
+    // Depois da saudacao ("Prezados," e "Bom dia,"), antes dos dados da coleta.
+    html = html.replace(/^(<p>Prezados,<\/p><p>[^<]*<\/p>)?/, function(saudacaoHtml) { return saudacaoHtml + reagenda.html; });
   }
   return { courier: courier, assunto: assunto, destinatarios: destinatarios, html: html, caixaPayload: caixaPayload, temperaturaPdf: temperaturaConfirmada };
 }

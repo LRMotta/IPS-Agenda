@@ -33,3 +33,18 @@ apagar ou liberar tentativas incertas do vínculo antigo.
 Registros antigos de slots já removidos deixam de aparecer por validação
 em memória. A próxima edição salva do agendamento persiste a inativação;
 não há migração de dados reais durante leitura ou publicação do código.
+
+## Reagendamento (data alterada depois do pedido)
+
+A data combinada com a courier é a dos documentos do envio (`dataEnvio` em `Transporte_Registros`) ou, depois de um
+reagendamento, `dataAvisada`. Se ela difere da data da Agenda e o pedido já saiu (Agendado, Confirmado, ou Docs gerados com
+"Pronto, enviei"), o transporte sai de Acompanhar/Confirmadas e vai para o topo do Para fazer. Vale também para envios
+anteriores a esta regra; sem registro no passo a passo, não há como detectar.
+
+1. Ao abrir o envio, o registro recebe `reagendaDe`, `reagendaAwb` e `reagendaPara`, e os documentos são refeitos.
+2. O rascunho sai como REAGENDAMENTO (AWB mantida) ou CANCELAMENTO E NOVA COLETA (AWB trocada). PINEX não tem rascunho.
+3. "Pronto, enviei" grava `dataAvisada` e `reagendaAvisadoEm`, limpa a marca e volta Confirmado para Agendado, com auditoria.
+4. O monitor só aceita confirmação enviada pela courier depois de `reagendaAvisadoEm`; com a marca pendente, nenhuma.
+
+Depois do formulário ANVISA, o app só avisa e registra a nova data; não refaz os documentos. Decidir se a AWB pode ser
+mantida e conferir a validade da GRU continuam manuais. PINEX aguardando os números fica fora da detecção.

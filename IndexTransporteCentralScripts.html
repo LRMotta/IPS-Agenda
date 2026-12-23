@@ -133,7 +133,7 @@
     return [tarefa.participante, tarefa.visita, tarefa.projeto, data].filter(Boolean).join(' · ');
   }
 
-  var TC_SITUACAO = { preparar: 'Preparar', pinex_pedir: 'Pedir a coleta', pinex_numeros: 'Informar os números', enviar_doc: 'Enviar pedido de coleta' };
+  var TC_SITUACAO = { preparar: 'Preparar', reagendar: 'Reagendar', pinex_pedir: 'Pedir a coleta', pinex_numeros: 'Informar os números', enviar_doc: 'Enviar pedido de coleta' };
 
   // Caixa especial pela regra do projeto: o nome e, quando a caixa tem antecedência cadastrada, até quando pedir à courier.
   // Lembra de conferir se a caixa está disponível antes do envio.
@@ -203,6 +203,8 @@
   // comCaixas: a lista "Também para fazer" não mostra as linhas dos transportes, então a caixa vai nas etiquetas.
   function transpCentralEtiquetas(tarefa, comCaixas) {
     var etiquetas = [];
+    // Na lista, "Reagendar: era 05/01, agora 12/01" já diz isso; a etiqueta fica no card e nas tarefas misturadas.
+    if (tarefa.reagendaDe && !(comCaixas && transpCentralEtapaFila(tarefa).titulo)) etiquetas.push('<span class="chip chip-red tc-chip"><span class="material-symbols-outlined" aria-hidden="true">event_repeat</span>A courier ainda tem a data de ' + esc(tarefa.reagendaDe) + '</span>');
     if (tarefa.prazoLabel) etiquetas.push('<span class="chip chip-red tc-chip"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>' + esc(tarefa.prazoLabel) + '</span>');
     if (comCaixas) (tarefa.transportes || []).forEach(function(t) { var chip = transpCentralChipCaixa(t.caixa); if (chip && etiquetas.indexOf(chip) < 0) etiquetas.push(chip); });
     // "Parou no passo Enviar": o nome do passo diz algo a quem so acompanha; o numero fica so se o nome nao vier.
@@ -294,6 +296,12 @@
     el.innerHTML = linhas.length ? '<span class="material-symbols-outlined" aria-hidden="true">warning</span><div>' + linhas.join('') + '<p>Avise o administrador do app.</p></div>' : '';
   }
 
+  // Verbo do botão. Reagendar só quando todos os transportes da tarefa são reagendamento; misturados, "Começar".
+  function transpCentralVerboTarefa(tarefa) {
+    if (tarefa.parouNoPasso || tarefa.marcadoEnviadoEm || tarefa.marcadoEnviadoPor) return 'Continuar';
+    return (tarefa.transportes || []).length && tarefa.transportes.every(function(t) { return t.situacao === 'reagendar'; }) ? 'Reagendar' : 'Começar';
+  }
+
   function transpCentralHtmlFazer(dados) {
     var tarefas = dados.tarefas || [];
     var vencidos = transpCentralHtmlVencidos(dados);
@@ -313,8 +321,8 @@
     var proxima = tarefas[0];
     var multi = (proxima.transportes || []).length > 1;
     // Tarefa já iniciada ("Parou no passo …"): o botão diz Continuar, para não parecer que recomeça do zero.
-    var verbo = proxima.parouNoPasso || proxima.marcadoEnviadoEm || proxima.marcadoEnviadoPor ? 'Continuar' : 'Começar';
-    var html = vencidos + transpCentralHtmlCabecalho(dados.buscando ? 'Primeiro resultado' : 'Próxima tarefa', dados.buscando ? 'search' : 'play_circle', null, dados.buscando ? 'O envio encontrado que vence primeiro.' : 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
+    var verbo = transpCentralVerboTarefa(proxima);
+    var html = vencidos + transpCentralHtmlCabecalho(dados.buscando ? 'Primeiro resultado' : 'Próxima tarefa', dados.buscando ? 'search' : 'play_circle', null, dados.buscando ? 'O envio encontrado que vence primeiro.' : proxima.reagendaDe ? 'A data mudou na Agenda depois do pedido de coleta. Refaça os documentos e avise a courier.' : 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
       '<article class="tc-next' + (proxima.prazoLabel ? ' urgent' : '') + '" data-tc-agenda="' + esc(proxima.agendaId) + '">' +
       '<div class="tc-next-top">' + transpCentralHtmlDataDestaque(proxima.dataOrdem, proxima.data, proxima.hora) +
       '<div class="tc-next-texto"><h2 class="tc-title">' + esc(proxima.titulo) + '</h2>' +
@@ -337,7 +345,7 @@
         seguintes.map(function(t) {
           var urgente = !!t.prazoLabel;
           var varios = (t.transportes || []).length > 1;
-          var verboItem = t.parouNoPasso || t.marcadoEnviadoEm || t.marcadoEnviadoPor ? 'Continuar' : 'Começar';
+          var verboItem = transpCentralVerboTarefa(t);
           return '<div class="tc-acomp tc-grade-fila tc-item' + (urgente ? ' urgent' : '') + '" role="listitem" data-tc-id="' + esc(t.agendaId) + '">' +
             '<span class="tc-acomp-data">' + transpCentralHtmlDataDestaque(t.dataOrdem, t.data, t.hora) + '</span>' +
             '<span class="tc-trans-quem"><strong>' + esc(t.participante) + '</strong><span>' + esc([t.projeto, t.visita].filter(Boolean).join(' · ')) + '</span></span>' +

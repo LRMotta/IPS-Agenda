@@ -170,3 +170,31 @@ test('OCASA com caixa Sepio: e-mail ganha "Instruções especiais: CAIXA SEPIO" 
   }
   assert.equal(s.transporteCaixaInstrucaoEmail_({ courier: 'MARKEN', temperatura: 'AMBIENTE', caixaTransporte: sepio }), '');
 });
+
+test('reagendamento: AWB mantida pede a nova data; AWB trocada pede cancelamento e nova coleta', () => {
+  const s = servidor();
+  const base = { courier: 'MARKEN', protocolo: 'Estudo X', awb: '111122223333', temperatura: 'CONGELADO', dataEnvio: '2027-01-12', dataColeta: '2027-01-12',
+    horaEnvio: '13:00 - 15:00', destino: 'LAB X', materiais: [] };
+  const comum = s.transporteEmailDoRegistro_(base);
+  assert.doesNotMatch(comum.assunto + comum.html, /reagendamento/i);
+
+  const mantida = s.transporteEmailDoRegistro_(Object.assign({}, base, { reagendaDe: '2027-01-05', reagendaAwb: '1111 2222 3333' }));
+  assert.equal(mantida.assunto, 'REAGENDAMENTO - de 05/01/2027 para 12/01/2027 - ' + comum.assunto);
+  assert.match(mantida.html, /^<p>Prezados,<\/p><p>Bom dia,<\/p><p>Solicitamos o <strong>reagendamento<\/strong>/);
+  assert.match(mantida.html, /não se trata de uma nova coleta/);
+  assert.match(mantida.html, /Data anterior:<\/strong> 05\/01\/2027<br><strong>Nova data:<\/strong> 12\/01\/2027, 13:00 - 15:00<br><strong>AWB:<\/strong> 111122223333 \(mantida\)/);
+  assert.match(mantida.html, /desconsiderem os enviados anteriormente/);
+  // O resto do e-mail continua o mesmo.
+  assert.ok(mantida.html.endsWith(comum.html.replace('<p>Prezados,</p><p>Bom dia,</p>', '')));
+
+  const trocada = s.transporteEmailDoRegistro_(Object.assign({}, base, { reagendaDe: '2027-01-05', reagendaAwb: '999<b>' }));
+  assert.match(trocada.assunto, /^CANCELAMENTO de 05\/01\/2027 E NOVA COLETA em 12\/01\/2027 - /);
+  assert.match(trocada.html, /Coleta a cancelar:<\/strong> 05\/01\/2027, AWB 999&lt;b&gt;/);
+  assert.match(trocada.html, /Nova coleta:<\/strong> 12\/01\/2027, 13:00 - 15:00, AWB 111122223333/);
+  assert.doesNotMatch(trocada.html, /mantida/);
+
+  // Data voltou a original: pedido comum.
+  assert.equal(s.transporteEmailReagendamento_(Object.assign({}, base, { reagendaDe: '2027-01-12' })), null);
+  // DHL nao leva anexos.
+  assert.doesNotMatch(s.transporteEmailReagendamento_(Object.assign({}, base, { courier: 'DHL', reagendaDe: '2027-01-05' })).html, /documentos/);
+});

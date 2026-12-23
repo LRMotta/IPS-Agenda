@@ -183,11 +183,57 @@ function transporteEnvioPassos_(registro) {
 var TRANSPORTE_ENVIO_CAMPOS_LOCAIS_ = ['agendadoPor', 'pinexAgendadoPor', 'responsavelEntrega', 'horaEnvio', 'solicitarCaixa',
   'pinexColeta', 'pinexProtocolo', 'observacoes', 'fasePinex', 'passoNumero', 'passoTotal', 'peticionamentoEnviadoEm', 'peticionamentoEnviadoPor', 'gruPronta', 'gruProntaEm', 'gruProntaPor',
   'geracaoToken', 'rascunhoAssunto', 'rascunhoDestinatarios', 'rascunhoCe', 'rascunhoPeticao', 'rascunhoGuia', 'pdfArquivoId', 'pdfArquivoNome', 'ceArquivoId', 'ceArquivoNome', 'peticaoArquivoId', 'peticaoArquivoNome',
-  'invoiceAssinadaId', 'invoiceAssinadaNome', 'envioDesatualizadoEm', 'envioDesatualizadoPasso', 'guiasTrocadas'].concat(TRANSPORTE_ENVIO_CAMPOS_GUIA_);
+  'invoiceAssinadaId', 'invoiceAssinadaNome', 'envioDesatualizadoEm', 'envioDesatualizadoPasso', 'guiasTrocadas',
+  'reagendaDe', 'reagendaAwb', 'reagendaPara', 'dataAvisada', 'reagendaAvisadoEm'].concat(TRANSPORTE_ENVIO_CAMPOS_GUIA_);
 
 // A Agenda mudou depois do passo Enviar: o e-mail que talvez ja tenha ido a courier traz os documentos anteriores.
 // Fica no registro ate "Pronto, enviei" e nao entra no token da geracao (nao e dado do documento).
 var TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_ = ['envioDesatualizadoEm', 'envioDesatualizadoPasso'];
+
+// Reagendamento em curso: data e AWB que a courier ainda tem e a data nova. Entram no e-mail; saem no "Pronto, enviei".
+var TRANSPORTE_ENVIO_CAMPOS_REAGENDA_ = ['reagendaDe', 'reagendaAwb', 'reagendaPara'];
+// Ultimo reagendamento avisado: a data que a courier passou a ter e desde quando uma confirmacao vale para ela
+// (courierConfirmacaoAposReagendamento_). Nao sao dados do documento.
+var TRANSPORTE_ENVIO_CAMPOS_AVISADO_ = ['dataAvisada', 'reagendaAvisadoEm'];
+
+/**
+ * Marca no registro que a courier tem outra data (ou desfaz a marca, se a data voltou a que ela ja tem).
+ * anterior: registro como estava gravado; dataAgenda: a data atual na Agenda. Devolve true se ha o que reagendar.
+ */
+function transporteReagendaMarcar_(registro, anterior, passo, statusTexto, dataAgenda) {
+  var para = String(dataAgenda || '').slice(0, 10);
+  var de = anterior && para ? transporteReagendaDe_({ passo: passo, dataEnvio: anterior.dataEnvio, dataAvisada: anterior.dataAvisada, reagendaDe: anterior.reagendaDe }, statusTexto, para) : '';
+  if (!de) {
+    TRANSPORTE_ENVIO_CAMPOS_REAGENDA_.forEach(function(campo) { delete registro[campo]; });
+    return false;
+  }
+  var awb = String((anterior.reagendaDe ? anterior.reagendaAwb : anterior.awb) || '').trim();
+  registro.reagendaDe = de;
+  registro.reagendaPara = para;
+  if (awb) registro.reagendaAwb = awb;
+  else delete registro.reagendaAwb;
+  return true;
+}
+
+function transporteReagendaAwbMudou_(registro) {
+  var antiga = normalizarAwbCourier_(registro.reagendaAwb);
+  return !!antiga && antiga !== normalizarAwbCourier_(registro.awb);
+}
+
+function transporteReagendaAviso_(registro) {
+  var texto = 'Reagendamento: a courier ainda tem a coleta em ' + transporteReagendaBr_(registro.reagendaDe) + ', e a Agenda está em ' + transporteReagendaBr_(registro.reagendaPara) + '. ';
+  var courier = transporteNormalizeCourierFromCodex_(registro.courier);
+  // Depois do peticionamento os documentos nao sao refeitos pelo app: a pessoa resolve com a courier e quem peticiona.
+  if (registro.peticionamentoEnviadoEm) {
+    return texto + 'Os documentos deste envio não são refeitos pelo app, porque o formulário ANVISA já foi enviado. Combine com quem peticiona, avise a courier da nova data e só então clique em "Pronto, enviei".';
+  }
+  if (courier === 'PINEX') return texto + 'A PINEX não tem rascunho: na conversa do agendamento, diga que é um reagendamento e envie os documentos novos.';
+  if (transporteReagendaAwbMudou_(registro)) {
+    return texto + 'Como a AWB mudou, o rascunho pede o cancelamento da coleta antiga (AWB ' + registro.reagendaAwb + ') e a nova coleta.';
+  }
+  return texto + 'O rascunho sai como reagendamento' + (String(registro.awb || '').trim() ? ', com a AWB ' + registro.awb + ' mantida. Se a courier não aceitar reagendar esta AWB, troque-a na Agenda antes de gerar os documentos.' : '.') +
+    (courier === 'OCASA' ? ' Na OCASA, mude também a data da retirada no site.' : '');
+}
 
 // Dados da geracao em curso (token de recuperacao, rascunho e PDF criados). Valem para um conjunto de dados: quando a
 // Agenda muda e o preparo recomeca, sao descartados e a geracao seguinte nasce do zero.
@@ -252,6 +298,8 @@ function transporteEnvioMontarRegistro_(agendaId, slot) {
   var contexto = montarContextoTransporteParaTransp_(agendaId, slot);
   // Visita e transportes dela para a tela (fora do registro gravado), so na abertura do envio.
   if (TRANSPORTE_ABERTURA_MEMO_ && contexto.evento) {
+    var cfgSlot = { '1': 'courier1', '2': 'courier2', '3': 'courier3', '4': 'courier4' }[String(slot)];
+    TRANSPORTE_ABERTURA_MEMO_.statusCourier = String(((cfgSlot && contexto.evento[cfgSlot]) || {}).status || '');
     TRANSPORTE_ABERTURA_MEMO_.visitaEnvio = { visita: String(contexto.evento.visita || '').trim(), transportes: contexto.evento.transportesVisita || [] };
   }
   lap('m_contexto');
@@ -288,7 +336,9 @@ function transporteEnvioMontarRegistro_(agendaId, slot) {
 function transporteEnvioAvisos_(registro) {
   var avisos = [];
   var courier = transporteNormalizeCourierFromCodex_(registro.courier);
-  if (registro.envioDesatualizadoPasso === 'concluido') {
+  if (registro.reagendaDe) {
+    avisos.push(transporteReagendaAviso_(registro));
+  } else if (registro.envioDesatualizadoPasso === 'concluido') {
     avisos.push('Os dados mudaram na Agenda depois do e-mail à courier: ela recebeu os documentos anteriores. Gere os documentos de novo, envie o novo e-mail à courier avisando da correção e clique em "Pronto, enviei".');
   } else if (registro.envioDesatualizadoPasso) {
     avisos.push('Os dados mudaram na Agenda depois de gerar os documentos. Se o e-mail à courier já foi enviado, ela recebeu a versão anterior: gere de novo, envie o novo e-mail avisando da correção e clique em "Pronto, enviei".');
@@ -403,6 +453,7 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
   var dadosAtualizados = false;
   var avisosAgenda = [];
   var montado = null;
+  function statusCourier() { return String((TRANSPORTE_ABERTURA_MEMO_ && TRANSPORTE_ABERTURA_MEMO_.statusCourier) || ''); }
   if (comDocumentos) {
     try {
       montado = transporteEnvioAplicarFasePinex_(transporteEnvioMesclarLocais_(transporteEnvioMontarRegistro_(agendaId, slot), lido.registro), lido.registro);
@@ -415,7 +466,15 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
     if (montado && transporteEnvioDadosDocumentoMudaram_(lido.registro, montado)) {
       if (lido.registro.peticionamentoEnviadoEm) {
         // O formulario ANVISA ja seguiu para quem peticiona: refazer e decisao de pessoas, nao do sistema.
-        avisosAgenda.push('Os dados deste transporte mudaram na Agenda depois do formulário ANVISA. Confira com quem peticiona antes de enviar à courier.');
+        // Reagendamento: a marca fica no registro para o "Pronto, enviei" registrar que a courier foi avisada.
+        var comMarca = Object.assign({}, lido.registro);
+        if (transporteReagendaMarcar_(comMarca, lido.registro, lido.passo, statusCourier(), montado.dataEnvio) || lido.registro.reagendaDe) {
+          registro = comMarca;
+          if (JSON.stringify(comMarca) !== JSON.stringify(lido.registro)) {
+            versao = transporteRegistroGravar_(agendaId, slot, comMarca, { versaoEsperada: lido.versao, usuario: usuario, passo: lido.passo }).versao;
+          }
+        }
+        if (!registro.reagendaDe) avisosAgenda.push('Os dados deste transporte mudaram na Agenda depois do formulário ANVISA. Confira com quem peticiona antes de enviar à courier.');
       } else {
         comDocumentos = false;
       }
@@ -432,6 +491,7 @@ function transporteEnvioAbrir_(agendaId, slot, usuario, lap) {
       lap('fase_pinex');
     }
     registro = transporteGuiaMarcarTroca_(montado, lido.registro);
+    if (lido.registro && registro.fasePinex !== 'resposta') transporteReagendaMarcar_(registro, lido.registro, lido.passo, statusCourier(), registro.dataEnvio);
     if (!lido.passo && registro.fasePinex === 'resposta') passoInicial = 'pinex_numeros';
     // Ja conferido (ou com documentos) e a Agenda mudou: a pessoa confere de novo e os documentos sao refeitos.
     if (lido.registro && ['gerar', 'anvisa', 'enviar', 'concluido'].indexOf(lido.passo) >= 0 &&
