@@ -103,6 +103,13 @@ test('novo vinculo cria base propria sem resetar cobranca anterior incerta', () 
   assert.equal(f.rows.length, 2, 'mesmo vinculo reutiliza a base');
 });
 
+test('cobranca de vinculo novo (chave com sufixo) e reconhecida como enviada', () => {
+  const f = fixture();
+  f.rows[0].key = 'evt:1:V123';
+  assert.equal(f.s.courierLembreteExecutar_().enviados, 1);
+  assert.equal(f.rows[0].estado, 'ENVIADO');
+});
+
 test('timeout depois de aceitar envio nunca resulta em segunda tentativa', () => {
   const f = fixture(); f.failSend();
   f.s.courierLembreteExecutar_();

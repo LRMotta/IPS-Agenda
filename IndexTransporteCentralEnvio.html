@@ -58,6 +58,8 @@
     // "Atualizar tarefas" é da lista: no passo a passo ficava por cima do indicador "Passo N de M".
     var atualizar = document.getElementById('tcRefresh');
     if (atualizar) atualizar.hidden = !!mostrar;
+    var busca = document.getElementById('tcBuscaCaixa');
+    if (busca) busca.hidden = !!mostrar;
     Array.prototype.forEach.call(paineis, function(p) { p.hidden = !!mostrar || p.id !== 'tcPanel' + TRANSP_CENTRAL_STATE.aba.charAt(0).toUpperCase() + TRANSP_CENTRAL_STATE.aba.slice(1); });
   }
 

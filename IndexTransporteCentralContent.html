@@ -5,7 +5,9 @@
             <span class="material-symbols-outlined" aria-hidden="true">refresh</span><span class="btn-label">Atualizar tarefas</span>
             <span class="dash-ts" id="tcTs"></span>
           </button>
+          <div class="search-wrap tc-busca" id="tcBuscaCaixa" role="search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="tcBusca" type="search" autocomplete="off" placeholder="Buscar participante, estudo, courier ou AWB" aria-label="Buscar em todas as abas do Transporte" oninput="transpCentralBuscar(this.value)"></div>
         </div>
+        <div id="tcMonitores" class="tc-monitores" role="status" hidden></div>
         <div class="tc-tabs" id="tcTabs" role="tablist" aria-label="Seções do Transporte">
           <button type="button" class="tc-tab active" role="tab" id="tcTabFazer" data-tc-tab="fazer" aria-selected="true" aria-controls="tcPanelFazer" onclick="transpCentralAba('fazer')">Para fazer</button>
           <button type="button" class="tc-tab" role="tab" id="tcTabAcompanhar" data-tc-tab="acompanhar" aria-selected="false" aria-controls="tcPanelAcompanhar" tabindex="-1" onclick="transpCentralAba('acompanhar')">Acompanhar</button>

@@ -252,6 +252,99 @@ test('marcar como enviada: grava Enviado e audita; recusa antes da data, com sta
   assert.ok(readProjectFile('IndexTransporteCentralScripts.html').includes('.marcarTransporteConfirmadoEnviado('));
 });
 
+test('data passada sem desfecho: foi enviada exige AWB; não foi enviada grava Cancelado sem e-mail', () => {
+  const passado = (status, awb) => cenario(({ s, row, i }) => {
+    row[i.data] = '01/10/2026'; row[i.c1.status] = status; row[i.c1.awb] = awb;
+    s.agendaDateIsAfterToday_ = () => false;
+    s.agendaDateIsBeforeToday_ = (v) => v === '01/10/2026';
+  });
+  const enviada = passado('Agendado', '123456');
+  assert.equal(plano(enviada.s.marcarTransporteConfirmadoEnviado('ag1', '1', '123456')).ok, true);
+  assert.equal(enviada.row[enviada.i.c1.status], 'Enviado');
+  const semAwb = passado('Não Agendado', '');
+  assert.match(plano(semAwb.s.marcarTransporteConfirmadoEnviado('ag1', '1', '')).erro, /Informe a AWB/);
+  assert.equal(plano(semAwb.s.encerrarTransporteNaoEnviado('ag1', '1', '')).ok, true);
+  assert.equal(semAwb.row[semAwb.i.c1.status], 'Cancelado');
+  assert.equal(semAwb.enviados.length, 0);
+  assert.match(semAwb.auditorias[0][4], /não foi enviado/);
+  assert.equal(plano(passado('Confirmado', '123456').s.encerrarTransporteNaoEnviado('ag1', '1', '123456')).conflito, true);
+  assert.equal(plano(passado('Agendado', '123456').s.encerrarTransporteNaoEnviado('ag1', '1', '9')).conflito, true);
+  const futuro = cenario(({ s, row, i }) => { row[i.c1.status] = 'Agendado'; s.agendaDateIsBeforeToday_ = () => false; });
+  assert.equal(plano(futuro.s.encerrarTransporteNaoEnviado('ag1', '1', '123456')).conflito, true);
+  assert.equal(futuro.row[futuro.i.c1.status], 'Agendado');
+});
+
+function cobranca(registros, ajustar) {
+  const linhas = registros;
+  const c = cenario((x) => {
+    x.row[x.i.c1.status] = 'Agendado';
+    x.s.courierLembreteRows_ = () => linhas.map((l) => Object.assign({}, l));
+    x.s.courierLembreteSalvar_ = (item, estado, detalhe, thread) => {
+      Object.assign(item, { estado, detalhe, thread, atualizado: new Date() });
+      const n = linhas.findIndex((l) => l.key === item.key);
+      if (n >= 0) linhas[n] = Object.assign({}, item); else linhas.push(Object.assign({}, item));
+    };
+    if (ajustar) ajustar(x);
+  });
+  return Object.assign(c, { linhas });
+}
+const registro = (extra) => Object.assign({ key: 'ag1:1', agendaId: 'ag1', slot: '1', gerado: new Date(2026, 9, 1), base: 'b', estado: 'BASE', atualizado: new Date(2026, 9, 1) }, extra);
+
+test('Cobrar agora: prévia, envio na conversa, registro ENVIADO (o monitor não repete) e auditoria', () => {
+  const c = cobranca([registro()]);
+  const p = plano(c.s.getTransporteCobranca('ag1', '1'));
+  assert.equal(p.ok, true);
+  assert.equal(p.courierRespondeu, true, 'a última mensagem é da courier');
+  assert.match(p.texto, /confirmação da coleta prevista para 06\/10\/2026 \(AWB: 123456\)/);
+  assert.equal(c.enviados.length, 0);
+  assert.equal(plano(c.s.cobrarCourierTransporte('ag1', '1', p.mensagemId, p.versao)).ok, true);
+  assert.equal(c.enviados.length, 1);
+  assert.match(c.enviados[0].corpo, /Ref\. IPS: IPS-TRP-AG1-T1\nCobrança IPS: ag1:1/);
+  assert.doesNotMatch(c.enviados[0].corpo, /Cancelamento IPS/);
+  assert.deepEqual([c.linhas.length, c.linhas[0].estado, c.linhas[0].thread], [1, 'ENVIADO', 'T1']);
+  assert.equal(c.row[c.i.c1.status], 'Agendado');
+  assert.equal(c.auditorias.length, 1);
+  // Outra pessoa com a prévia antiga não envia uma segunda cobrança.
+  assert.equal(plano(c.s.cobrarCourierTransporte('ag1', '1', p.mensagemId, p.versao)).conflito, true);
+  assert.equal(c.enviados.length, 1);
+  assert.ok(plano(c.s.getTransporteCobranca('ag1', '1')).cobradaEm);
+});
+
+test('Cobrar agora: sem registro cria um; e-mail novo, confirmado, data passada e envio em andamento recusam', () => {
+  const novo = cobranca([]);
+  assert.equal(plano(novo.s.cobrarCourierTransporte('ag1', '1', 'm2', '')).ok, true);
+  assert.equal(novo.linhas[0].estado, 'ENVIADO');
+  assert.equal(plano(novo.s.cobrarCourierTransporte('ag1', '1', 'm1', '')).conflito, true);
+  for (const mudar of [(x) => { x.row[x.i.c1.status] = 'Confirmado'; }, (x) => { x.row[x.i.data] = '01/10/2026'; }]) {
+    const c = cobranca([registro()], mudar);
+    assert.equal(plano(c.s.cobrarCourierTransporte('ag1', '1', 'm2', '')).conflito, true);
+    assert.equal(c.enviados.length, 0);
+  }
+  const andamento = cobranca([registro({ estado: 'TENTATIVA', atualizado: new Date() })], (x) => { x.s.Date.now = () => Date.now(); });
+  assert.match(plano(andamento.s.getTransporteCobranca('ag1', '1')).erro, /sendo enviada agora/);
+});
+
+test('Cobrar agora: falha do Gmail fica INCERTO, sem liberar a cobrança automática', () => {
+  const c = cobranca([registro()]);
+  c.s.CodexExternalEffects_ = { replyAll: () => { throw new Error('tempo esgotado'); } };
+  const p = plano(c.s.getTransporteCobranca('ag1', '1'));
+  assert.match(plano(c.s.cobrarCourierTransporte('ag1', '1', p.mensagemId, p.versao)).erro, /não confirmou o envio/);
+  assert.equal(c.linhas[0].estado, 'INCERTO');
+  assert.equal(c.auditorias.length, 0);
+});
+
+test('situação da cobrança: vale o registro do vínculo mais recente', () => {
+  const { s } = cenario();
+  const r = plano(s.courierLembreteResumo_([registro({ estado: 'ENVIADO' }), registro({ key: 'ag1:1:V2', gerado: new Date(2026, 9, 2), estado: 'REVISAO', detalhe: 'Revisar' })]));
+  assert.deepEqual(r, { 'ag1|1': { estado: 'REVISAO', texto: 'Revisar' } });
+});
+
+test('contratos: Cobrar agora e Não foi enviada autorizam no servidor', () => {
+  assert.match(readProjectFile('CourierLembretes.gs'), /function cobrarCourierTransporte\([^)]*\) \{\r?\n  var access = transporteAssertOperador_\(\);\r?\n  codexAssertCanWrite_\(/);
+  assert.match(readProjectFile('CourierLembretes.gs'), /function getTransporteCobranca\([^)]*\) \{\r?\n  transporteAssertOperador_\(\);/);
+  assert.match(readProjectFile('TransporteConfirmadas.gs'), /function encerrarTransporteNaoEnviado\([^)]*\) \{\r?\n  transporteAssertOperador_\(\);\r?\n  codexAssertCanWrite_\(/);
+});
+
 // Agenda: cancelar o transporte pela edição do agendamento (ou cancelar a visita) não pode deixar a coleta pedida.
 function aplicarAgenda(c, statusNovo, agendamentoCancelando, decisoes) {
   const preparo = c.s.agendaTransporteCancelamentoPreparar_('ag1', decisoes);

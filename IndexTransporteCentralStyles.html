@@ -11,9 +11,11 @@
     .tc-head .btn-refresh { margin-bottom: 0; }
     .tc-head .btn-refresh:disabled { cursor: progress; opacity: .8; }
     .tc-head .btn-refresh:disabled .material-symbols-outlined { animation: spin 1s linear infinite; }
+    .tc-busca { flex: 0 1 380px; margin-left: auto; min-width: 0; background: #fff; }
+    .tc-busca input { min-width: 0; width: 100%; }
     .tc-head [hidden] { display: none !important; }
     @media (prefers-reduced-motion: reduce) { .tc-head .btn-refresh:disabled .material-symbols-outlined { animation: none; } }
-    @media (max-width: 600px) { .tc-head .btn-refresh { width: 100%; justify-content: center; } }
+    @media (max-width: 600px) { .tc-head { flex-wrap: wrap; } .tc-head .btn-refresh { width: 100%; justify-content: center; } .tc-busca { flex: 1 1 100%; } }
     .tc-tabs { display: flex; gap: 4px; border-bottom: 1px solid #e0e6f0; margin-bottom: 20px; overflow-x: auto; }
     .tc-tabs[hidden] { display: none; }
     .tc-tab { border: 0; background: none; padding: 10px 14px; font: 600 12.5px 'Roboto', sans-serif; color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
@@ -77,6 +79,17 @@
     .tc-acao[disabled] { opacity: .6; cursor: not-allowed; }
     .tc-acao.vermelho { border-color: #f2b8b5; background: #fce8e6; color: #b3261e; }
     .tc-acao.vermelho:hover { background: #f9d6d3; border-color: #e8928c; }
+    /* Monitor parado: faixa acima das abas, vale para todas elas. */
+    .tc-monitores { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #f3c98b; border-left-width: 4px; border-radius: var(--r-sm); background: #fff6e5; color: #6b4300; font-size: 13px; line-height: 1.45; }
+    .tc-monitores[hidden] { display: none; }
+    .tc-monitores p { margin: 0; }
+    .tc-monitores p + p { margin-top: 4px; }
+    /* Coletas de hoje: destaque para quem entrega as amostras. */
+    .tc-hoje .tc-tabela { border-left: 4px solid var(--primary); }
+    .tc-hoje-aviso { margin: 0 0 20px; }
+    .tc-vencidos { margin: 0 0 22px; }
+    .tc-cobranca-aviso { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--r-sm); background: #fff6e5; color: #6b4300; font-size: 13px; line-height: 1.45; text-align: left; }
+    .tc-cobranca-aviso[hidden] { display: none; }
     .tc-canc-icone.pendencia-entrega-icon { background: #fce8e6; color: #b3261e; }
     .tc-canc-email .tc-canc-conversa { margin-bottom: 12px; }
     .tc-canc-email .tc-canc-conversa > div { grid-column: 1 / -1; }

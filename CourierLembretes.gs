@@ -20,12 +20,19 @@ function configurarMonitorLembretesCourier(ativo) {
   return { mensagem: 'Monitor ativo em ' + email + '. Respeita o modo e o prazo salvos em cada courier.' };
 }
 
-function courierLembreteRows_() {
-  var sh = getCodexSpreadsheet_().getSheetByName(COURIER_LEMBRETES_SHEET_);
-  if (!sh) return [];
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2) return [];
-  return sh.getRange(2, 1, lastRow - 1, 10).getValues().map(function(r, n) {
+// lidas: a aba inteira vinda da leitura em lote do Para fazer (transporteTarefasLerAbas_); sem ela, le a aba.
+function courierLembreteRows_(lidas) {
+  var valores;
+  if (lidas) {
+    valores = lidas.slice(1);
+  } else {
+    var sh = getCodexSpreadsheet_().getSheetByName(COURIER_LEMBRETES_SHEET_);
+    if (!sh) return [];
+    var lastRow = sh.getLastRow();
+    if (lastRow < 2) return [];
+    valores = sh.getRange(2, 1, lastRow - 1, 10).getValues();
+  }
+  return valores.map(function(r, n) {
     return { row: n + 2, key: String(r[0]), agendaId: String(r[1]), slot: String(r[2]), gerado: r[3], base: String(r[4]), estado: String(r[5]), atualizado: r[6], thread: String(r[7]), message: String(r[8]), detalhe: String(r[9]) };
   });
 }
@@ -260,12 +267,18 @@ function courierLembreteAssinaturaHtml_() {
   try { return String(getGmailSignature() || '').trim(); } catch (e) { return ''; }
 }
 
-function courierLembreteTexto_(config, atual, op, original) {
+// Texto da cobranca (o da courier ou o padrao), sem assinatura nem rodape. vars: data, transporte, referencia e awb.
+function courierLembreteMensagem_(config, vars, pinex) {
   var textoCustomizado = String(config.lembreteTexto || '').trim();
   var templatePinex = 'Prezados,\n\nAté o momento, não recebemos a confirmação do agendamento da coleta prevista para {data}, com os números de Coleta, Frete e Protocolo. Poderiam, por gentileza, enviá-los?\n\nPara mantermos o histórico centralizado e evitarmos desencontro de informações, pedimos que a confirmação, alteração ou cancelamento seja informada como resposta a este mesmo e-mail.\n\nAtenciosamente,';
-  var template = textoCustomizado || (courierLembretePinexFormulario_(op) ? templatePinex : '') || 'Prezados,\n\nAté o momento, não identificamos a confirmação da coleta prevista para {data} (AWB: {awb}). Poderiam, por gentileza, confirmar o agendamento?\n\nPara mantermos o histórico centralizado e evitarmos desencontro de informações, pedimos que qualquer confirmação, alteração ou cancelamento seja informada como resposta a este mesmo e-mail.\n\nAtenciosamente,';
+  var template = textoCustomizado || (pinex ? templatePinex : '') || 'Prezados,\n\nAté o momento, não identificamos a confirmação da coleta prevista para {data} (AWB: {awb}). Poderiam, por gentileza, confirmar o agendamento?\n\nPara mantermos o histórico centralizado e evitarmos desencontro de informações, pedimos que qualquer confirmação, alteração ou cancelamento seja informada como resposta a este mesmo e-mail.\n\nAtenciosamente,';
+  return template.replace(/\{(data|transporte|referencia|awb)\}/g, function(_, k) { return vars[k]; });
+}
+
+function courierLembreteTexto_(config, atual, op, original) {
+  var textoCustomizado = String(config.lembreteTexto || '').trim();
   var vars = { data: atual.data, transporte: 'Transporte ' + ({ '1': 'I', '2': 'II', '3': 'III', '4': 'IV' }[op.slot]), referencia: op.referencia, awb: atual.awb || 'não informada' };
-  var texto = template.replace(/\{(data|transporte|referencia|awb)\}/g, function(_, k) { return vars[k]; }) + '\n\nRef. IPS: ' + op.referencia + '\nCobrança IPS: ' + op.agendaId + ':' + op.slot;
+  var texto = courierLembreteMensagem_(config, vars, courierLembretePinexFormulario_(op)) + '\n\nRef. IPS: ' + op.referencia + '\n' + courierLembreteMarcador_(op.agendaId, op.slot);
   var assinaturaHtml = courierLembreteAssinaturaHtml_();
   var assinatura = courierLembreteHtmlToPlain_(assinaturaHtml);
   if (assinatura) {
@@ -458,7 +471,7 @@ function courierLembreteExecutar_() {
         var thread = GmailApp.getThreadById(threadId);
         thread.refresh();
         var sent = thread.getMessages().filter(function(m) {
-          return m.getId() !== original.getId() && !m.isDraft() && m.getDate() >= original.getDate() && own.indexOf(courierLembreteEmails_(m.getFrom())[0]) >= 0 && m.getPlainBody().indexOf('Cobrança IPS: ' + item.key) >= 0;
+          return m.getId() !== original.getId() && !m.isDraft() && m.getDate() >= original.getDate() && own.indexOf(courierLembreteEmails_(m.getFrom())[0]) >= 0 && m.getPlainBody().indexOf(courierLembreteMarcador_(item.agendaId, item.slot)) >= 0;
         });
         if (sent.length === 1) {
           courierLembreteSalvar_(item, 'ENVIADO', 'Cobrança enviada', threadId, sent[0].getId());
@@ -480,16 +493,161 @@ function courierLembreteExecutar_() {
   } finally { lock.releaseLock(); }
 }
 
+// Rodape da cobranca. Usa agenda e slot, nunca a chave do registro: a do vinculo novo leva um sufixo que o e-mail nao tem.
+function courierLembreteMarcador_(agendaId, slot) {
+  return 'Cobrança IPS: ' + agendaId + ':' + slot;
+}
+
+// Registro que vale para o transporte: o do vinculo mais recente (documentos refeitos num vinculo novo criam outra linha).
+function courierLembreteUltimo_(rows, agendaId, slot) {
+  function gerado(r) { return +new Date(r.gerado) || 0; }
+  return (rows || []).reduce(function(atual, r) {
+    if (r.agendaId !== agendaId || r.slot !== slot) return atual;
+    return !atual || gerado(r) > gerado(atual) ? r : atual;
+  }, null);
+}
+
+function courierLembreteEstadoTexto_(item) {
+  if (item.estado === 'ENVIADO') return 'Cobrança enviada em ' + Utilities.formatDate(new Date(item.atualizado), 'America/Sao_Paulo', 'dd/MM HH:mm');
+  if (['TENTATIVA', 'INCERTO'].indexOf(item.estado) >= 0) return 'Envio a verificar — não repetir';
+  if (item.estado === 'REVISAO' || item.estado === 'SIMULACAO') return item.detalhe;
+  return 'Aguardando confirmação';
+}
+
+// Situacao da cobranca por transporte, para Acompanhar: { 'agendaId|slot': { estado, texto } }.
+function courierLembreteResumo_(rows) {
+  var out = {};
+  (rows || []).forEach(function(r) {
+    var chave = r.agendaId + '|' + r.slot;
+    if (!r.agendaId || out[chave]) return;
+    var item = courierLembreteUltimo_(rows, r.agendaId, r.slot);
+    out[chave] = { estado: item.estado, texto: courierLembreteEstadoTexto_(item) };
+  });
+  return out;
+}
+
+/**
+ * Cobranca manual ("Cobrar agora", em Acompanhar): responde a todos na ultima mensagem da conversa com a courier, pela
+ * conta de quem clica, com o mesmo texto da cobranca automatica. Vale do pedido ate o dia da coleta, em qualquer horario.
+ * O registro em Courier_Lembretes passa a ENVIADO: o monitor nao cobra de novo.
+ */
+var COURIER_COBRANCA_TENTATIVA_MIN_ = 10;
+
+function courierCobrancaDados_(row, slotInfo) {
+  var dados = transporteCancelamentoDadosLinha_(row, slotInfo, transporteCancelamentoHoje_());
+  var pinex = !dados.erro && transporteEnvioFamiliaPinex_(dados.courier);
+  if (dados.erro || transporteConfirmadoStatus_(dados.status) || (pinex && dados.awb)) {
+    return { conflito: true, erro: 'Este transporte não aguarda mais a resposta da courier (status ou data mudou). Atualize a lista.' };
+  }
+  return dados;
+}
+
+// Identifica o registro visto na previa: se outra pessoa (ou o monitor) cobrar antes da confirmacao, a versao muda.
+function courierCobrancaVersao_(item) {
+  return item ? [item.key, item.estado, +new Date(item.atualizado) || 0].join('|') : '';
+}
+
+function courierCobrancaEmAndamento_(item) {
+  return !!item && item.estado === 'TENTATIVA' && Date.now() - (+new Date(item.atualizado) || 0) < COURIER_COBRANCA_TENTATIVA_MIN_ * 60000;
+}
+
+function courierCobrancaPreparar_(agendaId, slotInfo) {
+  var lido = transporteCancelamentoLerLinha_(agendaId, getAgendaSheetForRead_());
+  if (!lido) return { erro: 'Agendamento não encontrado.' };
+  var dados = courierCobrancaDados_(lido.row, slotInfo);
+  if (dados.erro) return dados;
+  var config = transporteCancelamentoConfig_(dados.courier);
+  if (!config) return { erro: 'Courier ' + dados.courier + ' não encontrada no cadastro de couriers.' };
+  var item = courierLembreteUltimo_(courierLembreteRows_(), agendaId, slotInfo.slot);
+  if (courierCobrancaEmAndamento_(item)) return { erro: 'Uma cobrança deste transporte está sendo enviada agora. Aguarde alguns minutos e atualize a lista.' };
+  var conversa = transporteCancelamentoConversa_(dados, transporteOperacoesRows_(), config);
+  if (conversa.semConversa) {
+    return { erro: 'Não encontrei, no seu Gmail, a conversa deste transporte com a ' + dados.courier + '. A cobrança precisa sair de quem participa dela.' };
+  }
+  if (conversa.erro) return { erro: 'A courier ' + dados.courier + ' não tem e-mail cadastrado.' };
+  if (conversa.jaEnviado) return { erro: 'O cancelamento desta coleta já foi pedido na conversa com a courier: não há o que cobrar.' };
+  var texto = courierLembreteMensagem_(config, {
+    data: dados.data, transporte: dados.slotRotulo, referencia: transporteMonitorReferencia_(agendaId, slotInfo.slot), awb: dados.awb || 'não informada'
+  }, transporteEnvioFamiliaPinex_(dados.courier));
+  return { dados: dados, config: config, item: item, conversa: conversa, texto: texto };
+}
+
+/** Previa da caixa "Cobrar agora". Somente leitura (sem lock). */
+function getTransporteCobranca(agendaId, slot) {
+  transporteAssertOperador_();
+  agendaId = String(agendaId || '').trim();
+  var slotInfo = transporteCancelamentoSlot_(slot);
+  if (!agendaId || !slotInfo) return { erro: 'Transporte não informado.' };
+  var p = courierCobrancaPreparar_(agendaId, slotInfo);
+  if (p.erro) return p;
+  var m = p.conversa.mensagem;
+  var daCourier = courierLembreteEnderecosCourier_(p.config).indexOf(courierLembreteEmails_(m.getFrom())[0]) >= 0;
+  return {
+    ok: true, dados: p.dados, mensagemId: m.getId(), versao: courierCobrancaVersao_(p.item), assunto: String(m.getSubject() || ''),
+    de: String(m.getFrom() || ''), recebidaEm: m.getDate().toISOString(), destinatarios: p.conversa.destinatarios, texto: p.texto,
+    // A courier ja respondeu: a mensagem pode ser a confirmacao que o monitor nao reconheceu.
+    courierRespondeu: daCourier,
+    cobradaEm: p.item && p.item.estado === 'ENVIADO' ? new Date(p.item.atualizado).toISOString() : '',
+    cobrancaIncerta: !!p.item && ['TENTATIVA', 'INCERTO'].indexOf(p.item.estado) >= 0
+  };
+}
+
+function cobrarCourierTransporte(agendaId, slot, mensagemId, versao) {
+  var access = transporteAssertOperador_();
+  codexAssertCanWrite_('cobrarCourierTransporte', 'Agenda', agendaId);
+  agendaId = String(agendaId || '').trim();
+  var slotInfo = transporteCancelamentoSlot_(slot);
+  if (!agendaId || !slotInfo) return { erro: 'Transporte não informado.' };
+  // Conversa e corpo fora do lock (Gmail); a Agenda e o registro da cobranca sao revalidados dentro dele.
+  var p = courierCobrancaPreparar_(agendaId, slotInfo);
+  if (p.erro) return p;
+  var mensagem = p.conversa.mensagem;
+  if (mensagem.getId() !== String(mensagemId || '').trim()) {
+    return { conflito: true, erro: 'Chegou um e-mail novo nesta conversa. Abra a cobrança de novo e leia a mensagem mais recente.' };
+  }
+  var corpo = transporteCancelamentoCorpo_(p.texto, p.dados, mensagem, courierLembreteMarcador_(agendaId, slotInfo.slot));
+  var threadId = mensagem.getThread().getId();
+  var quem = transporteEnvioUsuario_(access);
+  var reserva = codexWithDocumentLock_('cobrarCourierTransporte', function() {
+    var atual = transporteCancelamentoLerLinha_(agendaId, getAgendaSheet_());
+    if (!atual) return { erro: 'Agendamento não encontrado.' };
+    var dados = courierCobrancaDados_(atual.row, slotInfo);
+    if (dados.erro) return dados;
+    if (dados.status !== p.dados.status || dados.data !== p.dados.data || normalizarAwbCourier_(dados.awb) !== normalizarAwbCourier_(p.dados.awb) ||
+        normText_(dados.courier) !== normText_(p.dados.courier)) {
+      return { conflito: true, erro: 'O transporte mudou enquanto a caixa estava aberta. Atualize a lista.' };
+    }
+    var item = courierLembreteUltimo_(courierLembreteRows_(), agendaId, slotInfo.slot);
+    if (courierCobrancaVersao_(item) !== String(versao || '')) {
+      return { conflito: true, erro: 'A situação da cobrança mudou enquanto a caixa estava aberta. Atualize a lista antes de cobrar de novo.' };
+    }
+    // Sem registro (envio nao vinculado): cria um proprio, para a tela mostrar a cobranca e outra pessoa nao repetir.
+    item = item || { key: agendaId + ':' + slotInfo.slot + ':M' + Date.now(), agendaId: agendaId, slot: slotInfo.slot, gerado: new Date(), base: '' };
+    courierLembreteSalvar_(item, 'TENTATIVA', 'Cobrança manual em envio por ' + quem, threadId);
+    return { item: item };
+  });
+  if (reserva.erro) return reserva;
+  try {
+    CodexExternalEffects_.replyAll(mensagem, corpo.plano, corpo.options);
+  } catch (erroEnvio) {
+    // O Gmail pode ter aceitado a mensagem antes do erro: nao libera a cobranca automatica.
+    courierLembreteSalvar_(reserva.item, 'INCERTO', 'Falha no envio da cobrança manual — revisão necessária', threadId);
+    Logger.log('Cobrança manual ' + reserva.item.key + ': ' + String(erroEnvio.message || erroEnvio));
+    return { conflito: true, erro: 'O Gmail não confirmou o envio. Confira a conversa antes de cobrar de novo.' };
+  }
+  courierLembreteSalvar_(reserva.item, 'ENVIADO', 'Cobrança manual enviada por ' + quem, threadId);
+  codexWriteAuditChanges_('Agenda', 'cobrarCourierTransporte', agendaId, [{
+    field: slotInfo.rotulo + ' - Cobrança', oldValue: '', newValue: 'Enviada'
+  }], 'Cobrança manual à courier por e-mail (resposta à mensagem ' + mensagem.getId() + ')' + (p.dados.awb ? ' | AWB ' + p.dados.awb : ''));
+  return { ok: true, agendaId: agendaId, slot: slotInfo.slot };
+}
+
 function courierLembreteAnotarPendencias_(pendencias) {
   if (!pendencias || !pendencias.length) return;
   var rows = courierLembreteRows_();
   (pendencias || []).forEach(function(p) {
     var slot = { 'Transporte I': '1', 'Transporte II': '2', 'Transporte III': '3', 'Transporte IV': '4' }[p.slot];
-    var item = rows.filter(function(r) { return r.agendaId === p.agendaId && r.slot === slot; })[0];
-    p.lembreteStatus = !item ? 'Cobrança manual — sem vínculo rastreável' : 'Aguardando confirmação';
-    if (!item) return;
-    if (item.estado === 'ENVIADO') p.lembreteStatus = 'Cobrança enviada em ' + Utilities.formatDate(new Date(item.atualizado), 'America/Sao_Paulo', 'dd/MM HH:mm');
-    else if (['TENTATIVA', 'INCERTO'].indexOf(item.estado) >= 0) p.lembreteStatus = 'Envio a verificar — não repetir';
-    else if (item.estado === 'REVISAO' || item.estado === 'SIMULACAO') p.lembreteStatus = item.detalhe;
+    var item = courierLembreteUltimo_(rows, p.agendaId, slot);
+    p.lembreteStatus = item ? courierLembreteEstadoTexto_(item) : 'Cobrança manual — sem vínculo rastreável';
   });
 }

@@ -11,12 +11,14 @@
 var TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_ = 7;
 // Status da Agenda em que um envio PINEX ainda pode aguardar os numeros (depois de Confirmado, o registro e antigo).
 var TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_ = ['naoagendado', 'pendente', 'docsgerados', 'agendado'];
+// Envios com a data ja passada e sem desfecho: aparecem no Para fazer por estes dias corridos (como o alerta do
+// Dashboard); o historico mais antigo nao volta para a lista.
+var TRANSPORTE_VENCIDOS_JANELA_DIAS_ = 30;
 var TRANSPORTE_TAREFAS_SLOTS_ = [['1', 'Transporte I', 'c1'], ['2', 'Transporte II', 'c2'], ['3', 'Transporte III', 'c3'], ['4', 'Transporte IV', 'c4']];
 
 /**
- * Resumo do preparo de cada envio, em 1 leitura da aba (o JSON e lido por expressao regular, sem parse, e nao e devolvido;
- * so os registros antigos parados num passo, sem passoTotal, sao interpretados para calcular o total).
- * Devolve { chave: { passo, versao, emPreparoPor, emPreparoDesde, fasePinex, gruPronta, passoNumero, passoTotal } }. Sem aba: {}. Nao altera schema.
+ * Resumo do preparo de cada envio, em 1 leitura da aba (o JSON e lido por expressao regular, sem parse, e nao e devolvido).
+ * Devolve { chave: { passo, versao, emPreparoPor, emPreparoDesde, fasePinex, gruPronta, passoNumero, passoTotal, peticionadoEm } }. Sem aba: {}. Nao altera schema.
  */
 // lidas: a aba inteira vinda da leitura em lote do Para fazer (transporteTarefasLerAbas_); sem ela, le a aba.
 function transporteRegistrosResumo_(lidas) {
@@ -33,7 +35,7 @@ function transporteRegistrosResumo_(lidas) {
     valores = sh.getRange(1, 1, lastRow, TRANSPORTE_REGISTROS_HEADERS_.length).getValues();
   }
   transporteRegistrosCabecalhosDe_(valores[0]);
-  var out = {}, antigos = [];
+  var out = {};
   for (var n = 1; n < valores.length; n++) {
     var linha = valores[n];
     var chave = String(linha[0] || '');
@@ -51,38 +53,21 @@ function transporteRegistrosResumo_(lidas) {
       fasePinex: (/"fasePinex":"(\w+)"/.exec(dados) || [])[1] || '',
       gruPronta: /"gruPronta":true/.test(dados),
       passoNumero: Number((/"passoNumero":(\d+)/.exec(dados) || [])[1]) || 0,
-      passoTotal: Number((/"passoTotal":(\d+)/.exec(dados) || [])[1]) || 0
+      passoTotal: Number((/"passoTotal":(\d+)/.exec(dados) || [])[1]) || 0,
+      // Quando o formulario ANVISA foi enviado a quem peticiona: ha quantos dias espera a GRU e o extrato.
+      peticionadoEm: (/"peticionamentoEnviadoEm":"([^"]+)"/.exec(dados) || [])[1] || ''
     };
-    if (out[chave].passoNumero > 0 && !out[chave].passoTotal) antigos.push({ chave: chave, dados: dados });
   }
-  transporteRegistrosTotalAntigos_(out, antigos);
   return out;
 }
 
-/**
- * Registros gravados antes do passoTotal (versao 411): o total sai dos passos do proprio registro, so para os
- * envios parados num passo, e so vale se o passo gravado cair no mesmo numero. Sem isso, a etiqueta fica so com o
- * nome. A leitura dos laboratorios (OCASA internacional) sai uma vez: a RPC ja autorizou a leitura na entrada.
- * TEMPORARIO: remover (esta funcao, a lista "antigos" do resumo e o teste correspondente) a partir de 18/12/2026,
- * quando os envios em andamento ja terao o passoTotal gravado. Roda sobre todos os registros antigos parados.
- */
-function transporteRegistrosTotalAntigos_(out, antigos) {
-  if (!antigos.length) return;
-  var memoProprio = !TRANSPORTE_ABERTURA_MEMO_;
-  if (memoProprio) TRANSPORTE_ABERTURA_MEMO_ = {};
-  try {
-    antigos.forEach(function(item) {
-      try {
-        var passos = transporteEnvioPassos_(JSON.parse(item.dados));
-        var resumo = out[item.chave];
-        if (passos[resumo.passoNumero - 1] === resumo.passo) resumo.passoTotal = passos.length;
-      } catch (e) {
-        Logger.log('Total de passos nao calculado para um registro antigo de Transporte.');
-      }
-    });
-  } finally {
-    if (memoProprio) TRANSPORTE_ABERTURA_MEMO_ = null;
-  }
+// Dias corridos entre o dia do instante ISO e hoje (meia-noite local); null sem data valida ou com data futura.
+function transporteDiasDesde_(iso, hoje) {
+  var d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d.getTime())) return null;
+  d.setHours(0, 0, 0, 0);
+  var dias = Math.round((hoje.getTime() - d.getTime()) / 86400000);
+  return dias >= 0 ? dias : null;
 }
 
 // Operacao ativa com PDF gerado e sem e-mail identificado/enviado.
@@ -174,6 +159,15 @@ function transporteTarefaSemana_(data) {
 }
 
 /**
+ * Sem desfecho: coleta por agendar, com documentos gerados ou pedida sem confirmacao. Depois da data, esses status
+ * saiam de todas as listas (Transporte e Pendencias) sem ninguem dizer o que aconteceu com as amostras.
+ */
+function transporteVencidoStatus_(statusTexto, awb) {
+  return ['agendado', 'docsgerados'].indexOf(AgendaServerRules_.courierStatusKey(statusTexto)) >= 0 ||
+    AgendaServerRules_.courierNeedsSchedule(statusTexto, awb);
+}
+
+/**
  * Acompanhamento de uma linha da Agenda (mesmas regras das Pendencias, sem nova leitura):
  * Backups nao agendados (qualquer data), transportes enviados e nao entregues (qualquer data) e
  * transportes agendados aguardando confirmacao (so de hoje em diante) e confirmados (qualquer data).
@@ -191,6 +185,7 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
       agendaId: String(r[i.id] || '').trim(), data: String(r[i.data] || ''), hora: String(r[i.hora] || ''),
       // Data numerica (meia-noite local) para a tela destacar dia, mes e dia da semana; null sem data valida.
       dataOrdem: data ? data.getTime() : null,
+      hoje: !!data && data.getTime() === hoje.getTime(),
       prazoHoras: prazoHoras, prazoLabel: transporteTarefaPrazoLabel_(prazoHoras),
       participante: String(r[i.participante] || ''), projeto: String(r[i.projeto] || ''), visita: String(r[i.visita] || '')
     };
@@ -213,13 +208,21 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
     var status = AgendaServerRules_.courierStatusKey(statusTexto);
     if (status === 'naoaplicavel') return;
     var awb = String(r[cfg.awb] || '').trim();
+    if (passada && transporteVencidoStatus_(statusTexto, awb)) {
+      var limite = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - TRANSPORTE_VENCIDOS_JANELA_DIAS_);
+      if (data.getTime() < limite.getTime() || AgendaServerRules_.isRescheduled(r[i.status])) return;
+      saida.vencidos.push(Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
+        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto.trim(), pedido: status === 'agendado', prazoHoras: null, prazoLabel: '' }));
+      return;
+    }
     var familiaPinex = transporteEnvioFamiliaPinex_(nome);
     var chavePinex = String(r[i.id] || '').trim() + '|' + slot[0];
     var fase = familiaPinex ? transporteTarefaFasePinex_((ctx.preparos || {})[chavePinex], !!(pinexPedidos || {})[chavePinex], awb) : '';
     if (status === 'peticionamento') {
       // GRU e extrato pendentes: acompanhamento (a acao "GRU e extrato prontos" e dos autorizados a peticionar).
       saida.peticionamento.push(Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
-        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto }));
+        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto,
+        diasAguardando: transporteDiasDesde_(((ctx.preparos || {})[chavePinex] || {}).peticionadoEm, hoje) }));
     } else if (status === 'enviado') {
       // Dias corridos desde a data do envio na Agenda (null sem data valida ou com data futura).
       var diasDesdeEnvio = data && data.getTime() <= hoje.getTime() ? Math.round((hoje.getTime() - data.getTime()) / 86400000) : null;
@@ -231,12 +234,14 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
         prazoHoras: null, prazoLabel: '' }));
     } else if (familiaPinex && fase === 'resposta' && !passada && TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_.indexOf(status) >= 0) {
       // Como na tarefa: um registro parado em "resposta" nao esconde o transporte ja Confirmado (vai para Confirmadas).
-      saida.pinex.push(Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
+      saida.pinex.push(Object.assign(base(), { podeCobrar: !!data && !awb, cobranca: (ctx.cobrancas || {})[chavePinex] || null, slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data }));
     } else if (status === 'agendado' && !passada) {
       var aguardando = Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data });
       // PINEX fica fora: o pedido dela e o Formulario, cobrado pelo proprio vinculo enquanto aguarda os numeros.
+      aguardando.podeCobrar = !!data && !(familiaPinex && awb);
+      aguardando.cobranca = (ctx.cobrancas || {})[chavePinex] || null;
       if (!familiaPinex && enviosVinculados && !enviosVinculados[chavePinex]) aguardando.envioSemVinculo = true;
       saida.confirmacao.push(aguardando);
     } else if (status === 'confirmado' && normText_(statusTexto).indexOf('colet') < 0) {
@@ -253,6 +258,7 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
 /**
  * Nucleo puro (testavel): linhas da Agenda + operacoes + resumo dos preparos -> tarefas.
  * ctx: { hoje: Date, feriados: map, linhas: [], operacoes: [], preparos: {}, agora: Date, nomes: { email: nome },
+ *        cobrancas: { 'agendaId|slot': { estado, texto } } opcional (courierLembreteResumo_),
  *        caixasRegras: [] opcional (transporteCaixasRegras_; caixa com prazo antecipa a entrada no Para fazer) }.
  */
 function transporteTarefasConstruir_(ctx) {
@@ -265,7 +271,7 @@ function transporteTarefasConstruir_(ctx) {
   var adiante = { transportes: 0, visitas: 0, primeiraData: '' };
   var primeiraAdiante = null;
   var adianteItens = [];
-  var acompanhar = { peticionamento: [], confirmacao: [], pinex: [], transito: [], confirmadas: [], backups: [] };
+  var acompanhar = { peticionamento: [], confirmacao: [], pinex: [], transito: [], confirmadas: [], vencidos: [], backups: [] };
   (ctx.linhas || []).forEach(function(r) {
     var agendaId = String(r[i.id] || '').trim();
     if (!agendaId) return;
@@ -391,8 +397,8 @@ function transporteTarefasConstruir_(ctx) {
   adiante.semanas.forEach(function(s) {
     s.itens.sort(function(a, b) { return a.dataOrdem - b.dataOrdem || String(a.hora).localeCompare(String(b.hora)); });
   });
-  ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas', 'backups'].forEach(function(chave) { ordenarPendenciasAgendaPorUrgencia_(acompanhar[chave]); });
-  return { tarefas: tarefas, maisAdiante: adiante, acompanhar: { peticionamento: acompanhar.peticionamento, confirmacao: acompanhar.confirmacao, pinex: acompanhar.pinex, transito: acompanhar.transito, confirmadas: acompanhar.confirmadas }, backups: acompanhar.backups };
+  ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas', 'vencidos', 'backups'].forEach(function(chave) { ordenarPendenciasAgendaPorUrgencia_(acompanhar[chave]); });
+  return { tarefas: tarefas, maisAdiante: adiante, acompanhar: { peticionamento: acompanhar.peticionamento, confirmacao: acompanhar.confirmacao, pinex: acompanhar.pinex, transito: acompanhar.transito, confirmadas: acompanhar.confirmadas, vencidos: acompanhar.vencidos }, backups: acompanhar.backups };
 }
 
 /**
@@ -497,7 +503,7 @@ function transporteTarefasNomes_(usuarios) {
 
 /**
  * Abas pequenas do Para fazer numa unica chamada (API Sheets, batchGet): Transporte_Operacoes, Transporte_Registros,
- * Projetos, Courier e LabCentral. Aba a aba, cada uma custava ~0,5 a 1,6 s so de abrir e medir (versao 427: 3,3 s
+ * Projetos, Courier, LabCentral e Courier_Lembretes. Aba a aba, cada uma custava ~0,5 a 1,6 s so de abrir e medir (versao 427: 3,3 s
  * nas tres etapas). Devolve null sem o servico avancado (testes) ou em qualquer falha, inclusive aba ausente:
  * quem chama le aba a aba, como antes. Somente leitura.
  */
@@ -507,7 +513,8 @@ var TRANSPORTE_TAREFAS_ABAS_LOTE_ = [
   ['registros', 'Transporte_Registros', [6, 9]],
   ['projetos', 'Projetos', []],
   ['courier', 'Courier', []],
-  ['labs', 'LabCentral', []]
+  ['labs', 'LabCentral', []],
+  ['lembretes', 'Courier_Lembretes', [3, 6]]
 ];
 
 function transporteTarefasLerAbas_() {
@@ -531,6 +538,7 @@ function transporteTarefasLerAbas_() {
     return {
       operacoes: out.operacoes,
       registros: out.registros,
+      lembretes: out.lembretes,
       caixas: { projetos: out.projetos, couriers: transporteTarefasCouriersLote_(out.courier), labs: projetoCaixasLaboratoriosDeValores_(out.labs) }
     };
   } catch (erro) {
@@ -617,9 +625,26 @@ function getTransporteTarefas(request) {
         }
       });
     }
+    // Situacao da cobranca de cada pedido e saude dos monitores: informacao auxiliar, falha nao derruba a lista.
+    var cobrancas = medir('cobrancas', 0, function() {
+      try {
+        return courierLembreteResumo_(courierLembreteRows_(lote ? lote.lembretes : undefined));
+      } catch (erroCobrancas) {
+        Logger.log('Cobrancas de courier nao lidas nas tarefas de Transporte: ' + erroCobrancas.message);
+        return {};
+      }
+    });
+    var monitores = medir('monitores', 0, function() {
+      try {
+        return codexMonitoresParados_();
+      } catch (erroMonitores) {
+        Logger.log('Situacao dos monitores nao lida nas tarefas de Transporte: ' + erroMonitores.message);
+        return [];
+      }
+    });
     var resultado = medir('classify', linhas.length, function() {
       return transporteTarefasConstruir_({ hoje: agora, agora: agora, feriados: feriados, linhas: linhas, operacoes: operacoes,
-        preparos: preparos, nomes: transporteTarefasNomes_(leituraAcesso.users), caixasRegras: caixasRegras });
+        preparos: preparos, nomes: transporteTarefasNomes_(leituraAcesso.users), caixasRegras: caixasRegras, cobrancas: cobrancas });
     });
     var comItens = resultado.tarefas.length || (resultado.maisAdiante.semanas || []).length;
     if (comItens && caixasRegras) {
@@ -635,7 +660,7 @@ function getTransporteTarefas(request) {
     return {
       ok: true, usuario: usuario, geradoEm: agora.toISOString(),
       janelaDiasUteis: TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_, tarefas: resultado.tarefas, maisAdiante: resultado.maisAdiante,
-      acompanhar: resultado.acompanhar, backups: resultado.backups,
+      acompanhar: resultado.acompanhar, backups: resultado.backups, monitoresParados: monitores,
       // So quem esta na lista de peticionamento ve e usa "GRU e extrato prontos" (a autorizacao real e do servidor, na acao).
       podePeticionar: transportePeticionamentoAutorizados_().indexOf(usuario) >= 0
     };

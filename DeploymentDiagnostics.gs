@@ -1012,16 +1012,52 @@ function codexSaveAutomationRun_(handler, state) {
   }
 }
 
+function codexReadAutomationRun_(handler) {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty(codexAutomationRunKey_(handler)) || 'null');
+  } catch (e) {
+    return null;
+  }
+}
+
+// Estados gravados antes de lastSuccessAt: o fim da execucao com sucesso.
+function codexLastAutomationSuccess_(state) {
+  if (!state) return '';
+  return state.lastSuccessAt || (state.status === 'Sucesso' ? state.finishedAt : '') || '';
+}
+
+/**
+ * Monitores sem execucao concluida alem da margem de codexDiagnosticAutomations_: [{ key, desde }]. Para o aviso da
+ * tela de Transporte. Nunca registrado ou cobranca pausada de proposito nao e monitor parado.
+ */
+function codexMonitoresParados_() {
+  var parados = [];
+  codexDiagnosticAutomations_().forEach(function(def) {
+    var state = codexReadAutomationRun_(def.handler);
+    if (!state) return;
+    // Sem nenhum sucesso conhecido, conta do inicio da ultima tentativa.
+    var desde = codexLastAutomationSuccess_(state) || state.startedAt || '';
+    var ms = new Date(desde).getTime();
+    if (!isFinite(ms) || Date.now() - ms <= def.staleMinutes * 60 * 1000) return;
+    if (def.key === 'lembretes' && PropertiesService.getScriptProperties().getProperty('COURIER_LEMBRETES_ATIVO') !== 'true') return;
+    parados.push({ key: def.key, desde: desde });
+  });
+  return parados;
+}
+
 function codexRunTrackedAutomation_(handler, callback) {
   var startedAt = new Date();
   var startedMs = startedAt.getTime();
-  codexSaveAutomationRun_(handler, { handler: handler, status: 'Executando', startedAt: startedAt.toISOString(), finishedAt: '', durationMs: 0, message: '', summary: '' });
+  // Ultima execucao concluida: uma falha isolada nao e monitor parado (codexMonitoresParados_).
+  var lastSuccessAt = codexLastAutomationSuccess_(codexReadAutomationRun_(handler));
+  codexSaveAutomationRun_(handler, { lastSuccessAt: lastSuccessAt, handler: handler, status: 'Executando', startedAt: startedAt.toISOString(), finishedAt: '', durationMs: 0, message: '', summary: '' });
   try {
     var result = callback();
     var finishedAt = new Date();
     var failed = result && result.ok === false;
     codexSaveAutomationRun_(handler, {
       handler: handler,
+      lastSuccessAt: failed ? lastSuccessAt : finishedAt.toISOString(),
       status: failed ? 'Falha' : 'Sucesso',
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
@@ -1034,6 +1070,7 @@ function codexRunTrackedAutomation_(handler, callback) {
     var failedAt = new Date();
     codexSaveAutomationRun_(handler, {
       handler: handler,
+      lastSuccessAt: lastSuccessAt,
       status: 'Falha',
       startedAt: startedAt.toISOString(),
       finishedAt: failedAt.toISOString(),

@@ -173,7 +173,7 @@ test('RPC: os nomes vêm da leitura de Users feita na autorização, sem reler a
 test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não altera a aba', () => {
   const s = servidor();
   const cab = ['Chave', 'Agenda_ID', 'Slot', 'Dados_JSON', 'Passo', 'Versao', 'Atualizado_Em', 'Atualizado_Por', 'Em_Preparo_Por', 'Em_Preparo_Desde'];
-  const rows = [cab, ['k1|1', 'k1', '1', '{"x":1}', '3', 2, '', 'u', 'ANA@example.invalid', '2026-10-02T10:00:00.000Z'],
+  const rows = [cab, ['k1|1', 'k1', '1', '{"x":1,"peticionamentoEnviadoEm":"2026-09-28T14:00:00.000Z"}', '3', 2, '', 'u', 'ANA@example.invalid', '2026-10-02T10:00:00.000Z'],
     ['k2|1', 'k2', '1', '{"courier":"PINEX (Agendamento)","fasePinex":"resposta","passoNumero":1,"passoTotal":4}', 'pinex_numeros', 4, '', 'u', '', ''], ['', '', '', '', '', '', '', '', '', '']];
   const faixas = [];
   const sh = {
@@ -184,32 +184,23 @@ test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não 
   const resumo = plano(s.transporteRegistrosResumo_());
   assert.deepEqual(faixas, [[1, 1, 4, 10]], 'uma leitura só: cabeçalho e linhas juntos (eram quatro chamadas)');
   assert.deepEqual(resumo, {
-    'k1|1': { passo: '3', versao: 2, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0 },
-    'k2|1': { passo: 'pinex_numeros', versao: 4, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4 }
+    'k1|1': { passo: '3', versao: 2, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0, peticionadoEm: '2026-09-28T14:00:00.000Z' },
+    'k2|1': { passo: 'pinex_numeros', versao: 4, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4, peticionadoEm: '' }
   });
     s.transporteRegistrosSheetLeitura_ = () => null;
   assert.deepEqual(plano(s.transporteRegistrosResumo_()), {});
 });
 
-test('registro gravado antes do passoTotal: o total sai dos passos do próprio registro, com uma leitura de laboratórios', () => {
-  // Caso real (27/11): Christiane parou em Conferir antes da versão 411 e a etiqueta ficou sem "1 de N".
+test('GRU: dias desde o envio do formulário a quem peticiona; envio de hoje é marcado como de hoje', () => {
   const s = servidor();
-  let leiturasLab = 0;
-  s.transporteReadLabCentralDireto_ = () => { leiturasLab++; return [{ nomeAbreviado: 'DASA (BARUERI)', pais: 'Brasil' }, { nomeAbreviado: 'LAB EUA', pais: 'EUA' }]; };
-  s.getLabCentral = () => { throw new Error('não deveria reautorizar'); };
-  const cab = ['Chave', 'Agenda_ID', 'Slot', 'Dados_JSON', 'Passo', 'Versao', 'Atualizado_Em', 'Atualizado_Por', 'Em_Preparo_Por', 'Em_Preparo_Desde'];
-  const reg = (extra) => JSON.stringify(Object.assign({ courier: 'OCASA', awb: '', destino: 'DASA (BARUERI)', passoNumero: 1 }, extra));
-  const rows = [cab,
-    ['a|1', 'a', '1', reg({}), 'conferir', 1, '', '', '', ''],
-    ['b|1', 'b', '1', reg({ destino: 'LAB EUA', awb: '12345678' }), 'conferir', 1, '', '', '', ''],
-    // Número gravado não bate com os passos de hoje (AWB lançada depois): sem total, para não mostrar número errado.
-    ['c|1', 'c', '1', reg({ awb: '12345678', passoNumero: 3 }), 'gerar', 1, '', '', '', ''],
-    ['d|1', 'd', '1', reg({ passoTotal: 9 }), 'conferir', 1, '', '', '', '']];
-  s.transporteRegistrosSheetLeitura_ = () => ({ getLastRow: () => rows.length, getRange: (r, c, n, w) => ({ getValues: () => rows.slice(r - 1, r - 1 + n).map((x) => x.slice(c - 1, c - 1 + w)) }) });
-  const resumo = plano(s.transporteRegistrosResumo_());
-  assert.deepEqual(['a|1', 'b|1', 'c|1', 'd|1'].map((k) => [resumo[k].passoNumero, resumo[k].passoTotal]), [[1, 4], [1, 3], [3, 0], [1, 9]]);
-  assert.equal(leiturasLab, 1, 'laboratórios lidos uma vez, sem reautorizar');
-  assert.equal(s.TRANSPORTE_ABERTURA_MEMO_, null, 'o memo da leitura não fica ativo depois');
+  const r = construir(s, [
+    linha(s, 'g1', '06/10/2026', [{ nome: 'OCASA', status: 'Aguardando peticionamento (GRU e extrato)' }]),
+    linha(s, 'g2', '06/10/2026', [{ nome: 'OCASA', status: 'Aguardando peticionamento (GRU e extrato)' }]),
+    linha(s, 'h1', '02/10/2026', [{ nome: 'OCASA', status: 'Confirmado', awb: '1' }]),
+    linha(s, 'h2', '06/10/2026', [{ nome: 'OCASA', status: 'Confirmado', awb: '2' }])
+  ], { preparos: { 'g1|1': { passo: 'peticionando', peticionadoEm: '2026-09-28T14:00:00.000Z' } } });
+  assert.deepEqual(r.acompanhar.peticionamento.map((x) => [x.agendaId, x.diasAguardando]).sort(), [['g1', 4], ['g2', null]]);
+  assert.deepEqual(r.acompanhar.confirmadas.map((x) => [x.agendaId, x.hoje]).sort(), [['h1', true], ['h2', false]]);
 });
 
 test('Mais adiante: semanas em ordem, itens por data e quando viram tarefa', () => {
@@ -305,7 +296,7 @@ test('RPC devolve acompanhar, mais adiante e backups da mesma leitura da Agenda'
   s.codexGetAllowedUsers_ = () => ({});
   const r = plano(s.getTransporteTarefas({}));
   assert.equal(leituras, 1);
-  assert.deepEqual(Object.keys(r.acompanhar), ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas']);
+  assert.deepEqual(Object.keys(r.acompanhar), ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas', 'vencidos']);
   assert.deepEqual([r.backups, r.maisAdiante.semanas.length], [[], 1]);
 });
 
@@ -579,6 +570,24 @@ test('caixa especial com prazo antecipa a entrada no Para fazer: a janela conta 
   assert.deepEqual(semPrazo.tarefas.map((t) => t.agendaId), []);
 });
 
+test('data passada sem desfecho: aparece por 30 dias, com pedido ou sem; concluídos, cancelados e reagendados ficam fora', () => {
+  const s = servidor();
+  const r = construir(s, [
+    linha(s, 'v1', '01/10/2026', [{ nome: 'MARKEN', status: 'Agendado', awb: '1' }], { status: 'Realizado' }),
+    linha(s, 'v2', '30/09/2026', [{ nome: 'OCASA' }, { nome: 'DHL', status: 'Docs gerados', awb: '2' }, { nome: 'DHL', status: 'Enviado', awb: '3' }]),
+    linha(s, 'v3', '02/09/2026', [{ nome: 'OCASA' }]), // 30 dias: ainda aparece
+    linha(s, 'v4', '01/09/2026', [{ nome: 'OCASA' }]),
+    linha(s, 'v5', '01/10/2026', [{ nome: 'OCASA', status: 'Cancelado' }, { nome: 'OCASA', status: 'Entregue' }, { nome: 'OCASA', status: 'Confirmado' }]),
+    linha(s, 'v6', '01/10/2026', [{ nome: 'OCASA' }], { status: 'Cancelado' }),
+    linha(s, 'v7', '01/10/2026', [{ nome: 'OCASA' }], { status: 'Reagendado' }),
+    linha(s, 'v8', '02/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '4' }])
+  ]);
+  assert.deepEqual(r.acompanhar.vencidos.map((v) => [v.agendaId, v.slot, v.pedido]).sort(),
+    [['v1', '1', true], ['v2', '1', false], ['v2', '2', false], ['v3', '1', false]]);
+  assert.deepEqual(r.acompanhar.confirmacao.map((v) => v.agendaId), ['v8'], 'a de hoje segue em Acompanhar');
+  assert.deepEqual(r.tarefas, []);
+});
+
 // Leitura em lote (API Sheets): o servidor de teste com a planilha que proíbe a leitura aba a aba.
 function servidorLote(batchGet) {
   const s = servidor();
@@ -616,7 +625,8 @@ test('lote: uma chamada traz operações, registros e regras de caixa; linhas co
       { values: [s.TRANSPORTE_REGISTROS_HEADERS_.slice(), ['r1|1', 'r1', '1', '{"passoNumero":2,"passoTotal":4}', 'gerar', 1, serial(agora), 'u', 'ana@example.invalid', serial(agora)]] },
       { values: [['ID', 'Nome', 'Codigo', 'Caixas especiais transporte (JSON)'], ['P1', 'Estudo X']] },
       { values: [['ID_Courier', 'Courier'], ['COU-1', 'OCASA'], ['COU-2']] },
-      { values: [['ID', 'Nome'], ['L1', 'LAB X', 'Laboratório X']] }
+      { values: [['ID', 'Nome'], ['L1', 'LAB X', 'Laboratório X']] },
+      { values: [['Chave']] }
     ] };
   });
   let fontes;
@@ -625,7 +635,7 @@ test('lote: uma chamada traz operações, registros e regras de caixa; linhas co
   const r = plano(s.getTransporteTarefas({}));
   assert.equal(chamadas.length, 1, 'uma chamada só');
   assert.equal(chamadas[0][0], 'PLANILHA');
-  assert.deepEqual(plano(chamadas[0][1]), { ranges: ["'Transporte_Operacoes'", "'Transporte_Registros'", "'Projetos'", "'Courier'", "'LabCentral'"],
+  assert.deepEqual(plano(chamadas[0][1]), { ranges: ["'Transporte_Operacoes'", "'Transporte_Registros'", "'Projetos'", "'Courier'", "'LabCentral'", "'Courier_Lembretes'"],
     valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
   // Operação com PDF e sem e-mail: enviar. Registro: com Ana (preparo ativo, data convertida), parado no passo 2 de 4.
   assert.equal(r.tarefas.length, 1);
