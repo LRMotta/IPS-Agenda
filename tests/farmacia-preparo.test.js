@@ -13,7 +13,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 function servidor() {
   const ss = new FakeSpreadsheet({}), state = { uuid: 0, access: 'manage', locks: [], inside: false, permissions: [] };
   const server = runFiles(['FarmaciaEstoque.gs', 'FarmaciaLocais.gs', 'FarmaciaCatalogActions.gs', 'FarmaciaAjustes.gs', 'FarmaciaCompras.gs', 'FarmaciaPreparo.gs'], {
-    Utilities: { getUuid: () => 'test-' + (++state.uuid) }, FARMACIA_COMMON_SCOPE_: COMMON
+    Utilities: { getUuid: () => 'test-' + (++state.uuid) }, FARMACIA_COMMON_SCOPE_: COMMON, getCodexSpreadsheet_: () => ss
   });
   server.farmaciaToday_ = () => '2026-12-21';
   server.farmaciaLedgerSheetName_ = (studyId) => 'Ledger_' + studyId;

@@ -102,7 +102,7 @@
   .farmacia-cycle-tabs{display:flex;gap:22px;padding:0 20px;border-bottom:1px solid #e5eaf3}.farmacia-cycle-tabs button{font-family:inherit;border:0;background:none;padding:17px 0 12px;border-bottom:3px solid transparent;font-size:12px;color:var(--text-muted);cursor:pointer}.farmacia-cycle-tabs button[aria-selected="true"]{color:var(--primary);border-color:var(--primary);font-weight:600}
   .farmacia-cycle-timeline{padding:24px}.farmacia-cycle-event{display:grid;grid-template-columns:32px 1fr;gap:14px;padding-bottom:25px;position:relative}.farmacia-cycle-event:before{content:'';position:absolute;left:15px;top:31px;bottom:0;width:2px;background:#e6edf7}.farmacia-cycle-event:last-child:before{display:none}.farmacia-cycle-dot{width:32px;height:32px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;z-index:1}.farmacia-cycle-dot.amber{background:#fff0d5;color:#a56300}.farmacia-cycle-event-top{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:7px}.farmacia-cycle-event-top strong{font-size:13px}.farmacia-cycle-event-top time{color:var(--text-muted);font-size:10px}.farmacia-cycle-event p{font-size:12px;line-height:1.6;color:var(--text-muted)}.farmacia-cycle-event small{display:block;margin-top:6px;font-size:11px;color:var(--text-muted)}
   .farmacia-cycle-kv{display:flex;justify-content:space-between;gap:16px;font-size:12px;line-height:1.5;padding:13px 0;border-bottom:1px solid #edf1f7}.farmacia-cycle-kv:last-child{border:0}.farmacia-cycle-kv span{color:var(--text-muted)}.farmacia-cycle-kv b{font-weight:500;text-align:right;overflow-wrap:anywhere}
-  .farmacia-cycle-notice{display:flex;align-items:flex-start;gap:12px;padding:15px 16px;border:1px solid #d3e3fd;background:#f3f7ff;border-radius:8px;color:#21549c;font-size:12px;line-height:1.6}.farmacia-cycle-notice.amber{color:#8a5a10;background:#fffbf1;border-color:#f1d49b}.farmacia-cycle-notice p{margin-top:4px}.farmacia-material-notice p:first-child{margin-top:0}.farmacia-material-notice .farmacia-cycle-actions{margin-top:8px;flex-wrap:wrap;justify-content:flex-start}.farmacia-material-notice+.farmacia-cycle-panel{margin-top:18px}.farmacia-cycle-below{margin-top:18px}
+  .farmacia-cycle-notice{display:flex;align-items:flex-start;gap:12px;padding:15px 16px;border:1px solid #d3e3fd;background:#f3f7ff;border-radius:8px;color:#21549c;font-size:12px;line-height:1.6}.farmacia-cycle-notice.amber{color:#8a5a10;background:#fffbf1;border-color:#f1d49b}.farmacia-cycle-notice p{margin-top:4px}.farmacia-material-notice p:first-child{margin-top:0}.farmacia-material-notice .farmacia-cycle-actions{margin-top:8px;flex-wrap:wrap;justify-content:flex-start}.farmacia-material-notice+.farmacia-cycle-panel{margin-top:18px}.farmacia-cycle-below{margin-top:18px}.farmacia-cycle-dica{margin:6px 0 14px;font-size:12px;line-height:1.45;color:var(--text-muted)}
   .farmacia-cycle-footer{display:flex;justify-content:flex-end;gap:12px;align-items:center;padding:17px 20px;border-top:1px solid #edf1f7}.farmacia-cycle-status{font-size:12px;line-height:1.6;color:#b3261e;margin-top:12px}.farmacia-cycle-status:empty{display:none}
   .farmacia-cycle-result{background:#edf8f4;border:1px solid #cee9de;border-radius:8px;padding:20px;color:#167465;margin-top:18px}.farmacia-cycle-result strong{display:block;font-size:34px;margin:8px 0}.farmacia-cycle-result p{font-size:12px;line-height:1.6}.farmacia-cycle-help{font-size:11px;color:var(--text-muted);line-height:1.7;margin-top:14px}
   .farmacia-cycle-form .section-label:not(:first-child){margin-top:24px}.farmacia-cycle-form .farmacia-confirm{margin-top:15px}.farmacia-cycle-form .farmacia-confirm input{flex-shrink:0;margin-top:3px}.farmacia-cycle-form input[type=checkbox]{accent-color:var(--primary)}
@@ -602,8 +602,8 @@ function farmaciaCycleAuthorCell(author) {
 function farmaciaCycleChip(color,text) {return '<span class="chip chip-'+color+'">'+esc(text)+'</span>';}
 // Situação do evento em cápsulas, igual nas listas do ciclo e na linha do tempo do participante.
 function farmaciaCycleEventChips(r,pending) {
-  var e=r.data,adherence=r.adherenceResult&&typeof r.adherenceResult.percent==='number'?r.adherenceResult.percent:null;
-  return [adherence===null?'':farmaciaCycleChip(farmaciaAccountAdherenceOut(adherence)?'orange':'green','Adesão: '+farmaciaStockNumber(adherence)+'%'),
+  var e=r.data,period=r.adherenceResult&&typeof r.adherenceResult.percent==='number'?farmaciaAdherencePeriodOf(e.dispenseId):null,detail=farmaciaAdherenceDetail(period);
+  return [!period?'':farmaciaCycleChip(period.partial?'gray':farmaciaAccountAdherenceOut(period.percent)?'orange':'green',(period.partial?'Adesão parcial: ':'Adesão: ')+farmaciaStockNumber(Math.round(period.percent*10)/10)+'%'+(detail?' · '+detail:'')),
     e.returnKind==='not_administered'?farmaciaCycleChip('blue','Não administrado'):'',
     e.action==='return'?(e.returnTo==='stock'?farmaciaCycleChip('green','Voltou ao estoque'):farmaciaCycleChip('gray','Segregado')):'',
     pending?farmaciaCycleChip('orange','Aguardando chegada'):'',
@@ -705,7 +705,7 @@ function farmaciaCycleFormHtml(snapshot) {
   if(a==='dispense') fields='<div class="section-label">Participante e prescrição</div><div class="form-grid">'+(farmaciaCycleCommon()?farmaciaCycleSelect('participantStudyId','Estudo do participante','<option value="">Carregando estudos…</option>',true,'farmaciaCycleParticipantStudyChanged()')+farmaciaCycleSelect('participantId','Participante','<option value="">Selecione o estudo</option>',false,'','Digite o código do participante')+farmaciaCycleField('visit','Visita / ciclo (opcional)','','text',true)+farmaciaCycleField('occurredOn','Data da dispensação',today,'date')+farmaciaCycleField('validThrough','Último dia previsto de uso (opcional)','','date',true)+farmaciaCycleField('prescription','Prescrição / Documento Fonte','','text',true):farmaciaCycleSelect('participantId','Participante no estudo','<option value="">Carregando participantes…</option>',false,'','Digite o código do participante')+farmaciaCycleField('visit','Visita / ciclo informado','','text')+farmaciaCycleField('occurredOn','Data da dispensação',today,'date')+farmaciaCycleField('validThrough','Último dia previsto de uso','','date')+farmaciaCycleField('prescription','Prescrição / Documento Fonte','','text',true)+farmaciaCycleField('platformReference','Nº da transação no IRT (se houver)','','text',true))+'</div>'+
     '<div class="section-label">Medicamentos e materiais da guia</div><div id="farmaciaCycleGuideItems" class="farmacia-guide-items">'+(snapshot.items||[]).map(farmaciaCycleGuideItemHtml).join('')+'</div><button type="button" id="farmaciaCycleGuideAddButton" class="btn-txt farmacia-guide-add" onclick="farmaciaCycleGuideAdd()">'+farmaciaCycleIcon('add')+'Adicionar item</button>'+farmaciaCycleMaterialNotice(false)+
     '<label class="farmacia-confirm"><input name="confirmed" type="checkbox" required>Conferi a prescrição, o participante, a visita e cada item físico da guia; verifiquei a validade para o período de uso e as orientações aplicáveis.</label>';
-  if(a==='return') fields='<div class="section-label">Dispensação vinculada</div><div class="form-grid">'+farmaciaCycleSelect('dispenseId','Dispensação de origem','<option value="">Selecione</option>'+farmaciaCycleDispenseOptions(snapshot.reference),false,'farmaciaCycleDispenseChanged()','Digite participante, kit ou lote')+farmaciaCycleSelect('returnTo','Destino do material devolvido','<option value="">Selecione</option><option value="stock">Conferido e higienizado: volta ao estoque</option><option value="quarantine">Avariado ou incompleto: segregar para destinação</option>',false,'farmaciaCycleReturnDestinationChanged()')+farmaciaCycleField('quantity','Quantidade retornada','','number',false,'min="0.001" step="0.001"')+farmaciaCycleField('occurredOn','Data do retorno',today,'date')+farmaciaCycleField('reversalReference','Reversão no IRT / autorização · opcional','','text',true)+farmaciaCycleLocationFields()+'</div><div class="section-label" data-cycle-adherence>Adesão ao tratamento · opcional</div><label class="farmacia-confirm" data-cycle-adherence><input name="calculateAdherence" type="checkbox" onchange="farmaciaCycleAdherenceChanged()">Avaliar adesão: comprimidos/cápsulas com dose diária fixa, sem pausas ou alterações no período informado.</label><fieldset id="farmaciaCycleAdherenceFields" class="form-grid farmacia-cycle-below" disabled>'+farmaciaCycleField('dailyDose','Comprimidos / cápsulas por dia','','number',true,'min="0.001" step="0.001"')+farmaciaCycleField('firstDose','Primeira dose','','date',true)+farmaciaCycleField('lastDose','Última dose','','date',true)+'</fieldset><label class="farmacia-confirm"><input name="confirmed" type="checkbox" required><span id="farmaciaCycleReturnConfirm">Conferi a contagem e a segregação do material retornado.</span></label>';
+  if(a==='return') fields='<div class="section-label">Dispensação vinculada</div><div class="form-grid">'+farmaciaCycleSelect('dispenseId','Dispensação de origem','<option value="">Selecione</option>'+farmaciaCycleDispenseOptions(snapshot.reference),false,'farmaciaCycleDispenseChanged()','Digite participante, kit ou lote')+farmaciaCycleSelect('returnTo','Destino do material devolvido','<option value="">Selecione</option><option value="stock">Conferido e higienizado: volta ao estoque</option><option value="quarantine">Avariado ou incompleto: segregar para destinação</option>',false,'farmaciaCycleReturnDestinationChanged()')+farmaciaCycleField('quantity','Quantidade retornada','','number',false,'min="0.001" step="0.001"')+farmaciaCycleField('occurredOn','Data do retorno',today,'date')+farmaciaCycleField('reversalReference','Reversão no IRT / autorização · opcional','','text',true)+farmaciaCycleLocationFields()+'</div><div class="section-label" data-cycle-adherence>Adesão ao tratamento · opcional</div><label class="farmacia-confirm" data-cycle-adherence><input name="calculateAdherence" type="checkbox" onchange="farmaciaCycleAdherenceChanged()">Avaliar adesão: comprimidos/cápsulas com dose diária fixa, sem pausas ou alterações no período informado.</label><p class="farmacia-cycle-dica" data-cycle-adherence>Mais de um frasco do mesmo produto para o mesmo período? Em cada retorno, informe a dose diária total e as mesmas datas: o app soma os frascos.</p><fieldset id="farmaciaCycleAdherenceFields" class="form-grid farmacia-cycle-below" disabled>'+farmaciaCycleField('dailyDose','Comprimidos / cápsulas por dia','','number',true,'min="0.001" step="0.001"')+farmaciaCycleField('firstDose','Primeira dose','','date',true)+farmaciaCycleField('lastDose','Última dose','','date',true)+'</fieldset><label class="farmacia-confirm"><input name="confirmed" type="checkbox" required><span id="farmaciaCycleReturnConfirm">Conferi a contagem e a segregação do material retornado.</span></label>';
   if(a==='transport_departure') fields='<div class="section-label">Identificação e condições na saída</div><div class="form-grid">'+farmaciaCycleLotSelect(snapshot.positionId,true,'transport_departure')+farmaciaCycleSelect('dispenseId','Dispensação vinculada (se aplicável)','<option value="">Transporte de estoque para armazenamento</option>'+farmaciaCycleDispenseOptions(snapshot.reference),true,'','Digite participante, kit ou lote')+farmaciaCycleField('quantity','Quantidade','','number',false,'min="0.001" step="0.001"')+farmaciaCycleField('occurredOn','Data da saída',today,'date')+farmaciaCycleField('departureTime','Hora da saída','','time')+farmaciaCycleField('origin','Origem','','text')+farmaciaCycleField('destination','Destino','','text')+farmaciaCycleSelect('operation','Operação','<option value="storage">Armazenamento</option><option value="preparation">Preparo / manipulação</option><option value="administration">Administração</option>')+farmaciaCycleField('thermometer','Termômetro','','text')+farmaciaCycleField('min','Faixa mínima documentada · °C',product.storage&&product.storage.min!==null?product.storage.min:'','number',false,'step="0.1" readonly')+farmaciaCycleField('max','Faixa máxima documentada · °C',product.storage&&product.storage.max!==null?product.storage.max:'','number',false,'step="0.1" readonly')+farmaciaCycleField('departureTemperature','Temperatura de saída · °C','','number',false,'step="0.1"')+'</div>';
   if(a==='transport_arrival') fields='<div class="section-label">Registro de saída vinculado</div><div class="farmacia-cycle-notice">'+farmaciaCycleIcon('local_shipping')+'<div>'+esc(reference?reference.data.origin+' → '+reference.data.destination+' · '+farmaciaStockDate(reference.data.occurredOn)+' '+reference.data.departureTime:'Saída não encontrada')+'</div></div><div class="section-label">Condições na chegada</div><div class="form-grid">'+farmaciaCycleField('occurredOn','Data da chegada',today,'date')+farmaciaCycleField('arrivalTime','Hora da chegada','','time')+farmaciaCycleField('currentTemperature','Temperatura atual · °C','','number',false,'step="0.1"')+farmaciaCycleField('minTemperature','Temperatura mínima · °C','','number',false,'step="0.1"')+farmaciaCycleField('maxTemperature','Temperatura máxima · °C','','number',false,'step="0.1"')+'</div><label class="farmacia-confirm"><input name="confirmed" type="checkbox" required>Conferi a chegada, as leituras de temperatura e as ocorrências registradas.</label>';
   if(a==='destination') fields=farmaciaCycleMemoFieldsHtml(snapshot,today);
@@ -865,8 +865,10 @@ function farmaciaCycleCalculate() {
     var prior=farmaciaCycleRecords('return').reduce(function(total,item){return total+(r&&item.data.dispenseId===r.id?item.data.quantity:0);},0);
     var days=Math.round((Date.parse(f.elements.lastDose.value)-Date.parse(f.elements.firstDose.value))/86400000)+1;
     var valid=r&&Number.isFinite(q)&&q>=0&&q+prior<=r.data.quantity&&Number.isFinite(daily)&&daily>0&&days>0&&f.elements.firstDose.value>=r.data.occurredOn&&f.elements.lastDose.value<=f.elements.occurredOn.value;
-    var pct=valid?(r.data.quantity-prior-q)/(daily*days)*100:null;
-    box.innerHTML='<div class="farmacia-cycle-result"><p>Adesão estimada pela contagem · FG 174</p><strong>'+(pct===null?'—':pct.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%')+'</strong><p>'+(valid?days+' dias · Consumo estimado: '+farmaciaStockNumber(r.data.quantity-prior-q):'Informe a dispensação, o retorno, a dose fixa e o período compatível. Retornos anteriores entram na contagem acumulada.')+'</p></div>';
+    // Prévia do que será registrado, já somado aos outros frascos do mesmo período.
+    var consumed=valid?r.data.quantity-prior-q:0,period=valid?farmaciaAdherencePeriods(farmaciaCycleRecords().concat([{id:'',type:'LIFECYCLE',data:{action:'return',positionId:r.data.positionId,dispenseId:r.id,quantity:q,occurredOn:f.elements.occurredOn.value,adherence:{dailyDose:daily,firstDose:f.elements.firstDose.value,lastDose:f.elements.lastDose.value}},adherenceResult:{days:days,consumed:consumed,expected:daily*days,percent:consumed/(daily*days)*100}}]))[r.id]:null;
+    var pct=period?period.percent:null,detail=farmaciaAdherenceDetail(period);
+    box.innerHTML='<div class="farmacia-cycle-result"><p>Adesão estimada pela contagem · FG 174</p><strong>'+(pct===null?'—':pct.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%')+'</strong><p>'+(valid?days+' dias · Consumo estimado: '+farmaciaStockNumber(period.consumed)+(detail?' · '+(period.partial?'parcial: ':'')+detail:''):'Informe a dispensação, o retorno, a dose fixa e o período compatível. Retornos anteriores entram na contagem acumulada.')+'</p></div>';
   }else if(snapshot.action==='transport_departure'){
     var departureTemp=f.elements.departureTemperature.valueAsNumber,rangeLow=f.elements.min.valueAsNumber,rangeHigh=f.elements.max.valueAsNumber;
     var departureOutside=Number.isFinite(departureTemp)&&Number.isFinite(rangeLow)&&Number.isFinite(rangeHigh)&&(departureTemp<rangeLow||departureTemp>rangeHigh);
@@ -1131,6 +1133,56 @@ function farmaciaCycleReportPrint() {
   if(!w){if(typeof snack==='function')snack('O navegador bloqueou a janela de impressão.');return;}
   w.document.open();w.document.write(html);w.document.close();
 }
+// Adesão do período: o participante pode receber mais de um frasco do mesmo produto para o mesmo período de uso, e
+// cada retorno é avaliado contra a dose do período inteiro. Aqui os consumos são somados antes de comparar com o
+// esperado. Só na leitura: o resultado gravado em cada retorno não muda. Soma apenas o mesmo participante, produto,
+// dose diária, primeira e última dose; concentrações diferentes são produtos diferentes e não se somam.
+// Parcial: há item do mesmo produto dispensado no mesmo dia que ainda não entrou na conta. Fica fora da parcial o que
+// voltou inteiro ao estoque e o que foi avaliado em outro período de uso, sem sobreposição.
+// Devolve o período de cada dispensação avaliada, pelo id dela.
+function farmaciaAdherencePeriods(records,to) {
+  var dispenses={},latest={},stock={},products={},groups={},result={};
+  ((FARMACIA_STOCK.data||{}).positions||[]).forEach(function(p){products[p.id]=p.productId;});
+  records.forEach(function(r){
+    if(r.type!=='LIFECYCLE'||(to&&farmaciaAccountDate(r)>to))return;
+    var e=r.data;
+    if(e.action==='dispense')dispenses[r.id]=r;
+    if(e.action!=='return')return;
+    if(e.returnTo==='stock')stock[e.dispenseId]=(stock[e.dispenseId]||0)+(e.quantity||0);
+    if(r.adherenceResult&&typeof r.adherenceResult.percent==='number')latest[e.dispenseId]=r;
+  });
+  function owner(e){return JSON.stringify([e.participantId||'',e.participantStudyId||'',products[e.positionId]||'']);}
+  Object.keys(latest).forEach(function(id){
+    var r=latest[id],a=r.data.adherence,v=r.adherenceResult,d=dispenses[id];
+    var sums=!!(a&&d&&d.data.participantId&&products[d.data.positionId]&&typeof v.consumed==='number'&&v.expected>0);
+    var key=sums?JSON.stringify([owner(d.data),a.dailyDose,a.firstDose,a.lastDose]):'#'+id;
+    var g=groups[key]||(groups[key]={key:key,ids:[],owner:sums?owner(d.data):'',adherence:a||{},days:v.days,consumed:0,expected:v.expected,percent:v.percent,missing:0,partial:false});
+    g.ids.push(id);if(typeof v.consumed==='number')g.consumed=Math.round((g.consumed+v.consumed)*1000)/1000;
+    if(g.ids.length>1)g.percent=g.consumed/g.expected*100;
+    result[id]=g;
+  });
+  Object.keys(groups).forEach(function(key){
+    var g=groups[key];if(!g.owner)return;
+    var days=g.ids.map(function(id){return dispenses[id].data.occurredOn;});
+    g.missing=Object.keys(dispenses).filter(function(id){
+      var e=dispenses[id].data,other=latest[id]&&latest[id].data.adherence;
+      if(g.ids.indexOf(id)!==-1||days.indexOf(e.occurredOn)===-1||owner(e)!==g.owner||(stock[id]||0)>=e.quantity)return false;
+      return !(other&&(other.lastDose<g.adherence.firstDose||other.firstDose>g.adherence.lastDose));
+    }).length;
+    g.partial=g.missing>0;
+  });
+  return result;
+}
+// As listas consultam o período a cada linha: uma conta por consulta carregada.
+function farmaciaAdherencePeriodOf(dispenseId) {
+  var records=(FARMACIA_STOCK.data||{}).movements||[],cache=FARMACIA_CYCLE.adherencePeriods;
+  if(!cache||cache.records!==records||cache.length!==records.length)cache=FARMACIA_CYCLE.adherencePeriods={records:records,length:records.length,periods:farmaciaAdherencePeriods(records)};
+  return cache.periods[dispenseId]||null;
+}
+function farmaciaAdherenceDetail(period) {
+  if(!period)return '';
+  return period.partial?'falta avaliar '+period.missing+(period.missing===1?' item':' itens'):period.ids.length>1?'soma de '+period.ids.length+' dispensações':'';
+}
 // Contabilidade do produto do estudo (drug accountability): por lote / kit, saldo no início do período,
 // entradas e saídas por tipo e saldo no fim. Refaz o saldo físico de cada entrada a partir do histórico
 // carregado, no navegador; não grava nada nem chama o servidor.
@@ -1145,8 +1197,36 @@ function farmaciaAccountPeriod() {
 }
 // [chave, título completo (planilha e PDF), título curto (tela)]
 var FARMACIA_ACCOUNT_FLOWS=[['received','Recebido','Recebido'],['dispensed','Dispensado','Dispensado'],['returnedUsed','Retorno: kit utilizado','Retorno utilizado'],['returnedStock','Retorno ao estoque (não administrado)','Voltou ao estoque'],['sponsor','Devolvido ao patrocinador','Ao patrocinador'],['disposal','Destruído','Destruído'],['consumed','Consumido no centro','Consumido'],['adjusted','Ajustes','Ajustes'],['relot','Troca de lote (revalidação)','Troca de lote']];
+// Percorre o histórico na ordem do ledger e informa cada mudança do saldo físico: visit(entrada, diferença, coluna, data, registro).
+// Usado pela Contabilidade e pelo saldo a cada movimento da ficha do lote, para os dois documentos baterem.
+function farmaciaAccountWalk(visit) {
+  var d=FARMACIA_STOCK.data||{},movements=d.movements||[],byPosition={},running={},touched={},departures={};
+  (d.positions||[]).forEach(function(p){byPosition[p.id]=p;});
+  movements.forEach(function(r){var e=r.data||{};if(e.positionId)touched[e.positionId]=true;if(r.type==='LIFECYCLE'&&e.action==='transport_departure')departures[r.id]=r;});
+  movements.forEach(function(r){
+    var e=r.data||{},date=farmaciaAccountDate(r),q=e.quantity||0;
+    function apply(positionId,delta,column){
+      var pos=byPosition[positionId];if(!pos||!delta)return;
+      running[positionId]=Math.round(((running[positionId]||0)+delta)*1000)/1000;
+      visit(pos,delta,column,date,r);
+    }
+    if(r.type==='INITIAL'||r.type==='RECEIPT'){
+      // Correção de cadastro só é aceita em entrada sem movimentação; aí o saldo atual é a contagem corrigida.
+      var pos=byPosition[r.id];apply(r.id,pos&&!touched[r.id]?pos.physical:e.physical||0,'received');
+    }else if(r.type==='ADJUSTMENT')apply(e.positionId,r.adjustmentDelta||0,e.kind==='consumption'?'consumed':'adjusted');
+    // Transferência parcial: mesmo lote dos dois lados, então a coluna se anula; mantém o saldo de cada entrada.
+    else if(r.type==='MOVEMENT'){if(e.action==='transfer'&&e.from){apply(e.positionId,-q,'relot');apply(r.id,q,'relot');}}
+    else if(r.type==='REVALIDATION'){var moved=running[e.positionId]||0;apply(e.positionId,-moved,'relot');apply(r.id,moved,'relot');}
+    else if(r.type==='LIFECYCLE'){
+      if(e.action==='dispense')apply(e.positionId,-q,'dispensed');
+      else if(e.action==='return'){if(e.returnTo==='stock')apply(e.positionId,q,'returnedStock');else apply(r.id,q,'returnedUsed');}
+      else if(e.action==='destination')apply(e.positionId,-q,e.destination==='sponsor'?'sponsor':'disposal');
+      else if(e.action==='transport_arrival'){var dep=departures[e.departureId];if(dep&&dep.data.operation==='storage'){var t=dep.data.quantity||0;apply(dep.data.positionId,-t,'relot');apply(r.id,t,'relot');}}
+    }
+  });
+}
 function farmaciaAccountRows(period) {
-  var d=FARMACIA_STOCK.data||{},positions=d.positions||[],movements=d.movements||[],products={},byPosition={},rows={},running={},touched={},departures={};
+  var d=FARMACIA_STOCK.data||{},positions=d.positions||[],products={},rows={};
   function round(n){return Math.round(n*1000)/1000;}
   (d.products||[]).forEach(function(p){products[p.id]=p;});
   function row(pos){
@@ -1154,34 +1234,15 @@ function farmaciaAccountRows(period) {
     return rows[key]||(rows[key]={product:products[pos.productId]||{},lot:pos.lot||'',kit:pos.kit||'',initial:0,final:0,received:0,dispensed:0,returnedUsed:0,returnedStock:0,sponsor:0,disposal:0,consumed:0,adjusted:0,relot:0,available:0,quarantine:0,expiries:[]});
   }
   positions.forEach(function(p){
-    byPosition[p.id]=p;var r=row(p);r.available+=p.available||0;r.quarantine+=(p.blocked||0)+(p.pending||0);
+    var r=row(p);r.available+=p.available||0;r.quarantine+=(p.blocked||0)+(p.pending||0);
     if(p.expiry&&(p.physical>0||!r.expiries.length)&&r.expiries.indexOf(p.expiry)===-1)r.expiries.push(p.expiry);
   });
-  movements.forEach(function(r){var e=r.data||{};if(e.positionId)touched[e.positionId]=true;if(r.type==='LIFECYCLE'&&e.action==='transport_departure')departures[r.id]=r;});
   // Saídas entram positivas na coluna; ajustes e troca de lote guardam o sinal. Movimento interno do mesmo lote se anula.
-  function apply(positionId,delta,column,date){
-    var pos=byPosition[positionId];if(!pos||!delta)return;
-    running[positionId]=round((running[positionId]||0)+delta);
+  farmaciaAccountWalk(function(pos,delta,column,date){
     var r=row(pos);if(date>period.to)return;
     r.final=round(r.final+delta);
     if(date<period.from)r.initial=round(r.initial+delta);
     else r[column]=round(r[column]+(column==='adjusted'||column==='relot'||delta>0?delta:-delta));
-  }
-  movements.forEach(function(r){
-    var e=r.data||{},date=farmaciaAccountDate(r),q=e.quantity||0;
-    if(r.type==='INITIAL'||r.type==='RECEIPT'){
-      // Correção de cadastro só é aceita em entrada sem movimentação; aí o saldo atual é a contagem corrigida.
-      var pos=byPosition[r.id];apply(r.id,pos&&!touched[r.id]?pos.physical:e.physical||0,'received',date);
-    }else if(r.type==='ADJUSTMENT')apply(e.positionId,r.adjustmentDelta||0,e.kind==='consumption'?'consumed':'adjusted',date);
-    // Transferência parcial: mesmo lote dos dois lados, então a coluna se anula; mantém o saldo de cada entrada.
-    else if(r.type==='MOVEMENT'){if(e.action==='transfer'&&e.from){apply(e.positionId,-q,'relot',date);apply(r.id,q,'relot',date);}}
-    else if(r.type==='REVALIDATION'){var moved=running[e.positionId]||0;apply(e.positionId,-moved,'relot',date);apply(r.id,moved,'relot',date);}
-    else if(r.type==='LIFECYCLE'){
-      if(e.action==='dispense')apply(e.positionId,-q,'dispensed',date);
-      else if(e.action==='return'){if(e.returnTo==='stock')apply(e.positionId,q,'returnedStock',date);else apply(r.id,q,'returnedUsed',date);}
-      else if(e.action==='destination')apply(e.positionId,-q,e.destination==='sponsor'?'sponsor':'disposal',date);
-      else if(e.action==='transport_arrival'){var dep=departures[e.departureId];if(dep&&dep.data.operation==='storage'){var t=dep.data.quantity||0;apply(dep.data.positionId,-t,'relot',date);apply(r.id,t,'relot',date);}}
-    }
   });
   return Object.keys(rows).map(function(k){var r=rows[k];r.available=round(r.available);r.quarantine=round(r.quarantine);return r;})
     .filter(function(r){return [r.initial,r.final,r.available,r.quarantine].concat(FARMACIA_ACCOUNT_FLOWS.map(function(c){return r[c[0]];})).some(function(n){return n!==0;});})
@@ -1287,7 +1348,7 @@ function farmaciaAccountHtml() {
   return toolbar+farmaciaCycleListCard('<div id="farmaciaAccountResults">'+view.html+'</div>',byParticipant?'Por participante: cada dispensação por visita, os retornos dela e a adesão estimada. '+FARMACIA_ACCOUNT_PARTICIPANT_NOTE+' Retorno pendente considera a data de hoje: período previsto de uso encerrado e nenhum kit devolvido. — é zero ou sem informação.':'Por lote / kit: o que entrou, saiu e voltou no período e o saldo no IPS. '+FARMACIA_ACCOUNT_LOT_NOTE+' Vencido e validade próxima (até 90 dias) consideram a data de hoje. — é zero.','farmacia-account-table');
 }
 var FARMACIA_ACCOUNT_LOT_NOTE='Saldo final = saldo inicial + recebido − dispensado + retornos − devolvido ao patrocinador − destruído − consumido no centro, mais ou menos os ajustes e a troca de lote, quando houver. Quantidades físicas no IPS, por lote / kit; o retorno do kit utilizado fica em quarentena até a destinação.';
-var FARMACIA_ACCOUNT_PARTICIPANT_NOTE='Dispensações com data no período; retornos registrados até o fim do período. Não retornado = dispensado − retornos. A adesão é a do último retorno com adesão calculada; fora de 80% a 120% fica destacada.';
+var FARMACIA_ACCOUNT_PARTICIPANT_NOTE='Dispensações com data no período; retornos registrados até o fim do período. Não retornado = dispensado − retornos. A adesão soma os itens do mesmo produto com a mesma dose diária e o mesmo período de uso; parcial = falta avaliar item dispensado no mesmo dia. Fora de 80% a 120% fica destacada.';
 function farmaciaAccountChange() {
   var from=document.getElementById('farmaciaAccountFrom').value,to=document.getElementById('farmaciaAccountTo').value,today=farmaciaCycleToday();
   if(!from||!to||from>to||to>today){if(typeof snack==='function')snack('Informe um período válido: o início antes do fim, sem datas futuras.');return;}
@@ -1303,23 +1364,25 @@ function farmaciaAccountParticipants() {
 }
 function farmaciaAccountParticipantRows(period) {
   function round(n){return Math.round(n*1000)/1000;}
-  var returns={};
+  var returns={},periods=farmaciaAdherencePeriods(farmaciaCycleRecords(),period.to);
   farmaciaCycleRecords('return').forEach(function(r){if(farmaciaAccountDate(r)<=period.to)(returns[r.data.dispenseId]=returns[r.data.dispenseId]||[]).push(r);});
   return farmaciaCycleRecords('dispense').filter(function(r){var date=farmaciaAccountDate(r);return date>=period.from&&date<=period.to&&(!period.participant||r.data.participantId===period.participant);}).map(function(r){
-    var e=r.data,position=farmaciaCyclePosition(e.positionId),product=farmaciaCycleProduct(position)||{},list=returns[r.id]||[],used=0,usedReturns=0,back=0,adherence=null,returnedOn='';
+    var e=r.data,position=farmaciaCyclePosition(e.positionId),product=farmaciaCycleProduct(position)||{},list=returns[r.id]||[],used=0,usedReturns=0,back=0,adherence=periods[r.id]||null,returnedOn='';
     list.forEach(function(x){
       if(x.data.returnTo==='stock')back+=x.data.quantity||0;else{used+=x.data.quantity||0;usedReturns++;}
-      if(x.adherenceResult&&typeof x.adherenceResult.percent==='number')adherence=x.adherenceResult.percent;
       if(x.data.occurredOn>returnedOn)returnedOn=x.data.occurredOn;
     });
     return {id:r.id,positionId:position?position.id:'',prescription:e.prescription||'',platformReference:e.platformReference||'',study:e.participantStudyLabel||'',validThrough:e.validThrough||'',usedReturns:usedReturns,participantId:e.participantId,participant:e.participantLabel||e.participantId||'',visit:e.visit||'',date:e.occurredOn,product:product,
       lot:position?farmaciaLotLabel(position.lot):'',kit:position&&position.kit||'',unit:product.unit||'',dispensed:e.quantity||0,used:round(used),back:round(back),
-      outstanding:round((e.quantity||0)-used-back),adherence:adherence===null?null:Math.round(adherence*10)/10,returnedOn:returnedOn};
+      outstanding:round((e.quantity||0)-used-back),adherence:adherence?Math.round(adherence.percent*10)/10:null,adherencePartial:!!adherence&&adherence.partial,adherenceKey:adherence?adherence.key:'',adherenceDetail:farmaciaAdherenceDetail(adherence),returnedOn:returnedOn};
   }).sort(function(a,b){return a.participant.localeCompare(b.participant,'pt-BR',{numeric:true})||a.date.localeCompare(b.date)||a.visit.localeCompare(b.visit,'pt-BR',{numeric:true});});
 }
 var FARMACIA_ACCOUNT_PARTICIPANT_HEADERS=[['Visita','Visita'],['Data da dispensação','Dispensação'],['Produto e apresentação','Produto'],['Lote / kit','Lote / kit'],['Dispensado','Dispensado'],['Retorno: kit utilizado','Retorno utilizado'],['Retorno ao estoque (não administrado)','Voltou ao estoque'],['Não retornado','Não retornado'],['Adesão estimada','Adesão'],['Último retorno','Último retorno']];
 function farmaciaAccountAdherenceLabel(value) {return value===null?'—':farmaciaStockNumber(value)+'%';}
 function farmaciaAccountAdherenceOut(value) {return value!==null&&(value<80||value>120);}
+// Resultado parcial ainda não diz se o participante está fora da faixa.
+function farmaciaAccountRowAdherenceOut(r) {return !r.adherencePartial&&farmaciaAccountAdherenceOut(r.adherence);}
+function farmaciaAccountAdherenceNote(r) {return r.adherencePartial?'parcial: '+r.adherenceDetail:r.adherenceDetail;}
 // Tela: situação de cada dispensação pela data de hoje. Usa todos os retornos já registrados, mesmo com o período
 // terminando antes deles: um kit devolvido depois do fim do período não é cobrado como pendente.
 function farmaciaAccountParticipantItems(rows) {
@@ -1327,7 +1390,7 @@ function farmaciaAccountParticipantItems(rows) {
   farmaciaParticipantRows('').forEach(function(r){current[r.id]=r;});
   return rows.map(function(r){
     var now=current[r.id]||r,state=farmaciaParticipantReturnState(now,today);
-    return {row:r,late:!!state.late,exempt:!!state.exempt,done:now.outstanding<=0,open:now.outstanding>0&&!state.exempt,out:farmaciaAccountAdherenceOut(r.adherence)};
+    return {row:r,late:!!state.late,exempt:!!state.exempt,done:now.outstanding<=0,open:now.outstanding>0&&!state.exempt,out:farmaciaAccountRowAdherenceOut(r)};
   });
 }
 function farmaciaAccountOpenParticipant(id) {farmaciaCycleNavigate('participant');if(FARMACIA_CYCLE.pane==='participant')farmaciaParticipantSelect(id);}
@@ -1339,7 +1402,7 @@ function farmaciaAccountParticipantRowHtml(item) {
     '<td class="farmacia-cycle-report-product">'+esc(r.product.name||'Produto histórico')+farmaciaCycleSubs([[r.product.presentation,r.unit].filter(Boolean).join(' · ')])+'</td><td class="farmacia-cycle-report-date">'+farmaciaAccountLotLink(r.positionId,r.lot,r.kit)+'</td>'+
     farmaciaCycleReportNumCell(r.dispensed,'farmacia-account-ini')+farmaciaCycleReportNumCell(r.used)+farmaciaCycleReportNumCell(r.back)+
     farmaciaAccountCellWith(farmaciaCycleReportNumCell(r.outstanding,'farmacia-num-forte'),chip?'<span class="chip chip-'+chip[0]+' farmacia-report-chip">'+chip[1]+'</span>':'')+
-    (r.adherence===null?empty('Sem adesão calculada',' farmacia-account-ini'):'<td class="farmacia-num farmacia-account-ini">'+(item.out?farmaciaCycleChip('orange',farmaciaAccountAdherenceLabel(r.adherence)):esc(farmaciaAccountAdherenceLabel(r.adherence)))+'</td>')+
+    (r.adherence===null?empty('Sem adesão calculada',' farmacia-account-ini'):'<td class="farmacia-num farmacia-account-ini">'+(item.out?farmaciaCycleChip('orange',farmaciaAccountAdherenceLabel(r.adherence)):esc(farmaciaAccountAdherenceLabel(r.adherence)))+farmaciaCycleSubs([farmaciaAccountAdherenceNote(r)])+'</td>')+
     (r.returnedOn?'<td class="farmacia-num">'+esc(farmaciaStockDate(r.returnedOn))+'</td>':empty('Sem retorno'))+'</tr>';
 }
 function farmaciaAccountParticipantView(period) {
@@ -1373,7 +1436,7 @@ function farmaciaAccountParticipantPrintBody(rows) {
       html+='<tr class="group"><td colspan="'+cols+'"><strong>'+esc(r.participant)+'</strong> · '+count+(count===1?' dispensação':' dispensações')+'</td></tr>';
     }
     html+='<tr><td>'+esc(r.visit||'—')+'</td><td class="nw">'+esc(farmaciaStockDate(r.date))+'</td><td>'+esc(r.product.name||'Produto histórico')+'<br><small>'+esc([r.product.presentation,r.unit].filter(Boolean).join(' · '))+'</small></td><td class="nw">'+esc(r.lot+(r.kit?' / '+r.kit:''))+'</td>'+
-      [r.dispensed,r.used,r.back].map(function(n){return '<td class="n">'+esc(farmaciaStockNumber(n))+'</td>';}).join('')+'<td class="n b">'+esc(farmaciaStockNumber(r.outstanding))+'</td><td class="n">'+esc(farmaciaAccountAdherenceLabel(r.adherence))+(farmaciaAccountAdherenceOut(r.adherence)?' ⚠':'')+'</td><td class="nw">'+esc(r.returnedOn?farmaciaStockDate(r.returnedOn):'—')+'</td></tr>';
+      [r.dispensed,r.used,r.back].map(function(n){return '<td class="n">'+esc(farmaciaStockNumber(n))+'</td>';}).join('')+'<td class="n b">'+esc(farmaciaStockNumber(r.outstanding))+'</td><td class="n">'+esc(farmaciaAccountAdherenceLabel(r.adherence))+(farmaciaAccountRowAdherenceOut(r)?' ⚠':'')+(r.adherenceDetail?'<br><small>'+esc(farmaciaAccountAdherenceNote(r))+'</small>':'')+'</td><td class="nw">'+esc(r.returnedOn?farmaciaStockDate(r.returnedOn):'—')+'</td></tr>';
   });
   return html;
 }
@@ -1396,8 +1459,8 @@ function farmaciaAccountCsv() {
   function cell(value){var text=typeof value==='number'?String(value).replace('.',','):String(value===undefined||value===null?'':value);if(/^[=+\-@]/.test(text)&&typeof value!=='number')text="'"+text;return /[";\n\r]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;}
   if(period.view==='participant'){
     lines=[['Contabilidade por participante · '+farmaciaCurrentStudyLabel()],['Período',farmaciaStockDate(period.from)+' a '+farmaciaStockDate(period.to)],['Participante',farmaciaAccountParticipantLabel(period)],[],
-      ['Participante','Visita','Data da dispensação','Produto e apresentação','Unidade','Lote','Kit','Dispensado','Retorno: kit utilizado','Retorno ao estoque (não administrado)','Não retornado','Adesão estimada (%)','Último retorno']]
-      .concat(farmaciaAccountParticipantRows(period).map(function(r){return [r.participant,r.visit,farmaciaStockDate(r.date),[r.product.name,r.product.presentation].filter(Boolean).join(' · '),r.unit,r.lot,r.kit,r.dispensed,r.used,r.back,r.outstanding,r.adherence===null?'':r.adherence,r.returnedOn?farmaciaStockDate(r.returnedOn):''];}));
+      ['Participante','Visita','Data da dispensação','Produto e apresentação','Unidade','Lote','Kit','Dispensado','Retorno: kit utilizado','Retorno ao estoque (não administrado)','Não retornado','Adesão estimada (%)','Último retorno','Observação da adesão']]
+      .concat(farmaciaAccountParticipantRows(period).map(function(r){return [r.participant,r.visit,farmaciaStockDate(r.date),[r.product.name,r.product.presentation].filter(Boolean).join(' · '),r.unit,r.lot,r.kit,r.dispensed,r.used,r.back,r.outstanding,r.adherence===null?'':r.adherence,r.returnedOn?farmaciaStockDate(r.returnedOn):'',farmaciaAccountAdherenceNote(r)];}));
   }else{
     var rows=farmaciaAccountRows(period),flows=farmaciaAccountColumns(rows);
     lines=[['Contabilidade do produto do estudo · '+farmaciaCurrentStudyLabel()],['Período',farmaciaStockDate(period.from)+' a '+farmaciaStockDate(period.to)],[],farmaciaAccountHeaders(flows)].concat(rows.map(function(r){return farmaciaAccountLine(r,flows);}));
@@ -1528,7 +1591,9 @@ function farmaciaParticipantCardsHtml(rows,returns,hoje) {
   function card(label,strong,small){return '<div class="farmacia-cycle-balance'+(strong?'':' zero')+'"><span>'+esc(label)+'</span>'+(strong||'<strong><b aria-hidden="true">—</b><b class="sr-only">0</b></strong>')+'<small>'+(small||'nada')+'</small></div>';}
   function count(n,one,many){return n+' '+(n===1?one:many);}
   var states=rows.map(function(r){return farmaciaParticipantReturnState(r,hoje);}),late=states.filter(function(s){return s.late;}).length;
-  var open=rows.filter(function(r,i){return !states[i].exempt&&r.outstanding>0;}),rated=rows.filter(function(r){return r.adherence!==null;}),out=rated.filter(function(r){return farmaciaAccountAdherenceOut(r.adherence);});
+  var open=rows.filter(function(r,i){return !states[i].exempt&&r.outstanding>0;}),seen={};
+  // Os frascos do mesmo período têm uma avaliação só; a parcial espera os que faltam.
+  var rated=rows.filter(function(r){if(r.adherence===null||r.adherencePartial||seen[r.adherenceKey])return false;return seen[r.adherenceKey]=true;}),out=rated.filter(farmaciaAccountRowAdherenceOut);
   var back=farmaciaParticipantTotalHtml(rows,function(r){return r.used+r.back;});
   var cards=card('Total dispensado',farmaciaParticipantTotalHtml(rows,function(r){return r.dispensed;}),esc(count(rows.length,'item dispensado','itens dispensados')))+
     card('Em aberto (não retornado)',farmaciaParticipantTotalHtml(open,function(r){return r.outstanding;}),late?'<b class="chip chip-orange">'+esc(count(late,'retorno pendente','retornos pendentes'))+'</b>':esc(count(open.length,'item','itens')))+
@@ -1536,7 +1601,7 @@ function farmaciaParticipantCardsHtml(rows,returns,hoje) {
   // No Geral a adesão não é avaliada.
   if(farmaciaCycleCommon())return '<div class="farmacia-cycle-balances farmacia-part-cards tres">'+cards+'</div>';
   return '<div class="farmacia-cycle-balances farmacia-part-cards">'+cards+card('Adesão fora de 80–120%',rated.length?'<strong>'+out.length+'</strong>':'',
-    out.map(function(r){return '<b class="chip chip-orange">'+esc(farmaciaAccountAdherenceLabel(r.adherence))+'</b> ';}).join('')+esc('de '+count(rated.length,'item avaliado','itens avaliados')))+'</div>';
+    out.map(function(r){return '<b class="chip chip-orange">'+esc(farmaciaAccountAdherenceLabel(r.adherence))+'</b> ';}).join('')+esc('de '+count(rated.length,'período avaliado','períodos avaliados')))+'</div>';
 }
 // Sem participante escolhido: lista curta para escolher, filtrada pelo que foi digitado na busca.
 function farmaciaParticipantPickerHtml(list,terms) {
@@ -1563,7 +1628,7 @@ function farmaciaParticipantBodyHtml(list,query) {
   var html=(list.length>1?'<div class="farmacia-part-voltar"><button type="button" class="btn-txt farmacia-lotes-voltar" onclick="farmaciaParticipantBack()">'+farmaciaCycleIcon('arrow_back')+'Todos os participantes</button></div>':'')+farmaciaParticipantCardsHtml(current.rows,all.filter(function(event){return event.records[0].data.action==='return';}).length,hoje)+
     '<div class="farmacia-part-titulo"><h3>'+esc(current.text)+'</h3><span role="status">'+esc(status)+'</span></div>'+(typeof farmaciaForecastParticipantHtml==='function'?farmaciaForecastParticipantHtml(current.id):'')+
     (events.length?'<div class="farmacia-cycle-timeline">'+events.map(function(event){return farmaciaParticipantEventHtml(event,rowById,arrived,hoje);}).join('')+'</div>':'<p class="farmacia-cycle-empty">Nenhum evento neste período.</p>');
-  return farmaciaCycleListCard(html,'O resumo considera todo o histórico do participante neste estoque; o período filtra só a linha do tempo. Não retornado = dispensado − retornos'+(farmaciaCycleCommon()?'.':'. Retorno pendente: período previsto de uso encerrado e nenhum kit devolvido. A adesão é a do último retorno com adesão calculada.'));
+  return farmaciaCycleListCard(html,'O resumo considera todo o histórico do participante neste estoque; o período filtra só a linha do tempo. Não retornado = dispensado − retornos'+(farmaciaCycleCommon()?'.':'. Retorno pendente: período previsto de uso encerrado e nenhum kit devolvido. A adesão soma os itens do mesmo produto com a mesma dose diária e o mesmo período de uso.'));
 }
 function farmaciaParticipantHtml() {
   var s=farmaciaParticipantState(),list=farmaciaParticipantSummaries(),current=farmaciaParticipantCurrent(list);

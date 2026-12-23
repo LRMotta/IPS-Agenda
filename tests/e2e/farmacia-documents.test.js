@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, DOMParser */
+/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, farmaciaAccountRows, farmaciaAdherencePeriods, farmaciaParticipantRows, FARMACIA_CYCLE, farmaciaCycleCalculate, DOMParser */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -43,7 +43,7 @@ test('impressão abre prévia de dispensação e ficha consolidada em desktop/ce
     await preview.close();
     await page.evaluate(()=>farmaciaCycleNavigate('cycle','RET1'));
     const lotReady=page.waitForEvent('popup');await page.getByRole('button',{name:'Imprimir ficha do lote / kit',exact:true}).click();const lot=await lotReady;
-    assert.match(await lot.title(),/Ficha de controle/);assert.equal(await lot.locator('tbody tr').count(),2);
+    assert.match(await lot.title(),/Ficha de controle/);assert.equal(await lot.locator('table').first().locator('tbody tr').count(),2);assert.equal(await lot.locator('.lot-table tbody tr').count(),4);
     assert.match(await lot.locator('body').innerText(),/RET-DEMO-01/);await lot.close();
     assert.equal(await page.evaluate(()=>JSON.stringify(FARMACIA_STOCK.data)),before);
     assert.equal(await page.evaluate(()=>window.pending.length),0);
@@ -103,8 +103,85 @@ test('ficha de retorno reúne os retornos do participante na mesma data e identi
     assert.match(a.text,/Item 1\s*Referência documental: RET-DOC-A/);assert.match(a.text,/Item 2\s*Reversão no IRT \/ autorização: IRT-REV-7/);
     assert.match(a.text,/Nome legível:\s*Emissor Demo · CRF-RS 999/);
     const c=await read('RETC');assert.equal(c.rows.length,1);assert.match(c.text,/DEMO-099/);assert.equal(c.title,'Ficha de retorno de medicação — RETC');
-    // A ficha do lote continua com o registro detalhado de cada retorno.
-    assert.match(await page.evaluate(()=>farmaciaDocumentHtml('IN1',true)),/Total retornado até este registro/);
+    // A ficha do lote traz cada retorno como uma linha, com a entrada e o saldo.
+    assert.match(await page.evaluate(()=>farmaciaDocumentHtml('IN1',true)),/Não administrado: voltou ao estoque \(IRT-REV-7\)/);
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+});
+
+test('ficha do lote mostra investigador, faixa e saldo a cada movimento, igual ao da Contabilidade',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);const data=cycleData({farmaciaAccess:'read',studyInvestigator:'Investigador(a) Demo'});
+    const event=(id,detail,date='2026-10-26')=>({id,type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:date+'T12:00:00.000Z',data:{positionId:'IN1',occurredOn:date,document:'',reason:'',...detail}});
+    // Transporte de armazenamento: a chegada cria outra posição do mesmo lote e não muda o saldo do lote.
+    data.movements.push(event('DEP1',{action:'transport_departure',operation:'storage',quantity:20,origin:'Sala A',destination:'Sala B',departureTemperature:20,min:15,max:25}));
+    data.movements.push({...event('ARR1',{action:'transport_arrival',departureId:'DEP1',minTemperature:19,maxTemperature:27}),excursion:true});delete data.movements.at(-1).data.positionId;
+    data.movements.push(event('DEST1',{action:'destination',quantity:5,from:'blocked',destination:'disposal',authorization:'AUT-123'}));data.movements.at(-1).data.positionId='RET1';
+    // Lançamento retroativo: entra na data da atividade, não no fim.
+    data.movements.push({...event('DISP0',{action:'dispense',quantity:10,participantId:'CAD-099',participantLabel:'DEMO-099',visit:'C1D1'},'2026-10-13'),retroactive:true});
+    Object.assign(data.positions.find(p=>p.id==='IN1'),{physical:80,available:70,blocked:10});Object.assign(data.positions.find(p=>p.id==='RET1'),{physical:0,blocked:0});
+    data.positions.push({...data.positions[0],id:'ARR1',revision:'ARR1',physical:20,available:20,blocked:0,origin:'transport',location:'Sala B'});
+    await page.evaluate(d=>{FARMACIA_STOCK.data=d;},data);
+    const read=()=>page.evaluate(()=>{const html=farmaciaDocumentHtml('IN1',true),doc=new DOMParser().parseFromString(html,'text/html');return {html,text:doc.body.innerText,rows:Array.from(doc.querySelectorAll('.lot-table tbody tr')).map(tr=>Array.from(tr.cells).map(td=>td.textContent)),final:farmaciaAccountRows({from:'2026-10-01',to:'2026-12-31'})[0].final};});
+    const lot=await read();
+    assert.match(lot.text,/Investigador\(a\) Principal\s*Investigador\(a\) Demo/);assert.match(lot.text,/Faixa de temperatura\s*15 a 25 °C/);
+    assert.deepEqual(lot.rows.map(r=>[r[0],r[1],r[4],r[5],r[6]]),[
+      ['12/10/2026','Saldo inicial','140','—','140'],['13/10/2026','Dispensação','—','10','130'],['15/10/2026','Dispensação','—','30','100'],
+      ['25/10/2026','Retorno do participante','5','—','105'],['26/10/2026','Bloqueio','—','—','105'],['26/10/2026','Saída para transporte','—','—','105'],
+      ['26/10/2026','Chegada do transporte','—','—','105'],['26/10/2026','Destinação final','—','5','100']]);
+    assert.equal(lot.final,100);assert.doesNotMatch(lot.text,/difere do saldo físico/);
+    assert.match(lot.rows[1][2],/DEMO-099 · C1D1/);assert.match(lot.rows[1][3],/Lançamento retroativo/);assert.match(lot.rows[6][3],/No trajeto: 19 a 27 °C\s*Excursão de temperatura/);
+    // Folha A4 real, para conferência visual.
+    const preview=await browser.newPage();await preview.setContent(lot.html);const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});
+    await preview.pdf({path:path.join(dir,'farmacia-ficha-lote.pdf'),preferCSSPageSize:true});await preview.setViewportSize({width:760,height:1050});await preview.emulateMedia({media:'print'});await preview.screenshot({path:path.join(dir,'farmacia-ficha-lote.png'),fullPage:true});await preview.close();
+    // Histórico que não fecha com o saldo atual é avisado; no Geral não há investigador.
+    await page.evaluate(()=>{FARMACIA_STOCK.data.positions[0].physical=79;});assert.match((await read()).text,/saldo das movimentações \(100 comprimidos\) difere do saldo físico atual \(99 comprimidos\)/);
+    await page.evaluate(()=>{FARMACIA_STOCK.studyId='@IPS_COMMON';});assert.doesNotMatch((await read()).text,/Investigador\(a\) Principal/);
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+});
+
+test('adesão soma os frascos do mesmo período, marca a parcial e não mistura dose, produto ou período',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{
+    const {page,errors}=await cycleFixture(browser);const data=cycleData({farmaciaAccess:'read',studyInvestigator:'Investigador(a) Demo'});
+    data.products.push({...data.products[0],id:'PR2',name:'Outra concentração'});
+    data.positions=[['A','PR1','LA'],['B','PR1','LB'],['C','PR2','LC']].map(([id,productId,lot])=>({...data.positions[0],id,revision:id,productId,lot}));data.movements=[];
+    const event=(id,date,detail,extra={})=>({id,type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:date+'T12:00:00.000Z',data:{occurredOn:date,document:'',reason:'',confirmed:true,...detail},...extra});
+    const dispense=(id,positionId)=>event(id,'2026-08-01',{action:'dispense',positionId,quantity:30,participantId:'CAD-014',participantLabel:'DEMO-014',visit:'C1D1'});
+    const dose=(over={})=>({dailyDose:1,firstDose:'2026-08-01',lastDose:'2026-09-25',confirmedFixedDose:true,...over});
+    const back=(id,date,dispenseId,positionId,quantity,adherence=dose(),days=56)=>event(id,date,{action:'return',positionId,dispenseId,quantity,location:'Área segregada',adherence},{adherenceResult:{days,consumed:30-quantity,expected:days*adherence.dailyDose,percent:(30-quantity)/(days*adherence.dailyDose)*100}});
+    data.movements=[dispense('D1','A'),dispense('D2','B'),dispense('D3','C'),back('R1','2026-09-26','D1','A',0),back('R2','2026-09-27','D2','B',4)];
+    const run=movements=>page.evaluate(([d,m])=>{FARMACIA_STOCK.data={...d,movements:m};const p=farmaciaAdherencePeriods(m);return Object.fromEntries(Object.keys(p).map(id=>[id,[Math.round(p[id].percent*10)/10,p[id].ids.length,p[id].missing]]));},[data,movements]);
+    const [d1,d2,d3,r1,r2]=data.movements;
+    assert.deepEqual(await run([d1,d2,d3,r1,r2]),{D1:[100,2,0],D2:[100,2,0]},'dois frascos: 56 de 56; outra concentração fica fora');
+    assert.deepEqual(await run([d1,d2,d3,r1]),{D1:[53.6,1,1]},'falta o segundo frasco');
+    const cheio=event('RS','2026-09-26',{action:'return',positionId:'B',dispenseId:'D2',quantity:30,returnTo:'stock',returnKind:'not_administered'});
+    assert.deepEqual(await run([d1,d2,d3,r1,cheio]),{D1:[53.6,1,0]},'o que voltou inteiro ao estoque não falta');
+    assert.deepEqual(await run([d1,d2,d3,r1,back('R2','2026-09-27','D2','B',4,dose({dailyDose:2}))]),{D1:[53.6,1,1],D2:[23.2,1,1]},'dose diferente no mesmo período não soma e fica parcial');
+    const first=dose({lastDose:'2026-08-30'}),second=dose({firstDose:'2026-08-31',lastDose:'2026-09-29'});
+    assert.deepEqual(await run([d1,d2,d3,back('R1','2026-08-30','D1','A',0,first,30),back('R2','2026-09-29','D2','B',3,second,30)]),{D1:[100,1,0],D2:[90,1,0]},'períodos seguidos são avaliados cada um por si');
+    const outro={...d2,data:{...d2.data,participantId:'CAD-099'}};assert.deepEqual((await run([d1,outro,d3,r1])).D1,[53.6,1,0],'outro participante não conta');
+    // Cada ficha vale até o próprio último retorno: a primeira fica parcial; a segunda já fecha o período.
+    await run(data.movements);
+    const sheet=id=>page.evaluate(id=>{const doc=new DOMParser().parseFromString(farmaciaDocumentHtml(id,false),'text/html');return {text:doc.body.innerText,row:Array.from(doc.querySelectorAll('table')[1].querySelectorAll('tbody tr')).map(tr=>Array.from(tr.cells).map(td=>td.textContent))};},id);
+    const a=await sheet('R1'),b=await sheet('R2');
+    assert.match(a.text,/Investigador\(a\) Principal\s*Investigador\(a\) Demo/);assert.doesNotMatch(a.text,/Faixa de temperatura/);
+    assert.deepEqual(a.row.map(r=>[r[0],r[7]]),[['1','53.6% (parcial: falta avaliar 1 item)']].map(r=>[r[0],r[1].replace('.',a.row[0][7].includes(',')?',':'.')]));
+    assert.deepEqual(b.row.map(r=>[r[0],r[4],r[5],r[6],r[7]]),[['1 + 1 de outra ficha','56','56 comprimidos','56 comprimidos','100%']]);
+    // Listas, Contabilidade e cartão do participante usam a mesma soma; o período conta uma vez.
+    await page.evaluate(()=>farmaciaCycleNavigate('return'));
+    assert.equal(await page.locator('.chip-green',{hasText:'Adesão: 100% · soma de 2 dispensações'}).count(),2);
+    await page.evaluate(()=>{farmaciaCycleNavigate('participant');});
+    assert.match(await page.locator('.farmacia-part-cards').innerText(),/0\s*de 1 período avaliado/);
+    const rows=await page.evaluate(()=>farmaciaParticipantRows('CAD-014').map(r=>[r.adherence,r.adherencePartial,r.adherenceDetail]));
+    assert.deepEqual(rows,[[100,false,'soma de 2 dispensações'],[100,false,'soma de 2 dispensações'],[null,false,'']]);
+    await run([d1,d2,d3,r1]);await page.evaluate(()=>farmaciaCycleNavigate('return'));
+    assert.equal(await page.locator('.chip-gray',{hasText:'Adesão parcial:'}).count(),1);
+    // A prévia do formulário já soma o frasco avaliado antes.
+    await page.evaluate(d=>{FARMACIA_STOCK.data.farmaciaAccess='manage';FARMACIA_CYCLE.form={action:'return',positionId:'B'};const f=document.createElement('form');f.id='farmaciaCycleForm';for(const [k,v] of Object.entries(d)){const i=document.createElement('input');i.name=k;i.type=/^(quantity|dailyDose)$/.test(k)?'number':k==='calculateAdherence'?'checkbox':'text';if(i.type==='checkbox')i.checked=true;else i.value=v;f.append(i);}const box=document.createElement('div');box.id='farmaciaCycleCalculation';document.body.append(f,box);farmaciaCycleCalculate();},{calculateAdherence:'',dispenseId:'D2',dailyDose:'1',quantity:'4',firstDose:'2026-08-01',lastDose:'2026-09-25',occurredOn:'2026-09-27'});
+    assert.match(await page.locator('#farmaciaCycleCalculation').innerText(),/100,0%[\s\S]*Consumo estimado: 56 · soma de 2 dispensações/);assert.equal(await page.locator('.chip-orange',{hasText:'Adesão'}).count(),0);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });

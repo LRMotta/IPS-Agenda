@@ -9,7 +9,7 @@ const COMMON = '@IPS_COMMON';
 function fixture() {
   const ss = new FakeSpreadsheet({}), state = {uuid:0, today:'2026-11-10', access:'manage'};
   const server = runFiles(['FarmaciaEstoque.gs', 'FarmaciaLocais.gs', 'FarmaciaCatalogActions.gs', 'FarmaciaAjustes.gs'], {
-    Utilities:{getUuid:() => 'test-' + (++state.uuid)}, FARMACIA_COMMON_SCOPE_:COMMON
+    Utilities:{getUuid:() => 'test-' + (++state.uuid)}, FARMACIA_COMMON_SCOPE_:COMMON, getCodexSpreadsheet_:() => ss
   });
   server.farmaciaToday_ = () => state.today;
   server.codexWithDocumentLock_ = (name, fn) => fn();

@@ -592,6 +592,20 @@ function farmaciaAuthors_(records, users) {
   return result;
 }
 
+// Cabeçalho do memorando: retrato do cadastro do estudo no momento do registro (aba Projetos).
+// O memorando (FarmaciaCiclo.gs) grava tudo; getFarmaciaEstoque usa o investigador nas fichas do lote e de retorno.
+function farmaciaDestinationMemoStudy_(studyId) {
+  var sheet = getCodexSpreadsheet_().getSheetByName('Projetos');
+  var empty = { code: '', sponsor: '', cro: '', site: '', investigator: '' };
+  if (!sheet || sheet.getLastRow() < 2) return empty;
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 11).getValues();
+  var matches = rows.filter(function(row) { return String(row[0] || '') === studyId; });
+  if (matches.length !== 1) return empty;
+  var row = matches[0];
+  function cell(index) { return String(row[index] === undefined || row[index] === null ? '' : row[index]).trim().slice(0, 300); }
+  return { code: cell(2), sponsor: cell(9), cro: cell(10), site: cell(8), investigator: cell(5) };
+}
+
 function getFarmaciaEstoque(studyId, restricted) {
   var readSnapshot = {};
   var context = farmaciaContext_(studyId, restricted, 'read', readSnapshot);
@@ -600,6 +614,8 @@ function getFarmaciaEstoque(studyId, restricted) {
   var locations = farmaciaReadLocations_();
   var productsWithStockHistory = farmaciaProductsWithStock_(data.records || []);
   return { study: context.access.farmaciaStudy, restricted: restricted, configured: !!context.ss,
+    // Investigador(a) Principal do cadastro do estudo, para as fichas impressas. O Geral não tem estudo.
+    studyInvestigator: studyId === FARMACIA_COMMON_SCOPE_ ? '' : farmaciaDestinationMemoStudy_(studyId).investigator,
     authors: farmaciaAuthors_(data.products.concat(data.movements, data.prepProtocols || [], data.counts || [], data.memoComplements || []), readSnapshot.users),
     locationsConfigured: locations.configured, storageUnits: locations.units,
     locationsCanManage: context.access.role === 'admin' || context.access.role === 'user',

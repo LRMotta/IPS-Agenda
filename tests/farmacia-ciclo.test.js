@@ -42,6 +42,13 @@ function fixture(overrides = {}) {
   return {server,app,state,lock:lock.state,product,position,payload,write,stock,sheet,movement};
 }
 
+test('consulta do estoque leva o investigador do cadastro do estudo, só do estudo consultado e sem travar quando falta',()=>{
+  const f=fixture();assert.equal(f.stock().studyInvestigator,'','sem a aba Projetos a consulta continua');
+  f.app.sheets.Projetos=new FakeSheet('Projetos',[['ID','Nome','Código','Esp','Fase','PI','Sub1','Sub2','Centro','Patrocinador','CRO'],['P2','Estudo B','PROT-002','','','Outro PI','','','','',''],['P1','Estudo A','PROT-001','','',' PI Demo ','','','','','']]);
+  assert.equal(f.stock().studyInvestigator,'PI Demo');
+  f.app.sheets.Projetos.rows[2][5]='';assert.equal(f.stock().studyInvestigator,'');
+});
+
 test('dispensação baixa apenas disponível, valida participante e preserva replay/idempotência',()=>{
   const f=fixture(),p=f.payload({platformReference:'IRT-unique'}),id=f.server.registrarCicloFarmacia(p).id;
   assert.equal(f.stock().positions[0].physical,110);assert.equal(f.stock().positions[0].available,110);

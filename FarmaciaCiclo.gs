@@ -507,19 +507,6 @@ function registrarDispensacaoFarmacia(payload) {
 // continua sendo uma destinação própria no ledger, ligada às demais pelo memorando.
 var FARMACIA_DESTINATION_MEMO_MAX_ITEMS_ = 30;
 
-// Cabeçalho do memorando: retrato do cadastro do estudo no momento do registro (aba Projetos).
-function farmaciaDestinationMemoStudy_(studyId) {
-  var sheet = getCodexSpreadsheet_().getSheetByName('Projetos');
-  var empty = { code: '', sponsor: '', cro: '', site: '', investigator: '' };
-  if (!sheet || sheet.getLastRow() < 2) return empty;
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 11).getValues();
-  var matches = rows.filter(function(row) { return String(row[0] || '') === studyId; });
-  if (matches.length !== 1) return empty;
-  var row = matches[0];
-  function cell(index) { return String(row[index] === undefined || row[index] === null ? '' : row[index]).trim().slice(0, 300); }
-  return { code: cell(2), sponsor: cell(9), cro: cell(10), site: cell(8), investigator: cell(5) };
-}
-
 function farmaciaDestinationMemoNumber_(ledger, restricted, occurredOn) {
   var prefix = 'MEM-' + (restricted ? 'R-' : '') + occurredOn.slice(0, 4) + '-', seen = {};
   ledger.records.forEach(function(item) {
