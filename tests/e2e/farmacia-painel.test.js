@@ -53,7 +53,7 @@ async function fixture(browser, width = 1440) {
   page.on('console', message => { if (['error', 'warning'].includes(message.type())) errors.push(message.text()); });
   await page.route('**/*', route => route.abort());
   await page.clock.install({ time:new Date('2026-10-26T15:00:00.000Z') });
-  const styles = ['IndexFarmaciaCiclo.html', 'IndexFarmaciaCompras.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaPainel.html'].map(file => tagBody(readProjectFile(file), 'style')).join('\n');
+  const styles = ['IndexFarmaciaCiclo.html', 'IndexFarmaciaCompras.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaPrevisao.html', 'IndexFarmaciaPainel.html'].map(file => tagBody(readProjectFile(file), 'style')).join('\n');
   await page.setContent('<!doctype html><html lang="pt-BR"><head><title>IPS | Farmácia — painel local</title>' + ['IndexStyles.html', 'IndexStylesAfterDashboard.html', 'IndexTransporteCentralStyles.html', 'IndexRegulatorioStyles.html'].map(readProjectFile).join('') +
     '<style>' + styles + '</style></head><body>' + readProjectFile('IndexContent.html').replace(/<img\b[^>]*>/g, '<span>IPS | UCS</span>') + readProjectFile('IndexContentAfterDashboard.html') + readProjectFile('IndexContentAfterStock.html') + '</body></html>');
   await installMaterialIcons(page);
@@ -81,7 +81,7 @@ async function fixture(browser, width = 1440) {
     ${contentAccessibilitySource(['applyAppBootstrapData', 'applyFarmaciaAccess', 'carregarFarmacia', 'farmaciaAccessLabel', 'selecionarFarmaciaStudy', 'renderFarmaciaStudies', 'farmaciaStudyLabel', 'abrirFarmaciaView', 'irPara', 'toggleNavFarmacia', 'appSyncNavAccessibility', 'setMobileNav', 'closeMobileNav', 'toggleMobileNav',
       'appDialogFocusable', 'appFocusDialog', 'appHasUnsavedChanges', 'appMarkUnsavedChanges', 'appClearUnsavedChanges', 'appEditableDirtyScope', 'appConfirmNavigationIfDirty', 'appOpenUnsavedConfirm', 'fecharConfirmUnsaved', 'fecharOverlay', 'appSetStatus', 'appSetInlineStatusMessage'])}
   ` });
-  for (const file of ['IndexFarmaciaScripts.html', 'IndexFarmaciaViewScripts.html', 'IndexFarmaciaLocationActions.html', 'IndexFarmaciaActions.html', 'IndexFarmaciaCiclo.html', 'IndexFarmaciaCompras.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaDocumentos.html', 'IndexFarmaciaPainel.html']) {
+  for (const file of ['IndexFarmaciaScripts.html', 'IndexFarmaciaViewScripts.html', 'IndexFarmaciaLocationActions.html', 'IndexFarmaciaActions.html', 'IndexFarmaciaCiclo.html', 'IndexFarmaciaCompras.html', 'IndexFarmaciaPreparo.html', 'IndexFarmaciaDocumentos.html', 'IndexFarmaciaPrevisao.html', 'IndexFarmaciaPainel.html']) {
     await page.addScriptTag({ content:tagBody(readProjectFile(file), 'script') });
   }
   await page.evaluate(() => { applyFarmaciaAccess(); });
@@ -318,6 +318,67 @@ test('respostas obsoletas, falha, leitura incompleta e perda de acesso não deix
     await page.evaluate(() => applyAppBootstrapData({ access:{ ok:true, email:'farm@example.invalid', name:'Equipe', role:'user', farmaciaAccess:'manage', farmaciaCommonAccess:'manage' } }));
     await reply('getFarmaciaPainel', panelData());
     assert.equal(await rows(page).count(), 10);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Próximas dispensações (23/12/2026): leitura própria, só quando a aba é aberta.
+function forecastData() {
+  const base = { studyId:'P1', restricted:false, studyLabel:'Estudo demonstrativo A', studyCode:'DEMO-A-301', presentation:'100 mg', unit:'frasco', relevant:true, pending:0, rule:{ id:'FPD-1', mode:'interval', intervalDays:21, quantity:2, leadDays:14 } };
+  const row = (date, n, extra) => ({ date, source:'estimated', visit:'', late:false, from:'2026-10-19', participantId:'CAD-' + n, participant:'DEMO-0' + n, quantity:2, missing:0, balance:0, expiring:0, ...extra });
+  const person = (n, extra) => ({ participantId:'CAD-' + n, participant:'DEMO-0' + n, revision:'', basisId:'D' + n, lastDate:'2026-10-19', lastQuantity:2, useDays:0, state:'active', reason:'', adjusted:false, quantity:2, firstDue:'2026-11-09', ...extra });
+  return { today:'2026-10-26', limits:{ horizon:90, agendaDays:7, staleDays:30 }, agendaUnavailable:false, incomplete:[], products:[
+    { ...base, productId:'OK', title:'Alfa', usable:9, participants:[person(20)], rows:[row('2026-11-09', 20, { balance:7 })] },
+    { ...base, productId:'LATER', title:'Beta', usable:2, participants:[person(21)], rows:[row('2026-11-02', 21), row('2026-12-20', 21, { missing:2 })] },
+    { ...base, productId:'SHORT', title:'Zeta <b>x</b>', usable:4, participants:[person(14), person(15), person(16, { state:'ended', reason:'Descontinuado' })],
+      rows:[row('2026-10-24', 14, { late:true, balance:2 }), row('2026-11-05', 15, { source:'agenda', visit:'C2D1', missing:2 })] },
+    { ...base, productId:'NONE', title:'Resgate', usable:5, rule:{ id:'FPD-2', mode:'none', intervalDays:0, quantity:0, leadDays:0 }, participants:[], rows:[] },
+    { ...base, productId:'NORULE', title:'Gama', usable:5, rule:null, participants:[], rows:[] }] };
+}
+
+for (const width of [1440, 390]) test('Próximas dispensações: falta primeiro, período, filtros e atalhos em ' + width + ' px', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless:true });
+  try {
+    const { page, errors, reply } = await fixture(browser, width), results = page.locator('#farmaciaPainelResults');
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    const count = () => page.evaluate(() => pending.filter(call => call.method === 'getFarmaciaPrevisao').length);
+    await openPanel(page, reply);
+    assert.equal(await count(), 0, 'nada é calculado antes de abrir a aba');
+    await page.locator('#farmaciaPainelTabStudies').click();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#farmaciaPainelTabForecast').getAttribute('aria-selected'), 'true');
+    assert.equal(await count(), 1);
+    await page.locator('#farmaciaPainelSearch').fill('x'); await page.locator('#farmaciaPainelSearch').fill('');
+    assert.equal(await count(), 1, 'filtrar durante a leitura não repete a chamada');
+    await reply('getFarmaciaPrevisao', { message:'Fora do ar.' }, true);
+    await results.getByRole('button', { name:/Tentar novamente/ }).click();
+    await reply('getFarmaciaPrevisao', forecastData());
+    const titles = () => results.locator('.farmacia-prev-topo h3').allInnerTexts();
+    assert.deepEqual((await titles()).map(t => t.replace(/ 100 mg$/, '')), ['Zeta <b>x</b>', 'Alfa', 'Beta', 'Sem regra de previsão']);
+    const short = await results.locator('.farmacia-prev-bloco').first().innerText();
+    assert.match(short, /Previsto: 4 frascos · Utilizável: 4 frascos/);
+    assert.match(short, /Faltam 2 frascos em 30 dias/);
+    assert.match(short, /Prazo de pedido passou em 22\/10\/2026[\s\S]*Primeira falta em 05\/11\/2026/);
+    assert.match(short, /Atrasada, conferir[\s\S]*21 dias após 19\/10\/2026[\s\S]*Agendada[\s\S]*C2D1/);
+    assert.match(short, /Fora da previsão: DEMO-016 \(Descontinuado\)/);
+    assert.equal(await fits(), true);
+    const dir = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-agenda-playwright'); fs.mkdirSync(dir, { recursive:true });
+    await page.screenshot({ animations:'disabled', fullPage:true, path:path.join(dir, 'farmacia-painel-previsao-' + width + '.png') });
+    await page.locator('#farmaciaPainelForecastDays').selectOption('60');
+    assert.deepEqual((await titles()).map(t => t.replace(/ 100 mg$/, '')), ['Zeta <b>x</b>', 'Beta', 'Alfa', 'Sem regra de previsão']);
+    await page.locator('#farmaciaPainelForecastShort').selectOption('short');
+    assert.equal((await titles()).length, 2);
+    await page.locator('#farmaciaPainelForecastShort').selectOption('all');
+    await page.locator('#farmaciaPainelSearch').fill('demo-015'); assert.equal((await titles()).length, 1);
+    await page.locator('#farmaciaPainelSearch').fill('');
+    // Outra aba esconde os campos da previsão; voltar não relê.
+    await page.locator('#farmaciaPainelTabPending').click();
+    assert.equal(await page.locator('#farmaciaPainelForecastDaysField').isVisible(), false);
+    await page.locator('#farmaciaPainelTabForecast').click(); assert.equal(await count(), 0);
+    await page.evaluate(() => { pending.length = 0; });
+    await results.getByRole('button', { name:/Definir regra de Gama/ }).click();
+    const target = await page.evaluate(() => FARMACIA_PAINEL.target || null);
+    assert.ok(target === null || target.pane === 'protocol');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

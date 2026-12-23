@@ -125,7 +125,7 @@
   .farmacia-lotes-table tr[data-lot-position]{cursor:pointer}.farmacia-lotes-table tr[data-lot-position]:hover td{background:#f3f7ff}
   .farmacia-lotes-voltar{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;padding:4px 0}
   /* Participantes: seletor na barra, resumo e linha do tempo num bloco só. */
-  .farmacia-part-seletor{display:contents}.farmacia-part-seletor .farmacia-option-search{width:200px;height:36px;margin:0;font-size:12.5px}.farmacia-part-seletor .farmacia-option-status{order:9;flex:1 1 100%;margin:0}.farmacia-cycle-data select.f-select{padding-right:28px}.farmacia-cycle-data select#farmaciaParticipantSelect{max-width:280px}
+  .farmacia-part-seletor{display:contents}.farmacia-part-seletor .farmacia-option-search{width:200px;height:36px;margin:0;font-size:12.5px}.farmacia-part-seletor .farmacia-option-status{order:9;flex:1 1 100%;margin:0}.farmacia-cycle-data select.f-select{padding-right:28px}.farmacia-cycle-data select#farmaciaParticipantSelect{max-width:280px}.farmacia-part-escolha{position:relative;display:inline-flex;min-width:0}.farmacia-cycle-data .farmacia-part-escolha.com-x select.f-select{padding-right:58px}
   .farmacia-part-cards{border:0;border-bottom:1px solid #edf1f7;border-radius:0;margin:0}.farmacia-part-cards.tres{grid-template-columns:repeat(3,minmax(0,1fr))}.farmacia-part-cards .farmacia-cycle-balance em{font-style:normal;font-size:14px;color:var(--text-muted)}.farmacia-cycle-lista .farmacia-part-cards strong{font-weight:500}.farmacia-part-cards .farmacia-cycle-balance strong.farmacia-part-varios{font-size:16px;line-height:1.5}.farmacia-part-cards .chip{font-weight:500}
   .farmacia-part-titulo{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;padding:18px 24px 0}.farmacia-part-titulo h3{margin:0;font-size:16px;overflow-wrap:anywhere}.farmacia-part-titulo span{font-size:12px;color:var(--text-muted)}
   .farmacia-part-evento{min-width:0}.farmacia-part-evento .farmacia-cycle-event-top time{font-size:12.5px;font-weight:500;color:var(--text-secondary)}.farmacia-part-evento>.farmacia-chips{margin:0 0 8px}.farmacia-part-evento>p{overflow-wrap:anywhere}.farmacia-part-evento>.tc-acao{margin-top:8px}.farmacia-part-evento small time{white-space:nowrap}
@@ -138,7 +138,7 @@
   .farmacia-part-orienta{margin:0;padding:16px 20px 12px;font-size:13px;color:var(--text-secondary)}
   @media(max-width:1400px){.farmacia-abas .tc-tab{padding-left:10px;padding-right:10px}}
   @media(max-width:1320px){.farmacia-abas.tc-tabs{gap:2px}.farmacia-abas .tc-tab{padding-left:6px;padding-right:6px}}
-  @media(max-width:760px){.farmacia-part-seletor .farmacia-cycle-data{width:100%}.farmacia-part-seletor .farmacia-option-search{width:100%}.farmacia-cycle-data select#farmaciaParticipantSelect{flex:1;max-width:none;min-width:0}.farmacia-part-cards.tres{grid-template-columns:1fr 1fr}.farmacia-part-itens li{grid-template-columns:minmax(0,1fr);gap:8px}.farmacia-part-qtd{text-align:left}.farmacia-part-qtd .farmacia-chips{justify-content:flex-start}.farmacia-part-ordenar{margin-left:0}.farmacia-part-itens .tc-acao{justify-self:start}.farmacia-part-titulo{padding:16px 16px 0}}
+  @media(max-width:760px){.farmacia-part-seletor .farmacia-cycle-data{width:100%}.farmacia-part-seletor .farmacia-option-search{width:100%}.farmacia-part-escolha{flex:1}.farmacia-cycle-data select#farmaciaParticipantSelect{flex:1;max-width:none;min-width:0}.farmacia-part-cards.tres{grid-template-columns:1fr 1fr}.farmacia-part-itens li{grid-template-columns:minmax(0,1fr);gap:8px}.farmacia-part-qtd{text-align:left}.farmacia-part-qtd .farmacia-chips{justify-content:flex-start}.farmacia-part-ordenar{margin-left:0}.farmacia-part-itens .tc-acao{justify-self:start}.farmacia-part-titulo{padding:16px 16px 0}}
 </style>
 <script>
 var FARMACIA_CYCLE = { pane:'overview',filter:'all',positionId:'',tab:'events',form:null,participants:null,participantRead:0,renderData:null };
@@ -248,9 +248,11 @@ function farmaciaLifecycleRender() {
   if(FARMACIA_CYCLE.form&&typeof farmaciaPrepIsForm==='function'&&farmaciaPrepIsForm(FARMACIA_CYCLE.form)){pane.innerHTML=farmaciaPrepFormHtml(FARMACIA_CYCLE.form);farmaciaPrepBind();return;}
   if(FARMACIA_CYCLE.form&&typeof farmaciaCountIsForm==='function'&&farmaciaCountIsForm(FARMACIA_CYCLE.form)){pane.innerHTML=farmaciaCountFormHtml(FARMACIA_CYCLE.form);farmaciaCountBind();return;}
   if(FARMACIA_CYCLE.form&&typeof farmaciaMemoIsForm==='function'&&farmaciaMemoIsForm(FARMACIA_CYCLE.form)){pane.innerHTML=farmaciaMemoFormHtml(FARMACIA_CYCLE.form);farmaciaMemoBind();return;}
+  if(FARMACIA_CYCLE.form&&typeof farmaciaForecastIsForm==='function'&&farmaciaForecastIsForm(FARMACIA_CYCLE.form)){pane.innerHTML=farmaciaForecastFormHtml(FARMACIA_CYCLE.form);farmaciaForecastBind();return;}
   if(FARMACIA_CYCLE.form){pane.innerHTML=farmaciaCycleFormHtml(FARMACIA_CYCLE.form);farmaciaCycleBindForm();return;}
   pane.innerHTML=FARMACIA_CYCLE.pane==='count'&&typeof farmaciaCountViewHtml==='function'?farmaciaCountViewHtml():FARMACIA_CYCLE.pane==='orders'&&farmaciaCycleCommon()&&typeof farmaciaPurchaseOrdersHtml==='function'?farmaciaPurchaseOrdersHtml():FARMACIA_CYCLE.pane==='protocol'&&!farmaciaCycleCommon()&&typeof farmaciaPrepViewHtml==='function'?farmaciaPrepViewHtml():FARMACIA_CYCLE.pane==='report'?(farmaciaCycleCommon()?farmaciaCycleReportHtml():farmaciaAccountHtml()):FARMACIA_CYCLE.pane==='cycle'?farmaciaCycleDetailHtml():FARMACIA_CYCLE.pane==='participant'?farmaciaParticipantHtml():FARMACIA_CYCLE.pane==='destination'?farmaciaCycleMemoListHtml():farmaciaCycleListHtml(FARMACIA_CYCLE.pane);
   if(FARMACIA_CYCLE.pane==='protocol'&&typeof farmaciaPrepContactsLoad==='function')farmaciaPrepContactsLoad();
+  if((FARMACIA_CYCLE.pane==='protocol'||FARMACIA_CYCLE.pane==='participant')&&typeof farmaciaForecastLoad==='function')farmaciaForecastLoad();
   farmaciaCycleApplyListFilter();
 }
 // Abas do ciclo: o Geral não tem transporte, destinação nem protocolo de preparo, mas tem pedidos de compra; o relatório muda de nome por escopo.
@@ -1559,7 +1561,7 @@ function farmaciaParticipantBodyHtml(list,query) {
   if(s.order!=='asc')events.reverse();
   var status=s.from&&s.to&&s.from>s.to?'A data inicial é depois da final.':(s.from||s.to?events.length+' de ':'')+all.length+(all.length===1?' evento':' eventos')+(s.from||s.to?' no período':'');
   var html=(list.length>1?'<div class="farmacia-part-voltar"><button type="button" class="btn-txt farmacia-lotes-voltar" onclick="farmaciaParticipantBack()">'+farmaciaCycleIcon('arrow_back')+'Todos os participantes</button></div>':'')+farmaciaParticipantCardsHtml(current.rows,all.filter(function(event){return event.records[0].data.action==='return';}).length,hoje)+
-    '<div class="farmacia-part-titulo"><h3>'+esc(current.text)+'</h3><span role="status">'+esc(status)+'</span></div>'+
+    '<div class="farmacia-part-titulo"><h3>'+esc(current.text)+'</h3><span role="status">'+esc(status)+'</span></div>'+(typeof farmaciaForecastParticipantHtml==='function'?farmaciaForecastParticipantHtml(current.id):'')+
     (events.length?'<div class="farmacia-cycle-timeline">'+events.map(function(event){return farmaciaParticipantEventHtml(event,rowById,arrived,hoje);}).join('')+'</div>':'<p class="farmacia-cycle-empty">Nenhum evento neste período.</p>');
   return farmaciaCycleListCard(html,'O resumo considera todo o histórico do participante neste estoque; o período filtra só a linha do tempo. Não retornado = dispensado − retornos'+(farmaciaCycleCommon()?'.':'. Retorno pendente: período previsto de uso encerrado e nenhum kit devolvido. A adesão é a do último retorno com adesão calculada.'));
 }
@@ -1567,8 +1569,8 @@ function farmaciaParticipantHtml() {
   var s=farmaciaParticipantState(),list=farmaciaParticipantSummaries(),current=farmaciaParticipantCurrent(list);
   if(!list.length)return farmaciaCycleToolbarHtml('participant',false)+farmaciaCycleListCard('<p class="farmacia-cycle-empty">Nenhuma dispensação a participante neste estoque.</p>','');
   var picker='<div class="farmacia-part-seletor" oninput="farmaciaParticipantSearch()">'+(list.length>1?farmaciaCycleOptionSearch('farmaciaParticipantSelect','Buscar participante','Buscar participante...'):'')+
-    '<span class="farmacia-cycle-data"><label for="farmaciaParticipantSelect">Participante</label><select class="f-input f-select" id="farmaciaParticipantSelect" onchange="farmaciaParticipantChange()">'+(list.length>1?'<option value="">Selecione</option>':'')+
-    list.map(function(p){return '<option value="'+esc(p.id)+'"'+(p===current?' selected':'')+'>'+esc(p.text)+'</option>';}).join('')+'</select></span></div>';
+    '<span class="farmacia-cycle-data"><label for="farmaciaParticipantSelect">Participante</label><span class="farmacia-part-escolha'+(list.length>1&&current?' com-x':'')+'"><select class="f-input f-select" id="farmaciaParticipantSelect" onchange="farmaciaParticipantChange()">'+(list.length>1?'<option value="">Selecione</option>':'')+
+    list.map(function(p){return '<option value="'+esc(p.id)+'"'+(p===current?' selected':'')+'>'+esc(p.text)+'</option>';}).join('')+'</select>'+(list.length>1?'<button type="button" class="ac-clear" id="farmaciaParticipantClear" onclick="farmaciaParticipantBack()" aria-label="Limpar participante e voltar à lista" title="Voltar à lista de participantes"'+(current?'':' hidden')+'>'+farmaciaCycleIcon('close')+'</button>':'')+'</span></span></div>';
   var order='<span class="farmacia-cycle-data farmacia-part-ordenar"><label for="farmaciaParticipantOrder">Ordenar</label><select class="f-input f-select" id="farmaciaParticipantOrder" onchange="farmaciaParticipantChange()"><option value="desc">Mais recente primeiro</option><option value="asc"'+(s.order==='asc'?' selected':'')+'>Cronológica</option></select></span>';
   return '<div class="toolbar-card farmacia-cycle-toolbar"><div class="farmacia-cycle-filtros" role="search">'+picker+farmaciaCycleDateField('farmaciaParticipantFrom','De',s.from,'farmaciaParticipantChange()')+farmaciaCycleDateField('farmaciaParticipantTo','Até',s.to,'farmaciaParticipantChange()')+order+'</div></div>'+
     '<div id="farmaciaParticipantBody">'+farmaciaParticipantBodyHtml(list,'')+'</div>';
@@ -1577,6 +1579,9 @@ function farmaciaParticipantHtml() {
 function farmaciaParticipantRefresh() {
   var body=document.getElementById('farmaciaParticipantBody'),input=document.querySelector('.farmacia-option-search[data-option-target="farmaciaParticipantSelect"]');
   if(body)body.innerHTML=farmaciaParticipantBodyHtml(farmaciaParticipantSummaries(),input?input.value:'');
+  // X como o do seletor de estoque: só com um participante escolhido.
+  var clear=document.getElementById('farmaciaParticipantClear'),chosen=!!document.getElementById('farmaciaParticipantSelect').value;
+  if(clear){clear.hidden=!chosen;clear.parentNode.classList.toggle('com-x',chosen);}
 }
 function farmaciaParticipantChange() {
   var s=farmaciaParticipantState();

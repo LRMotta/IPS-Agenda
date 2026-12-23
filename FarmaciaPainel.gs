@@ -1,5 +1,5 @@
 // Farmácia › Painel: visão gerencial entre estudos, estoque Geral e sondas. Somente leitura: não grava, não cria
-// abas nem cabeçalhos, não envia e-mails e não cruza Agenda ou SoA. Uma leitura em lote traz todos os ledgers
+// abas nem cabeçalhos, não envia e-mails e não cruza Agenda ou SoA (a previsão, em FarmaciaPrevisao.gs, tem leitura própria). Uma leitura em lote traz todos os ledgers
 // (como nas notas fiscais) e o replay é o mesmo do estoque.
 // Cegamento: só entram os estudos e classes que o usuário pode abrir. Uma classe restrita sem concessão não é
 // sequer desserializada, e por isso não aparece em contagem, linha, aviso de leitura incompleta ou erro.

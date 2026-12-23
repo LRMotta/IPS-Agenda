@@ -297,6 +297,50 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
   });
 }
 
+var TRANSPORTE_ENTREGAS_LOTE_MAX_ = 30;
+
+/**
+ * Varias entregas confirmadas de uma vez (Em transito). Cada item passa pela mesma RPC da confirmacao individual, com
+ * lock, conferencia de status e AWB e auditoria proprios: um conflito nao impede os outros e o lock nao fica preso
+ * durante o lote. Erro inesperado (lock, planilha) encerra o lote; os restantes voltam como nao tentados.
+ * itens: [{ agendaId, slot, awb }]. Devolve { ok, resultados: [{ agendaId, slot, ok, erro? }] } na mesma ordem.
+ */
+function confirmarEntregasTransporte(itens) {
+  transporteAssertOperador_();
+  codexAssertCanWrite_('confirmarEntregasTransporte', 'Agenda', '');
+  if (!Array.isArray(itens) || !itens.length) return { erro: 'Nenhum transporte selecionado.' };
+  if (itens.length > TRANSPORTE_ENTREGAS_LOTE_MAX_) return { erro: 'Confirme no máximo ' + TRANSPORTE_ENTREGAS_LOTE_MAX_ + ' entregas por vez.' };
+  var parou = false;
+  var resultados = itens.map(function(item) {
+    item = item || {};
+    var saida = { agendaId: String(item.agendaId || '').trim(), slot: String(item.slot || '').trim(), ok: false };
+    if (parou) {
+      saida.erro = 'Não foi tentado por causa do erro anterior.';
+      return saida;
+    }
+    var slotInfo = transporteCancelamentoSlot_(saida.slot);
+    if (!saida.agendaId || !slotInfo) {
+      saida.erro = 'Transporte não informado.';
+      return saida;
+    }
+    try {
+      var r = confirmarEntregaTransportePendencia(saida.agendaId, slotInfo.rotulo, item.awb) || {};
+      saida.ok = !!r.ok;
+      if (!r.ok) {
+        saida.erro = !r.conflito ? (r.erro || 'Não foi possível confirmar a entrega.')
+          : r.status !== undefined ? 'O status deste transporte mudou (agora: ' + (r.status || 'vazio') + ').'
+            : 'A AWB deste transporte mudou na Agenda.';
+      }
+    } catch (e) {
+      parou = true;
+      Logger.log('Confirmacao de entregas em lote interrompida.');
+      saida.erro = 'Não foi possível concluir. Atualize a lista e confira antes de tentar de novo.';
+    }
+    return saida;
+  });
+  return { ok: true, resultados: resultados };
+}
+
 /**
  * Data passada e as amostras nao sairam: grava "Cancelado" no transporte, sem e-mail (a data da coleta ja passou).
  * awb: a mostrada na caixa de confirmacao; se mudou, pede para atualizar.

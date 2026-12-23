@@ -170,13 +170,14 @@ function farmaciaPrepContactsRegister() {
   if(!FARMACIA_STOCK.saving&&typeof abrirNovoMonitorDoProjeto==='function')abrirNovoMonitorDoProjeto(FARMACIA_STOCK.studyId);
 }
 function farmaciaPrepViewHtml() {
+  var forecast=typeof farmaciaForecastRulesHtml==='function'?farmaciaForecastRulesHtml():'';
   var protocol=farmaciaPrepProtocol(),manage=farmaciaPrepCanManage();
   var actions=manage?'<button type="button" class="tc-acao" onclick="farmaciaPrepStart(\'prep_import\')">'+farmaciaCycleIcon('upload_file')+'Importar da planilha</button><button type="button" class="btn-new" onclick="farmaciaPrepStart(\'prep_protocol\')">'+farmaciaCycleIcon(protocol?'edit':'add')+(protocol?'Editar protocolo':'Cadastrar protocolo')+'</button>':'';
   function bar(text){return '<div class="toolbar-card farmacia-cycle-toolbar"><div class="farmacia-cycle-filtros farmacia-prep-resumo"><span>'+text+'</span></div><div class="farmacia-cycle-toolbar-acoes">'+actions+'</div></div>';}
   var scope=FARMACIA_STOCK.restricted?'Este protocolo é o da consulta com informações restritas; o da consulta comum é cadastrado à parte.':'';
-  if(!protocol)return bar('Protocolo de preparo ainda não cadastrado')+farmaciaCycleListCard(farmaciaPrepContactsHtml()+'<p class="farmacia-cycle-empty">'+(manage?'Cadastre as instruções do Manual de Farmácia ou importe a planilha do projeto. A ficha de preparo usa este protocolo.':'O Responsável pela Farmácia ainda não cadastrou as instruções de preparo deste estudo.')+'</p>',scope);
+  if(!protocol)return bar('Protocolo de preparo ainda não cadastrado')+farmaciaCycleListCard(farmaciaPrepContactsHtml()+forecast+'<p class="farmacia-cycle-empty">'+(manage?'Cadastre as instruções do Manual de Farmácia ou importe a planilha do projeto. A ficha de preparo usa este protocolo.':'O Responsável pela Farmácia ainda não cadastrou as instruções de preparo deste estudo.')+'</p>',scope);
   var c=protocol.content;
-  var body=farmaciaPrepContactsHtml();
+  var body=farmaciaPrepContactsHtml()+forecast;
   body+=c.worksheetMode==='sponsor'?'<div class="farmacia-prep-bloco"><div class="farmacia-cycle-notice amber" role="note">'+farmaciaCycleIcon('description')+'<div><b>'+esc(farmaciaPrepSponsorText(c))+'</b><p>Este estudo usa o worksheet do patrocinador. O app não gera a Ficha de preparo IPS.</p></div></div></div>':'';
   body+='<div class="farmacia-prep-bloco"><div class="section-label">Instruções de preparo / dispensação</div>'+(c.lines.length?'<div class="farmacia-prep-linhas">'+c.lines.map(farmaciaPrepLineCardHtml).join('')+'</div>':'<p class="farmacia-cycle-muted">Nenhuma linha cadastrada: vale o worksheet do patrocinador.</p>')+'</div>';
   // Sistema, ações do IRT e descrição dos LOGs já aparecem em Contatos e IRT, no topo da aba.

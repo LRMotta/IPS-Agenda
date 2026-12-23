@@ -102,7 +102,7 @@ nova, e nada é dito sobre a outra classe.
   Códigos iguais em cadastros diferentes não se misturam; se o texto ainda coincidir, recebe "(cadastro 2)".
 - Sem escolha, aparece a lista de participantes com itens, última dispensação e retornos pendentes.
   A linha inteira abre a linha do tempo (o código é o botão, para teclado e leitor de tela);
-  **Todos os participantes** volta à lista, sem busca e com o foco no participante que estava aberto.
+  **Todos os participantes** ou o **X** do seletor (só com um participante escolhido) volta à lista, sem busca e com o foco no participante que estava aberto.
   Com um só participante, a linha do tempo abre direto. A escolha é mantida ao trocar de aba e
   descartada ao trocar de estudo ou classe.
 - Eventos: dispensações, retornos (`dispenseId`) e transportes (`dispenseId` / `departureId`).
@@ -364,6 +364,29 @@ tela em `IndexFarmaciaPreparo.html`. Não há cadastro novo.
   voltar a implantação.
 
 Testes: `tests/monitores-id-projeto.test.js` e `tests/e2e/farmacia-contatos.test.js`.
+
+### Previsão de dispensações (23/12/2026)
+
+Compara as próximas dispensações com o saldo utilizável, só nos estudos. É previsão: não reserva lote, não indica
+kit, não faz pedido e não envia e-mail. Não depende do SoA. Arquivos: `FarmaciaPrevisao.gs` e
+`IndexFarmaciaPrevisao.html`.
+
+- **Regra por medicamento** (aba Preparo): intervalo fixo, fim do uso (dia seguinte ao último dia previsto de uso) ou
+  não prever; quantidade habitual e prazo de reposição. Sem regra, o medicamento não entra no cálculo.
+- **Quantidade:** a última dispensada ao participante; a habitual vale para quem não tem histórico.
+- **Agenda:** a visita mais próxima da data estimada, em até 7 dias, a substitui. A janela encolhe em intervalos
+  curtos. Vínculo pelo ID do cadastro; sem ele, pelo código no mesmo estudo. Falha na leitura mantém as datas estimadas e avisa.
+- **Saldo:** só o disponível e válido na data prevista. Em avaliação, quarentena, bloqueado e retornado ficam fora.
+- **Atraso:** a data passada aparece como "Atrasada, conferir" e continua contando. Depois de um intervalo de atraso
+  (mínimo de 30 dias), o participante sai e é listado como "sem dispensação desde".
+- **Situação do cadastro:** tratamento encerrado (descontinuado, concluído, óbito, seguimento, falha de triagem) sai.
+- **Ajuste, suspensão e inclusão** valem para um participante e um medicamento, até a próxima dispensação registrada.
+- **Pedir até** = data da primeira falta menos o prazo de reposição, calculado sobre 90 dias em qualquer período.
+
+Leitura: `getFarmaciaPrevisao(studyId, restricted)`; sem estudo, reúne os autorizados, com o cegamento por classe.
+Gravação: `salvarPrevisaoFarmacia` (nível Responsável), registro `DISPENSE_FORECAST` (`FPD-`) no ledger do estudo, com
+revisão e `requestId`. **Depois do primeiro registro real, não volte a implantação para uma versão anterior:** ela
+recusa o ledger do estudo. Testes: `tests/farmacia-previsao.test.js` e `tests/e2e/farmacia-previsao.test.js`.
 
 ### Perda, recontagem e contagem física (22/12/2026)
 

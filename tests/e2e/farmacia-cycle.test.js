@@ -777,7 +777,7 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     if(width>=1280)assert.equal(await page.locator('#farmaciaCycleNav').evaluate(n=>n.scrollWidth<=n.clientWidth),true,'as nove abas cabem sem rolagem');
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.pane),'participant');
-    assert.match(await pane.innerText(),/Clique em um participante/);assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await pane.locator('thead th').last().evaluate(n=>window.getComputedStyle(n).textAlign),'left');await capture(page,'participantes-lista',width);
+    assert.match(await pane.innerText(),/Clique em um participante/);assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await page.locator('#farmaciaParticipantClear').isVisible(),false,'sem escolha, sem X');assert.equal(await pane.locator('thead th').last().evaluate(n=>window.getComputedStyle(n).textAlign),'left');await capture(page,'participantes-lista',width);
     await search.pressSequentially('demo-09');
     assert.equal(await select.inputValue(),'CAD-099');assert.equal(await search.inputValue(),'demo-09');assert.equal(await search.evaluate(n=>n===document.activeElement),true);
     assert.equal(await events.count(),3);assert.equal(await events.last().locator('.farmacia-part-itens li').count(),2);
@@ -800,6 +800,12 @@ test('participantes: lista de escolha, busca sem perder o foco, linha do tempo, 
     await pane.getByRole('button',{name:'Todos os participantes',exact:true}).click();
     assert.equal(await select.inputValue(),'');assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await page.evaluate(()=>document.activeElement.closest('tr').dataset.participantId),'CAD-099');
     await page.keyboard.press('Enter');assert.equal(await select.inputValue(),'CAD-099');
+    // O X do seletor também volta à lista e limpa a busca; escolher pelo próprio seletor o mostra de novo.
+    const limpar=page.getByRole('button',{name:'Limpar participante e voltar à lista'});
+    await search.fill('demo-09');assert.equal(await limpar.isVisible(),true);await capture(page,'participantes-x',width);await limpar.click();
+    assert.equal(await select.inputValue(),'');assert.equal(await search.inputValue(),'');assert.equal(await pane.locator('tbody tr').count(),2);assert.equal(await limpar.isVisible(),false);
+    assert.equal(await page.evaluate(()=>document.activeElement.closest('tr').dataset.participantId),'CAD-099');
+    await select.selectOption('CAD-099');assert.equal(await limpar.isVisible(),true);
     // Atalhos: documento e Ciclo do lote; ao voltar, a escolha continua.
     await pane.getByRole('button',{name:'Imprimir registro'}).first().click();await page.keyboard.press('Escape');
     await page.locator('#farmaciaParticipantFrom').fill('');await page.locator('#farmaciaParticipantFrom').dispatchEvent('change');
