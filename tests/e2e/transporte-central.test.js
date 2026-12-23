@@ -699,10 +699,10 @@ test('busca em todas as abas, linha atualizada na hora, coletas de hoje, dias de
   } finally { await browser.close(); }
 });
 
-test('Em trânsito: várias entregas marcadas são confirmadas juntas; recusada fica com o motivo', async () => {
+test('Coletas de hoje: um botão por courier marca vários como enviados; recusado fica com o motivo', async () => {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   const modais = readProjectFile('IndexExtraModals.html');
-  const inicio = modais.indexOf('<!-- CONFIRMAR VÁRIAS ENTREGAS');
+  const inicio = modais.indexOf('<!-- MARCAR VÁRIOS COMO ENVIADOS');
   const modal = modais.slice(inicio, modais.indexOf('<!-- COBRAR A COURIER', inicio));
   const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-playwright');
   fs.mkdirSync(pasta, { recursive: true });
@@ -719,46 +719,45 @@ test('Em trânsito: várias entregas marcadas são confirmadas juntas; recusada 
         }) }) } } };
       }, modal);
       const responder = (rpc, r) => page.evaluate(([nome, v]) => window.__rpc.filter((x) => x.rpc === nome).pop().ok(v), [rpc, r]);
-      const aberta = () => page.locator('#modalEntregasTransporteCentral').evaluate((el) => el.classList.contains('open'));
-      const com = (transito) => Object.assign({}, COMPLETA, { acompanhar: Object.assign({}, COMPLETA.acompanhar, { transito }) });
-      const t = (id, extra) => ITEM(Object.assign({ agendaId: id, participante: 'Pessoa ' + id, awb: 'AW' + id, diasDesdeEnvio: 2 }, extra));
+      const aberta = () => page.locator('#modalLoteEnviadasTransporteCentral').evaluate((el) => el.classList.contains('open'));
+      const com = (confirmadas) => Object.assign({}, COMPLETA, { acompanhar: Object.assign({}, COMPLETA.acompanhar, { confirmadas,
+        transito: [ITEM({ agendaId: 'x1', diasDesdeEnvio: 1 }), ITEM({ agendaId: 'x2', diasDesdeEnvio: 1 })] }) });
+      const c = (id, extra) => ITEM(Object.assign({ agendaId: id, participante: 'Pessoa ' + id, courier: 'MARKEN', awb: 'AW' + id, hoje: true, podeEnviar: true, podeCancelar: true }, extra));
       await page.evaluate(() => transpCentralCarregar(false));
-      await responder('getTransporteTarefas', com([t('t1'), t('t1', { slot: '2', slotRotulo: 'Transporte II', awb: 'AW1b' }), t('t2'), t('t3')]));
+      // OCASA só tem um envio hoje; o MARKEN de outro dia não entra no lote.
+      await responder('getTransporteTarefas', com([c('c1'), c('c1', { slot: '2', slotRotulo: 'Transporte II', awb: 'AW1b' }), c('c2'), c('o1', { courier: 'OCASA' }), c('f1', { hoje: false, podeEnviar: false })]));
       await page.evaluate(() => transpCentralAba('transito'));
-      assert.equal(await page.locator('#tcEntAbrir').isDisabled(), true);
-      for (const chave of ['t1|1', 't1|2', 't2|1']) await page.locator('[data-tc-ent-sel="' + chave + '"]').check();
-      await page.locator('[data-tc-ent-sel="t1|2"]').uncheck();
-      assert.match(await page.locator('#tcEntAbrir').innerText(), /Confirmar entregas \(2\)/);
-      // A busca esconde a linha, mas não desmarca.
-      await page.locator('#tcBusca').fill('Pessoa t3');
-      assert.match(await page.locator('#tcEntAbrir').innerText(), /\(2\)/);
-      await page.locator('#tcBusca').fill('');
-      assert.equal(await page.locator('[data-tc-ent-sel="t2|1"]').isChecked(), true);
-      await page.screenshot({ path: path.join(pasta, 'transporte-entregas-lista-' + width + '.png'), fullPage: true });
-      await page.locator('#tcEntAbrir').click();
-      assert.equal(await page.locator('#tcEntLista li').count(), 2);
-      await page.locator('#tcEntConfirmar').click();
-      await page.evaluate(() => { window.transpCentralExecutarEntregas(); window.transpCentralFecharEntregas(); });
-      assert.equal(await aberta(), true, 'não fecha durante a gravação');
-      const chamadas = await page.evaluate(() => window.__rpc.filter((r) => r.rpc === 'confirmarEntregasTransporte').map((r) => r.args[0]));
-      assert.deepEqual(chamadas, [[{ agendaId: 't1', slot: '1', awb: 'AWt1' }, { agendaId: 't2', slot: '1', awb: 'AWt2' }]], 'um envio só');
-      await responder('confirmarEntregasTransporte', { ok: true, resultados: [{ agendaId: 't1', slot: '1', ok: true }, { agendaId: 't2', slot: '1', ok: false, erro: 'A AWB deste transporte mudou na Agenda.' }] });
-      assert.equal(await page.locator('#tcTabTransito').innerText(), 'Em trânsito (3)', 'a confirmada sai antes da releitura');
-      assert.match(await page.locator('#tcEntLista').innerText(), /Pessoa t2[\s\S]*AWB deste transporte mudou/);
-      assert.match(await page.locator('#tcEntStatus').innerText(), /1 entrega confirmada\. A entrega acima não foi/);
-      assert.equal(await page.locator('#tcEntConfirmar').isDisabled(), true);
+      assert.equal(await page.locator('#tcTransito input').count(), 0, 'Em trânsito sem caixas de seleção');
+      await page.evaluate(() => transpCentralAba('confirmadas'));
+      assert.deepEqual(await page.locator('[data-tc-lote]').evaluateAll((els) => els.map((el) => el.lastChild.textContent)), ['MARKEN: marcar 3 como enviadas']);
+      assert.equal(await page.locator('#tcConfirmadas input').count(), 0);
+      await page.screenshot({ path: path.join(pasta, 'transporte-lote-lista-' + width + '.png'), fullPage: true });
+      await page.locator('[data-tc-lote]').click();
+      assert.equal(await page.locator('#tcLoteLista input:checked').count(), 3);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: path.join(pasta, 'transporte-entregas-caixa-' + width + '.png') });
-      await page.locator('#modalEntregasTransporteCentral .btn-txt').click();
-      // Depois da releitura, tenta de novo; tudo certo fecha a caixa.
-      await responder('getTransporteTarefas', com([t('t2'), t('t3')]));
-      await page.locator('#tcEntAbrir').click();
-      await page.locator('#tcEntConfirmar').click();
-      await responder('confirmarEntregasTransporte', { ok: true, resultados: [{ agendaId: 't2', slot: '1', ok: true }] });
+      await page.screenshot({ path: path.join(pasta, 'transporte-lote-caixa-' + width + '.png') });
+      for (const chave of ['c1|1', 'c1|2', 'c2|1']) await page.locator('#tcLoteLista input[value="' + chave + '"]').uncheck();
+      assert.equal(await page.locator('#tcLoteConfirmar').isDisabled(), true);
+      for (const chave of ['c1|1', 'c2|1']) await page.locator('#tcLoteLista input[value="' + chave + '"]').check();
+      assert.match(await page.locator('#tcLoteConfirmar').innerText(), /Marcar 2 como enviadas/i);
+      await page.locator('#tcLoteConfirmar').click();
+      await page.evaluate(() => { window.transpCentralExecutarLote(); window.transpCentralFecharLote(); });
+      assert.equal(await aberta(), true, 'não fecha durante a gravação');
+      const chamadas = await page.evaluate(() => window.__rpc.filter((r) => r.rpc === 'marcarTransportesConfirmadosEnviados').map((r) => r.args[0]));
+      assert.deepEqual(chamadas, [[{ agendaId: 'c1', slot: '1', awb: 'AWc1' }, { agendaId: 'c2', slot: '1', awb: 'AWc2' }]], 'um envio só');
+      await responder('marcarTransportesConfirmadosEnviados', { ok: true, resultados: [{ agendaId: 'c1', slot: '1', ok: true }, { agendaId: 'c2', slot: '1', ok: false, erro: 'A AWB deste transporte mudou.' }] });
+      assert.deepEqual([await page.locator('#tcTabConfirmadas').innerText(), await page.locator('#tcTabTransito').innerText()], ['Confirmadas (4)', 'Em trânsito (3)'], 'muda antes da releitura');
+      assert.match(await page.locator('#tcLoteLista').innerText(), /Pessoa c2[\s\S]*AWB deste transporte mudou/);
+      assert.match(await page.locator('#tcLoteStatus').innerText(), /1 transporte marcado como enviado\. O envio acima não foi/);
+      assert.equal(await page.locator('#tcLoteConfirmar').isDisabled(), true);
+      await page.locator('#modalLoteEnviadasTransporteCentral .btn-txt').click();
+      await responder('getTransporteTarefas', com([c('c2'), c('c3')]));
+      await page.locator('[data-tc-lote]').click();
+      await page.locator('#tcLoteConfirmar').click();
+      await responder('marcarTransportesConfirmadosEnviados', { ok: true, resultados: [{ agendaId: 'c2', slot: '1', ok: true }, { agendaId: 'c3', slot: '1', ok: true }] });
       assert.equal(await aberta(), false);
-      assert.equal(await page.locator('[data-tc-ent-sel]').count(), 0, 'com um envio só, basta o botão da linha');
-      assert.equal(await page.locator('#tcTransito [data-tc-entrega]').count(), 1);
-      assert.equal(await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; }), false);
+      assert.equal(await page.locator('[data-tc-lote]').count(), 0);
+      assert.equal(await page.evaluate(() => { const el = document.querySelector('.content'); return el.scrollWidth > el.clientWidth; }), false);
       assert.deepEqual(erros, []);
       await page.close();
     }
