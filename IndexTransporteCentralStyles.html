@@ -264,6 +264,16 @@
     .tc-row dt { color: var(--text-muted); font-size: 12px; }
     .tc-row dd { margin: 0; color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
     .tc-materiais { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--text); display: grid; gap: 4px; }
+    .tc-mat-tabela-wrap { max-width: 100%; overflow-x: auto; }
+    .tc-mat-tabela { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--text); }
+    .tc-mat-tabela th { padding: 4px 8px 6px; text-align: left; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; white-space: nowrap; color: var(--text-muted); border-bottom: 2px solid #e0e6f0; }
+    .tc-mat-tabela td { padding: 8px; border-bottom: 1px solid #f0f4f8; vertical-align: middle; }
+    .tc-mat-tabela tbody tr:last-child td { border-bottom: 0; }
+    .tc-mat-tabela th:first-child, .tc-mat-tabela td:first-child { padding-left: 0; }
+    .tc-mat-tabela th:last-child, .tc-mat-tabela td:last-child { padding-right: 0; }
+    .tc-mat-tabela .r { text-align: right; white-space: nowrap; }
+    .tc-mat-tabela .ag-mat-subst .material-symbols-outlined { font-size: 16px; }
+    .tc-mat-ensaio { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); overflow-wrap: break-word; }
     .tc-aviso { display: block; background: #fff8ec; border: 1px solid #f5d38a; border-radius: var(--r-sm); padding: 9px 11px; color: #7a4f00; font-size: 12.5px; }
     .tc-dica { color: #137333; }
     /* Guia da OCASA no passo AWB */

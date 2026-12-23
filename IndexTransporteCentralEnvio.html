@@ -242,6 +242,33 @@
       '<button type="button" class="tc-link" data-tc-act="materiais-cancelar">Cancelar</button></div>';
   }
 
+  // Ao menos 2 casas, e mais quando o valor tem (até 5): quem confere não pode ver 0,125 como 0,13.
+  function transpCentralNumeroMaterial(valor) {
+    var casas = (String(Math.round(Number(valor) * 100000) / 100000).split('.')[1] || '').length;
+    return CodexMatBioCore.formatNumber(valor, Math.max(2, casas));
+  }
+
+  // Materiais do Conferir no desenho da tabela da Agenda. O ensaio fica sob o nome: o cartão ocupa meia tela.
+  function transpCentralHtmlMateriais(materiais) {
+    var vazio = '<span class="tc-dim" aria-label="Não informado">—</span>';
+    return '<div class="tc-mat-tabela-wrap"><table class="tc-mat-tabela"><thead><tr><th scope="col">Substância</th><th scope="col" class="r">Tubos</th>' +
+      '<th scope="col">Volume por tubo</th><th scope="col" class="r">Total</th></tr></thead><tbody>' + materiais.map(function(m) {
+        var unidade = String(m.unit || 'mL');
+        var tipo = CodexMatBioTypes.typeConfig(m.material);
+        var volumes = CodexMatBioCore.parseFormula(m.formula).segmentos.map(function(s) {
+          return '<span class="ag-vol-chip"><span class="ag-vol-n">' + esc(s.qtd) + '</span><span>×</span><span class="ag-vol-v">' + esc(transpCentralNumeroMaterial(s.vol) + ' ' + unidade) + '</span></span>';
+        }).join('<span class="ag-vol-plus">+</span>');
+        var temTotal = String(m.total === undefined || m.total === null ? '' : m.total).trim() !== '';
+        var total = Number(String(m.total).replace(',', '.'));
+        return '<tr><td><span class="ag-mat-subst"><span class="material-symbols-outlined" aria-hidden="true">' + esc(tipo ? tipo.icon : 'biotech') + '</span>' + esc(m.material) + '</span>' +
+            (m.ensaio ? '<span class="tc-mat-ensaio">' + esc(m.ensaio) + '</span>' : '') + '</td>' +
+          '<td class="r">' + (m.tubos ? '<b>' + esc(m.tubos) + '</b>' : vazio) + '</td>' +
+          // Fórmula que não segue "tubos x volume": aparece como foi escrita.
+          '<td>' + (volumes ? '<div class="ag-vol-group">' + volumes + '</div>' : (m.formula ? esc(m.formula) : vazio)) + '</td>' +
+          '<td class="r">' + (temTotal ? '<b>' + esc(isFinite(total) ? transpCentralNumeroMaterial(total) : m.total) + '</b><span class="ag-mat-unit">' + esc(unidade) + '</span>' : vazio) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
   function transpCentralHtmlConferir(registro) {
     var materiais = transpCentralMateriaisAtivos(registro);
     var pinexAg = registro.courier === 'PINEX (Agendamento)';
@@ -258,9 +285,7 @@
         transpCentralLinha('Coleta', transpCentralDataBr(registro.dataColeta)) + transpCentralLinha('AWB', registro.awb) + '</dl>' +
         '<h3 class="tc-bloco-sub">Destino</h3><dl class="tc-dl">' + transpCentralLinha('Laboratório', registro.destino) + '</dl></section>' +
       '<div class="tc-conferir-col"><section class="tc-bloco"><div class="tc-bloco-cab"><h3>Materiais</h3>' + (TC_ENVIO.matEdit ? '' : '<button type="button" class="tc-link" data-tc-act="materiais-editar">Editar</button>') + '</div>' +
-        (TC_ENVIO.matEdit ? transpCentralHtmlEditorMateriais() : (materiais.length ? '<ul class="tc-materiais">' + materiais.map(function(m) {
-          return '<li>' + esc(m.material) + (m.tubos ? ' · ' + esc(m.tubos) + ' tubo(s)' : '') + (m.total !== '' && m.total !== undefined ? ' · ' + esc(m.total) + ' ' + esc(m.unit || 'mL') : '') + '</li>';
-        }).join('') + '</ul><p class="tc-dim">Informados pelo laboratório.</p>' : '<p class="tc-dim">Nenhum material marcado.</p>') +
+        (TC_ENVIO.matEdit ? transpCentralHtmlEditorMateriais() : (materiais.length ? transpCentralHtmlMateriais(materiais) : '<p class="tc-dim">Nenhum material marcado.</p>') +
           (TC_ENVIO.ajuste ? '<p class="tc-aviso" role="note">Material ajustado na preparação do transporte. Valor anterior: ' + esc(TC_ENVIO.ajuste.anterior || '') + '.</p>' : '')) + '</section>' +
       '<section class="tc-bloco"><h3>Para o pedido de coleta</h3><div class="tc-campos">' +
         transpCentralCampo('tcCampo_agendadoPor', 'Agendado por', registro.agendadoPor, 'required') +
