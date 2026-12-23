@@ -77,6 +77,14 @@
     .tc-acao[disabled] { opacity: .6; cursor: not-allowed; }
     .tc-acao.vermelho { border-color: #f2b8b5; background: #fce8e6; color: #b3261e; }
     .tc-acao.vermelho:hover { background: #f9d6d3; border-color: #e8928c; }
+    /* Monitor parado: faixa acima das abas, vale para todas elas. */
+    .tc-monitores { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #f3c98b; border-left-width: 4px; border-radius: var(--r-sm); background: #fff6e5; color: #6b4300; font-size: 13px; line-height: 1.45; }
+    .tc-monitores[hidden] { display: none; }
+    .tc-monitores p { margin: 0; }
+    .tc-monitores p + p { margin-top: 4px; }
+    .tc-vencidos { margin: 0 0 22px; }
+    .tc-cobranca-aviso { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--r-sm); background: #fff6e5; color: #6b4300; font-size: 13px; line-height: 1.45; text-align: left; }
+    .tc-cobranca-aviso[hidden] { display: none; }
     .tc-canc-icone.pendencia-entrega-icon { background: #fce8e6; color: #b3261e; }
     .tc-canc-email .tc-canc-conversa { margin-bottom: 12px; }
     .tc-canc-email .tc-canc-conversa > div { grid-column: 1 / -1; }

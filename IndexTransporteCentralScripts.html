@@ -157,8 +157,49 @@
       (dica ? '<p class="tc-secao-dica">' + dica + '</p>' : '') + '</div>';
   }
 
+  // Data passada sem desfecho: antes, o transporte sumia de todas as listas. Fica no topo do Para fazer até alguém
+  // dizer se as amostras saíram. Sem AWB não dá para marcar como enviada (em trânsito, ela é o que se acompanha).
+  function transpCentralHtmlVencidos(dados) {
+    var itens = ((dados.acompanhar || {}).vencidos) || [];
+    if (!itens.length) return '';
+    return '<div class="tc-vencidos">' + transpCentralHtmlSecaoAcompanhar({
+      titulo: 'Data passou: o que aconteceu?', icone: 'event_busy', itens: itens.map(function(it) {
+        return Object.assign({}, it, { extraDetalhe: it.pedido ? 'Pedido sem confirmação' : 'Pedido de coleta não registrado' });
+      }),
+      dica: 'A data do envio passou sem confirmação nem conclusão. Diga se as amostras saíram; se a visita mudou de dia, corrija a data na Agenda. Mostra os últimos 30 dias.',
+      acaoTransporte: function(it) {
+        var chave = esc(it.agendaId) + '|' + esc(it.slot);
+        var quem = (it.slotRotulo || 'transporte') + ' de ' + it.participante;
+        return (it.awb ? transpCentralBotao('verde', 'local_shipping', 'Foi enviada', 'data-tc-enviada="' + chave + '"', 'Foi enviada: ' + quem)
+          : '<span class="tc-dim">Se foi enviada, informe a AWB na Agenda</span>') +
+          transpCentralBotao('vermelho', 'cancel', 'Não foi enviada', 'data-tc-nao-enviada="' + chave + '"', 'Não foi enviada: ' + quem);
+      },
+      acaoVisita: function(g) {
+        return transpCentralBotao('neutro', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
+      }
+    }) + '</div>';
+  }
+
+  // Monitores automáticos sem execução além da margem: o que deixa de acontecer sozinho e o que fazer enquanto isso.
+  var TC_MONITORES = {
+    courier: ['O monitor de e-mails da courier não roda desde ', 'Envios e confirmações recentes podem não aparecer aqui: confira no Gmail.'],
+    lembretes: ['A cobrança automática das couriers não roda desde ', 'Use Cobrar agora, em Acompanhar, nos pedidos sem resposta.'],
+    dhl: ['A conferência de entregas da DHL não roda desde ', 'Confira a entrega pelo rastreio, em Em trânsito.']
+  };
+
+  function transpCentralRenderMonitores(dados) {
+    var el = document.getElementById('tcMonitores');
+    if (!el) return;
+    var linhas = (dados.monitoresParados || []).filter(function(m) { return TC_MONITORES[m.key]; }).map(function(m) {
+      return '<p><strong>' + esc(TC_MONITORES[m.key][0] + transpCentralDataHora(m.desde)) + '.</strong> ' + esc(TC_MONITORES[m.key][1]) + '</p>';
+    });
+    el.hidden = !linhas.length;
+    el.innerHTML = linhas.length ? '<span class="material-symbols-outlined" aria-hidden="true">warning</span><div>' + linhas.join('') + '<p>Avise o administrador do app.</p></div>' : '';
+  }
+
   function transpCentralHtmlFazer(dados) {
     var tarefas = dados.tarefas || [];
+    var vencidos = transpCentralHtmlVencidos(dados);
     // Peticionamento em curso (GRU e extrato) fica em Acompanhar: aqui só o aviso, para ninguém achar que o envio sumiu.
     var peticionando = ((dados.acompanhar || {}).peticionamento || []).length;
     var adiante = transpCentralHtmlAdiante(dados);
@@ -168,13 +209,14 @@
         '<button type="button" class="tc-link" data-tc-ir="acompanhar">Ver em Acompanhar</button></p>'
       : '') + (adiante ? '<section class="tc-secao tc-adiante" id="tcAdiante" aria-label="Mais adiante">' + adiante + '</section>' : '');
     if (!tarefas.length) {
-      return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Tudo feito por agora.</div>' + rodape;
+      return vencidos + '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>' +
+        (vencidos ? 'Nenhum envio a preparar por agora.' : 'Tudo feito por agora.') + '</div>' + rodape;
     }
     var proxima = tarefas[0];
     var multi = (proxima.transportes || []).length > 1;
     // Tarefa já iniciada ("Parou no passo …"): o botão diz Continuar, para não parecer que recomeça do zero.
     var verbo = proxima.parouNoPasso || proxima.marcadoEnviadoEm || proxima.marcadoEnviadoPor ? 'Continuar' : 'Começar';
-    var html = transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
+    var html = vencidos + transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
       '<article class="tc-next' + (proxima.prazoLabel ? ' urgent' : '') + '" data-tc-agenda="' + esc(proxima.agendaId) + '">' +
       '<div class="tc-next-top">' + transpCentralHtmlDataDestaque(proxima.dataOrdem, proxima.data, proxima.hora) +
       '<div class="tc-next-texto"><h2 class="tc-title">' + esc(proxima.titulo) + '</h2>' +
@@ -390,6 +432,20 @@
     return it.podeCancelar ? transpCentralBotao('vermelho', 'cancel', 'Cancelar', 'data-tc-cancelar="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'Cancelar o ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
   }
 
+  // Situação da cobrança do pedido (automática ou por "Cobrar agora"). Sem vínculo, o aviso próprio já diz que é à mão.
+  function transpCentralChipCobranca(it) {
+    var c = it.cobranca;
+    if (c && c.estado === 'ENVIADO') return '<span class="chip chip-blue tc-chip"><span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span>' + esc(c.texto) + '</span>';
+    if (c && ['TENTATIVA', 'INCERTO', 'REVISAO'].indexOf(c.estado) >= 0) {
+      return '<span class="chip chip-orange tc-chip"><span class="material-symbols-outlined" aria-hidden="true">warning</span>' + esc('Cobrança: ' + c.texto) + '</span>';
+    }
+    return it.envioSemVinculo ? '' : '<span class="tc-dim">Ainda não cobrada</span>';
+  }
+
+  function transpCentralBotaoCobrar(it) {
+    return it.podeCobrar ? transpCentralBotao('neutro', 'forward_to_inbox', 'Cobrar agora', 'data-tc-cobrar="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'Cobrar a courier agora: ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
+  }
+
   function transpCentralHtmlAcompanhar(dados) {
     var a = dados.acompanhar || {};
     var peticionamento = a.peticionamento || [];
@@ -401,12 +457,12 @@
     return transpCentralHtmlPeticionamento(peticionamento, !!dados.podePeticionar) +
       (confirmacao.length ? transpCentralHtmlSecaoAcompanhar({
         titulo: 'Aguardando confirmação da courier', icone: 'mark_email_unread', itens: confirmacao,
-        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Não há nada a fazer, salvo se a data chegar sem resposta. Para cancelar, o app responde ao último e-mail da conversa.',
+        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Se a data se aproxima sem resposta, use Cobrar agora. Para cobrar ou cancelar, o app responde ao último e-mail da conversa.',
         // Sem o e-mail do pedido vinculado, o app não cobra a courier sozinho (o cancelamento ainda procura pela referência e pela AWB).
         acaoTransporte: function(it) {
           return (it.envioSemVinculo ? '<span class="chip chip-orange tc-chip" title="' +
-            esc('O app não achou o e-mail do pedido de coleta com o documento atual (por exemplo, documentos gerados de novo depois do envio). A courier não será cobrada automaticamente: se a confirmação não chegar, cobre na própria conversa.') +
-            '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '') + transpCentralBotaoCancelar(it);
+            esc('O app não achou o e-mail do pedido de coleta com o documento atual (por exemplo, documentos gerados de novo depois do envio). A courier não será cobrada automaticamente: se a confirmação não chegar, use Cobrar agora.') +
+            '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '') + transpCentralChipCobranca(it) + transpCentralBotaoCobrar(it) + transpCentralBotaoCancelar(it);
         },
         acaoVisita: function(g) {
           return transpCentralBotao('neutro', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
@@ -414,10 +470,10 @@
       }) : '') +
       (pinex.length ? transpCentralHtmlSecaoAcompanhar({
         titulo: 'Aguardando resposta da PINEX', icone: 'forward_to_inbox', itens: pinex,
-        dica: 'O formulário de agendamento foi enviado. Quando a PINEX responder, cole a linha com os números. Para cancelar, o app responde ao último e-mail da conversa.',
+        dica: 'O formulário de agendamento foi enviado. Quando a PINEX responder, cole a linha com os números. Para cobrar ou cancelar, o app responde ao último e-mail da conversa.',
         // A PINEX responde por e-mail com os números no título; colar a linha continua o mesmo transporte.
         acaoTransporte: function(it) {
-          return transpCentralBotao('primario', 'pin', 'Informar os números', 'data-tc-comecar="' + esc(it.agendaId) + '" data-tc-slot="' + esc(it.slot) + '"', 'Informar os números da PINEX: ' + it.participante) + transpCentralBotaoCancelar(it);
+          return transpCentralChipCobranca(it) + transpCentralBotao('primario', 'pin', 'Informar os números', 'data-tc-comecar="' + esc(it.agendaId) + '" data-tc-slot="' + esc(it.slot) + '"', 'Informar os números da PINEX: ' + it.participante) + transpCentralBotaoCobrar(it) + transpCentralBotaoCancelar(it);
         }
       }) : '');
   }
@@ -470,24 +526,35 @@
   }
 
   // Marcar como enviada: caixa de confirmação com os dados do transporte; o servidor revalida status, AWB e data.
-  var TC_ENVIADA = { item: null, enviando: false };
+  // Com a data passada (seção do Para fazer), a mesma caixa também registra que as amostras não saíram (naoEnviada).
+  var TC_ENVIADA = { item: null, enviando: false, naoEnviada: false };
 
   function transpCentralItemConfirmada(agendaId, slot) {
-    return (((TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).confirmadas || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
+    var listas = (TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {};
+    return (listas.confirmadas || []).concat(listas.vencidos || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
   }
 
   function transpCentralEnvBotao(texto) {
     var botao = document.getElementById('tcEnvConfirmar');
     if (!botao) return;
     botao.disabled = !!texto;
-    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'local_shipping') + '</span>' + esc(texto || 'Sim, marcar como enviada');
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : TC_ENVIADA.naoEnviada ? 'cancel' : 'local_shipping') + '</span>' +
+      esc(texto || (TC_ENVIADA.naoEnviada ? 'Sim, não foi enviada' : 'Sim, marcar como enviada'));
   }
 
-  function transpCentralAbrirEnviada(agendaId, slot) {
+  function transpCentralAbrirEnviada(agendaId, slot, naoEnviada) {
     var item = transpCentralItemConfirmada(agendaId, slot);
     if (!item) { snackErro('Transporte não encontrado. Atualize a lista.'); return; }
     TC_ENVIADA.item = item;
     TC_ENVIADA.enviando = false;
+    TC_ENVIADA.naoEnviada = !!naoEnviada;
+    transpCentralCancTexto('tcEnvTitulo', naoEnviada ? 'As amostras não foram enviadas?' : 'Marcar como enviada?');
+    var explica = document.getElementById('tcEnvAviso');
+    if (explica) {
+      explica.innerHTML = naoEnviada
+        ? 'Confirme que a coleta não aconteceu. O status deste transporte passará a <strong>Cancelado</strong> na Agenda, sem e-mail à courier. Se o envio foi remarcado, volte e corrija a data na Agenda.'
+        : 'Confirme que a courier já retirou as amostras. O status deste transporte passará a <strong>Enviado</strong> na Agenda, e ele vai para Em trânsito.';
+    }
     transpCentralCancTexto('tcEnvParticipante', [item.participante, item.projeto, item.visita].filter(Boolean).join(' · ') || 'Não informado');
     transpCentralCancTexto('tcEnvTransporte', item.slotRotulo || 'Não informado');
     transpCentralCancTexto('tcEnvCourier', [item.courier, item.temperatura].filter(Boolean).join(' · ') || 'Não informado');
@@ -510,19 +577,20 @@
     var item = TC_ENVIADA.item;
     if (!item || TC_ENVIADA.enviando) return;
     TC_ENVIADA.enviando = true;
+    var naoEnviada = TC_ENVIADA.naoEnviada;
     transpCentralEnvBotao('Marcando…');
     var status = document.getElementById('tcEnvStatus');
-    google.script.run
+    var chamada = google.script.run
       .withSuccessHandler(function(res) {
         TC_ENVIADA.enviando = false;
         if (!res || res.erro || !res.ok) {
-          if (status) { status.textContent = (res && res.erro) || 'Não foi possível marcar como enviada.'; status.classList.add('tc-canc-erro'); }
+          if (status) { status.textContent = (res && res.erro) || 'Não foi possível gravar.'; status.classList.add('tc-canc-erro'); }
           transpCentralEnvBotao('');
           if (res && res.conflito) document.getElementById('tcEnvConfirmar').disabled = true;
           return;
         }
         transpCentralFecharEnviada();
-        snack('Transporte marcado como enviado. Ele está agora em Em trânsito.');
+        snack(naoEnviada ? 'Transporte marcado como Cancelado: não foi enviado.' : 'Transporte marcado como enviado. Ele está agora em Em trânsito.');
         if (typeof invalidarAgendaEventosCliente_ === 'function') invalidarAgendaEventosCliente_();
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
       })
@@ -530,8 +598,111 @@
         TC_ENVIADA.enviando = false;
         if (status) { status.textContent = appErrorMessage(erro); status.classList.add('tc-canc-erro'); }
         transpCentralEnvBotao('');
+      });
+    if (naoEnviada) chamada.encerrarTransporteNaoEnviado(item.agendaId, item.slot, item.awb || '');
+    else chamada.marcarTransporteConfirmadoEnviado(item.agendaId, item.slot, item.awb || '');
+  }
+
+  // Cobrar agora: a caixa mostra a conversa e o texto; o e-mail só sai com a confirmação.
+  var TC_COBRANCA = { item: null, previa: null, requestId: 0, enviando: false };
+
+  function transpCentralCobStatus(texto, erro) {
+    var el = document.getElementById('tcCobStatus');
+    if (!el) return;
+    el.textContent = texto || '';
+    el.classList.toggle('tc-canc-erro', !!erro);
+  }
+
+  function transpCentralCobBotao(habilitado, texto) {
+    var botao = document.getElementById('tcCobConfirmar');
+    if (!botao) return;
+    botao.disabled = !habilitado;
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'send') + '</span>' + esc(texto || 'Sim, enviar a cobrança');
+  }
+
+  function transpCentralAbrirCobranca(agendaId, slot) {
+    var listas = (TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {};
+    var item = (listas.confirmacao || []).concat(listas.pinex || []).filter(function(t) { return t.agendaId === agendaId && t.slot === slot; })[0];
+    if (!item) { snackErro('Transporte não encontrado. Atualize a lista.'); return; }
+    var requestId = ++TC_COBRANCA.requestId;
+    TC_COBRANCA.item = item;
+    TC_COBRANCA.previa = null;
+    TC_COBRANCA.enviando = false;
+    transpCentralCancTexto('tcCobParticipante', [item.participante, item.projeto, item.visita].filter(Boolean).join(' · ') || 'Não informado');
+    transpCentralCancTexto('tcCobTransporte', item.slotRotulo || 'Não informado');
+    transpCentralCancTexto('tcCobCourier', [item.courier, item.temperatura].filter(Boolean).join(' · ') || 'Não informado');
+    transpCentralCancTexto('tcCobAwb', item.awb ? 'AWB ' + item.awb : 'Não informada');
+    transpCentralCancTexto('tcCobDataHora', [item.data, item.hora].filter(Boolean).join(' · ') || 'Não informado');
+    document.getElementById('tcCobEmail').hidden = true;
+    document.getElementById('tcCobAlerta').hidden = true;
+    transpCentralCobStatus('Procurando a conversa com a courier no seu Gmail…');
+    transpCentralCobBotao(false);
+    abrirOverlay('modalCobrarTransporteCentral');
+    function atual() { return requestId === TC_COBRANCA.requestId && TC_COBRANCA.item === item; }
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (!atual()) return;
+        if (!res || res.erro || !res.ok) {
+          transpCentralCobStatus((res && res.erro) || 'Não foi possível preparar a cobrança.', true);
+          return;
+        }
+        TC_COBRANCA.previa = res;
+        var recebida = transpCentralDataHora(res.recebidaEm);
+        transpCentralCancTexto('tcCobConversa', [res.assunto || '(sem assunto)', res.de, recebida].filter(Boolean).join(' · '));
+        transpCentralCancTexto('tcCobPara', (res.destinatarios || []).join(', ') || '—');
+        transpCentralCancTexto('tcCobTexto', res.texto || '');
+        var alertas = [];
+        if (res.courierRespondeu) alertas.push('A última mensagem da conversa é da courier (' + recebida + '). Leia no Gmail antes de cobrar: pode ser a confirmação.');
+        if (res.cobradaEm) alertas.push('Este pedido já foi cobrado em ' + transpCentralDataHora(res.cobradaEm) + '. Esta será outra cobrança.');
+        if (res.cobrancaIncerta) alertas.push('Uma cobrança anterior pode ter saído. Confira a conversa no Gmail antes de enviar outra.');
+        var alerta = document.getElementById('tcCobAlerta');
+        alerta.textContent = alertas.join(' ');
+        alerta.hidden = !alertas.length;
+        document.getElementById('tcCobEmail').hidden = false;
+        transpCentralCobStatus('');
+        transpCentralCobBotao(true);
       })
-      .marcarTransporteConfirmadoEnviado(item.agendaId, item.slot, item.awb || '');
+      .withFailureHandler(function(erro) {
+        if (atual()) transpCentralCobStatus(appErrorMessage(erro), true);
+      })
+      .getTransporteCobranca(item.agendaId, item.slot);
+  }
+
+  function transpCentralFecharCobranca() {
+    // Durante o envio a caixa fica aberta: fechar não interrompe o servidor.
+    if (TC_COBRANCA.enviando) return;
+    TC_COBRANCA.requestId++;
+    TC_COBRANCA.item = null;
+    TC_COBRANCA.previa = null;
+    fecharOverlay('modalCobrarTransporteCentral');
+  }
+
+  function transpCentralExecutarCobranca() {
+    var item = TC_COBRANCA.item;
+    var previa = TC_COBRANCA.previa;
+    if (!item || !previa || TC_COBRANCA.enviando) return;
+    TC_COBRANCA.enviando = true;
+    transpCentralCobBotao(false, 'Enviando…');
+    transpCentralCobStatus('');
+    google.script.run
+      .withSuccessHandler(function(res) {
+        TC_COBRANCA.enviando = false;
+        if (!res || res.erro || !res.ok) {
+          transpCentralCobStatus((res && res.erro) || 'Não foi possível cobrar.', true);
+          transpCentralCobBotao(false);
+          return;
+        }
+        transpCentralFecharCobranca();
+        snack('Cobrança enviada à courier.');
+        if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
+      })
+      .withFailureHandler(function(erro) {
+        TC_COBRANCA.enviando = false;
+        // O e-mail pode ter saído antes do erro: só reabrindo a caixa, que relê a situação, dá para tentar de novo.
+        transpCentralCobStatus(appErrorMessage(erro) + ' Confira a conversa no Gmail antes de cobrar de novo.', true);
+        transpCentralCobBotao(false);
+      })
+      .cobrarCourierTransporte(item.agendaId, item.slot, previa.mensagemId || '', previa.versao || '');
   }
 
   // agenda: cancelamento pedido pela edição ou pelo cancelamento da visita na Agenda (transpCentralCancelamentoPelaAgenda).
@@ -770,8 +941,9 @@
       var el = document.getElementById(id);
       if (el) el.innerHTML = secoes[id](dados);
     });
+    transpCentralRenderMonitores(dados);
     var a = dados.acompanhar || {};
-    transpCentralContagem('fazer', (dados.tarefas || []).length);
+    transpCentralContagem('fazer', (dados.tarefas || []).length + transpCentralAgruparVisitas(a.vencidos).length);
     transpCentralContagem('acompanhar', (a.peticionamento || []).length + (a.confirmacao || []).length + (a.pinex || []).length);
     transpCentralContagem('transito', (a.transito || []).length);
     transpCentralContagem('confirmadas', (a.confirmadas || []).length);
@@ -904,12 +1076,22 @@
   }
 
   document.addEventListener('click', function(event) {
-    var alvo = event.target && event.target.closest ? event.target.closest('#page-transporte-central [data-tc-abrir], #page-transporte-central [data-tc-ir], #page-transporte-central [data-tc-comecar], #page-transporte-central [data-tc-semana], #page-transporte-central [data-tc-rastreio], #page-transporte-central [data-tc-entrega], #page-transporte-central [data-tc-gru], #page-transporte-central [data-tc-cancelar], #page-transporte-central [data-tc-enviada]') : null;
+    var alvo = event.target && event.target.closest ? event.target.closest('#page-transporte-central [data-tc-abrir], #page-transporte-central [data-tc-ir], #page-transporte-central [data-tc-comecar], #page-transporte-central [data-tc-semana], #page-transporte-central [data-tc-rastreio], #page-transporte-central [data-tc-entrega], #page-transporte-central [data-tc-gru], #page-transporte-central [data-tc-cancelar], #page-transporte-central [data-tc-enviada], #page-transporte-central [data-tc-nao-enviada], #page-transporte-central [data-tc-cobrar]') : null;
     if (!alvo) return;
     if (alvo.hasAttribute('data-tc-gru')) { transpCentralMarcarGru(alvo); return; }
     if (alvo.hasAttribute('data-tc-enviada')) {
       var alvoEnv = alvo.getAttribute('data-tc-enviada').split('|');
       transpCentralAbrirEnviada(alvoEnv[0], alvoEnv[1]);
+      return;
+    }
+    if (alvo.hasAttribute('data-tc-nao-enviada')) {
+      var alvoNao = alvo.getAttribute('data-tc-nao-enviada').split('|');
+      transpCentralAbrirEnviada(alvoNao[0], alvoNao[1], true);
+      return;
+    }
+    if (alvo.hasAttribute('data-tc-cobrar')) {
+      var alvoCob = alvo.getAttribute('data-tc-cobrar').split('|');
+      transpCentralAbrirCobranca(alvoCob[0], alvoCob[1]);
       return;
     }
     if (alvo.hasAttribute('data-tc-cancelar')) {

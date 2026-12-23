@@ -3,6 +3,7 @@
  * cancelamento tambem na aba "Acompanhar" (coleta pedida, sem a resposta da courier ou da PINEX).
  *
  * Marcar como enviada: status "Enviado", so a partir da data da visita (mesma regra da edicao da Agenda).
+ * Data passada sem desfecho (secao do Para fazer): marcar como enviada, com a AWB, ou encerrar como nao enviada.
  *
  * Cancelamento: a tela pede a previa (conversa, destinatarios e texto sugerido); a pessoa confirma na caixa; o servidor
  * responde a todos na ultima mensagem da conversa sobre o transporte e grava "Cancelado" no status do transporte.
@@ -124,7 +125,7 @@ function transporteCancelamentoConversa_(dados, operacoes, config) {
   // cancelamento antigo nao vale para o pedido novo.
   if (jaEnviado && !(ultimaDaEquipe && ultimaDaEquipe > jaEnviado.getDate())) return { jaEnviado: jaEnviado, own: own };
   if (!melhor) {
-    return { erro: 'Não encontrei, no seu Gmail, a conversa deste transporte com a ' + dados.courier + '. Cancele pelo Gmail e mude o status na Agenda.' };
+    return { semConversa: true, erro: 'Não encontrei, no seu Gmail, a conversa deste transporte com a ' + dados.courier + '. Cancele pelo Gmail e mude o status na Agenda.' };
   }
   return { mensagem: melhor.mensagem, destinatarios: melhor.destinatarios, own: own };
 }
@@ -171,9 +172,10 @@ function getTransporteCancelamento(agendaId, slot) {
 }
 
 // Corpo da resposta: texto da pessoa, assinatura do Gmail, rodape discreto e historico citado.
-function transporteCancelamentoCorpo_(texto, dados, original) {
+// marcador: linha do rodape que identifica o e-mail (padrao: cancelamento; a cobranca usa a dela).
+function transporteCancelamentoCorpo_(texto, dados, original, marcador) {
   var referencia = transporteMonitorReferencia_(dados.agendaId, dados.slot);
-  var rodape = 'Ref. IPS: ' + referencia + '\n' + transporteCancelamentoMarcador_(dados.agendaId, dados.slot);
+  var rodape = 'Ref. IPS: ' + referencia + '\n' + (marcador || transporteCancelamentoMarcador_(dados.agendaId, dados.slot));
   var assinaturaHtml = courierLembreteAssinaturaHtml_();
   var assinatura = courierLembreteHtmlToPlain_(assinaturaHtml);
   var plano = texto + (assinatura ? '\n' + assinatura : '') + '\n\n' + rodape + courierLembreteOriginalTexto_(original);
@@ -253,6 +255,8 @@ function cancelarTransporteConfirmado(agendaId, slot, mensagemId) {
 
 /**
  * Marca como "Enviado" um transporte confirmado, depois da coleta. Somente da data da visita em diante.
+ * Com a data ja passada, vale tambem para o envio sem desfecho (transporteVencidoStatus_), desde que tenha AWB:
+ * em transito, o transporte e acompanhado por ela.
  * awb: a AWB mostrada na caixa de confirmacao; se mudou desde a leitura da lista, pede para atualizar.
  */
 function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
@@ -271,9 +275,11 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
     var status = String(atual.row[c.status] || '').trim();
     var awbAtual = String(atual.row[c.awb] || '').trim();
     if (AgendaServerRules_.isCancelled(normText_(atual.row[i.status]))) return { erro: 'O agendamento foi cancelado. Atualize a lista.' };
-    if (!transporteConfirmadoStatus_(status)) {
-      return { conflito: true, erro: 'O status deste transporte não é mais "Confirmado" (agora: ' + (status || 'vazio') + '). Atualize a lista.' };
+    var vencido = !transporteConfirmadoStatus_(status) && agendaDateIsBeforeToday_(atual.row[i.data]) && transporteVencidoStatus_(status, awbAtual);
+    if (!transporteConfirmadoStatus_(status) && !vencido) {
+      return { conflito: true, erro: 'O status deste transporte mudou (agora: ' + (status || 'vazio') + '). Atualize a lista.' };
     }
+    if (vencido && !awbAtual) return { erro: 'Informe a AWB deste transporte na Agenda antes de marcar como enviado.' };
     if (normalizarAwbCourier_(awbAtual) !== normalizarAwbCourier_(awb)) {
       return { conflito: true, erro: 'A AWB deste transporte mudou desde o carregamento da lista. Atualize a lista.' };
     }
@@ -288,6 +294,43 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
     SpreadsheetApp.flush();
     agendaInvalidateWindowCache_();
     return { ok: true, agendaId: agendaId, slot: slotInfo.slot, status: 'Enviado' };
+  });
+}
+
+/**
+ * Data passada e as amostras nao sairam: grava "Cancelado" no transporte, sem e-mail (a data da coleta ja passou).
+ * awb: a mostrada na caixa de confirmacao; se mudou, pede para atualizar.
+ */
+function encerrarTransporteNaoEnviado(agendaId, slot, awb) {
+  transporteAssertOperador_();
+  codexAssertCanWrite_('encerrarTransporteNaoEnviado', 'Agenda', agendaId);
+  agendaId = String(agendaId || '').trim();
+  var slotInfo = transporteCancelamentoSlot_(slot);
+  if (!agendaId || !slotInfo) return { erro: 'Transporte não informado.' };
+  return codexWithDocumentLock_('encerrarTransporteNaoEnviado', function() {
+    var agenda = getAgendaSheet_();
+    var atual = transporteCancelamentoLerLinha_(agendaId, agenda);
+    if (!atual) return { erro: 'Agendamento não encontrado.' };
+    var i = AGENDA_CFG.idx;
+    var c = slotInfo.cfg;
+    var status = String(atual.row[c.status] || '').trim();
+    var awbAtual = String(atual.row[c.awb] || '').trim();
+    if (AgendaServerRules_.isCancelled(normText_(atual.row[i.status]))) return { erro: 'O agendamento foi cancelado. Atualize a lista.' };
+    if (!isCourierNomeValidoAgenda_(String(atual.row[c.nome] || '').trim()) || !transporteVencidoStatus_(status, awbAtual)) {
+      return { conflito: true, erro: 'O status deste transporte mudou (agora: ' + (status || 'vazio') + '). Atualize a lista.' };
+    }
+    if (!agendaDateIsBeforeToday_(atual.row[i.data])) return { conflito: true, erro: 'A data deste envio mudou e ainda não passou. Atualize a lista.' };
+    if (normalizarAwbCourier_(awbAtual) !== normalizarAwbCourier_(awb)) {
+      return { conflito: true, erro: 'A AWB deste transporte mudou desde o carregamento da lista. Atualize a lista.' };
+    }
+    agenda.getRange(atual.linha, c.status + 1).setValue('Cancelado');
+    codexWriteAuditChanges_('Agenda', 'encerrarTransporteNaoEnviado', agendaId, [{
+      field: slotInfo.rotulo + ' - Status', oldValue: status, newValue: 'Cancelado'
+    }], 'Data passada: informado no Transporte que não foi enviado (sem e-mail à courier)' + (awbAtual ? ' | AWB ' + awbAtual : ''));
+    // Persistir sob lock antes de invalidar o cache da janela da Agenda (mesmo padrao de confirmarEntregaTransportePendencia).
+    SpreadsheetApp.flush();
+    agendaInvalidateWindowCache_();
+    return { ok: true, agendaId: agendaId, slot: slotInfo.slot, status: 'Cancelado' };
   });
 }
 

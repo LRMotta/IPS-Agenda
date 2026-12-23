@@ -102,6 +102,25 @@ test('inventario cobre lembretes e historico distingue atraso, execucao, falha e
   assert.equal(result.ok, false);
 });
 
+test('monitor parado: conta do ultimo sucesso; falha isolada, cobranca pausada e ausencia nao avisam', () => {
+  const s = server();
+  const values = new Map();
+  s.PropertiesService = { getScriptProperties: () => ({ getProperty: key => values.get(key) || '', setProperty: (key, value) => values.set(key, value) }) };
+  const ha = minutos => new Date(Date.now() - minutos * 60000).toISOString();
+  const grava = (handler, state) => values.set(s.codexAutomationRunKey_(handler), JSON.stringify(state));
+  const parados = () => Array.from(s.codexMonitoresParados_(), m => m.key);
+  assert.deepEqual(parados(), []);
+  grava('monitorarConfirmacoesCourierAgendadas', { status: 'Sucesso', finishedAt: ha(50) });
+  grava('monitorarLembretesCourier', { status: 'Falha', startedAt: ha(1), finishedAt: ha(1), lastSuccessAt: ha(60) });
+  assert.deepEqual(parados(), ['courier'], 'cobranca pausada nao avisa');
+  values.set('COURIER_LEMBRETES_ATIVO', 'true');
+  assert.deepEqual(parados(), ['courier', 'lembretes']);
+  s.codexRunTrackedAutomation_('monitorarLembretesCourier', () => ({}));
+  s.codexRunTrackedAutomation_('monitorarConfirmacoesCourierAgendadas', () => ({ ok: true }));
+  assert.throws(() => s.codexRunTrackedAutomation_('monitorarConfirmacoesCourierAgendadas', () => { throw new Error('x'); }));
+  assert.deepEqual(parados(), [], 'uma falha logo depois de um sucesso nao e monitor parado');
+});
+
 function clientFixture() {
   const requests = [], elements = {}, timers = [];
   let success, failure, copied;

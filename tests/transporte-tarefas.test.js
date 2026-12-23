@@ -305,7 +305,7 @@ test('RPC devolve acompanhar, mais adiante e backups da mesma leitura da Agenda'
   s.codexGetAllowedUsers_ = () => ({});
   const r = plano(s.getTransporteTarefas({}));
   assert.equal(leituras, 1);
-  assert.deepEqual(Object.keys(r.acompanhar), ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas']);
+  assert.deepEqual(Object.keys(r.acompanhar), ['peticionamento', 'confirmacao', 'pinex', 'transito', 'confirmadas', 'vencidos']);
   assert.deepEqual([r.backups, r.maisAdiante.semanas.length], [[], 1]);
 });
 
@@ -579,6 +579,24 @@ test('caixa especial com prazo antecipa a entrada no Para fazer: a janela conta 
   assert.deepEqual(semPrazo.tarefas.map((t) => t.agendaId), []);
 });
 
+test('data passada sem desfecho: aparece por 30 dias, com pedido ou sem; concluídos, cancelados e reagendados ficam fora', () => {
+  const s = servidor();
+  const r = construir(s, [
+    linha(s, 'v1', '01/10/2026', [{ nome: 'MARKEN', status: 'Agendado', awb: '1' }], { status: 'Realizado' }),
+    linha(s, 'v2', '30/09/2026', [{ nome: 'OCASA' }, { nome: 'DHL', status: 'Docs gerados', awb: '2' }, { nome: 'DHL', status: 'Enviado', awb: '3' }]),
+    linha(s, 'v3', '02/09/2026', [{ nome: 'OCASA' }]), // 30 dias: ainda aparece
+    linha(s, 'v4', '01/09/2026', [{ nome: 'OCASA' }]),
+    linha(s, 'v5', '01/10/2026', [{ nome: 'OCASA', status: 'Cancelado' }, { nome: 'OCASA', status: 'Entregue' }, { nome: 'OCASA', status: 'Confirmado' }]),
+    linha(s, 'v6', '01/10/2026', [{ nome: 'OCASA' }], { status: 'Cancelado' }),
+    linha(s, 'v7', '01/10/2026', [{ nome: 'OCASA' }], { status: 'Reagendado' }),
+    linha(s, 'v8', '02/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '4' }])
+  ]);
+  assert.deepEqual(r.acompanhar.vencidos.map((v) => [v.agendaId, v.slot, v.pedido]).sort(),
+    [['v1', '1', true], ['v2', '1', false], ['v2', '2', false], ['v3', '1', false]]);
+  assert.deepEqual(r.acompanhar.confirmacao.map((v) => v.agendaId), ['v8'], 'a de hoje segue em Acompanhar');
+  assert.deepEqual(r.tarefas, []);
+});
+
 // Leitura em lote (API Sheets): o servidor de teste com a planilha que proíbe a leitura aba a aba.
 function servidorLote(batchGet) {
   const s = servidor();
@@ -616,7 +634,8 @@ test('lote: uma chamada traz operações, registros e regras de caixa; linhas co
       { values: [s.TRANSPORTE_REGISTROS_HEADERS_.slice(), ['r1|1', 'r1', '1', '{"passoNumero":2,"passoTotal":4}', 'gerar', 1, serial(agora), 'u', 'ana@example.invalid', serial(agora)]] },
       { values: [['ID', 'Nome', 'Codigo', 'Caixas especiais transporte (JSON)'], ['P1', 'Estudo X']] },
       { values: [['ID_Courier', 'Courier'], ['COU-1', 'OCASA'], ['COU-2']] },
-      { values: [['ID', 'Nome'], ['L1', 'LAB X', 'Laboratório X']] }
+      { values: [['ID', 'Nome'], ['L1', 'LAB X', 'Laboratório X']] },
+      { values: [['Chave']] }
     ] };
   });
   let fontes;
@@ -625,7 +644,7 @@ test('lote: uma chamada traz operações, registros e regras de caixa; linhas co
   const r = plano(s.getTransporteTarefas({}));
   assert.equal(chamadas.length, 1, 'uma chamada só');
   assert.equal(chamadas[0][0], 'PLANILHA');
-  assert.deepEqual(plano(chamadas[0][1]), { ranges: ["'Transporte_Operacoes'", "'Transporte_Registros'", "'Projetos'", "'Courier'", "'LabCentral'"],
+  assert.deepEqual(plano(chamadas[0][1]), { ranges: ["'Transporte_Operacoes'", "'Transporte_Registros'", "'Projetos'", "'Courier'", "'LabCentral'", "'Courier_Lembretes'"],
     valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
   // Operação com PDF e sem e-mail: enviar. Registro: com Ana (preparo ativo, data convertida), parado no passo 2 de 4.
   assert.equal(r.tarefas.length, 1);

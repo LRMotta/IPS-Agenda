@@ -15,3 +15,9 @@ Limites: até cinco candidatos por execução e três minutos no laço de proces
 Depois de preparar assinatura e anexos, o monitor revalida a conversa e a configuração da courier. Imediatamente antes do envio, sob lock de documento, verifica novamente ativação e conta monitorada, operação atual, base e status da Agenda, feriados e horário permitido. Gmail e Sheets não oferecem uma transação conjunta: uma resposta ou edição ainda pode chegar no intervalo entre a última verificação e o envio. O lock de documento é liberado antes de chamar o Gmail. Falhas de autorização/serviço são registradas pelo rastreamento de automações, e falhas por item aparecem como revisão nas Pendências.
 
 Testes locais isolam todos os efeitos externos. Nenhuma cobrança real é enviada pelos testes ou pelo smoke test de publicação.
+
+## Cobrança manual (Transporte, aba Acompanhar)
+
+**Cobrar agora** responde a todos na última mensagem da conversa com a courier, pelo Gmail de quem clica, com o texto da cobrança automática e sem reenviar anexos. Vale do pedido até o dia da coleta, em qualquer horário, e depende de confirmação numa caixa que mostra a conversa, os destinatários e o texto. A caixa avisa quando a última mensagem é da courier, quando já houve cobrança ou quando um envio anterior ficou incerto.
+
+O registro em `Courier_Lembretes` é reservado (TENTATIVA) sob lock antes do Gmail e passa a ENVIADO, o que impede o monitor de cobrar de novo; falha do Gmail fica INCERTO. Sem vínculo rastreável, a cobrança manual cria um registro próprio (chave com sufixo `:M`). A versão do registro vista na prévia é conferida no envio, para duas pessoas não cobrarem o mesmo pedido.

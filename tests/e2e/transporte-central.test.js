@@ -510,6 +510,86 @@ test('Confirmadas: ordem da aba, Marcar como enviada e Cancelar com caixas de co
   } finally { await browser.close(); }
 });
 
+test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const modais = readProjectFile('IndexExtraModals.html');
+  const inicio = modais.indexOf('<!-- MARCAR TRANSPORTE CONFIRMADO COMO ENVIADO');
+  const modal = modais.slice(inicio, modais.indexOf('<!-- CONFIRM EXCLUIR COURIER -->', inicio));
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await page.evaluate((html) => {
+        document.body.insertAdjacentHTML('beforeend', html);
+        window.abrirOverlay = (id) => { const el = document.getElementById(id); el.classList.add('open'); el.removeAttribute('inert'); };
+        window.fecharOverlay = (id) => { const el = document.getElementById(id); el.classList.remove('open'); el.setAttribute('inert', ''); };
+        window.__rpc = [];
+        window.google = { script: { run: { withSuccessHandler: (ok) => ({ withFailureHandler: (falha) => new Proxy({}, {
+          get: (_alvo, rpc) => (...args) => { window.__rpc.push({ rpc, args, ok, falha }); }
+        }) }) } } };
+      }, modal);
+      const ultima = () => page.evaluate(() => { const r = window.__rpc[window.__rpc.length - 1]; return [r.rpc, r.args]; });
+      const responder = (r) => page.evaluate((v) => window.__rpc[window.__rpc.length - 1].ok(v), r);
+      const dados = Object.assign({}, COMPLETA, {
+        monitoresParados: [{ key: 'courier', desde: '2026-10-02T12:49:00.000Z' }],
+        acompanhar: Object.assign({}, COMPLETA.acompanhar, {
+          vencidos: [ITEM({ agendaId: 'v1', awb: '900', pedido: true }), ITEM({ agendaId: 'v1', slot: '2', slotRotulo: 'Transporte II', awb: '', pedido: false })],
+          confirmacao: [ITEM({ agendaId: 'c1', podeCobrar: true, podeCancelar: true, cobranca: null }),
+            ITEM({ agendaId: 'c2', podeCobrar: true, podeCancelar: true, cobranca: { estado: 'ENVIADO', texto: 'Cobrança enviada em 01/10 15:00' } })]
+        })
+      });
+      await page.evaluate(() => transpCentralCarregar(false));
+      await responder(dados);
+      assert.match(await page.locator('#tcMonitores').innerText(), /monitor de e-mails da courier não roda desde 02\/10 09:49/);
+      assert.equal(await page.locator('#tcTabFazer').innerText(), 'Para fazer (1)', 'conta a visita, não os transportes');
+      assert.match(await page.locator('.tc-vencidos').innerText(), /o que aconteceu\?/i);
+      assert.deepEqual(await page.locator('.tc-vencidos [data-tc-enviada]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-enviada'))), ['v1|1'], 'sem AWB não marca como enviada');
+      await page.screenshot({ path: path.join(pasta, 'transporte-vencidos-' + width + '.png'), fullPage: true });
+      await page.locator('[data-tc-nao-enviada="v1|2"]').click();
+      assert.match(await page.locator('#tcEnvTitulo').innerText(), /não foram enviadas/);
+      await page.locator('#tcEnvConfirmar').click();
+      assert.deepEqual(await ultima(), ['encerrarTransporteNaoEnviado', ['v1', '2', '']]);
+      await responder({ ok: true });
+      await responder(dados);
+      await page.locator('.tc-vencidos [data-tc-enviada="v1|1"]').click();
+      assert.equal(await page.locator('#tcEnvTitulo').innerText(), 'Marcar como enviada?', 'a caixa volta ao texto normal');
+      await page.locator('#tcEnvConfirmar').click();
+      assert.deepEqual(await ultima(), ['marcarTransporteConfirmadoEnviado', ['v1', '1', '900']]);
+      await responder({ ok: true });
+      await responder(dados);
+      await page.evaluate(() => transpCentralAba('acompanhar'));
+      assert.match(await page.locator('#tcAcompanhar [data-tc-id="c1"]').innerText(), /Ainda não cobrada/);
+      assert.match(await page.locator('#tcAcompanhar [data-tc-id="c2"]').innerText(), /Cobrança enviada em 01\/10 15:00/);
+      await page.screenshot({ path: path.join(pasta, 'transporte-cobranca-lista-' + width + '.png'), fullPage: true });
+      await page.locator('[data-tc-cobrar="c1|1"]').click();
+      assert.deepEqual(await ultima(), ['getTransporteCobranca', ['c1', '1']]);
+      assert.equal(await page.locator('#tcCobConfirmar').isDisabled(), true);
+      await responder({ ok: true, mensagemId: 'm1', versao: 'k|BASE|1', assunto: 'RE: Coleta', de: 'coleta@marken.example', recebidaEm: '2026-10-01T15:00:00.000Z',
+        destinatarios: ['coleta@marken.example'], texto: 'Prezados,\n\nPoderiam confirmar?', courierRespondeu: true, cobradaEm: '', cobrancaIncerta: false });
+      assert.match(await page.locator('#tcCobAlerta').innerText(), /pode ser a confirmação/);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(pasta, 'transporte-cobrar-caixa-' + width + '.png') });
+      await page.locator('#tcCobConfirmar').click();
+      assert.deepEqual(await ultima(), ['cobrarCourierTransporte', ['c1', '1', 'm1', 'k|BASE|1']]);
+      await responder({ conflito: true, erro: 'O Gmail não confirmou o envio.' });
+      assert.equal(await page.locator('#tcCobConfirmar').isDisabled(), true, 'só reabrindo a caixa');
+      await page.locator('#modalCobrarTransporteCentral .btn-txt').click();
+      await page.locator('[data-tc-cobrar="c1|1"]').click();
+      await responder({ ok: true, mensagemId: 'm1', versao: 'v', destinatarios: [], texto: 'T' });
+      assert.equal(await page.locator('#tcCobAlerta').isVisible(), false);
+      await page.locator('#tcCobConfirmar').click();
+      await responder({ ok: true });
+      assert.deepEqual((await ultima())[0], 'getTransporteTarefas');
+      await responder(Object.assign({}, COMPLETA, { monitoresParados: [] }));
+      assert.equal(await page.locator('#tcMonitores').isVisible(), false);
+      assert.equal(await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; }), false);
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('Em trânsito: Confirmar entrega tira o item na hora e relê a lista, mesmo se as Pendências falharem; conflito relê', async () => {
   // Modal e RPC reais das Pendências, como no app: o Transporte só fornece o gancho transpCentralAposEntrega.
   const browser = await loadPlaywright().chromium.launch({ headless: true });

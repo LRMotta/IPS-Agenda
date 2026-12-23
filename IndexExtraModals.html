@@ -484,6 +484,36 @@
   </div>
 </div>
 
+<!-- COBRAR A COURIER (tela de Transporte, aba Acompanhar) -->
+<div class="modal-overlay" id="modalCobrarTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharCobranca" onclick="if(event.target.id==='modalCobrarTransporteCentral') transpCentralFecharCobranca()">
+  <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcCobTitulo" aria-describedby="tcCobAviso">
+    <div class="pendencia-entrega-icon"><span class="material-symbols-outlined" aria-hidden="true">forward_to_inbox</span></div>
+    <h3 id="tcCobTitulo">Cobrar a confirmação agora?</h3>
+    <p id="tcCobAviso">O e-mail abaixo será enviado à courier pelo seu Gmail, em resposta ao último e-mail da conversa. A cobrança automática deste pedido não será repetida.</p>
+    <div class="pendencia-entrega-grid">
+      <div><span>Participante</span><strong id="tcCobParticipante">—</strong></div>
+      <div><span>Transporte</span><strong id="tcCobTransporte">—</strong></div>
+      <div><span>Courier / temperatura</span><strong id="tcCobCourier">—</strong></div>
+      <div><span>AWB</span><strong id="tcCobAwb">—</strong></div>
+      <div><span>Data e hora</span><strong id="tcCobDataHora">—</strong></div>
+    </div>
+    <p class="tc-cobranca-aviso" id="tcCobAlerta" hidden></p>
+    <div class="tc-canc-email" id="tcCobEmail" hidden>
+      <div class="pendencia-entrega-grid tc-canc-conversa">
+        <div><span>Responder a</span><strong id="tcCobConversa">—</strong></div>
+        <div><span>Para</span><strong id="tcCobPara">—</strong></div>
+      </div>
+      <p class="tc-canc-rotulo" id="tcCobTextoRotulo">E-mail que será enviado</p>
+      <div id="tcCobTexto" class="tc-canc-texto" aria-labelledby="tcCobTextoRotulo"></div>
+    </div>
+    <p class="tc-canc-status" id="tcCobStatus" role="status" aria-live="polite"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-txt" onclick="transpCentralFecharCobranca()">Voltar</button>
+      <button type="button" class="btn-save pendencia-entrega-submit" id="tcCobConfirmar" onclick="transpCentralExecutarCobranca()" disabled><span class="material-symbols-outlined" aria-hidden="true">send</span>Sim, enviar a cobrança</button>
+    </div>
+  </div>
+</div>
+
 <!-- CANCELAR TRANSPORTE CONFIRMADO ou aguardando resposta (tela de Transporte, abas Acompanhar e Confirmadas; tambem ao salvar a Agenda) -->
 <div class="modal-overlay" id="modalCancelarTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharCancelamento" onclick="if(event.target.id==='modalCancelarTransporteCentral') transpCentralFecharCancelamento()">
   <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcCancTitulo" aria-describedby="tcCancAviso">
