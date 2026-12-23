@@ -699,6 +699,72 @@ test('busca em todas as abas, linha atualizada na hora, coletas de hoje, dias de
   } finally { await browser.close(); }
 });
 
+test('Em trânsito: várias entregas marcadas são confirmadas juntas; recusada fica com o motivo', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const modais = readProjectFile('IndexExtraModals.html');
+  const inicio = modais.indexOf('<!-- CONFIRMAR VÁRIAS ENTREGAS');
+  const modal = modais.slice(inicio, modais.indexOf('<!-- COBRAR A COURIER', inicio));
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await page.evaluate((html) => {
+        document.body.insertAdjacentHTML('beforeend', html);
+        window.abrirOverlay = (id) => { const el = document.getElementById(id); el.classList.add('open'); el.removeAttribute('inert'); };
+        window.fecharOverlay = (id) => { const el = document.getElementById(id); el.classList.remove('open'); el.setAttribute('inert', ''); };
+        window.__rpc = [];
+        window.google = { script: { run: { withSuccessHandler: (ok) => ({ withFailureHandler: (falha) => new Proxy({}, {
+          get: (_alvo, rpc) => (...args) => { window.__rpc.push({ rpc, args, ok, falha }); }
+        }) }) } } };
+      }, modal);
+      const responder = (rpc, r) => page.evaluate(([nome, v]) => window.__rpc.filter((x) => x.rpc === nome).pop().ok(v), [rpc, r]);
+      const aberta = () => page.locator('#modalEntregasTransporteCentral').evaluate((el) => el.classList.contains('open'));
+      const com = (transito) => Object.assign({}, COMPLETA, { acompanhar: Object.assign({}, COMPLETA.acompanhar, { transito }) });
+      const t = (id, extra) => ITEM(Object.assign({ agendaId: id, participante: 'Pessoa ' + id, awb: 'AW' + id, diasDesdeEnvio: 2 }, extra));
+      await page.evaluate(() => transpCentralCarregar(false));
+      await responder('getTransporteTarefas', com([t('t1'), t('t1', { slot: '2', slotRotulo: 'Transporte II', awb: 'AW1b' }), t('t2'), t('t3')]));
+      await page.evaluate(() => transpCentralAba('transito'));
+      assert.equal(await page.locator('#tcEntAbrir').isDisabled(), true);
+      for (const chave of ['t1|1', 't1|2', 't2|1']) await page.locator('[data-tc-ent-sel="' + chave + '"]').check();
+      await page.locator('[data-tc-ent-sel="t1|2"]').uncheck();
+      assert.match(await page.locator('#tcEntAbrir').innerText(), /Confirmar entregas \(2\)/);
+      // A busca esconde a linha, mas não desmarca.
+      await page.locator('#tcBusca').fill('Pessoa t3');
+      assert.match(await page.locator('#tcEntAbrir').innerText(), /\(2\)/);
+      await page.locator('#tcBusca').fill('');
+      assert.equal(await page.locator('[data-tc-ent-sel="t2|1"]').isChecked(), true);
+      await page.screenshot({ path: path.join(pasta, 'transporte-entregas-lista-' + width + '.png'), fullPage: true });
+      await page.locator('#tcEntAbrir').click();
+      assert.equal(await page.locator('#tcEntLista li').count(), 2);
+      await page.locator('#tcEntConfirmar').click();
+      await page.evaluate(() => { window.transpCentralExecutarEntregas(); window.transpCentralFecharEntregas(); });
+      assert.equal(await aberta(), true, 'não fecha durante a gravação');
+      const chamadas = await page.evaluate(() => window.__rpc.filter((r) => r.rpc === 'confirmarEntregasTransporte').map((r) => r.args[0]));
+      assert.deepEqual(chamadas, [[{ agendaId: 't1', slot: '1', awb: 'AWt1' }, { agendaId: 't2', slot: '1', awb: 'AWt2' }]], 'um envio só');
+      await responder('confirmarEntregasTransporte', { ok: true, resultados: [{ agendaId: 't1', slot: '1', ok: true }, { agendaId: 't2', slot: '1', ok: false, erro: 'A AWB deste transporte mudou na Agenda.' }] });
+      assert.equal(await page.locator('#tcTabTransito').innerText(), 'Em trânsito (3)', 'a confirmada sai antes da releitura');
+      assert.match(await page.locator('#tcEntLista').innerText(), /Pessoa t2[\s\S]*AWB deste transporte mudou/);
+      assert.match(await page.locator('#tcEntStatus').innerText(), /1 entrega confirmada\. A entrega acima não foi/);
+      assert.equal(await page.locator('#tcEntConfirmar').isDisabled(), true);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(pasta, 'transporte-entregas-caixa-' + width + '.png') });
+      await page.locator('#modalEntregasTransporteCentral .btn-txt').click();
+      // Depois da releitura, tenta de novo; tudo certo fecha a caixa.
+      await responder('getTransporteTarefas', com([t('t2'), t('t3')]));
+      await page.locator('#tcEntAbrir').click();
+      await page.locator('#tcEntConfirmar').click();
+      await responder('confirmarEntregasTransporte', { ok: true, resultados: [{ agendaId: 't2', slot: '1', ok: true }] });
+      assert.equal(await aberta(), false);
+      assert.equal(await page.locator('[data-tc-ent-sel]').count(), 0, 'com um envio só, basta o botão da linha');
+      assert.equal(await page.locator('#tcTransito [data-tc-entrega]').count(), 1);
+      assert.equal(await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; }), false);
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('Em trânsito: Confirmar entrega tira o item na hora e relê a lista, mesmo se as Pendências falharem; conflito relê', async () => {
   // Modal e RPC reais das Pendências, como no app: o Transporte só fornece o gancho transpCentralAposEntrega.
   const browser = await loadPlaywright().chromium.launch({ headless: true });

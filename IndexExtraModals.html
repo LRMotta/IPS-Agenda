@@ -484,6 +484,21 @@
   </div>
 </div>
 
+<!-- CONFIRMAR VÁRIAS ENTREGAS (tela de Transporte, aba Em trânsito) -->
+<div class="modal-overlay" id="modalEntregasTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharEntregas" onclick="if(event.target.id==='modalEntregasTransporteCentral') transpCentralFecharEntregas()">
+  <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcEntTitulo" aria-describedby="tcEntAviso">
+    <div class="pendencia-entrega-icon"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span></div>
+    <h3 id="tcEntTitulo">Confirmar as entregas?</h3>
+    <p id="tcEntAviso">Confirme que o rastreio de cada envio abaixo mostra a entrega. O status passará a <strong>Entregue</strong> na Agenda.</p>
+    <ul class="tc-ent-lista" id="tcEntLista"></ul>
+    <p class="tc-canc-status" id="tcEntStatus" role="status" aria-live="polite"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-txt" onclick="transpCentralFecharEntregas()">Voltar</button>
+      <button type="button" class="btn-save pendencia-entrega-submit" id="tcEntConfirmar" onclick="transpCentralExecutarEntregas()"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Confirmar entregas</button>
+    </div>
+  </div>
+</div>
+
 <!-- COBRAR A COURIER (tela de Transporte, aba Acompanhar) -->
 <div class="modal-overlay" id="modalCobrarTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharCobranca" onclick="if(event.target.id==='modalCobrarTransporteCentral') transpCentralFecharCobranca()">
   <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcCobTitulo" aria-describedby="tcCobAviso">
