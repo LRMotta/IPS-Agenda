@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, farmaciaAccountRows, farmaciaAdherencePeriods, farmaciaParticipantRows, FARMACIA_CYCLE, farmaciaCycleCalculate, appClearUnsavedChanges, DOMParser */
+/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, farmaciaAccountRows, farmaciaAdherencePeriods, farmaciaParticipantRows, FARMACIA_CYCLE, farmaciaCycleCalculate, farmaciaCycleDose, appClearUnsavedChanges, DOMParser */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -215,6 +215,47 @@ test('embalagem vazia: formulário envia zero, encerra a pendência e aparece na
     assert.match(text,/Embalagem devolvida vazia/);assert.doesNotMatch(text,/Retorno pendente: \d|\d retornos? pendentes?/i);
     const docs=await page.evaluate(()=>['RETV','IN1'].map(id=>new DOMParser().parseFromString(farmaciaDocumentHtml(id,id==='IN1'),'text/html').body.innerText));
     assert.match(docs[0],/0 comprimidos?[\s\S]*Embalagem vazia: segregada em IPS AF-01/);assert.match(docs[1],/Embalagem devolvida vazia, em IPS AF-01/);assert.doesNotMatch(docs[1],/difere do saldo/);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
+});
+
+test('produto em caixas: conteúdo sugerido pela apresentação, sobra em comprimidos e soma dos lotes',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,390]){
+    const {page,errors}=await cycleFixture(browser,width);const data=cycleData();
+    data.products[0]={...data.products[0],name:'Ribo fictício',unit:'caixa',presentation:'Caixa com 21 comprimidos',dosageForm:'Comprimido'};
+    data.products.push({...data.products[0],id:'PR2',name:'Injetável',unit:'frasco',presentation:'Caixa com 1 frasco',dosageForm:'Solução injetável'});
+    data.positions=[{...data.positions[0],physical:10,available:10,blocked:0},{...data.positions[0],id:'IN2',revision:'IN2',lot:'DEMO-002',physical:5,available:5,blocked:0},{...data.positions[0],id:'IN3',revision:'IN3',productId:'PR2',lot:'INJ',physical:5,available:5,blocked:0}];
+    const base=data.movements.find(r=>r.id==='DISP1');const disp=(id,positionId,quantity)=>({...base,id,data:{...base.data,positionId,quantity,occurredOn:'2026-10-01',visit:'C1D1'}});
+    data.movements=[disp('D1','IN1',2),disp('D2','IN2',1),disp('D3','IN3',1)];
+    await page.evaluate(x=>{FARMACIA_STOCK.data=x;farmaciaCycleNavigate('return');},data);
+    const dose=await page.evaluate(()=>['Caixa com 21 comprimidos','Frasco com 1.000 comprimidos','Caixa com 3 blisters de 7 comprimidos','1 frasco com 31 cápsulas','Comprimido revestido'].map(presentation=>{const d=farmaciaCycleDose({category:'medicine',control:'quantity',unit:'caixa',presentation});return [d.unit,d.units];}).concat([farmaciaCycleDose({category:'medicine',control:'quantity',unit:'frasco',presentation:'Caixa com 1 frasco',dosageForm:'Solução injetável'}),farmaciaCycleDose({category:'material',control:'quantity',unit:'caixa',presentation:'Porta-comprimidos'})]));
+    assert.deepEqual(dose,[['comprimido',21],['comprimido',1000],['comprimido',''],['cápsula',31],['comprimido',''],null,null]);
+    await page.getByRole('button',{name:'Registrar retorno',exact:true}).click();
+    const field=name=>page.locator('#farmaciaCycleForm [name="'+name+'"]'),calc=page.locator('#farmaciaCycleCalculation');
+    assert.equal(await field('packageUnits').isVisible(),false);
+    await field('dispenseId').selectOption('D3');assert.equal(await field('calculateAdherence').isDisabled(),true);assert.equal(await field('packageUnits').isVisible(),false);
+    await field('dispenseId').selectOption('D1');await field('returnTo').selectOption('quarantine');
+    assert.equal(await page.locator('#farmaciaCycleEmptyLabel').isVisible(),false);assert.match(await page.locator('#farmaciaCyclePackageHint').innerText(),/contado em caixas: inclua as embalagens vazias/);
+    assert.equal(await page.getByLabel('Comprimidos por caixa').inputValue(),'21');
+    await field('quantity').fill('1');await field('unitId').selectOption('UNIT-1');await field('position').selectOption('Área segregada');
+    await field('calculateAdherence').check();await field('dailyDose').fill('3');await field('firstDose').fill('2026-10-01');await field('lastDose').fill('2026-10-21');
+    assert.doesNotMatch(await calc.innerText(),/%/,'sem a sobra não calcula');await field('leftoverUnits').fill('22');assert.doesNotMatch(await calc.innerText(),/%/);
+    await field('leftoverUnits').fill('0');assert.match(await calc.innerText(),/parcial: falta avaliar 1 item · 1 caixa sem devolução/);
+    await field('quantity').fill('2');await field('leftoverUnits').fill('5');assert.match(await calc.innerText(),/58,7%[\s\S]*Consumo estimado: 37/);
+    await field('document').fill('RET-CX');await field('confirmed').check();
+    const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,'farmacia-retorno-caixa-'+width+'.png'),fullPage:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    await page.locator('#farmaciaCycleForm [type="submit"]').click();
+    const sent=await page.evaluate(()=>window.pending.at(-1).args[0].data);
+    assert.deepEqual(sent.adherence,{dailyDose:3,firstDose:'2026-10-01',lastDose:'2026-10-21',confirmedFixedDose:true,packageUnits:21,leftoverUnits:5,doseUnit:'comprimido'});assert.equal(sent.quantity,2);assert.equal(sent.emptyContainer,undefined);
+    const back=(id,d,consumed)=>({id,type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:'2026-10-26T12:00:00.000Z',data:{...sent,...d,location:'Área segregada'},adherenceResult:{days:21,consumed,expected:63,percent:consumed/63*100}});
+    data.movements.push(back('R1',{},37),back('R2',{positionId:'IN2',dispenseId:'D2',quantity:1,adherence:{...sent.adherence,leftoverUnits:0}},21));
+    await page.evaluate(x=>{FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;FARMACIA_STOCK.data=x;appClearUnsavedChanges('farmaciaCyclePane');farmaciaCycleNavigate('return');},data);
+    assert.equal(await page.locator('.chip-green',{hasText:'Adesão: 92'}).count(),2);
+    await page.evaluate(()=>farmaciaCycleNavigate('participant'));assert.match(await page.locator('#farmaciaParticipantBody').innerText(),/Sobraram 5 comprimidos \(21 por caixa\)[\s\S]*|Sem sobra de comprimidos \(21 por caixa\)/);
+    const doc=await page.evaluate(()=>new DOMParser().parseFromString(farmaciaDocumentHtml('R2',false),'text/html').body.innerText);
+    assert.match(doc,/3 comprimidos/);assert.match(doc,/58 comprimidos/);assert.match(doc,/63 comprimidos/);assert.match(doc,/Contagem para a adesão: Sobraram 5 comprimidos \(21 por caixa\)/);assert.match(doc,/Sem sobra de comprimidos/);assert.match(doc,/Total retornado nesta ficha: 3 caixas/);
     assert.deepEqual(errors,[]);await page.close();
   }}finally{await browser.close();}
 });

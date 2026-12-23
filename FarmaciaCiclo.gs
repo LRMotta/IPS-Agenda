@@ -154,7 +154,22 @@ function farmaciaAdherenceData_(value) {
   var result = { dailyDose: farmaciaQuantity_(value.dailyDose, true), firstDose: farmaciaDate_(value.firstDose, 'a primeira dose'),
     lastDose: farmaciaDate_(value.lastDose, 'a última dose'), confirmedFixedDose: true };
   if (!result.dailyDose || result.lastDose < result.firstDose) throw new Error('Confira a dose diária e a ordem das datas.');
+  // Produto contado em embalagens (frasco, caixa, kit): o estoque segue em embalagens e a adesão usa o conteúdo de cada
+  // uma e a sobra total da dispensação, somando os retornos. Registros anteriores não têm as chaves.
+  if (value.packageUnits !== undefined || value.leftoverUnits !== undefined || value.doseUnit !== undefined) {
+    result.packageUnits = farmaciaQuantity_(value.packageUnits, false);
+    result.leftoverUnits = farmaciaQuantity_(value.leftoverUnits, false);
+    if (!result.packageUnits || ['comprimido', 'cápsula'].indexOf(value.doseUnit) === -1) throw new Error('Informe quantos comprimidos ou cápsulas há em cada embalagem e quantos sobraram.');
+    result.doseUnit = value.doseUnit;
+  }
   return result;
+}
+
+// Em embalagens: dispensed não inclui o que voltou ao estoque sem uso; embalagem ainda não devolvida conta como usada.
+function farmaciaPackageAdherence_(dispensed, returned, value) {
+  var data = farmaciaAdherenceData_(value);
+  if (data.leftoverUnits > returned * data.packageUnits) throw new Error('A sobra informada é maior que o conteúdo das embalagens devolvidas. Confira a contagem.');
+  return farmaciaCalculateAdherence_(dispensed * data.packageUnits, data.leftoverUnits, value);
 }
 
 function farmaciaCalculateAdherence_(dispensed, returned, value) {
@@ -303,9 +318,14 @@ function farmaciaApplyLifecycle_(ledger, record) {
       if (farmaciaDispenseOutstanding_(ledger, data.dispenseId) <= 0) throw new Error('Não há quantidade em aberto nesta dispensação. Confira os retornos e o transporte em andamento.');
     }
     if (data.adherence) {
-      if (['comprimido', 'cápsula'].indexOf(product.data.unit) === -1 || product.data.control !== 'quantity' ||
+      var packaged = data.adherence.packageUnits !== undefined;
+      if ((packaged ? common || material || ['frasco', 'caixa', 'kit', 'unidade'].indexOf(product.data.unit) === -1
+        : ['comprimido', 'cápsula'].indexOf(product.data.unit) === -1 || product.data.control !== 'quantity') ||
           data.adherence.firstDose < dispense.data.occurredOn || data.adherence.lastDose > data.occurredOn) throw new Error('Adesão exige comprimidos/cápsulas e período compatível com a dispensação e o retorno.');
-      record.adherenceResult = farmaciaCalculateAdherence_(dispense.data.quantity, totalReturned, data.adherence);
+      if (packaged) {
+        var unused = ledger.movements.reduce(function(total, item) { return total + (item.type === 'LIFECYCLE' && item.data.action === 'return' && item.data.dispenseId === data.dispenseId && item.data.returnTo === 'stock' ? item.data.quantity : 0); }, 0);
+        record.adherenceResult = farmaciaPackageAdherence_(dispense.data.quantity - unused, totalReturned - unused, data.adherence);
+      } else record.adherenceResult = farmaciaCalculateAdherence_(dispense.data.quantity, totalReturned, data.adherence);
     }
     if (data.returnTo === 'stock') {
       // Volta ao disponível da posição de onde saiu, pronto para o próximo empréstimo.

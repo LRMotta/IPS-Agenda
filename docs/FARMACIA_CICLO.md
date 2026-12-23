@@ -176,7 +176,8 @@ Exige confirmação da contagem e posição segregada cadastrada. Cria uma posi�
 `origin: return`, integralmente bloqueada, sem aumentar o saldo disponível da origem.
 A liberação de produto retornado é recusada, inclusive pela RPC antiga de movimentação.
 
-Adesão é opcional, exclusiva de controle por quantidade em comprimidos/cápsulas.
+Adesão é opcional, para comprimidos/cápsulas controlados por quantidade ou contados em embalagens
+(ver "Adesão por embalagem").
 Exige confirmação de dose diária fixa e ausência de pausas/alterações no período.
 O período começa na data da primeira dose e inclui a última data. Consumo estimado
 é dispensado menos retornado acumulado. Resultado = consumo / (dose diária × dias).
@@ -201,6 +202,19 @@ unidade), com quantidade ainda em aberto. Permite avaliar a adesão, encerra o r
 (também no Painel) e não cria posição segregada: a embalagem vazia fica no histórico, com o local
 informado, e não entra como item do memorando de destruição. Depois do primeiro registro assim, não
 voltar a implantação para uma versão anterior, que recusa o ledger com essa marca.
+
+**Adesão por embalagem (23/12/2026).** Os orais estão cadastrados em frasco ou caixa ("Caixa com 21
+comprimidos"). O estoque continua em embalagens; ao avaliar a adesão, o retorno grava em `adherence`:
+`packageUnits` (conteúdo de cada embalagem), `leftoverUnits` (sobra **total** da dispensação, somando
+retornos anteriores) e `doseUnit` (comprimido ou cápsula). Vale para medicamento do estudo em frasco,
+caixa, kit ou unidade.
+- Consumo = (dispensado − devolvido fechado ao estoque) × conteúdo − sobra. A sobra não pode passar do
+  conteúdo das embalagens devolvidas. Embalagem ainda não devolvida conta como usada, e a tela avisa.
+- A tela sugere o conteúdo pela apresentação e o deixa editável; com blisters, cartelas ou frascos no
+  texto, o campo fica em branco. O servidor não lê a apresentação: vale o que foi gravado no retorno.
+- A soma do período, a ficha de retorno e a Contabilidade usam o mesmo `farmaciaAdherencePeriods()`.
+- Depois do primeiro registro assim, não voltar a implantação para uma versão anterior.
+
 Percentuais acima de 100% permanecem visíveis. O período deve ser compatível com
 dispensação e retorno; outros esquemas exigem avaliação específica.
 
