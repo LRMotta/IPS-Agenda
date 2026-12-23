@@ -419,7 +419,7 @@
     var comAcao = !!(opcoes.acaoVisita || opcoes.final);
     return '<section class="tc-secao tc-secao-acomp" aria-label="' + esc(opcoes.titulo) + '">' +
       transpCentralHtmlCabecalho(opcoes.titulo, opcoes.icone, opcoes.itens.length, esc(opcoes.dica) + ' <span class="tc-dim">' + esc(transportes + ' em ' + visitas) + '.</span>') +
-      '<div class="tc-tabela" role="list">' + transpCentralHtmlTheadFila(comAcao, opcoes.colunaFinal) +
+      (opcoes.acoes || '') + '<div class="tc-tabela" role="list">' + transpCentralHtmlTheadFila(comAcao, opcoes.colunaFinal) +
       grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, opcoes.acaoTransporte, opcoes.acaoVisita, opcoes.final); }).join('') + '</div></section>';
   }
 
@@ -592,152 +592,144 @@
 
   // Em trânsito: uma linha por transporte, com a lupa de rastreio (só com AWB rastreável) e "Confirmar entrega"
   // lado a lado, como no cartão "AWB enviada não entregue" das Pendências.
-  // Várias entregas de uma vez. A seleção guarda agendaId|slot, sobrevive à busca e à releitura, e perde quem saiu da aba.
-  var TC_ENTREGAS = { marcados: {}, itens: null, enviando: false };
+  // A courier leva várias caixas na mesma coleta: um botão por courier marca juntas as de hoje. Abre uma caixa com todas
+  // marcadas, para desmarcar o que ela não levou. erros: preenchido só depois que o servidor recusou alguma.
+  var TC_LOTE = { itens: null, erros: null, enviando: false };
 
-  function transpCentralChaveEntrega(it) { return it.agendaId + '|' + it.slot; }
+  function transpCentralChaveLote(it) { return it.agendaId + '|' + it.slot; }
 
-  function transpCentralEntregasMarcadas() {
-    var itens = (((TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).transito) || [];
-    var marcadas = itens.filter(function(it) { return TC_ENTREGAS.marcados[transpCentralChaveEntrega(it)]; });
-    TC_ENTREGAS.marcados = {};
-    marcadas.forEach(function(it) { TC_ENTREGAS.marcados[transpCentralChaveEntrega(it)] = true; });
-    return marcadas;
+  // [{ chave, courier, itens }] das couriers com dois ou mais envios que já podem ser marcados, na ordem da lista.
+  function transpCentralGruposLote(itens) {
+    var grupos = [], porCourier = {};
+    itens.filter(function(it) { return it.hoje && it.podeEnviar && it.courier; }).forEach(function(it) {
+      var chave = transpCentralTextoBusca(it.courier);
+      if (!porCourier[chave]) grupos.push(porCourier[chave] = { chave: chave, courier: it.courier, itens: [] });
+      porCourier[chave].itens.push(it);
+    });
+    return grupos.filter(function(g) { return g.itens.length > 1; });
   }
 
-  function transpCentralHtmlBarraEntregas() {
-    var total = ((((TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).transito) || []).length;
-    var n = transpCentralEntregasMarcadas().length;
-    if (total < 2) return '';
-    return '<div class="tc-ent-barra" id="tcEntBarra"><span id="tcEntResumo">' + transpCentralResumoEntregas(n) + '</span>' +
-      '<button type="button" class="tc-acao verde" id="tcEntAbrir" onclick="transpCentralAbrirEntregas()"' + (n ? '' : ' disabled') + '>' + transpCentralRotuloEntregas(n) + '</button></div>';
+  function transpCentralHtmlAcoesLote(itens) {
+    var grupos = transpCentralGruposLote(itens);
+    return grupos.length ? '<div class="tc-lote-acoes">' + grupos.map(function(g) {
+      return transpCentralBotao('verde', 'local_shipping', g.courier + ': marcar ' + g.itens.length + ' como enviadas', 'data-tc-lote="' + esc(g.chave) + '"');
+    }).join('') + '</div>' : '';
   }
 
-  function transpCentralResumoEntregas(n) {
-    return n ? (n === 1 ? '1 envio marcado.' : n + ' envios marcados.') : 'Confira os rastreios e marque os envios entregues para confirmar todos juntos.';
-  }
-
-  function transpCentralRotuloEntregas(n) {
-    return '<span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Confirmar entregas' + (n ? ' (' + n + ')' : '');
-  }
-
-  // Marcar não redesenha a lista: o foco do teclado fica na caixa.
-  function transpCentralMarcarEntrega(chave, marcado) {
-    if (marcado) TC_ENTREGAS.marcados[chave] = true;
-    else delete TC_ENTREGAS.marcados[chave];
-    var n = transpCentralEntregasMarcadas().length;
-    var resumo = document.getElementById('tcEntResumo');
-    var botao = document.getElementById('tcEntAbrir');
-    if (resumo) resumo.textContent = transpCentralResumoEntregas(n);
-    if (botao) { botao.disabled = !n; botao.innerHTML = transpCentralRotuloEntregas(n); }
-  }
-
-  // erros: { chave: motivo } dos que o servidor recusou.
-  function transpCentralListarEntregas(erros) {
-    document.getElementById('tcEntLista').innerHTML = TC_ENTREGAS.itens.map(function(it) {
-      var erro = (erros || {})[transpCentralChaveEntrega(it)];
-      return '<li><strong>' + esc([it.participante, it.projeto, it.visita].filter(Boolean).join(' · ')) + '</strong>' +
-        '<span>' + esc([it.slotRotulo, it.courier, it.awb ? 'AWB ' + it.awb : 'Sem AWB', it.data].filter(Boolean).join(' · ')) + '</span>' +
-        (erro ? '<span class="tc-ent-erro">' + esc(erro) + '</span>' : '') + '</li>';
-    }).join('');
-  }
-
-  function transpCentralEntStatus(texto, erro) {
-    var el = document.getElementById('tcEntStatus');
+  function transpCentralLoteStatus(texto, erro) {
+    var el = document.getElementById('tcLoteStatus');
     el.textContent = texto || '';
     el.classList.toggle('tc-canc-erro', !!erro);
   }
 
-  function transpCentralEntBotao(habilitado, texto) {
-    var botao = document.getElementById('tcEntConfirmar');
-    var n = (TC_ENTREGAS.itens || []).length;
-    botao.disabled = !habilitado;
-    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'task_alt') + '</span>' +
-      esc(texto || (n === 1 ? 'Confirmar 1 entrega' : 'Confirmar ' + n + ' entregas'));
+  function transpCentralLoteMarcados() {
+    var marcados = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#tcLoteLista input'), function(c) { if (c.checked) marcados[c.value] = true; });
+    return (TC_LOTE.itens || []).filter(function(it) { return marcados[transpCentralChaveLote(it)]; });
   }
 
-  function transpCentralAbrirEntregas() {
-    var itens = transpCentralEntregasMarcadas();
-    if (!itens.length || TC_ENTREGAS.enviando) return;
-    if (itens.length > 30) { snackErro('Confirme no máximo 30 entregas por vez.'); return; }
-    TC_ENTREGAS.itens = itens;
-    transpCentralListarEntregas();
-    transpCentralEntStatus('');
-    transpCentralEntBotao(true);
-    abrirOverlay('modalEntregasTransporteCentral');
+  function transpCentralLoteBotao(texto) {
+    var botao = document.getElementById('tcLoteConfirmar');
+    var n = transpCentralLoteMarcados().length;
+    botao.disabled = !!texto || !n || !!TC_LOTE.erros;
+    botao.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + (texto ? 'hourglass_empty' : 'local_shipping') + '</span>' +
+      esc(texto || (n === 1 ? 'Marcar 1 como enviada' : n ? 'Marcar ' + n + ' como enviadas' : 'Marcar como enviadas'));
   }
 
-  function transpCentralFecharEntregas() {
+  function transpCentralLoteListar() {
+    document.getElementById('tcLoteLista').innerHTML = TC_LOTE.itens.map(function(it) {
+      var chave = transpCentralChaveLote(it);
+      var texto = '<span><strong>' + esc([it.participante, it.projeto, it.visita].filter(Boolean).join(' · ')) + '</strong>' +
+        '<small>' + esc([it.slotRotulo, it.temperatura, it.awb ? 'AWB ' + it.awb : 'Sem AWB', it.hora].filter(Boolean).join(' · ')) + '</small>' +
+        (TC_LOTE.erros ? '<small class="tc-lote-erro">' + esc(TC_LOTE.erros[chave] || 'Não foi possível marcar.') + '</small>' : '') + '</span>';
+      return '<li>' + (TC_LOTE.erros ? texto : '<label><input type="checkbox" value="' + esc(chave) + '" checked onchange="transpCentralLoteBotao()">' + texto + '</label>') + '</li>';
+    }).join('');
+  }
+
+  function transpCentralAbrirLote(chave) {
+    if (TC_LOTE.enviando) return;
+    // Os mesmos do botão: com a busca ativa, só os que estão na tela.
+    var visiveis = (transpCentralFiltrar(TRANSP_CENTRAL_STATE.dados || {}).acompanhar || {}).confirmadas || [];
+    var grupo = transpCentralGruposLote(visiveis).filter(function(g) { return g.chave === chave; })[0];
+    if (!grupo) { snackErro('Envios não encontrados. Atualize a lista.'); return; }
+    TC_LOTE.itens = grupo.itens;
+    TC_LOTE.erros = null;
+    transpCentralCancTexto('tcLoteTitulo', grupo.courier + ': marcar como enviadas?');
+    transpCentralLoteListar();
+    transpCentralLoteStatus('');
+    transpCentralLoteBotao();
+    abrirOverlay('modalLoteEnviadasTransporteCentral');
+  }
+
+  function transpCentralFecharLote() {
     // Durante a gravação a caixa fica aberta: fechar não interrompe o servidor.
-    if (TC_ENTREGAS.enviando) return;
-    TC_ENTREGAS.itens = null;
-    fecharOverlay('modalEntregasTransporteCentral');
+    if (TC_LOTE.enviando) return;
+    TC_LOTE.itens = null;
+    TC_LOTE.erros = null;
+    fecharOverlay('modalLoteEnviadasTransporteCentral');
   }
 
-  function transpCentralExecutarEntregas() {
-    var itens = TC_ENTREGAS.itens;
-    if (!itens || TC_ENTREGAS.enviando) return;
-    TC_ENTREGAS.enviando = true;
-    transpCentralEntBotao(false, 'Confirmando…');
-    transpCentralEntStatus('');
+  function transpCentralExecutarLote() {
+    if (!TC_LOTE.itens || TC_LOTE.enviando || TC_LOTE.erros) return;
+    var itens = transpCentralLoteMarcados();
+    if (!itens.length) return;
+    if (itens.length > 30) { transpCentralLoteStatus('Marque no máximo 30 envios por vez.', true); return; }
+    TC_LOTE.enviando = true;
+    transpCentralLoteBotao('Marcando…');
+    transpCentralLoteStatus('');
+    var caixas = document.querySelectorAll('#tcLoteLista input');
+    function travar(sim) { Array.prototype.forEach.call(caixas, function(c) { c.disabled = sim; }); }
+    travar(true);
     function reler() {
       transpCentralAgendaMudou();
       if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
     }
     google.script.run
       .withSuccessHandler(function(res) {
-        TC_ENTREGAS.enviando = false;
+        TC_LOTE.enviando = false;
         if (!res || res.erro || !res.ok) {
-          transpCentralEntStatus((res && res.erro) || 'Não foi possível confirmar as entregas.', true);
-          transpCentralEntBotao(true);
+          travar(false);
+          transpCentralLoteStatus((res && res.erro) || 'Não foi possível marcar como enviadas.', true);
+          transpCentralLoteBotao();
           return;
         }
         var feitas = {}, erros = {};
         (res.resultados || []).forEach(function(r) {
-          var chave = r.agendaId + '|' + r.slot;
-          if (r.ok) feitas[chave] = true;
-          else erros[chave] = r.erro || 'Não foi possível confirmar.';
+          if (r.ok) feitas[r.agendaId + '|' + r.slot] = true;
+          else erros[r.agendaId + '|' + r.slot] = r.erro;
         });
-        var dados = TRANSP_CENTRAL_STATE.dados;
-        if (dados && dados.acompanhar) {
-          dados.acompanhar.transito = (dados.acompanhar.transito || []).filter(function(t) { return !feitas[transpCentralChaveEntrega(t)]; });
-          transpCentralRender(dados);
-        }
-        var n = Object.keys(feitas).length;
-        var confirmadas = n === 1 ? '1 entrega confirmada.' : n + ' entregas confirmadas.';
-        var recusadas = itens.filter(function(it) { return !feitas[transpCentralChaveEntrega(it)]; });
-        if (!recusadas.length) {
-          transpCentralFecharEntregas();
-          snack(confirmadas);
+        var gravados = itens.filter(function(it) { return feitas[transpCentralChaveLote(it)]; });
+        var recusados = itens.filter(function(it) { return !feitas[transpCentralChaveLote(it)]; });
+        gravados.forEach(transpCentralEnviadaLocal);
+        var n = gravados.length;
+        var resumo = n === 1 ? '1 transporte marcado como enviado.' : n + ' transportes marcados como enviados.';
+        if (!recusados.length) {
+          transpCentralFecharLote();
+          snack(resumo);
         } else {
           // Ficam só os recusados, com o motivo; para tentar de novo, a lista precisa ser relida.
-          TC_ENTREGAS.itens = recusadas;
-          transpCentralListarEntregas(erros);
-          transpCentralEntStatus((n ? confirmadas + ' ' : '') + (recusadas.length === 1 ? 'A entrega acima não foi confirmada.' : 'As ' + recusadas.length + ' entregas acima não foram confirmadas.'), true);
-          transpCentralEntBotao(false);
+          TC_LOTE.itens = recusados;
+          TC_LOTE.erros = erros;
+          transpCentralLoteListar();
+          transpCentralLoteStatus((n ? resumo + ' ' : '') + (recusados.length === 1 ? 'O envio acima não foi marcado.' : 'Os ' + recusados.length + ' envios acima não foram marcados.'), true);
+          transpCentralLoteBotao();
         }
         reler();
       })
       .withFailureHandler(function(erro) {
-        TC_ENTREGAS.enviando = false;
+        TC_LOTE.enviando = false;
         // Parte pode ter sido gravada antes do erro: só a lista relida diz o que falta.
-        transpCentralEntStatus(appErrorMessage(erro) + ' Parte das entregas pode ter sido confirmada: feche e confira a lista atualizada.', true);
-        transpCentralEntBotao(false);
+        transpCentralLoteStatus(appErrorMessage(erro) + ' Parte dos envios pode ter sido marcada: feche e confira a lista atualizada.', true);
+        document.getElementById('tcLoteConfirmar').disabled = true;
         reler();
       })
-      .confirmarEntregasTransporte(itens.map(function(it) { return { agendaId: it.agendaId, slot: it.slot, awb: it.awb || '' }; }));
+      .marcarTransportesConfirmadosEnviados(itens.map(function(it) { return { agendaId: it.agendaId, slot: it.slot, awb: it.awb || '' }; }));
   }
-
-  document.addEventListener('change', function(event) {
-    var caixa = event.target;
-    if (caixa && caixa.hasAttribute && caixa.hasAttribute('data-tc-ent-sel')) transpCentralMarcarEntrega(caixa.getAttribute('data-tc-ent-sel'), caixa.checked);
-  });
 
   function transpCentralHtmlTransito(dados) {
     var itens = ((dados.acompanhar || {}).transito) || [];
-    var barra = transpCentralHtmlBarraEntregas();
-    if (!itens.length) return barra + transpCentralHtmlVazio(dados, 'Nenhum transporte em trânsito.');
-    return barra + transpCentralHtmlSecaoAcompanhar({
+    if (!itens.length) return transpCentralHtmlVazio(dados, 'Nenhum transporte em trânsito.');
+    return transpCentralHtmlSecaoAcompanhar({
       titulo: 'Em trânsito', icone: 'local_shipping', itens: itens.map(function(it) {
         // A data é a do envio já feito: sem prazo nem "Atrasada" (mesmo se o servidor ainda mandar o rótulo).
         return Object.assign({}, it, { extraDetalhe: transpCentralDiasEnvio(it.diasDesdeEnvio), prazoLabel: '' });
@@ -747,10 +739,7 @@
         var rastreio = it.trackingUrl
           ? '<button type="button" class="icon-btn tc-rastreio" data-tc-rastreio="' + esc(it.trackingUrl) + '" title="Abrir rastreio" aria-label="Abrir rastreio de ' + esc(it.participante) + '"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span></button>'
           : '';
-        var chave = transpCentralChaveEntrega(it);
-        var selecao = barra ? '<label class="tc-ent-sel"><input type="checkbox" data-tc-ent-sel="' + esc(chave) + '"' + (TC_ENTREGAS.marcados[chave] ? ' checked' : '') +
-          ' aria-label="' + esc('Selecionar para confirmar a entrega: ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) + '">Selecionar</label>' : '';
-        return selecao + rastreio + transpCentralBotao('verde tc-entrega', 'task_alt', 'Confirmar entrega', 'data-tc-entrega="' + esc(it.agendaId) + '|' + esc(it.slotRotulo) + '"', 'Confirmar entrega de ' + it.participante);
+        return rastreio + transpCentralBotao('verde tc-entrega', 'task_alt', 'Confirmar entrega', 'data-tc-entrega="' + esc(it.agendaId) + '|' + esc(it.slotRotulo) + '"', 'Confirmar entrega de ' + it.participante);
       }
     });
   }
@@ -777,7 +766,7 @@
     return transpCentralHtmlSecaoAcompanhar({
       // A coleta está combinada: sem prazo nem vermelho (mesmo se o servidor ainda mandar o rótulo).
       titulo: titulo, icone: icone, itens: itens.map(function(it) { return Object.assign({}, it, { prazoLabel: '' }); }),
-      dica: dica,
+      dica: dica, acoes: transpCentralHtmlAcoesLote(itens),
       acaoTransporte: function(it) {
         var chave = esc(it.agendaId) + '|' + esc(it.slot);
         var rastreio = it.trackingUrl
@@ -1352,7 +1341,7 @@
   }
 
   document.addEventListener('click', function(event) {
-    var alvo = event.target && event.target.closest ? event.target.closest('#page-transporte-central [data-tc-abrir], #page-transporte-central [data-tc-ir], #page-transporte-central [data-tc-comecar], #page-transporte-central [data-tc-semana], #page-transporte-central [data-tc-rastreio], #page-transporte-central [data-tc-entrega], #page-transporte-central [data-tc-gru], #page-transporte-central [data-tc-cancelar], #page-transporte-central [data-tc-enviada], #page-transporte-central [data-tc-nao-enviada], #page-transporte-central [data-tc-cobrar]') : null;
+    var alvo = event.target && event.target.closest ? event.target.closest('#page-transporte-central [data-tc-abrir], #page-transporte-central [data-tc-ir], #page-transporte-central [data-tc-comecar], #page-transporte-central [data-tc-semana], #page-transporte-central [data-tc-rastreio], #page-transporte-central [data-tc-entrega], #page-transporte-central [data-tc-gru], #page-transporte-central [data-tc-cancelar], #page-transporte-central [data-tc-enviada], #page-transporte-central [data-tc-nao-enviada], #page-transporte-central [data-tc-cobrar], #page-transporte-central [data-tc-lote]') : null;
     if (!alvo) return;
     if (alvo.hasAttribute('data-tc-gru')) { transpCentralMarcarGru(alvo); return; }
     if (alvo.hasAttribute('data-tc-enviada')) {
@@ -1365,6 +1354,7 @@
       transpCentralAbrirEnviada(alvoNao[0], alvoNao[1], true);
       return;
     }
+    if (alvo.hasAttribute('data-tc-lote')) { transpCentralAbrirLote(alvo.getAttribute('data-tc-lote')); return; }
     if (alvo.hasAttribute('data-tc-cobrar')) {
       var alvoCob = alvo.getAttribute('data-tc-cobrar').split('|');
       transpCentralAbrirCobranca(alvoCob[0], alvoCob[1]);

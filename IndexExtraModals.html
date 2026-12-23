@@ -484,17 +484,17 @@
   </div>
 </div>
 
-<!-- CONFIRMAR VÁRIAS ENTREGAS (tela de Transporte, aba Em trânsito) -->
-<div class="modal-overlay" id="modalEntregasTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharEntregas" onclick="if(event.target.id==='modalEntregasTransporteCentral') transpCentralFecharEntregas()">
-  <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcEntTitulo" aria-describedby="tcEntAviso">
-    <div class="pendencia-entrega-icon"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span></div>
-    <h3 id="tcEntTitulo">Confirmar as entregas?</h3>
-    <p id="tcEntAviso">Confirme que o rastreio de cada envio abaixo mostra a entrega. O status passará a <strong>Entregue</strong> na Agenda.</p>
-    <ul class="tc-ent-lista" id="tcEntLista"></ul>
-    <p class="tc-canc-status" id="tcEntStatus" role="status" aria-live="polite"></p>
+<!-- MARCAR VÁRIOS COMO ENVIADOS (tela de Transporte, Coletas de hoje, por courier) -->
+<div class="modal-overlay" id="modalLoteEnviadasTransporteCentral" data-accessible-dialog data-extra-dialog inert data-dialog-close="transpCentralFecharLote" onclick="if(event.target.id==='modalLoteEnviadasTransporteCentral') transpCentralFecharLote()">
+  <div class="confirm-box pendencia-entrega-box" role="dialog" aria-modal="true" aria-labelledby="tcLoteTitulo" aria-describedby="tcLoteAviso">
+    <div class="pendencia-entrega-icon"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span></div>
+    <h3 id="tcLoteTitulo">Marcar como enviadas?</h3>
+    <p id="tcLoteAviso">Desmarque o que a courier não levou. O status dos envios marcados passará a <strong>Enviado</strong> na Agenda, e eles vão para Em trânsito.</p>
+    <ul class="tc-lote-lista" id="tcLoteLista"></ul>
+    <p class="tc-canc-status" id="tcLoteStatus" role="status" aria-live="polite"></p>
     <div class="confirm-actions">
-      <button type="button" class="btn-txt" onclick="transpCentralFecharEntregas()">Voltar</button>
-      <button type="button" class="btn-save pendencia-entrega-submit" id="tcEntConfirmar" onclick="transpCentralExecutarEntregas()"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Confirmar entregas</button>
+      <button type="button" class="btn-txt" onclick="transpCentralFecharLote()">Voltar</button>
+      <button type="button" class="btn-save pendencia-entrega-submit" id="tcLoteConfirmar" onclick="transpCentralExecutarLote()"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span>Marcar como enviadas</button>
     </div>
   </div>
 </div>

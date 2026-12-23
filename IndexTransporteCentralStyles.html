@@ -88,17 +88,15 @@
     .tc-hoje .tc-tabela { border-left: 4px solid var(--primary); }
     .tc-hoje-aviso { margin: 0 0 20px; }
     .tc-vencidos { margin: 0 0 22px; }
-    /* Em trânsito: seleção de várias entregas. A barra acompanha a rolagem. */
-    .tc-ent-barra { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; padding: 9px 14px; border: 1px solid #dbe5f7; border-radius: var(--r-sm); background: #f7faff; color: var(--text-muted); }
-    .tc-ent-barra .tc-acao { margin-left: auto; }
-    .tc-ent-barra .tc-acao:disabled { opacity: .5; cursor: not-allowed; }
-    .tc-ent-sel { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
-    .tc-ent-sel input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-    .tc-ent-lista { list-style: none; margin: 0 0 12px; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid #e0e6f0; border-radius: var(--r-sm); text-align: left; }
-    .tc-ent-lista li { padding: 9px 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-    .tc-ent-lista li + li { border-top: 1px solid #edf1f8; }
-    .tc-ent-lista span { display: block; color: var(--text-muted); }
-    .tc-ent-lista .tc-ent-erro { color: #b3261e; font-weight: 600; }
+    /* Coletas de hoje: um botão por courier com dois ou mais envios, e a caixa com a lista deles. */
+    .tc-lote-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .tc-lote-lista { list-style: none; margin: 0 0 12px; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid #e0e6f0; border-radius: var(--r-sm); text-align: left; }
+    .tc-lote-lista li { padding: 9px 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+    .tc-lote-lista li + li { border-top: 1px solid #edf1f8; }
+    .tc-lote-lista label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+    .tc-lote-lista input { flex: 0 0 auto; width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--primary); cursor: pointer; }
+    .tc-lote-lista small { display: block; font-size: 13px; color: var(--text-muted); }
+    .tc-lote-lista .tc-lote-erro { color: #b3261e; font-weight: 600; }
     .tc-cobranca-aviso { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--r-sm); background: #fff6e5; color: #6b4300; font-size: 13px; line-height: 1.45; text-align: left; }
     .tc-cobranca-aviso[hidden] { display: none; }
     .tc-canc-icone.pendencia-entrega-icon { background: #fce8e6; color: #b3261e; }

@@ -60,7 +60,7 @@ for (const width of [1280, 390]) {
         function fecharConfirmacaoEntregaPendencia() { fecharOverlay('modalConfirmarEntregaPendencia'); }
         function transpCentralFecharCancelamento() { fecharOverlay('modalCancelarTransporteCentral'); }
         function transpCentralFecharEnviada() { fecharOverlay('modalEnviadaTransporteCentral'); }
-        function transpCentralFecharEntregas() { fecharOverlay('modalEntregasTransporteCentral'); }
+        function transpCentralFecharLote() { fecharOverlay('modalLoteEnviadasTransporteCentral'); }
         function transpCentralFecharCobranca() { fecharOverlay('modalCobrarTransporteCentral'); }
         function transpCentralFecharGru() { fecharOverlay('modalGruTransporteCentral'); }
         function aplicarDefaultsCourierConfirmacao() {}

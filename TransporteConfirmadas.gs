@@ -297,19 +297,20 @@ function marcarTransporteConfirmadoEnviado(agendaId, slot, awb) {
   });
 }
 
-var TRANSPORTE_ENTREGAS_LOTE_MAX_ = 30;
+var TRANSPORTE_ENVIADOS_LOTE_MAX_ = 30;
 
 /**
- * Varias entregas confirmadas de uma vez (Em transito). Cada item passa pela mesma RPC da confirmacao individual, com
- * lock, conferencia de status e AWB e auditoria proprios: um conflito nao impede os outros e o lock nao fica preso
- * durante o lote. Erro inesperado (lock, planilha) encerra o lote; os restantes voltam como nao tentados.
- * itens: [{ agendaId, slot, awb }]. Devolve { ok, resultados: [{ agendaId, slot, ok, erro? }] } na mesma ordem.
+ * Coleta de varios envios pela mesma courier: marca todos como "Enviado" de uma vez. Cada item passa por
+ * marcarTransporteConfirmadoEnviado, com lock, conferencia de status, data e AWB e auditoria proprios: um conflito nao
+ * impede os outros e o lock nao fica preso durante o lote. Erro inesperado (lock, planilha) encerra o lote; os restantes
+ * voltam como nao tentados. itens: [{ agendaId, slot, awb }].
+ * Devolve { ok, resultados: [{ agendaId, slot, ok, erro? }] } na mesma ordem.
  */
-function confirmarEntregasTransporte(itens) {
+function marcarTransportesConfirmadosEnviados(itens) {
   transporteAssertOperador_();
-  codexAssertCanWrite_('confirmarEntregasTransporte', 'Agenda', '');
+  codexAssertCanWrite_('marcarTransportesConfirmadosEnviados', 'Agenda', '');
   if (!Array.isArray(itens) || !itens.length) return { erro: 'Nenhum transporte selecionado.' };
-  if (itens.length > TRANSPORTE_ENTREGAS_LOTE_MAX_) return { erro: 'Confirme no máximo ' + TRANSPORTE_ENTREGAS_LOTE_MAX_ + ' entregas por vez.' };
+  if (itens.length > TRANSPORTE_ENVIADOS_LOTE_MAX_) return { erro: 'Marque no máximo ' + TRANSPORTE_ENVIADOS_LOTE_MAX_ + ' envios por vez.' };
   var parou = false;
   var resultados = itens.map(function(item) {
     item = item || {};
@@ -318,22 +319,13 @@ function confirmarEntregasTransporte(itens) {
       saida.erro = 'Não foi tentado por causa do erro anterior.';
       return saida;
     }
-    var slotInfo = transporteCancelamentoSlot_(saida.slot);
-    if (!saida.agendaId || !slotInfo) {
-      saida.erro = 'Transporte não informado.';
-      return saida;
-    }
     try {
-      var r = confirmarEntregaTransportePendencia(saida.agendaId, slotInfo.rotulo, item.awb) || {};
+      var r = marcarTransporteConfirmadoEnviado(saida.agendaId, saida.slot, item.awb) || {};
       saida.ok = !!r.ok;
-      if (!r.ok) {
-        saida.erro = !r.conflito ? (r.erro || 'Não foi possível confirmar a entrega.')
-          : r.status !== undefined ? 'O status deste transporte mudou (agora: ' + (r.status || 'vazio') + ').'
-            : 'A AWB deste transporte mudou na Agenda.';
-      }
+      if (!r.ok) saida.erro = r.erro || 'Não foi possível marcar como enviado.';
     } catch (e) {
       parou = true;
-      Logger.log('Confirmacao de entregas em lote interrompida.');
+      Logger.log('Marcacao de enviados em lote interrompida.');
       saida.erro = 'Não foi possível concluir. Atualize a lista e confira antes de tentar de novo.';
     }
     return saida;

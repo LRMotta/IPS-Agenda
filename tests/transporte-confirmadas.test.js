@@ -274,27 +274,30 @@ test('data passada sem desfecho: foi enviada exige AWB; não foi enviada grava C
   assert.equal(futuro.row[futuro.i.c1.status], 'Agendado');
 });
 
-test('várias entregas: cada uma pela confirmação individual; conflito não impede as outras; erro inesperado encerra o lote', () => {
+test('várias enviadas: cada uma pela marcação individual; conflito não impede as outras; erro inesperado encerra o lote', () => {
+  const real = cenario(({ row, i }) => { row[i.data] = '02/10/2026'; });
+  real.s.agendaDateIsAfterToday_ = () => false;
+  const r1 = plano(real.s.marcarTransportesConfirmadosEnviados([{ agendaId: 'ag1', slot: '1', awb: '999' }, { agendaId: 'ag1', slot: '1', awb: '123456' }, { agendaId: '', slot: '1' }]));
+  assert.deepEqual(r1.resultados.map((x) => x.ok), [false, true, false]);
+  assert.match(r1.resultados[0].erro, /AWB deste transporte mudou/);
+  assert.equal(real.row[real.i.c1.status], 'Enviado');
+  assert.equal(real.auditorias.length, 1);
+
   const { s } = cenario();
   const chamadas = [];
-  const respostas = {
-    a: { ok: true }, b: { conflito: true, erro: 'x', status: 'Entregue parcial' }, c: { conflito: true, erro: 'x', awb: '9' }, d: { ok: true, jaEntregue: true }
-  };
-  s.confirmarEntregaTransportePendencia = (id, slot, awb) => {
+  s.marcarTransporteConfirmadoEnviado = (id, slot, awb) => {
     chamadas.push([id, slot, awb]);
-    if (id === 'e') throw new Error('lock');
-    return respostas[id];
+    if (id === 'b') throw new Error('lock');
+    return { ok: true };
   };
   const item = (agendaId, slot = '1') => ({ agendaId, slot, awb: 'A' + agendaId });
-  const r = plano(s.confirmarEntregasTransporte([item('a', '2'), item('b'), item('c'), item('d'), item('z', '9'), item('e'), item('a')]));
-  assert.deepEqual(chamadas, [['a', 'Transporte II', 'Aa'], ['b', 'Transporte I', 'Ab'], ['c', 'Transporte I', 'Ac'], ['d', 'Transporte I', 'Ad'], ['e', 'Transporte I', 'Ae']]);
-  assert.deepEqual(r.resultados.map((x) => x.ok), [true, false, false, true, false, false, false]);
-  assert.match(r.resultados[1].erro, /agora: Entregue parcial/);
-  assert.match(r.resultados[2].erro, /AWB deste transporte mudou/);
-  assert.match(r.resultados[6].erro, /Não foi tentado/);
-  assert.ok(plano(s.confirmarEntregasTransporte([])).erro);
-  assert.match(plano(s.confirmarEntregasTransporte(Array.from({ length: 31 }, () => item('a')))).erro, /no máximo 30/);
-  assert.match(readProjectFile('TransporteConfirmadas.gs'), /function confirmarEntregasTransporte\([^)]*\) \{\r?\n  transporteAssertOperador_\(\);\r?\n  codexAssertCanWrite_\(/);
+  const r = plano(s.marcarTransportesConfirmadosEnviados([item('a', '2'), item('b'), item('c')]));
+  assert.deepEqual(chamadas, [['a', '2', 'Aa'], ['b', '1', 'Ab']]);
+  assert.deepEqual(r.resultados.map((x) => x.ok), [true, false, false]);
+  assert.match(r.resultados[2].erro, /Não foi tentado/);
+  assert.ok(plano(s.marcarTransportesConfirmadosEnviados([])).erro);
+  assert.match(plano(s.marcarTransportesConfirmadosEnviados(Array.from({ length: 31 }, () => item('a')))).erro, /no máximo 30/);
+  assert.match(readProjectFile('TransporteConfirmadas.gs'), /function marcarTransportesConfirmadosEnviados\([^)]*\) \{\r?\n  transporteAssertOperador_\(\);\r?\n  codexAssertCanWrite_\(/);
 });
 
 function cobranca(registros, ajustar) {
