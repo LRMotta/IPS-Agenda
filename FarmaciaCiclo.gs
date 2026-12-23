@@ -12,7 +12,9 @@ function farmaciaLifecycleData_(value) {
       (value.memoId !== undefined && value.memoId !== '' && value.reasonCategory !== 'other')) };
   if (value.action !== 'transport_arrival') {
     result.quantity = farmaciaQuantity_(value.quantity, true);
-    if (!result.quantity) throw new Error('Informe uma quantidade positiva.');
+    // Só a embalagem devolvida vazia tem quantidade zero, e sempre com a marca explícita.
+    var emptyContainer = value.action === 'return' && value.emptyContainer === true;
+    if (!result.quantity && !emptyContainer) throw new Error('Informe uma quantidade positiva.');
   }
   if (value.action === 'dispense') {
     // Estoque Geral: o participante pode ser de qualquer estudo, identificado pelo estudo do cadastro.
@@ -59,6 +61,12 @@ function farmaciaLifecycleData_(value) {
       result.returnKind = 'not_administered';
       var reversal = farmaciaText_(value.reversalReference, 'a referência no IRT ou a autorização do patrocinador', 200, true);
       if (reversal) result.reversalReference = reversal;
+    }
+    // O participante usou tudo e devolveu a embalagem sem nenhuma unidade: encerra o retorno pendente e permite avaliar a
+    // adesão, sem criar saldo segregado. Registros anteriores não têm a chave.
+    if (value.emptyContainer !== undefined && value.emptyContainer !== '') {
+      if (value.emptyContainer !== true || result.quantity || result.returnTo) throw new Error('A embalagem devolvida vazia tem quantidade zero e não volta ao estoque.');
+      result.emptyContainer = true;
     }
     if (value.adherence) result.adherence = farmaciaAdherenceData_(value.adherence);
   } else if (value.action === 'transport_departure') {
@@ -289,6 +297,11 @@ function farmaciaApplyLifecycle_(ledger, record) {
     var totalReturned = ledger.movements.reduce(function(total, item) { return total + (item.type === 'LIFECYCLE' && item.data.action === 'return' && item.data.dispenseId === data.dispenseId ? item.data.quantity : 0); }, quantity);
     if (totalReturned > dispense.data.quantity + 0.000001) throw new Error('A quantidade retornada acumulada excede a dispensação vinculada.');
     if (quantity > farmaciaDispenseOutstanding_(ledger, data.dispenseId) + 0.000001) throw new Error('Conclua o transporte da dispensação antes de retornar a quantidade em trânsito.');
+    if (data.emptyContainer) {
+      // Vale para o que é contado dentro da embalagem; frasco, caixa e kit vazios retornam como 1 unidade.
+      if (common || material || product.data.control !== 'quantity' || ['comprimido', 'cápsula', 'mL', 'g'].indexOf(product.data.unit) === -1) throw new Error('A embalagem vazia vale para medicamento do estudo contado em comprimidos, cápsulas, mL ou g.');
+      if (farmaciaDispenseOutstanding_(ledger, data.dispenseId) <= 0) throw new Error('Não há quantidade em aberto nesta dispensação. Confira os retornos e o transporte em andamento.');
+    }
     if (data.adherence) {
       if (['comprimido', 'cápsula'].indexOf(product.data.unit) === -1 || product.data.control !== 'quantity' ||
           data.adherence.firstDose < dispense.data.occurredOn || data.adherence.lastDose > data.occurredOn) throw new Error('Adesão exige comprimidos/cápsulas e período compatível com a dispensação e o retorno.');
@@ -299,7 +312,7 @@ function farmaciaApplyLifecycle_(ledger, record) {
       if (farmaciaExpiredOn_(position.expiry, data.occurredOn)) throw new Error((notAdministered ? 'Medicamento' : 'Material') + ' vencido não volta ao estoque. Segregue para destinação.');
       position.available = Math.round((position.available + quantity) * 1000) / 1000;
       position.physical = Math.round((position.physical + quantity) * 1000) / 1000;
-    } else ledger.positions.push({ id: record.id, revision: record.id, productId: position.productId, lot: position.lot, kit: position.kit,
+    } else if (!data.emptyContainer) ledger.positions.push({ id: record.id, revision: record.id, productId: position.productId, lot: position.lot, kit: position.kit,
       expiry: position.expiry, physical: quantity, available: 0, pending: 0, blocked: quantity, initialBlocked: quantity,
       origin: 'return', returned: true, originalPositionId: position.id, dispenseId: dispense.id, participantId: dispense.data.participantId,
       locationRef: data.locationRef, location: data.location, countedOn: data.occurredOn,
@@ -506,19 +519,6 @@ function registrarDispensacaoFarmacia(payload) {
 // Como na guia de dispensação, os itens são validados juntos e gravados numa única escrita. Cada item
 // continua sendo uma destinação própria no ledger, ligada às demais pelo memorando.
 var FARMACIA_DESTINATION_MEMO_MAX_ITEMS_ = 30;
-
-// Cabeçalho do memorando: retrato do cadastro do estudo no momento do registro (aba Projetos).
-function farmaciaDestinationMemoStudy_(studyId) {
-  var sheet = getCodexSpreadsheet_().getSheetByName('Projetos');
-  var empty = { code: '', sponsor: '', cro: '', site: '', investigator: '' };
-  if (!sheet || sheet.getLastRow() < 2) return empty;
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 11).getValues();
-  var matches = rows.filter(function(row) { return String(row[0] || '') === studyId; });
-  if (matches.length !== 1) return empty;
-  var row = matches[0];
-  function cell(index) { return String(row[index] === undefined || row[index] === null ? '' : row[index]).trim().slice(0, 300); }
-  return { code: cell(2), sponsor: cell(9), cro: cell(10), site: cell(8), investigator: cell(5) };
-}
 
 function farmaciaDestinationMemoNumber_(ledger, restricted, occurredOn) {
   var prefix = 'MEM-' + (restricted ? 'R-' : '') + occurredOn.slice(0, 4) + '-', seen = {};

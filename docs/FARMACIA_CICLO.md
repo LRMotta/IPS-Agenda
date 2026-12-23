@@ -180,6 +180,27 @@ Adesão é opcional, exclusiva de controle por quantidade em comprimidos/cápsul
 Exige confirmação de dose diária fixa e ausência de pausas/alterações no período.
 O período começa na data da primeira dose e inclui a última data. Consumo estimado
 é dispensado menos retornado acumulado. Resultado = consumo / (dose diária × dias).
+
+**Adesão do período (23/12/2026).** O resultado gravado em cada retorno (`adherenceResult`)
+compara um único item com a dose do período inteiro; com dois frascos para o mesmo período,
+cada um ficava perto de 50%. As telas, a planilha, os PDFs e a ficha de retorno usam
+`farmaciaAdherencePeriods()`, que soma na leitura os consumos do mesmo participante, produto,
+dose diária, primeira e última dose. O ledger não é reescrito e registros antigos já saem
+corrigidos. Concentrações diferentes são produtos diferentes e não se somam.
+- **Parcial:** há item do mesmo produto dispensado no mesmo dia ainda sem avaliação, ou avaliado
+  com outra dose ou datas que se sobrepõem. Não conta como fora da faixa. O que voltou inteiro ao
+  estoque e os períodos seguidos, sem sobreposição, não deixam a conta parcial.
+- A dose informada em cada retorno é a **total do período**, não a parte de cada frasco. Quem
+  dividiu a dose entre os frascos verá cerca de 200% e deve conferir os dados.
+- Classes de acesso têm ledgers separados: frascos em classes diferentes não se somam.
+
+**Embalagem devolvida vazia (23/12/2026).** Quando o participante usa tudo, o retorno é gravado com
+`quantity: 0` e `emptyContainer: true`; zero sem a marca continua recusado. Vale só para medicamento
+do estudo contado em comprimido, cápsula, mL ou g (frasco, caixa e kit vazios retornam como 1
+unidade), com quantidade ainda em aberto. Permite avaliar a adesão, encerra o retorno pendente
+(também no Painel) e não cria posição segregada: a embalagem vazia fica no histórico, com o local
+informado, e não entra como item do memorando de destruição. Depois do primeiro registro assim, não
+voltar a implantação para uma versão anterior, que recusa o ledger com essa marca.
 Percentuais acima de 100% permanecem visíveis. O período deve ser compatível com
 dispensação e retorno; outros esquemas exigem avaliação específica.
 
@@ -452,6 +473,14 @@ A emissão usa exclusivamente a consulta autorizada já carregada, sem RPC, grav
 ou alteração de saldo. Atualize a consulta antes de emitir para incluir operações
 recentes. Retornos acumulados e adesão respeitam o ponto do evento no ledger;
 saldos da ficha são os da consulta, com localização e validade por posição.
+
+Desde 23/12/2026 a **ficha do lote/kit** traz o Investigador(a) Principal, a faixa de temperatura
+do cadastro do produto e uma tabela de movimentações por data da atividade, com entrada, saída e
+saldo físico. O saldo vem de `farmaciaAccountWalk()`, o mesmo percurso da Contabilidade; se não
+fechar com o saldo atual, a ficha avisa. Movimento interno do lote não muda o saldo. A **ficha de
+retorno** traz só o investigador. `getFarmaciaEstoque` devolve `studyInvestigator` pela leitura já
+usada no memorando (`farmaciaDestinationMemoStudy_`, agora em `FarmaciaEstoque.gs`): o catálogo de
+autorização continua lendo só A:C. No Geral não há investigador.
 Catálogo atual é identificado como tal. Não há arquivo imutável das emissões nem
 assinatura eletrônica: preserve o PDF ou exemplar assinado. Reimpressões podem
 refletir atualizações. As versões anteriores de formulários não são alteradas.

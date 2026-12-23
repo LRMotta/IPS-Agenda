@@ -9,7 +9,7 @@ const COMMON = '@IPS_COMMON';
 function fixture(studyId = 'P1') {
   const ss = new FakeSpreadsheet({}), state = { uuid: 0, access: 'manage', today: '2026-12-22' };
   const server = runFiles(['FarmaciaEstoque.gs', 'FarmaciaLocais.gs', 'FarmaciaCatalogActions.gs', 'FarmaciaCiclo.gs', 'FarmaciaAjustes.gs', 'FarmaciaContagem.gs'], {
-    Utilities: { getUuid: () => 'test-' + (++state.uuid) }, FARMACIA_COMMON_SCOPE_: COMMON
+    Utilities: { getUuid: () => 'test-' + (++state.uuid) }, FARMACIA_COMMON_SCOPE_: COMMON, getCodexSpreadsheet_: () => ss
   });
   server.farmaciaToday_ = () => state.today;
   server.farmaciaRegisteredDay_ = () => state.today;

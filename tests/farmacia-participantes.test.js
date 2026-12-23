@@ -93,7 +93,7 @@ test('participantes: retorno segregado × ao estoque, não administrado, adesão
   assert.match(html, /chip-orange">Adesão: 71.4%/);
   assert.match(html, /chip-gray">Segregado/);
   assert.match(html, /Segregado em Área segregada/);
-  assert.match(texto(html), /Adesão fora de 80–120% 1 71.4% de 1 item avaliado/);
+  assert.match(texto(html), /Adesão fora de 80–120% 1 71.4% de 1 período avaliado/);
   assert.match(html, /chip-gray">Não retornado: 20 comprimidos/, 'kit já devolvido: a diferença é consumo, não pendência');
   assert.match(html, /chip-orange">Retorno pendente: 2 frascos/);
   assert.match(texto(html), /Farmácia → Infusão · Administração/);
