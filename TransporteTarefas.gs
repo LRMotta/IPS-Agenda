@@ -9,6 +9,8 @@
  * Backup nao gera tarefa. Somente leitura: nao cria aba, nao adquire lock e nao escreve.
  */
 var TRANSPORTE_TAREFAS_JANELA_DIAS_UTEIS_ = 7;
+// "Cobrar agora" aparece um dia util antes da cobranca automatica (D-1 util, CourierLembretes.gs).
+var TRANSPORTE_COBRAR_DIAS_UTEIS_ = 2;
 // Status da Agenda em que um envio PINEX ainda pode aguardar os numeros (depois de Confirmado, o registro e antigo).
 var TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_ = ['naoagendado', 'pendente', 'docsgerados', 'agendado'];
 // Envios com a data ja passada e sem desfecho: aparecem no Para fazer por estes dias corridos (como o alerta do
@@ -68,6 +70,14 @@ function transporteDiasDesde_(iso, hoje) {
   d.setHours(0, 0, 0, 0);
   var dias = Math.round((hoje.getTime() - d.getTime()) / 86400000);
   return dias >= 0 ? dias : null;
+}
+
+// Vale mostrar "Cobrar agora"? Perto da coleta, ou antes disso quando a cobranca automatica nao vai resolver sozinha:
+// envio sem vinculo ou cobranca com resultado a revisar. So a tela usa isto; a RPC aceita qualquer dia ate a coleta.
+function transporteCobrarVisivel_(hoje, data, feriados, semVinculo, cobranca) {
+  if (!data) return false;
+  if (semVinculo || (cobranca && ['TENTATIVA', 'INCERTO', 'REVISAO'].indexOf(cobranca.estado) >= 0)) return true;
+  return diasUteisAtePendencia_(hoje, data, feriados, TRANSPORTE_COBRAR_DIAS_UTEIS_) <= TRANSPORTE_COBRAR_DIAS_UTEIS_;
 }
 
 // Operacao ativa com PDF gerado e sem e-mail identificado/enviado.
@@ -234,15 +244,15 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
         prazoHoras: null, prazoLabel: '' }));
     } else if (familiaPinex && fase === 'resposta' && !passada && TRANSPORTE_TAREFAS_STATUS_PINEX_RESPOSTA_.indexOf(status) >= 0) {
       // Como na tarefa: um registro parado em "resposta" nao esconde o transporte ja Confirmado (vai para Confirmadas).
-      saida.pinex.push(Object.assign(base(), { podeCobrar: !!data && !awb, cobranca: (ctx.cobrancas || {})[chavePinex] || null, slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
+      saida.pinex.push(Object.assign(base(), { podeCobrar: !awb && transporteCobrarVisivel_(hoje, data, ctx.feriados, false, (ctx.cobrancas || {})[chavePinex]), cobranca: (ctx.cobrancas || {})[chavePinex] || null, slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data }));
     } else if (status === 'agendado' && !passada) {
       var aguardando = Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
         destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto, podeCancelar: !!data });
       // PINEX fica fora: o pedido dela e o Formulario, cobrado pelo proprio vinculo enquanto aguarda os numeros.
-      aguardando.podeCobrar = !!data && !(familiaPinex && awb);
       aguardando.cobranca = (ctx.cobrancas || {})[chavePinex] || null;
       if (!familiaPinex && enviosVinculados && !enviosVinculados[chavePinex]) aguardando.envioSemVinculo = true;
+      aguardando.podeCobrar = !(familiaPinex && awb) && transporteCobrarVisivel_(hoje, data, ctx.feriados, aguardando.envioSemVinculo, aguardando.cobranca);
       saida.confirmacao.push(aguardando);
     } else if (status === 'confirmado' && normText_(statusTexto).indexOf('colet') < 0) {
       // Retirada confirmada pela courier e ainda nao feita (qualquer data): aba "Confirmadas". "Coletado" fica fora.

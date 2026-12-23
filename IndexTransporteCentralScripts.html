@@ -419,13 +419,19 @@
     var comAcao = !!(opcoes.acaoVisita || opcoes.final);
     return '<section class="tc-secao tc-secao-acomp" aria-label="' + esc(opcoes.titulo) + '">' +
       transpCentralHtmlCabecalho(opcoes.titulo, opcoes.icone, opcoes.itens.length, esc(opcoes.dica) + ' <span class="tc-dim">' + esc(transportes + ' em ' + visitas) + '.</span>') +
-      (opcoes.acoes || '') + '<div class="tc-tabela" role="list">' + transpCentralHtmlTheadFila(comAcao, opcoes.colunaFinal) +
+      (opcoes.acoes || '') + '<div class="tc-tabela' + (opcoes.visitaIcone ? ' tc-visita-icone' : '') + '" role="list">' + transpCentralHtmlTheadFila(comAcao, opcoes.colunaFinal) +
       grupos.map(function(g) { return transpCentralHtmlLinhaVisita(g, opcoes.acaoTransporte, opcoes.acaoVisita, opcoes.final); }).join('') + '</div></section>';
   }
 
   function transpCentralBotao(classe, icone, texto, atributos, rotulo) {
     return '<button type="button" class="tc-acao ' + classe + '" ' + atributos + (rotulo ? ' aria-label="' + esc(rotulo) + '"' : '') + '>' +
       '<span class="material-symbols-outlined" aria-hidden="true">' + icone + '</span>' + esc(texto) + '</button>';
+  }
+
+  // Ação rara, repetida em todas as linhas: só o ícone em cinza, com o nome ao passar o mouse e para leitor de tela.
+  function transpCentralIcone(classe, icone, titulo, atributos, rotulo) {
+    return '<button type="button" class="icon-btn tc-icone ' + classe + '" ' + atributos + ' title="' + esc(titulo) + '" aria-label="' + esc(rotulo) + '">' +
+      '<span class="material-symbols-outlined" aria-hidden="true">' + icone + '</span></button>';
   }
 
   // Há quantos dias o formulário ANVISA foi enviado a quem peticiona; sem a data do envio (registro antigo), nada.
@@ -535,17 +541,17 @@
 
   // Cancelar (Acompanhar e Confirmadas): só de hoje em diante; abre a caixa com o e-mail, e o servidor revalida.
   function transpCentralBotaoCancelar(it) {
-    return it.podeCancelar ? transpCentralBotao('vermelho', 'cancel', 'Cancelar', 'data-tc-cancelar="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'Cancelar o ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
+    return it.podeCancelar ? transpCentralIcone('tc-icone-perigo', 'cancel', 'Cancelar transporte', 'data-tc-cancelar="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'Cancelar o ' + (it.slotRotulo || 'transporte') + ' de ' + it.participante) : '';
   }
 
-  // Situação da cobrança do pedido (automática ou por "Cobrar agora"). Sem vínculo, o aviso próprio já diz que é à mão.
+  // Situação da cobrança do pedido (automática ou por "Cobrar agora"). Sem cobrança é o normal: não aparece nada.
   function transpCentralChipCobranca(it) {
     var c = it.cobranca;
     if (c && c.estado === 'ENVIADO') return '<span class="chip chip-blue tc-chip"><span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span>' + esc(c.texto) + '</span>';
     if (c && ['TENTATIVA', 'INCERTO', 'REVISAO'].indexOf(c.estado) >= 0) {
       return '<span class="chip chip-orange tc-chip"><span class="material-symbols-outlined" aria-hidden="true">warning</span>' + esc('Cobrança: ' + c.texto) + '</span>';
     }
-    return it.envioSemVinculo ? '' : '<span class="tc-dim">Ainda não cobrada</span>';
+    return '';
   }
 
   function transpCentralBotaoCobrar(it) {
@@ -562,8 +568,8 @@
     }
     return transpCentralHtmlPeticionamento(peticionamento, !!dados.podePeticionar) +
       (confirmacao.length ? transpCentralHtmlSecaoAcompanhar({
-        titulo: 'Aguardando confirmação da courier', icone: 'mark_email_unread', itens: confirmacao,
-        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Se a data se aproxima sem resposta, use Cobrar agora. Para cobrar ou cancelar, o app responde ao último e-mail da conversa.',
+        titulo: 'Aguardando confirmação da courier', icone: 'mark_email_unread', itens: confirmacao, visitaIcone: true,
+        dica: 'A coleta foi pedida e o app aguarda o e-mail de confirmação. Perto da coleta, sem resposta, aparece Cobrar agora. Para cobrar ou cancelar, o app responde ao último e-mail da conversa.',
         // Sem o e-mail do pedido vinculado, o app não cobra a courier sozinho (o cancelamento ainda procura pela referência e pela AWB).
         acaoTransporte: function(it) {
           return (it.envioSemVinculo ? '<span class="chip chip-orange tc-chip" title="' +
@@ -571,7 +577,7 @@
             '"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Envio não vinculado · cobrar à mão</span>' : '') + transpCentralChipCobranca(it) + transpCentralBotaoCobrar(it) + transpCentralBotaoCancelar(it);
         },
         acaoVisita: function(g) {
-          return transpCentralBotao('neutro', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
+          return transpCentralIcone('', 'event', 'Abrir na Agenda', 'data-tc-abrir="' + esc(g.agendaId) + '"', 'Abrir na Agenda: ' + g.participante);
         }
       }) : '') +
       (pinex.length ? transpCentralHtmlSecaoAcompanhar({

@@ -442,8 +442,11 @@ test('Confirmadas: ordem da aba, Marcar como enviada e Cancelar com caixas de co
       assert.deepEqual(await page.locator('#tcConfirmadas [data-tc-enviada]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-enviada'))).then((v) => v.sort()), ['k1|1', 'k3|1']);
       assert.deepEqual(await page.locator('#tcConfirmadas [data-tc-cancelar]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-cancelar'))).then((v) => v.sort()), ['k1|1', 'k2|2']);
       const botao = page.locator('#tcConfirmadas [data-tc-cancelar="k1|1"]');
-      assert.match(await botao.innerText(), /Cancelar$/);
-      assert.equal(await botao.evaluate((el) => getComputedStyle(el).color), 'rgb(179, 38, 30)');
+      // Discreto: só o ícone, com nome para leitor de tela; vermelho só ao passar o mouse.
+      assert.deepEqual([await botao.getAttribute('title'), await botao.getAttribute('aria-label')], ['Cancelar transporte', 'Cancelar o Transporte I de Pessoa X']);
+      assert.notEqual(await botao.evaluate((el) => getComputedStyle(el).color), 'rgb(179, 38, 30)');
+      await botao.hover();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#tcConfirmadas [data-tc-cancelar="k1|1"]')).color === 'rgb(179, 38, 30)');
       assert.equal(await page.locator('#tcConfirmadas .tc-rastreio').count(), 1, 'rastreio só com URL');
       await botao.click();
       assert.equal(await page.locator('#modalCancelarTransporteCentral').evaluate((el) => el.classList.contains('open')), true);
@@ -535,7 +538,7 @@ test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', asy
         monitoresParados: [{ key: 'courier', desde: '2026-10-02T12:49:00.000Z' }],
         acompanhar: Object.assign({}, COMPLETA.acompanhar, {
           vencidos: [ITEM({ agendaId: 'v1', awb: '900', pedido: true }), ITEM({ agendaId: 'v1', slot: '2', slotRotulo: 'Transporte II', awb: '', pedido: false })],
-          confirmacao: [ITEM({ agendaId: 'c1', podeCobrar: true, podeCancelar: true, cobranca: null }),
+          confirmacao: [ITEM({ agendaId: 'c0', podeCobrar: false, podeCancelar: true, cobranca: null }), ITEM({ agendaId: 'c1', podeCobrar: true, podeCancelar: true, cobranca: null }),
             ITEM({ agendaId: 'c2', podeCobrar: true, podeCancelar: true, cobranca: { estado: 'ENVIADO', texto: 'Cobrança enviada em 01/10 15:00' } })]
         })
       });
@@ -559,8 +562,11 @@ test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', asy
       await responder({ ok: true });
       await responder(dados);
       await page.evaluate(() => transpCentralAba('acompanhar'));
-      assert.match(await page.locator('#tcAcompanhar [data-tc-id="c1"]').innerText(), /Ainda não cobrada/);
+      assert.doesNotMatch(await page.locator('#tcAcompanhar').innerText(), /Ainda não cobrada|Cancelar$|Abrir na Agenda/m);
+      assert.deepEqual(await page.locator('#tcAcompanhar [data-tc-cobrar]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-cobrar'))), ['c1|1', 'c2|1']);
+      assert.equal(await page.locator('#tcAcompanhar [data-tc-id="c0"] [data-tc-abrir]').getAttribute('aria-label'), 'Abrir na Agenda: Pessoa X');
       assert.match(await page.locator('#tcAcompanhar [data-tc-id="c2"]').innerText(), /Cobrança enviada em 01\/10 15:00/);
+      await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(pasta, 'transporte-cobranca-lista-' + width + '.png'), fullPage: true });
       await page.locator('[data-tc-cobrar="c1|1"]').click();
       assert.deepEqual(await ultima(), ['getTransporteCobranca', ['c1', '1']]);

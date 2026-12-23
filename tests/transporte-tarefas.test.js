@@ -191,6 +191,16 @@ test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não 
   assert.deepEqual(plano(s.transporteRegistrosResumo_()), {});
 });
 
+test('Cobrar agora: só até 2 dias úteis da coleta; sem vínculo ou com cobrança a revisar, sempre', () => {
+  const s = servidor();
+  const m = [{ nome: 'MARKEN', status: 'Agendado', awb: '1' }];
+  const pode = (ctx) => Object.fromEntries(construir(s, ['02', '06', '07', '08', '14', '15', '16'].map((d) => linha(s, 'd' + d, d + '/10/2026', m)), ctx).acompanhar.confirmacao.map((x) => [x.agendaId, x.podeCobrar]));
+  const operacoes = ['02', '06', '07', '08', '14', '15'].map((d) => ({ agendaId: 'd' + d, slot: '1', estado: 'ATIVA', pdfId: 'p', gmailMessageId: 'm' + d, emailEnviadoEm: new Date() }));
+  // Hoje é sexta, 02/10: o fim de semana e o feriado de 05/10 não contam.
+  const r = pode({ operacoes, cobrancas: { 'd14|1': { estado: 'REVISAO', texto: 'Revisar' }, 'd15|1': { estado: 'ENVIADO', texto: 'Cobrança enviada' } } });
+  assert.deepEqual(r, { d02: true, d06: true, d07: true, d08: false, d14: true, d15: false, d16: true });
+});
+
 test('GRU: dias desde o envio do formulário a quem peticiona; envio de hoje é marcado como de hoje', () => {
   const s = servidor();
   const r = construir(s, [

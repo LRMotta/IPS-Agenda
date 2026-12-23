@@ -215,7 +215,7 @@ test('sem conversa com a courier no Gmail de quem cancela: orienta cancelar pelo
   assert.equal(enviados.length, 0);
 });
 
-test('contratos: RPCs públicas com admin no servidor, chamadas pela tela, botão vermelho e caixa de confirmação', () => {
+test('contratos: RPCs públicas com admin no servidor, chamadas pela tela, ícone de cancelar e caixa de confirmação', () => {
   const fonte = readProjectFile('TransporteConfirmadas.gs');
   assert.match(fonte, /^function getTransporteCancelamento\(agendaId, slot\) \{\n  transporteAssertOperador_\(\);/m);
   assert.match(fonte, /^function cancelarTransporteConfirmado\(agendaId, slot, mensagemId\) \{\n  transporteAssertOperador_\(\);\n  codexAssertCanWrite_\(/m);
@@ -224,7 +224,7 @@ test('contratos: RPCs públicas com admin no servidor, chamadas pela tela, botã
   const tela = readProjectFile('IndexTransporteCentralScripts.html');
   assert.ok(tela.includes('.getTransporteCancelamento('));
   assert.ok(tela.includes('.cancelarTransporteConfirmado('));
-  assert.match(tela, /transpCentralBotao\('vermelho', 'cancel', 'Cancelar'/);
+  assert.match(tela, /transpCentralIcone\('tc-icone-perigo', 'cancel', 'Cancelar transporte'/);
   const modais = readProjectFile('IndexExtraModals.html');
   assert.match(modais, /id="modalCancelarTransporteCentral"[^>]*data-accessible-dialog/);
   assert.match(modais, /Deseja mesmo cancelar este transporte\?/);

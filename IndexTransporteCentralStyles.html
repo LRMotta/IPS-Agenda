@@ -44,6 +44,7 @@
     /* Participante proporcional à largura da tabela (21%, entre 180 e 300px): nomes longos e "estudo · visita" cabem
        numa linha sem tirar o alinhamento entre seções (as tabelas de uma aba têm a mesma largura). */
     .tc-grade-fila { grid-template-columns: 120px clamp(180px, 21%, 300px) minmax(0, 1fr) 150px; }
+    @media (min-width: 1241px) { .tc-visita-icone .tc-grade-fila { grid-template-columns: 120px clamp(180px, 21%, 300px) minmax(0, 1fr) 32px; } }
     .tc-grade-fila-sem { grid-template-columns: 120px clamp(180px, 21%, 300px) minmax(0, 1fr); }
 
     /* Data do envio em destaque */
@@ -110,6 +111,10 @@
     .tc-canc-status.tc-canc-erro { color: #b3261e; }
     .tc-canc-confirmar.btn-danger { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; }
     .tc-canc-confirmar.btn-danger[disabled] { opacity: .6; cursor: not-allowed; }
+    .tc-icone.icon-btn { flex: 0 0 auto; border-color: transparent; background: transparent; }
+    .tc-icone .material-symbols-outlined { font-size: 18px; }
+    .tc-icone.icon-btn:hover, .tc-icone.icon-btn:focus-visible { background: var(--primary-light); border-color: #c5d5fb; color: var(--primary); }
+    .tc-icone.tc-icone-perigo:hover, .tc-icone.tc-icone-perigo:focus-visible { background: #fce8e6; border-color: #f4b5b2; color: #b3261e; }
     .tc-rastreio.icon-btn { flex: 0 0 auto; }
     .tc-rastreio .material-symbols-outlined { font-size: 17px; }
     /* Link de ação: o .btn-txt do app (sem sublinhado, realce ao passar o mouse) */

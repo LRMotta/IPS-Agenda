@@ -21,3 +21,5 @@ Testes locais isolam todos os efeitos externos. Nenhuma cobrança real é enviad
 **Cobrar agora** responde a todos na última mensagem da conversa com a courier, pelo Gmail de quem clica, com o texto da cobrança automática e sem reenviar anexos. Vale do pedido até o dia da coleta, em qualquer horário, e depende de confirmação numa caixa que mostra a conversa, os destinatários e o texto. A caixa avisa quando a última mensagem é da courier, quando já houve cobrança ou quando um envio anterior ficou incerto.
 
 O registro em `Courier_Lembretes` é reservado (TENTATIVA) sob lock antes do Gmail e passa a ENVIADO, o que impede o monitor de cobrar de novo; falha do Gmail fica INCERTO. Sem vínculo rastreável, a cobrança manual cria um registro próprio (chave com sufixo `:M`). A versão do registro vista na prévia é conferida no envio, para duas pessoas não cobrarem o mesmo pedido.
+
+Na tela, o botão aparece a partir de dois dias úteis antes da coleta (um antes da cobrança automática). Antes disso, só em envio não vinculado ou com cobrança a revisar, porque nesses casos a automática não resolve sozinha.
