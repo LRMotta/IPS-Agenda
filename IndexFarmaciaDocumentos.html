@@ -203,11 +203,12 @@ function farmaciaDocumentReturnHtml(record,records) {
     line.numbers.push(items.indexOf(item)+1);line.dispenses[item.e.dispenseId]=true;
   });
   if(lines.length)body+='<h2>Adesão estimada</h2><table><thead><tr>'+['Itens','Dose diária','Primeira dose','Última dose','Dias de uso','Consumo estimado','Consumo esperado','Adesão'].map(function(v){return '<th>'+esc(v)+'</th>';}).join('')+'</tr></thead><tbody>'+lines.map(function(line){
-    var period=line.period,v=period?period.adherence:line.item.e.adherence,result=period||{},unit=line.item.product.unit||'',others=period?period.ids.filter(function(id){return !line.dispenses[id];}).length:0;
+    var period=line.period,v=period?period.adherence:line.item.e.adherence,result=period||{},unit=v.doseUnit||line.item.product.unit||'',others=period?period.ids.filter(function(id){return !line.dispenses[id];}).length:0;
     return '<tr>'+[line.numbers.join(', ')+(others?' + '+others+' de outra ficha':''),qty(v.dailyDose,unit),farmaciaDocumentDate(v.firstDose),farmaciaDocumentDate(v.lastDose),result.days===undefined?'—':String(result.days),qty(period&&period.consumed,unit),qty(result.expected,unit),period?farmaciaStockNumber(Math.round(period.percent*10)/10)+'%'+(period.partial?' (parcial: '+farmaciaAdherenceDetail(period)+')':''):'Não calculada'].map(function(x){return '<td>'+esc(x)+'</td>';}).join('')+'</tr>';
   }).join('')+'</tbody></table><p>Adesão = consumo estimado / consumo esperado × 100, com dose diária fixa, sem pausas ou alterações no período. Os itens do mesmo produto com a mesma dose diária e o mesmo período são somados.</p>';
   // Referências e observações por item, só quando preenchidas.
-  var notes=[];items.forEach(function(item,index){var e=item.e,parts=[];
+  var notes=[];items.forEach(function(item,index){var e=item.e,parts=[],count=farmaciaAdherenceCount(e,item.product.unit);
+    if(count)parts.push('Contagem para a adesão: '+count);
     if(e.returnKind==='not_administered')parts.push('Reversão no IRT / autorização: '+(e.reversalReference||'não informada'));
     if(e.document)parts.push('Referência documental: '+e.document);if(e.reason)parts.push('Observação: '+e.reason);
     if(parts.length)notes.push(['Item '+(index+1),parts.join(' · ')]);});

@@ -153,6 +153,40 @@ test('embalagem vazia não vale para kit nem para unidade que já é a embalagem
   }
 });
 
+test('adesão de produto em caixas usa o conteúdo e a sobra total, sem mudar o estoque em caixas',()=>{
+  const f=fixture({unit:'caixa',presentation:'Caixa com 21 comprimidos',dosageForm:'Comprimido'}),ref={unitId:'UNIT-1',position:'Quarentena'};
+  const adherence={dailyDose:3,firstDose:'2026-10-01',lastDose:'2026-10-21',confirmedFixedDose:true,packageUnits:21,leftoverUnits:0,doseUnit:'comprimido'};
+  f.state.today='2026-10-12';const base=f.stock().positions[0].physical;
+  f.state.today='2026-10-26';
+  const dose={...adherence,firstDose:'2026-10-13',lastDose:'2026-10-26',dailyDose:3};
+  const dispenseId=f.write({quantity:3,occurredOn:'2026-10-13'}).id,back=(over,ad)=>f.write({action:'return',dispenseId,quantity:1,locationRef:ref,adherence:{...dose,...ad},...over});
+  const writes=f.sheet().writes;
+  assert.throws(()=>back({},{leftoverUnits:22}),/sobra informada é maior/);
+  assert.throws(()=>back({},{packageUnits:0}),/em cada embalagem/);
+  assert.throws(()=>back({},{packageUnits:10.5}),/Quantidade inválida/);
+  assert.throws(()=>back({},{leftoverUnits:undefined}),/Quantidade inválida/);
+  assert.throws(()=>back({},{doseUnit:'mL'}),/em cada embalagem/);
+  assert.throws(()=>f.write({action:'return',dispenseId,quantity:1,locationRef:ref,adherence:{dailyDose:3,firstDose:dose.firstDose,lastDose:dose.lastDose,confirmedFixedDose:true}}),/exige comprimidos/,'sem o conteúdo, caixa não tem adesão');
+  assert.equal(f.sheet().writes,writes);
+  // 3 caixas = 63 comprimidos; 14 dias × 3 = 42. Uma caixa volta fechada ao estoque e sai da conta.
+  f.write({action:'return',dispenseId,quantity:1,returnTo:'stock',returnKind:'not_administered'});
+  back({},{leftoverUnits:2});
+  assert.deepEqual(JSON.parse(JSON.stringify(f.stock().movements.at(-1).adherenceResult)),{days:14,consumed:40,expected:42,percent:40/42*100});
+  // A sobra é o total da dispensação: a segunda caixa vem vazia e o total continua 2.
+  const p=f.payload({action:'return',dispenseId,quantity:1,locationRef:ref,adherence:{...dose,leftoverUnits:0}}),id=f.server.registrarCicloFarmacia(p).id;
+  assert.equal(f.server.registrarCicloFarmacia(p).id,id);
+  const stock=f.stock(),last=stock.movements.find(r=>r.id===id);
+  assert.equal(last.adherenceResult.percent,100);assert.equal(last.data.adherence.packageUnits,21);
+  assert.equal(stock.positions[0].physical,base-2);assert.deepEqual(Array.from(stock.positions.slice(1),x=>x.physical),[1,1],'o segregado continua em caixas');
+});
+
+test('conteúdo por embalagem não vale para produto já contado em comprimidos nem para outra unidade',()=>{
+  for(const unit of ['comprimido','mL']){
+    const f=fixture({unit}),dispenseId=f.write({occurredOn:'2026-10-15'}).id;
+    assert.throws(()=>f.write({action:'return',dispenseId,quantity:5,locationRef:{unitId:'UNIT-1',position:'Quarentena'},adherence:{dailyDose:2,firstDose:'2026-10-15',lastDose:'2026-10-24',confirmedFixedDose:true,packageUnits:21,leftoverUnits:0,doseUnit:'comprimido'}}),/exige comprimidos/);
+  }
+});
+
 test('adesão usa período inclusivo, mantém acima de 100% e rejeita datas incompatíveis',()=>{
   const f=fixture(),dispenseId=f.write({occurredOn:'2026-10-15'}).id;
   const adherence={dailyDose:2,firstDose:'2026-10-15',lastDose:'2026-10-24',confirmedFixedDose:true};
