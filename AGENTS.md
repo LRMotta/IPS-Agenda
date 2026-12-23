@@ -116,6 +116,7 @@ Consulte a documentacao conforme o assunto da tarefa, sem exigir a leitura de to
 - Servidor e RPCs: `WebApp.gs`; regras de cadastros: `CadastroRules.gs`.
 - Interface: `Index.html` compoe os includes; `IndexCoreScripts.html` concentra infraestrutura; `IndexAgendaScripts.html`, `IndexDashboard*.html` e `IndexEstoque*.html` atendem seus modulos.
 - Transporte: `TransporteApp.html`, `TransporteCodexConfig.gs` e contratos `Shared*.html` usados pelo fluxo.
+- A pasta `docs/` existe somente no computador do responsavel: esta no `.gitignore` e nao deve ser versionada, porque o repositorio e publico. Em um clone sem ela, siga o codigo e os testes. Nunca adicione ao Git planilhas, protocolos, listas de estudos, IDs de planilhas ou dados reais; testes usam somente exemplos ficticios em `tests/fixtures/`.
 - Regras compartilhadas da Agenda: `docs/AGENDA_REGRAS_COMPARTILHADAS.md`, fonte `tools/agenda-rules-core.js` e gerador `tools/generate-agenda-rules.js`.
 - Feriados e referencias operacionais: `docs/FERIADOS.md`.
 - Testes e simuladores: `tests/`, `tests/helpers/` e `CodexExternalEffects.gs`. Interface local: `PLAYWRIGHT.md`; escopo do lint: `ESLINT.md`.
