@@ -45,6 +45,8 @@ async function abrir(browser, width) {
   });
   await page.addScriptTag({ content: script('SharedAccessRules.html') });
   await page.addScriptTag({ content: script('SharedCourierRules.html') });
+  await page.addScriptTag({ content: script('SharedMatBioTypes.html') });
+  await page.addScriptTag({ content: script('SharedMatBioCore.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralScripts.html') });
   await page.addScriptTag({ content: script('IndexTransporteCentralEnvio.html') });
   return { page, erros };
@@ -318,6 +320,29 @@ test('sair logo depois de editar um campo espera o salvamento automático e mand
     await page.waitForFunction(() => window.__rpc.some((p) => p.rpc === 'sairEnvioTransporte'));
     assert.deepEqual(await page.evaluate(() => window.__rpc.find((p) => p.rpc === 'sairEnvioTransporte').args), ['a1', '1', 4, 'conferir']);
     assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('materiais no Conferir: tabela com volume por tubo, ensaio e valores sem arredondar', async () => {
+  const browser = await loadPlaywright().chromium.launch();
+  try {
+    for (const width of [1366, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await iniciar(page, envio({ registro: Object.assign(envio().registro, { materiais: [
+        { ativo: true, material: 'Fezes', tubos: 2, formula: '2×1,5', total: 3, ensaio: 'Calprotectina', unit: 'g' },
+        { ativo: true, material: 'Soro', tubos: 5, formula: '3×0,125; 2×1,2', total: 2.775, ensaio: '', unit: 'mL' },
+        { ativo: true, material: 'Urina', tubos: 4, formula: '4×0,00125', total: 0.005, unit: 'L' },
+        { ativo: true, material: '2 lâminas <b>', tubos: '', formula: '', total: '', unit: 'mL' },
+        { ativo: false, material: 'Plasma', tubos: 1, total: 1, unit: 'mL' }] }) }));
+      const linhas = await page.locator('.tc-mat-tabela tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((td) => td.textContent.replace(/\s+/g, ' ').trim())));
+      assert.deepEqual(linhas.map((l) => l.slice(1)), [['2', '2×1,50 g', '3,00g'], ['5', '3×0,125 mL+2×1,20 mL', '2,775mL'], ['4', '4×0,00125 L', '0,005L'], ['—', '—', '—']]);
+      assert.match(linhas[0][0], /FezesCalprotectina$/);
+      assert.match(linhas[3][0], /2 lâminas <b>$/);
+      assert.doesNotMatch(await page.locator('.tc-wiz-main').innerText(), /Informados pelo laboratório/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem lateral da página');
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
   } finally { await browser.close(); }
 });
 

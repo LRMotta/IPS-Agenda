@@ -55,7 +55,7 @@ async function abrir(browser, width, extraRegistro) {
       ? (ok) => ({ withFailureHandler: (falha) => new Proxy({}, { get: (_x, rpc) => (...args) => { window.__rpc.push({ rpc, args, ok, falha }); } }) }) : undefined) }) } };
     document.getElementById('page-transporte-central').classList.add('active');
   });
-  for (const nome of ['SharedAccessRules.html', 'SharedCourierRules.html', 'IndexTransporteCentralScripts.html', 'IndexTransporteCentralEnvio.html']) await page.addScriptTag({ content: script(nome) });
+  for (const nome of ['SharedAccessRules.html', 'SharedCourierRules.html', 'SharedMatBioTypes.html', 'SharedMatBioCore.html', 'IndexTransporteCentralScripts.html', 'IndexTransporteCentralEnvio.html']) await page.addScriptTag({ content: script(nome) });
   await page.evaluate(() => transpCentralCarregar(false));
   await responder(page, 'getTransporteTarefas', { ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, tarefas: [{ agendaId: 'a1', data: '09/12/2026', hora: '09:00',
     participante: 'Pessoa Fictícia', projeto: 'ESTUDO X', visita: 'V1', titulo: 'Preparar o transporte', prazoLabel: '', comPessoa: '', parouNoPasso: 0,

@@ -52,6 +52,9 @@ mesmo laboratório. A empresa do assunto do e-mail é a da conta, não a do dest
   `Guia_OCASA_<AWB>.pdf` nem `Peticao_Fiscalizacao_<AWB>.pdf`, que o app põe no rascunho (`TRANSPORTE_ANEXOS_DO_APP_RE_`).
   Sem isso, CE + guia já completariam o mínimo sem os documentos.
 
+- Reagendamento com a mesma AWB: ninguém muda a data no site. A OCASA a ajusta a partir do e-mail de reagendamento
+  (dito pelo usuário em 23/12/2026). A guia com a data antiga só recebe um aviso de que isso é esperado.
+
 ## Leitura do PDF
 
 O PDF é um formulário achatado (iText): cada campo é um desenho com texto literal em posição fixa
