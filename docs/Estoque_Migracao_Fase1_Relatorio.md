@@ -2,7 +2,7 @@
 
 Gerado em: 2026-07-01  
 Arquivo analisado: `Estoque_de_Kits_Coleta.xlsx`  
-Saida tecnica completa: `Estoque_Migracao_Fase1_Diagnostico.json`  
+Saida tecnica completa: `Estoque_Migracao_Fase1_Diagnostico.json` (planilha e saida removidas do repositorio em 2026-12-23)  
 Script usado: `tools/DiagnosticoEstoqueKits.ps1`
 
 ## Escopo
