@@ -13,6 +13,7 @@ function tela(opcoes) {
   const eventos = [];
   const estado = { pagina: 'agenda', sujo: !!opcoes.sujo, continuar: null };
   const context = vm.createContext({
+    window: { addEventListener() {} },
     document: { addEventListener() {}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
     TC_ENVIO: Object.assign({ aberto: false, agendaId: '', slot: '', passo: '', gerando: false }, opcoes.envio || {}),
     CURRENT_ACCESS: { ok: true, email: 'eu@ucs.example' },

@@ -590,6 +590,115 @@ test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', asy
   } finally { await browser.close(); }
 });
 
+test('busca em todas as abas, linha atualizada na hora, coletas de hoje, dias de GRU e releitura ao voltar', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const modais = readProjectFile('IndexExtraModals.html');
+  const inicio = modais.indexOf('<!-- MARCAR TRANSPORTE CONFIRMADO COMO ENVIADO');
+  const modal = modais.slice(inicio, modais.indexOf('<!-- CONFIRM EXCLUIR COURIER -->', inicio));
+  const pasta = process.env.PLAYWRIGHT_ARTIFACTS_DIR || path.join(os.tmpdir(), 'ips-playwright');
+  fs.mkdirSync(pasta, { recursive: true });
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await page.evaluate((html) => {
+        document.body.insertAdjacentHTML('beforeend', html);
+        window.abrirOverlay = (id) => { const el = document.getElementById(id); el.classList.add('open'); el.removeAttribute('inert'); };
+        window.fecharOverlay = (id) => { const el = document.getElementById(id); el.classList.remove('open'); el.setAttribute('inert', ''); };
+        window.__rpc = [];
+        window.google = { script: { run: { withSuccessHandler: (ok) => ({ withFailureHandler: (falha) => new Proxy({}, {
+          get: (_alvo, rpc) => (...args) => { window.__rpc.push({ rpc, args, ok, falha }); }
+        }) }) } } };
+      }, modal);
+      const pedidos = () => page.evaluate(() => window.__rpc.length);
+      const responder = (r) => page.evaluate((v) => window.__rpc[window.__rpc.length - 1].ok(v), r);
+      const aba = (nome) => page.evaluate((n) => transpCentralAba(n), nome);
+      const texto = (id) => page.locator(id).innerText();
+      const dados = Object.assign({}, RESPOSTA, { podePeticionar: true, maisAdiante: COMPLETA.maisAdiante, backups: COMPLETA.backups, acompanhar: {
+        peticionamento: [ITEM({ agendaId: 'g1', diasAguardando: 4 }), ITEM({ agendaId: 'g2', diasAguardando: null })],
+        confirmacao: [ITEM({ agendaId: 'c1', hoje: true, podeCobrar: true, podeCancelar: true })], pinex: [], transito: [], vencidos: [],
+        confirmadas: [ITEM({ agendaId: 'k0', participante: 'Pessoa Futura', awb: '700' }),
+          ITEM({ agendaId: 'k1', participante: 'José Hoje', hora: '14:00', awb: '620X 3789-2494', hoje: true, podeEnviar: true, podeCancelar: true }),
+          ITEM({ agendaId: 'k2', participante: 'Ana Hoje', hora: '08:00', awb: '701', hoje: true, podeEnviar: true, podeCancelar: true })]
+      } });
+      await page.evaluate(() => transpCentralCarregar(false));
+      await responder(dados);
+
+      // Coletas de hoje em cima, por horário; a pedida para hoje sem confirmação é lembrada.
+      await aba('confirmadas');
+      assert.deepEqual(await page.locator('.tc-hoje [data-tc-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-id'))), ['k2', 'k1']);
+      assert.match(await texto('#tcConfirmadas'), /Coletas de hoje[\s\S]*1 coleta pedida para hoje ainda sem confirmação[\s\S]*Outras confirmadas[\s\S]*Pessoa Futura/i);
+      await page.screenshot({ path: path.join(pasta, 'transporte-hoje-' + width + '.png'), fullPage: true });
+      await aba('acompanhar');
+      assert.match(await texto('#tcAcompanhar [data-tc-id="g1"]'), /Aguardando há 4 dias/);
+      assert.doesNotMatch(await texto('#tcAcompanhar [data-tc-id="g2"]'), /Aguardando há/);
+
+      // Busca: sem acento, por AWB sem espaços e traços, e o número de cada aba acompanha.
+      await page.locator('#tcBusca').fill('jose');
+      assert.equal(await texto('#tcTabConfirmadas'), 'Confirmadas (1)');
+      assert.equal(await texto('#tcTabFazer'), 'Para fazer');
+      assert.match(await texto('#tcAcompanhar'), /Nada encontrado nesta aba/);
+      await page.locator('#tcBusca').fill('620x37892494');
+      assert.equal(await texto('#tcTabConfirmadas'), 'Confirmadas (1)');
+      await page.locator('#tcBusca').fill('estudo y marken');
+      assert.equal(await texto('#tcTabFazer'), 'Para fazer (1)');
+      await aba('fazer');
+      assert.match(await texto('#tcFazer'), /Primeiro resultado[\s\S]*Pessoa B/i);
+      await page.screenshot({ path: path.join(pasta, 'transporte-busca-' + width + '.png'), fullPage: true });
+      // Mais adiante: as semanas com resultado vêm abertas e recolhem uma a uma.
+      await page.locator('#tcBusca').fill('16/10/2026');
+      assert.equal(await page.locator('.tc-semana-cab').count(), 1);
+      assert.equal(await page.locator('.tc-semana-cab').getAttribute('aria-expanded'), 'true');
+      await page.locator('.tc-semana-cab').click();
+      assert.equal(await page.locator('.tc-semana-cab').getAttribute('aria-expanded'), 'false');
+      await page.locator('#tcBusca').fill('');
+      assert.equal(await texto('#tcTabFazer'), 'Para fazer (2)');
+      assert.equal(await texto('#tcTabConfirmadas'), 'Confirmadas (3)');
+
+      // Ação confirmada: a linha muda antes de a releitura responder.
+      await aba('confirmadas');
+      await page.locator('[data-tc-enviada="k1|1"]').click();
+      await page.locator('#tcEnvConfirmar').click();
+      await responder({ ok: true });
+      assert.deepEqual([await texto('#tcTabConfirmadas'), await texto('#tcTabTransito')], ['Confirmadas (2)', 'Em trânsito (1)']);
+      await page.locator('[data-tc-cancelar="k2|1"]').click();
+      await responder({ ok: true, mensagemId: 'm', destinatarios: [], texto: 'T' });
+      await page.locator('#tcCancConfirmar').click();
+      await responder({ ok: true, emailEnviado: true });
+      assert.equal(await texto('#tcTabConfirmadas'), 'Confirmadas (1)');
+      await aba('acompanhar');
+      await page.locator('[data-tc-cobrar="c1|1"]').click();
+      await responder({ ok: true, mensagemId: 'm', versao: '', destinatarios: [], texto: 'T' });
+      await page.locator('#tcCobConfirmar').click();
+      await responder({ ok: true });
+      assert.match(await texto('#tcAcompanhar [data-tc-id="c1"]'), /Cobrança enviada em \d{2}\/\d{2} \d{2}:\d{2}/);
+      await page.locator('[data-tc-gru="g1|1"]').click();
+      await page.locator('#tcGruConfirmar').click();
+      await responder({ avisado: 'Ana' });
+      assert.equal(await page.locator('#tcAcompanhar [data-tc-id="g1"]').count(), 0);
+      await responder(dados);
+
+      // De volta ao app: relê só depois de 10 min, sem caixa nem passo a passo abertos.
+      const voltar = () => page.evaluate(() => window.dispatchEvent(new window.Event('focus')));
+      const base = await pedidos();
+      await voltar();
+      assert.equal(await pedidos(), base, 'lista recente');
+      await page.evaluate(() => { const antes = Date.now() - 11 * 60000; window.TRANSP_CENTRAL_STATE.lidoEm = new Date(antes); window.TRANSP_CENTRAL_STATE.pedidoEm = antes; window.abrirOverlay('modalGruTransporteCentral'); });
+      await voltar();
+      assert.equal(await pedidos(), base, 'caixa aberta');
+      await page.evaluate(() => { window.fecharOverlay('modalGruTransporteCentral'); window.TC_ENVIO.aberto = true; });
+      await voltar();
+      assert.equal(await pedidos(), base, 'passo a passo aberto');
+      await page.evaluate(() => { window.TC_ENVIO.aberto = false; });
+      await voltar();
+      await voltar();
+      assert.equal(await pedidos(), base + 1, 'uma releitura só');
+      assert.equal(await page.evaluate(() => { const c = document.querySelector('.content'); return c.scrollWidth > c.clientWidth; }), false);
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('Em trânsito: Confirmar entrega tira o item na hora e relê a lista, mesmo se as Pendências falharem; conflito relê', async () => {
   // Modal e RPC reais das Pendências, como no app: o Transporte só fornece o gancho transpCentralAposEntrega.
   const browser = await loadPlaywright().chromium.launch({ headless: true });

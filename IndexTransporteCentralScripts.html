@@ -1,7 +1,7 @@
 <script>
   // Transporte (tela nova): prefixo transpCentral*, sem globais genéricos.
   var TRANSP_CENTRAL_REQUEST_ID = 0;
-  var TRANSP_CENTRAL_STATE = { dados: null, aba: 'fazer', semanaAberta: '' };
+  var TRANSP_CENTRAL_STATE = { dados: null, aba: 'fazer', semanaAberta: '', busca: '', semanasFechadas: {}, pedidoEm: 0 };
 
   function transpCentralAba(aba) {
     TRANSP_CENTRAL_STATE.aba = aba;
@@ -16,6 +16,103 @@
       if (painel) painel.hidden = nome !== aba;
     });
   }
+
+  // Busca em todas as abas, só nos dados já lidos. Cada palavra precisa aparecer em algum campo; acentos e maiúsculas não
+  // contam. A AWB também é achada sem os espaços e traços com que costuma ser copiada.
+  function transpCentralTextoBusca(valor) {
+    return String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  function transpCentralCasaBusca(busca, campos, awbs) {
+    var texto = transpCentralTextoBusca(campos.filter(Boolean).join(' '));
+    var compacta = busca.replace(/[^a-z0-9]/g, '');
+    if (compacta.length >= 4 && awbs.some(function(awb) { return transpCentralTextoBusca(awb).replace(/[^a-z0-9]/g, '').indexOf(compacta) >= 0; })) return true;
+    return busca.split(/\s+/).every(function(palavra) { return texto.indexOf(palavra) >= 0; });
+  }
+
+  // Cópia dos dados só com o que casa com a busca; TRANSP_CENTRAL_STATE.dados continua inteiro para as ações.
+  function transpCentralFiltrar(dados) {
+    var busca = transpCentralTextoBusca(TRANSP_CENTRAL_STATE.busca);
+    if (!busca) return dados;
+    function camposVisita(v) { return [v.participante, v.projeto, v.visita, v.data]; }
+    function camposTransporte(t) { return [t.slotRotulo, t.courier, t.temperatura, t.destino, t.awb]; }
+    function item(t) { return transpCentralCasaBusca(busca, camposVisita(t).concat(camposTransporte(t)), [t.awb]); }
+    var a = dados.acompanhar || {};
+    var acompanhar = {};
+    Object.keys(a).forEach(function(chave) { acompanhar[chave] = (a[chave] || []).filter(item); });
+    var semanas = ((dados.maisAdiante || {}).semanas || []).map(function(s) { return Object.assign({}, s, { itens: s.itens.filter(item) }); })
+      .filter(function(s) { return s.itens.length; });
+    return Object.assign({}, dados, {
+      buscando: true, acompanhar: acompanhar, backups: (dados.backups || []).filter(item),
+      // A tarefa é a visita: aparece inteira se qualquer transporte dela casar.
+      tarefas: (dados.tarefas || []).filter(function(t) {
+        var campos = camposVisita(t);
+        (t.transportes || []).forEach(function(tr) { campos = campos.concat(camposTransporte(tr)); });
+        return transpCentralCasaBusca(busca, campos, (t.transportes || []).map(function(tr) { return tr.awb; }));
+      }),
+      maisAdiante: Object.assign({}, dados.maisAdiante, { semanas: semanas, transportes: semanas.reduce(function(n, s) { return n + s.itens.length; }, 0) })
+    });
+  }
+
+  function transpCentralBuscar(texto) {
+    TRANSP_CENTRAL_STATE.busca = String(texto || '');
+    TRANSP_CENTRAL_STATE.semanasFechadas = {};
+    if (!TRANSP_CENTRAL_STATE.dados) return;
+    transpCentralRender(TRANSP_CENTRAL_STATE.dados);
+    var status = document.getElementById('tcStatus');
+    if (status) status.textContent = transpCentralTextoBusca(texto) ? 'Resultados da busca: ' + Array.prototype.map.call(document.querySelectorAll('.tc-tab'), function(b) { return b.textContent; }).join(', ') + '.' : '';
+  }
+
+  function transpCentralHtmlVazio(dados, texto) {
+    return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">' + (dados.buscando ? 'search_off' : 'check_circle') + '</span>' +
+      esc(dados.buscando ? 'Nada encontrado nesta aba. O número nas outras abas mostra onde há resultado.' : texto) + '</div>';
+  }
+
+  // Resultado de uma ação já confirmada pelo servidor: a linha muda na hora e a releitura, que leva segundos, vem depois.
+  function transpCentralAplicarLocal(agendaId, slot, mudar) {
+    var dados = TRANSP_CENTRAL_STATE.dados;
+    if (!dados || !dados.acompanhar) return;
+    mudar(dados, function(t) { return String(t.agendaId) === String(agendaId) && String(t.slot) === String(slot); });
+    transpCentralRender(dados);
+  }
+
+  // Tira o transporte das listas de Acompanhar informadas (e, na PINEX, da tarefa "Informar os números").
+  function transpCentralTirarLocal(agendaId, slot, listas) {
+    transpCentralAplicarLocal(agendaId, slot, function(dados, igual) {
+      listas.forEach(function(chave) {
+        dados.acompanhar[chave] = (dados.acompanhar[chave] || []).filter(function(t) { return !igual(t); });
+      });
+      if (listas.indexOf('pinex') < 0) return;
+      dados.tarefas = (dados.tarefas || []).map(function(t) {
+        if (String(t.agendaId) !== String(agendaId)) return t;
+        return Object.assign({}, t, { transportes: (t.transportes || []).filter(function(tr) { return String(tr.slot) !== String(slot); }) });
+      }).filter(function(t) { return (t.transportes || []).length; });
+    });
+  }
+
+  // Enviada: sai de Confirmadas (ou de Data passou) e entra em Em trânsito.
+  function transpCentralEnviadaLocal(item) {
+    transpCentralTirarLocal(item.agendaId, item.slot, ['confirmadas', 'vencidos']);
+    transpCentralAplicarLocal(item.agendaId, item.slot, function(dados) {
+      var hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+      var dias = typeof item.dataOrdem === 'number' ? Math.round((hoje.getTime() - item.dataOrdem) / 86400000) : null;
+      dados.acompanhar.transito = (dados.acompanhar.transito || []).concat([Object.assign({}, item, { diasDesdeEnvio: dias !== null && dias >= 0 ? dias : null })]);
+    });
+  }
+
+  // De volta ao app com a lista aberta há mais de 10 min: relê. Não interrompe o passo a passo nem uma caixa aberta,
+  // e uma falha só é tentada de novo depois do mesmo intervalo.
+  var TC_RELER_MS = 10 * 60 * 1000;
+  function transpCentralRelerAoVoltar() {
+    var lido = TRANSP_CENTRAL_STATE.lidoEm;
+    if (document.hidden || !lido || getCurrentPage() !== 'transporte-central') return;
+    if (Date.now() - lido.getTime() < TC_RELER_MS || Date.now() - TRANSP_CENTRAL_STATE.pedidoEm < TC_RELER_MS) return;
+    if ((typeof TC_ENVIO !== 'undefined' && TC_ENVIO.aberto) || document.querySelector('.modal-overlay.open')) return;
+    transpCentralCarregar(false);
+  }
+  document.addEventListener('visibilitychange', transpCentralRelerAoVoltar);
+  window.addEventListener('focus', transpCentralRelerAoVoltar);
 
   // Teclado nas abas (padrão de tablist): só a aba ativa recebe o Tab; setas, Home e End trocam de aba e levam o foco.
   document.addEventListener('keydown', function(evento) {
@@ -208,6 +305,7 @@
         (peticionando === 1 ? ' transporte aguardando peticionamento (GRU e extrato). ' : ' transportes aguardando peticionamento (GRU e extrato). ') +
         '<button type="button" class="tc-link" data-tc-ir="acompanhar">Ver em Acompanhar</button></p>'
       : '') + (adiante ? '<section class="tc-secao tc-adiante" id="tcAdiante" aria-label="Mais adiante">' + adiante + '</section>' : '');
+    if (!tarefas.length && dados.buscando) return vencidos + (vencidos || adiante ? '' : transpCentralHtmlVazio(dados)) + rodape;
     if (!tarefas.length) {
       return vencidos + '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>' +
         (vencidos ? 'Nenhum envio a preparar por agora.' : 'Tudo feito por agora.') + '</div>' + rodape;
@@ -216,7 +314,7 @@
     var multi = (proxima.transportes || []).length > 1;
     // Tarefa já iniciada ("Parou no passo …"): o botão diz Continuar, para não parecer que recomeça do zero.
     var verbo = proxima.parouNoPasso || proxima.marcadoEnviadoEm || proxima.marcadoEnviadoPor ? 'Continuar' : 'Começar';
-    var html = vencidos + transpCentralHtmlCabecalho('Próxima tarefa', 'play_circle', null, 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
+    var html = vencidos + transpCentralHtmlCabecalho(dados.buscando ? 'Primeiro resultado' : 'Próxima tarefa', dados.buscando ? 'search' : 'play_circle', null, dados.buscando ? 'O envio encontrado que vence primeiro.' : 'Sugerida pelo sistema: a que vence primeiro, pela data do envio ou pelo prazo para pedir a caixa especial. Você pode escolher outra na lista abaixo.') +
       '<article class="tc-next' + (proxima.prazoLabel ? ' urgent' : '') + '" data-tc-agenda="' + esc(proxima.agendaId) + '">' +
       '<div class="tc-next-top">' + transpCentralHtmlDataDestaque(proxima.dataOrdem, proxima.data, proxima.hora) +
       '<div class="tc-next-texto"><h2 class="tc-title">' + esc(proxima.titulo) + '</h2>' +
@@ -330,6 +428,13 @@
       '<span class="material-symbols-outlined" aria-hidden="true">' + icone + '</span>' + esc(texto) + '</button>';
   }
 
+  // Há quantos dias o formulário ANVISA foi enviado a quem peticiona; sem a data do envio (registro antigo), nada.
+  function transpCentralDiasGru(dias) {
+    if (dias === null || dias === undefined || !isFinite(Number(dias))) return '';
+    dias = Number(dias);
+    return '<span class="tc-tr-detalhe">' + (dias <= 0 ? 'Pedido hoje' : 'Aguardando há ' + dias + (dias === 1 ? ' dia' : ' dias')) + '</span>';
+  }
+
   // GRU e extrato pendentes: o botão só aparece para quem está na lista de peticionamento; confirma numa caixa.
   function transpCentralHtmlPeticionamento(itens, pode) {
     if (!itens.length) return '';
@@ -337,8 +442,8 @@
       titulo: 'Aguardando peticionamento (GRU e extrato)', icone: 'gavel', itens: itens,
       dica: pode ? 'Salve a GRU e o extrato na pasta do envio, no servidor, e marque aqui.' : 'Quem peticiona salva a GRU e o extrato na pasta do envio e marca no app.',
       acaoTransporte: function(it) {
-        return pode ? transpCentralBotao('verde', 'task_alt', 'GRU e extrato prontos', 'data-tc-gru="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'GRU e extrato prontos: ' + it.participante + ', ' + it.slotRotulo)
-          : '<span class="tc-dim">Aguardando quem peticiona</span>';
+        return transpCentralDiasGru(it.diasAguardando) + (pode ? transpCentralBotao('verde', 'task_alt', 'GRU e extrato prontos', 'data-tc-gru="' + esc(it.agendaId) + '|' + esc(it.slot) + '"', 'GRU e extrato prontos: ' + it.participante + ', ' + it.slotRotulo)
+          : '<span class="tc-dim">Aguardando quem peticiona</span>');
       }
     });
   }
@@ -405,6 +510,7 @@
       .withSuccessHandler(function(r) {
         TC_GRU.enviando = false;
         TC_GRU.feito = true;
+        transpCentralTirarLocal(item.agendaId, item.slot, ['peticionamento']);
         transpCentralAgendaMudou(); // status volta a "Docs gerados"
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
         // Falha só no e-mail de aviso: a marcação valeu, mas a caixa fica aberta com o aviso, para não passar despercebido.
@@ -452,7 +558,7 @@
     var confirmacao = a.confirmacao || [];
     var pinex = a.pinex || [];
     if (!peticionamento.length && !confirmacao.length && !pinex.length) {
-      return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Nada aguardando courier, PINEX ou peticionamento.</div>';
+      return transpCentralHtmlVazio(dados, 'Nada aguardando courier, PINEX ou peticionamento.');
     }
     return transpCentralHtmlPeticionamento(peticionamento, !!dados.podePeticionar) +
       (confirmacao.length ? transpCentralHtmlSecaoAcompanhar({
@@ -488,7 +594,7 @@
   // lado a lado, como no cartão "AWB enviada não entregue" das Pendências.
   function transpCentralHtmlTransito(dados) {
     var itens = ((dados.acompanhar || {}).transito) || [];
-    if (!itens.length) return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Nenhum transporte em trânsito.</div>';
+    if (!itens.length) return transpCentralHtmlVazio(dados, 'Nenhum transporte em trânsito.');
     return transpCentralHtmlSecaoAcompanhar({
       titulo: 'Em trânsito', icone: 'local_shipping', itens: itens.map(function(it) {
         // A data é a do envio já feito: sem prazo nem "Atrasada" (mesmo se o servidor ainda mandar o rótulo).
@@ -508,11 +614,25 @@
   // o cancelamento abre a caixa de confirmação com o texto do e-mail.
   function transpCentralHtmlConfirmadas(dados) {
     var itens = ((dados.acompanhar || {}).confirmadas) || [];
-    if (!itens.length) return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Nenhuma retirada confirmada aguardando a coleta.</div>';
+    // As de hoje ficam em cima, em ordem de horário; as pedidas para hoje e ainda sem confirmação só são lembradas.
+    var deHoje = itens.filter(function(it) { return it.hoje; }).sort(function(a, b) { return String(a.hora).localeCompare(String(b.hora)); });
+    var outras = itens.filter(function(it) { return !it.hoje; });
+    var semResposta = ((dados.acompanhar || {}).confirmacao || []).filter(function(it) { return it.hoje; }).length;
+    var aviso = semResposta ? '<p class="tc-footer tc-hoje-aviso"><span class="material-symbols-outlined" aria-hidden="true">mark_email_unread</span>' +
+      (semResposta === 1 ? '1 coleta pedida para hoje ainda sem confirmação da courier. ' : semResposta + ' coletas pedidas para hoje ainda sem confirmação da courier. ') +
+      '<button type="button" class="tc-link" data-tc-ir="acompanhar">Ver em Acompanhar</button></p>' : '';
+    if (!itens.length) return aviso + transpCentralHtmlVazio(dados, 'Nenhuma retirada confirmada aguardando a coleta.');
+    return (deHoje.length ? '<div class="tc-hoje">' + transpCentralHtmlSecaoConfirmadas('Coletas de hoje', 'today', deHoje,
+      'Confirmadas pela courier para hoje. Depois da coleta, marque como enviada.') + '</div>' : '') + aviso +
+      (outras.length ? transpCentralHtmlSecaoConfirmadas(deHoje.length ? 'Outras confirmadas' : 'Confirmadas', 'event_available', outras,
+        'A courier confirmou a retirada, que ainda não foi feita. Depois da coleta, marque como enviada. Para cancelar, o app responde ao último e-mail da conversa.') : '');
+  }
+
+  function transpCentralHtmlSecaoConfirmadas(titulo, icone, itens, dica) {
     return transpCentralHtmlSecaoAcompanhar({
       // A coleta está combinada: sem prazo nem vermelho (mesmo se o servidor ainda mandar o rótulo).
-      titulo: 'Confirmadas', icone: 'event_available', itens: itens.map(function(it) { return Object.assign({}, it, { prazoLabel: '' }); }),
-      dica: 'A courier confirmou a retirada, que ainda não foi feita. Depois da coleta, marque como enviada. Para cancelar, o app responde ao último e-mail da conversa.',
+      titulo: titulo, icone: icone, itens: itens.map(function(it) { return Object.assign({}, it, { prazoLabel: '' }); }),
+      dica: dica,
       acaoTransporte: function(it) {
         var chave = esc(it.agendaId) + '|' + esc(it.slot);
         var rastreio = it.trackingUrl
@@ -590,6 +710,8 @@
           return;
         }
         transpCentralFecharEnviada();
+        if (naoEnviada) transpCentralTirarLocal(item.agendaId, item.slot, ['vencidos']);
+        else transpCentralEnviadaLocal(item);
         snack(naoEnviada ? 'Transporte marcado como Cancelado: não foi enviado.' : 'Transporte marcado como enviado. Ele está agora em Em trânsito.');
         if (typeof invalidarAgendaEventosCliente_ === 'function') invalidarAgendaEventosCliente_();
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
@@ -693,6 +815,11 @@
           return;
         }
         transpCentralFecharCobranca();
+        transpCentralAplicarLocal(item.agendaId, item.slot, function(dados, igual) {
+          ['confirmacao', 'pinex'].forEach(function(chave) {
+            (dados.acompanhar[chave] || []).filter(igual).forEach(function(t) { t.cobranca = { estado: 'ENVIADO', texto: 'Cobrança enviada em ' + transpCentralDataHora(new Date().toISOString()) }; });
+          });
+        });
         snack('Cobrança enviada à courier.');
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
       })
@@ -854,6 +981,7 @@
           return;
         }
         transpCentralFecharCancelamento();
+        transpCentralTirarLocal(item.agendaId, item.slot, ['confirmadas', 'confirmacao', 'pinex']);
         snack(res.emailEnviado ? 'Cancelamento enviado à courier. Transporte marcado como Cancelado.' : 'Transporte marcado como Cancelado.');
         if (typeof invalidarAgendaEventosCliente_ === 'function') invalidarAgendaEventosCliente_();
         if (getCurrentPage() === 'transporte-central') transpCentralCarregar(true);
@@ -888,6 +1016,8 @@
     var semanas = (dados.maisAdiante && dados.maisAdiante.semanas) || [];
     if (!semanas.length) return '';
     var aberta = TRANSP_CENTRAL_STATE.semanaAberta;
+    // Na busca, as semanas com resultado já vêm abertas (e podem ser recolhidas uma a uma).
+    var fechadas = TRANSP_CENTRAL_STATE.semanasFechadas;
     var cabecalho = transpCentralHtmlCabecalho('Mais adiante', 'event_upcoming', (dados.maisAdiante && dados.maisAdiante.transportes) || 0,
       'Ainda sem pressa: cada envio sobe para a lista acima ' + esc(dados.janelaDiasUteis || 7) + ' dias úteis antes da data (com caixa especial, antes do prazo para pedir a caixa) ou assim que alguém começar.');
     var fim = function(g) {
@@ -897,7 +1027,7 @@
         (g.viraTarefaEm ? '<span class="tc-vira">No prazo a partir de <strong>' + esc(g.viraTarefaEm) + '</strong></span>' : '') + '</span>';
     };
     return cabecalho + '<div class="tc-acordeao">' + semanas.map(function(s, n) {
-      var aberto = s.chave === aberta;
+      var aberto = dados.buscando ? !fechadas[s.chave] : s.chave === aberta;
       var grupos = transpCentralAgruparVisitas(s.itens);
       grupos.forEach(function(g) { g.comecar = true; });
       var resumo = (s.itens.length === 1 ? '1 transporte' : s.itens.length + ' transportes') + ' · ' + (grupos.length === 1 ? '1 visita' : grupos.length + ' visitas');
@@ -912,7 +1042,7 @@
 
   function transpCentralHtmlBackups(dados) {
     var itens = dados.backups || [];
-    if (!itens.length) return '<div class="tc-empty"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Nenhum Backup sem agendamento.</div>';
+    if (!itens.length) return transpCentralHtmlVazio(dados, 'Nenhum Backup sem agendamento.');
     // Mesmo padrão de Acompanhar: data da visita de origem em destaque, Backup e Backup II da mesma visita juntos.
     return transpCentralHtmlSecaoAcompanhar({
       titulo: 'Backups aguardando agendamento', icone: 'inventory_2', itens: itens,
@@ -931,7 +1061,7 @@
   }
 
   function transpCentralRender(dados) {
-    dados = dados || {};
+    dados = transpCentralFiltrar(dados || {});
     var alvo = document.getElementById('tcFazer');
     if (!alvo) return;
     alvo.innerHTML = transpCentralHtmlFazer(dados);
@@ -983,6 +1113,7 @@
     var status = document.getElementById('tcStatus');
     if (!alvo || !CURRENT_ACCESS.ok) return;
     var requestId = ++TRANSP_CENTRAL_REQUEST_ID;
+    TRANSP_CENTRAL_STATE.pedidoEm = Date.now();
     var email = CURRENT_ACCESS.email;
     if (!TRANSP_CENTRAL_STATE.dados || forcar) alvo.setAttribute('aria-busy', 'true');
     if (status) status.textContent = 'Carregando tarefas…';
@@ -1102,10 +1233,11 @@
     if (alvo.hasAttribute('data-tc-semana')) {
       // Clicar na semana aberta recolhe.
       var semana = alvo.getAttribute('data-tc-semana');
-      TRANSP_CENTRAL_STATE.semanaAberta = TRANSP_CENTRAL_STATE.semanaAberta === semana ? '' : semana;
+      if (transpCentralTextoBusca(TRANSP_CENTRAL_STATE.busca)) TRANSP_CENTRAL_STATE.semanasFechadas[semana] = !TRANSP_CENTRAL_STATE.semanasFechadas[semana];
+      else TRANSP_CENTRAL_STATE.semanaAberta = TRANSP_CENTRAL_STATE.semanaAberta === semana ? '' : semana;
       var el = document.getElementById('tcAdiante');
       if (el && TRANSP_CENTRAL_STATE.dados) {
-        el.innerHTML = transpCentralHtmlAdiante(TRANSP_CENTRAL_STATE.dados);
+        el.innerHTML = transpCentralHtmlAdiante(transpCentralFiltrar(TRANSP_CENTRAL_STATE.dados));
         // O botão foi redesenhado: devolve o foco a ele (teclado).
         var botaoSemana = document.getElementById(alvo.id);
         if (botaoSemana) botaoSemana.focus();

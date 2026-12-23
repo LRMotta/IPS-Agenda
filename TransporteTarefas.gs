@@ -17,9 +17,8 @@ var TRANSPORTE_VENCIDOS_JANELA_DIAS_ = 30;
 var TRANSPORTE_TAREFAS_SLOTS_ = [['1', 'Transporte I', 'c1'], ['2', 'Transporte II', 'c2'], ['3', 'Transporte III', 'c3'], ['4', 'Transporte IV', 'c4']];
 
 /**
- * Resumo do preparo de cada envio, em 1 leitura da aba (o JSON e lido por expressao regular, sem parse, e nao e devolvido;
- * so os registros antigos parados num passo, sem passoTotal, sao interpretados para calcular o total).
- * Devolve { chave: { passo, versao, emPreparoPor, emPreparoDesde, fasePinex, gruPronta, passoNumero, passoTotal } }. Sem aba: {}. Nao altera schema.
+ * Resumo do preparo de cada envio, em 1 leitura da aba (o JSON e lido por expressao regular, sem parse, e nao e devolvido).
+ * Devolve { chave: { passo, versao, emPreparoPor, emPreparoDesde, fasePinex, gruPronta, passoNumero, passoTotal, peticionadoEm } }. Sem aba: {}. Nao altera schema.
  */
 // lidas: a aba inteira vinda da leitura em lote do Para fazer (transporteTarefasLerAbas_); sem ela, le a aba.
 function transporteRegistrosResumo_(lidas) {
@@ -36,7 +35,7 @@ function transporteRegistrosResumo_(lidas) {
     valores = sh.getRange(1, 1, lastRow, TRANSPORTE_REGISTROS_HEADERS_.length).getValues();
   }
   transporteRegistrosCabecalhosDe_(valores[0]);
-  var out = {}, antigos = [];
+  var out = {};
   for (var n = 1; n < valores.length; n++) {
     var linha = valores[n];
     var chave = String(linha[0] || '');
@@ -54,38 +53,21 @@ function transporteRegistrosResumo_(lidas) {
       fasePinex: (/"fasePinex":"(\w+)"/.exec(dados) || [])[1] || '',
       gruPronta: /"gruPronta":true/.test(dados),
       passoNumero: Number((/"passoNumero":(\d+)/.exec(dados) || [])[1]) || 0,
-      passoTotal: Number((/"passoTotal":(\d+)/.exec(dados) || [])[1]) || 0
+      passoTotal: Number((/"passoTotal":(\d+)/.exec(dados) || [])[1]) || 0,
+      // Quando o formulario ANVISA foi enviado a quem peticiona: ha quantos dias espera a GRU e o extrato.
+      peticionadoEm: (/"peticionamentoEnviadoEm":"([^"]+)"/.exec(dados) || [])[1] || ''
     };
-    if (out[chave].passoNumero > 0 && !out[chave].passoTotal) antigos.push({ chave: chave, dados: dados });
   }
-  transporteRegistrosTotalAntigos_(out, antigos);
   return out;
 }
 
-/**
- * Registros gravados antes do passoTotal (versao 411): o total sai dos passos do proprio registro, so para os
- * envios parados num passo, e so vale se o passo gravado cair no mesmo numero. Sem isso, a etiqueta fica so com o
- * nome. A leitura dos laboratorios (OCASA internacional) sai uma vez: a RPC ja autorizou a leitura na entrada.
- * TEMPORARIO: remover (esta funcao, a lista "antigos" do resumo e o teste correspondente) a partir de 18/12/2026,
- * quando os envios em andamento ja terao o passoTotal gravado. Roda sobre todos os registros antigos parados.
- */
-function transporteRegistrosTotalAntigos_(out, antigos) {
-  if (!antigos.length) return;
-  var memoProprio = !TRANSPORTE_ABERTURA_MEMO_;
-  if (memoProprio) TRANSPORTE_ABERTURA_MEMO_ = {};
-  try {
-    antigos.forEach(function(item) {
-      try {
-        var passos = transporteEnvioPassos_(JSON.parse(item.dados));
-        var resumo = out[item.chave];
-        if (passos[resumo.passoNumero - 1] === resumo.passo) resumo.passoTotal = passos.length;
-      } catch (e) {
-        Logger.log('Total de passos nao calculado para um registro antigo de Transporte.');
-      }
-    });
-  } finally {
-    if (memoProprio) TRANSPORTE_ABERTURA_MEMO_ = null;
-  }
+// Dias corridos entre o dia do instante ISO e hoje (meia-noite local); null sem data valida ou com data futura.
+function transporteDiasDesde_(iso, hoje) {
+  var d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d.getTime())) return null;
+  d.setHours(0, 0, 0, 0);
+  var dias = Math.round((hoje.getTime() - d.getTime()) / 86400000);
+  return dias >= 0 ? dias : null;
 }
 
 // Operacao ativa com PDF gerado e sem e-mail identificado/enviado.
@@ -203,6 +185,7 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
       agendaId: String(r[i.id] || '').trim(), data: String(r[i.data] || ''), hora: String(r[i.hora] || ''),
       // Data numerica (meia-noite local) para a tela destacar dia, mes e dia da semana; null sem data valida.
       dataOrdem: data ? data.getTime() : null,
+      hoje: !!data && data.getTime() === hoje.getTime(),
       prazoHoras: prazoHoras, prazoLabel: transporteTarefaPrazoLabel_(prazoHoras),
       participante: String(r[i.participante] || ''), projeto: String(r[i.projeto] || ''), visita: String(r[i.visita] || '')
     };
@@ -238,7 +221,8 @@ function transporteAcompanharLinha_(r, ctx, saida, hoje, pinexPedidos, enviosVin
     if (status === 'peticionamento') {
       // GRU e extrato pendentes: acompanhamento (a acao "GRU e extrato prontos" e dos autorizados a peticionar).
       saida.peticionamento.push(Object.assign(base(), { slot: slot[0], slotRotulo: slot[1], courier: nome, temperatura: String(r[cfg.temp] || '').trim(),
-        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto }));
+        destino: String(r[cfg.destino] || '').trim(), awb: awb, statusCourier: statusTexto,
+        diasAguardando: transporteDiasDesde_(((ctx.preparos || {})[chavePinex] || {}).peticionadoEm, hoje) }));
     } else if (status === 'enviado') {
       // Dias corridos desde a data do envio na Agenda (null sem data valida ou com data futura).
       var diasDesdeEnvio = data && data.getTime() <= hoje.getTime() ? Math.round((hoje.getTime() - data.getTime()) / 86400000) : null;
