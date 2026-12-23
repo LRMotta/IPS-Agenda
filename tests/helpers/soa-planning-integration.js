@@ -17,9 +17,9 @@ function planningIntegration() {
   server.codexAssertCanRead_ = () => ({ role: 'admin' });
   server.codexAssertCanWrite_ = () => ({ role: 'admin' });
   server.codexWithDocumentLock_ = (_, callback) => callback();
-  server.getCodexSheetDataByName_ = () => [['ID', 'Nome', 'Código'], ['P1', 'Estudo local', 'EXEMPLO-NAO-CLINICO'], ['P2', 'BGB-43395-302', 'BGB-43395-302']];
-  const canonical = JSON.parse(readProjectFile('docs/examples/planejamento-modelo-1.0.0.json'));
-  const poc = JSON.parse(readProjectFile('docs/examples/planejamento-bgb-43395-302-poc.json'));
+  server.getCodexSheetDataByName_ = () => [['ID', 'Nome', 'Código'], ['P1', 'Estudo local', 'EXEMPLO-NAO-CLINICO'], ['P2', 'EXEMPLO-POC-FICTICIO', 'EXEMPLO-POC-FICTICIO']];
+  const canonical = JSON.parse(readProjectFile('tests/fixtures/soa-planejamento/planejamento-modelo-1.0.0.json'));
+  const poc = JSON.parse(readProjectFile('tests/fixtures/soa-planejamento/planejamento-poc-ficticio.json'));
   return { server, spreadsheet, canonical, poc };
 }
 

@@ -1,0 +1,122 @@
+{
+  "schema": "ips-agenda-study-planning-poc",
+  "schema_version": "0.1.0",
+  "import_mode": "preview_only",
+  "approved_for_clinical_scheduling": false,
+  "study": {
+    "protocol_id": "EXEMPLO-POC-FICTICIO",
+    "protocol_version": "1.0",
+    "sponsor": "Patrocinador fictício",
+    "budget_version": "Exemplo 1.0"
+  },
+  "rules": [
+    {
+      "id": "janela_rotina",
+      "scope": "scheduled_visits",
+      "anchor": "scheduled_visit_date",
+      "earliest_days": -1,
+      "latest_days": 1,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 1,
+        "section": "Exemplo 1"
+      },
+      "status": "pending_human_review"
+    },
+    {
+      "id": "primeira_dose",
+      "scope": "first_dose",
+      "anchor": "randomization_date",
+      "earliest_days": 0,
+      "latest_days": 5,
+      "note": "Exemplo fictício: conferir o limite inferior",
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 2,
+        "section": "Exemplo 2"
+      },
+      "status": "requires_review"
+    },
+    {
+      "id": "exame_a_inicial",
+      "scope": "exam_a_first_period",
+      "anchor": "randomization_date",
+      "recurrence_weeks": 5,
+      "earliest_days": -2,
+      "latest_days": 2,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 3,
+        "section": "Exemplo 3"
+      },
+      "status": "pending_human_review"
+    },
+    {
+      "id": "exame_a_tardio",
+      "scope": "exam_a_second_period",
+      "anchor": "randomization_date",
+      "recurrence_weeks": 10,
+      "earliest_days": -2,
+      "latest_days": 2,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 4,
+        "section": "Exemplo 4"
+      },
+      "status": "requires_review"
+    },
+    {
+      "id": "contato_inicial",
+      "scope": "followup_first_period",
+      "anchor": "requires_definition",
+      "recurrence_weeks": 6,
+      "earliest_days": -4,
+      "latest_days": 4,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 5,
+        "section": "Exemplo 5"
+      },
+      "status": "pending_human_review"
+    },
+    {
+      "id": "contato_tardio",
+      "scope": "followup_second_period",
+      "anchor": "requires_definition",
+      "recurrence_weeks": 11,
+      "earliest_days": -4,
+      "latest_days": 4,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 6,
+        "section": "Exemplo 6"
+      },
+      "status": "requires_review"
+    },
+    {
+      "id": "fim_tratamento",
+      "scope": "end_of_treatment",
+      "anchor": "decision_to_discontinue",
+      "earliest_days": 0,
+      "latest_days": 10,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 7,
+        "section": "Exemplo 7"
+      },
+      "status": "pending_human_review"
+    },
+    {
+      "id": "seguimento",
+      "scope": "safety_followup",
+      "anchor": "last_dose",
+      "target_days": 20,
+      "source": {
+        "file": "exemplo-ficticio.pdf",
+        "printed_page": 8,
+        "section": "Exemplo 8"
+      },
+      "status": "requires_review"
+    }
+  ]
+}

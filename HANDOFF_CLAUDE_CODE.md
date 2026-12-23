@@ -67,6 +67,8 @@ Não transforme uma investigação local em execução de operações reais. Tes
 
 Documentos úteis por assunto:
 
+A pasta `docs/` é somente local (`.gitignore`); não a versione.
+
 - Agenda: `docs/AGENDA_REGRAS_COMPARTILHADAS.md`, `docs/FERIADOS.md`, `docs/MARCOS_PARTICIPACAO.md`, `docs/BACKUP_II.md`.
 - Farmácia: `docs/FARMACIA_ESTOQUE.md`, `docs/FARMACIA_ACESSO.md`, `docs/FARMACIA_CICLO.md`.
 - Transporte: `docs/TRANSPORTE_OPERACOES_CICLO.md`, `docs/TRANSPORTE_IDEMPOTENCIA_LOCAL.md`, `docs/AWB_UNICIDADE.md`, `docs/COURIER_REGRAS_COMPARTILHADAS.md`.

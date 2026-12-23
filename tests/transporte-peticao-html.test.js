@@ -10,9 +10,9 @@ const { runFiles, projectRoot } = require('./helpers/load-app-script');
 const plano = (v) => JSON.parse(JSON.stringify(v));
 const normaliza = (html) => html.replace(/\s+/g, ' ').replace(/> </g, '><').trim();
 
-// Referência aprovada pelo usuário como fiel ao .doc (docs/PETICAO_FISCALIZACAO_REFERENCIA.js.txt).
+// Referência aprovada pelo usuário como fiel ao .doc (tests/fixtures/peticao-fiscalizacao-referencia.js.txt).
 function referencia() {
-  const fonte = fs.readFileSync(path.join(projectRoot, 'docs', 'PETICAO_FISCALIZACAO_REFERENCIA.js.txt'), 'utf8');
+  const fonte = fs.readFileSync(path.join(projectRoot, 'tests', 'fixtures', 'peticao-fiscalizacao-referencia.js.txt'), 'utf8');
   const modulo = { exports: {} };
   const corpo = fonte + '\n;module.exports = { html, dados, telefoneDe, cidadeDe, linhasMaterial };';
   new vm.Script(corpo).runInNewContext({ require, module: modulo, process: { argv: [] }, console });

@@ -29,9 +29,9 @@ test('planejamento completo usa escritor e leitores reais, cria braços, resolve
   assert.deepEqual(JSON.parse(JSON.stringify(s.carregarPlanejamentoSoA(payload.projeto, result.planejamentoId).dados)), canonical);
 });
 
-test('o exemplo real de oito regras fica somente em rascunho e conserva todas as fontes', () => {
+test('o exemplo fictício de oito regras fica somente em rascunho e conserva todas as fontes', () => {
   const { server: s, spreadsheet, poc } = planningIntegration();
-  const p = { projeto: 'BGB-43395-302', dados: poc };
+  const p = { projeto: 'EXEMPLO-POC-FICTICIO', dados: poc };
   const preview = s.validarImportacaoSoA(p);
   assert.equal(preview.ok, true);
   assert.equal(preview.planejamento.rules.length, 8);
