@@ -106,6 +106,16 @@ test('conferência: estudo, destino e temperatura bloqueiam; data, caixa e CEP s
   assert.equal(conferir({}, { destino: 'SEM CADASTRO' })[1].destino, 'aviso');
 });
 
+test('conferência no reagendamento: a guia da mesma AWB com a data antiga é esperada', () => {
+  const s = servidor();
+  const data = (envio) => plano(s.transporteGuiaConferir_(s.transporteGuiaLerPdf_(guiaPdf()), registro(Object.assign({ awb: 'PK2AAA000001', dataEnvio: '2026-12-16', reagendaDe: '2026-12-09', reagendaAwb: 'PK2AAA000001' }, envio)))).itens.find((i) => i.campo === 'data');
+  assert.equal(data().estado, 'aviso');
+  assert.match(data().texto, /esperado no reagendamento/);
+  assert.match(data({ reagendaDe: '2026-12-02' }).texto, /outra data/);
+  assert.match(data({ awb: 'PK2BBB000002' }).texto, /outra data/, 'AWB trocada');
+  assert.match(data({ awb: 'PK2BBB000002', reagendaAwb: 'PK2BBB000002' }).texto, /outra data/, 'guia de outra AWB');
+});
+
 test('busca no e-mail: só do remetente da OCASA, sem guias de outro envio; as que não servem viram informação', () => {
   const s = servidor();
   preparar(s);

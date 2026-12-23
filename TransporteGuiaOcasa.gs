@@ -262,8 +262,12 @@ function transporteGuiaConferir_(guia, registro) {
     estado: !temperatura ? 'aviso' : (esperada.split(' + ').indexOf(temperatura) >= 0 ? 'ok' : 'erro'),
     texto: temperatura ? '' : 'A guia não diz a temperatura de forma reconhecida. Confira.' });
   var dataEnvio = String(registro.dataEnvio || '').slice(0, 10);
+  // Reagendamento com a mesma AWB: a guia segue com a data antiga ate a OCASA ajustar o site dela pelo e-mail.
+  var awbAvisada = normalizarAwbCourier_(registro.reagendaAwb);
+  var dataAntiga = !!guia.data && guia.data === registro.reagendaDe && !!awbAvisada &&
+    awbAvisada === normalizarAwbCourier_(registro.awb) && awbAvisada === normalizarAwbCourier_(guia.awb);
   itens.push({ campo: 'data', rotulo: 'Data', guia: transportePeticionamentoDataBr_(guia.data), envio: transportePeticionamentoDataBr_(dataEnvio),
-    estado: guia.data && guia.data === dataEnvio ? 'ok' : 'aviso', texto: guia.data === dataEnvio ? '' : 'A guia foi gerada para outra data. Confira antes de continuar.' });
+    estado: guia.data && guia.data === dataEnvio ? 'ok' : 'aviso', texto: guia.data === dataEnvio ? '' : (dataAntiga ? 'A guia ainda tem a data antiga, o que é esperado no reagendamento. A OCASA ajusta a data depois do seu e-mail; pode continuar.' : 'A guia foi gerada para outra data. Confira antes de continuar.') });
   var sepioGuia = /sepio/i.test(guia.servico + ' ' + guia.instrucoes);
   var sepioEnvio = !!(registro.caixaTransporte && registro.caixaTransporte.tipoCaixa === 'SEPIO');
   // So com o PDF lido (o assunto do e-mail nao traz as instrucoes).

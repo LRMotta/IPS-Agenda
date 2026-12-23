@@ -232,7 +232,7 @@ function transporteReagendaAviso_(registro) {
     return texto + 'Como a AWB mudou, o rascunho pede o cancelamento da coleta antiga (AWB ' + registro.reagendaAwb + ') e a nova coleta.';
   }
   return texto + 'O rascunho sai como reagendamento' + (String(registro.awb || '').trim() ? ', com a AWB ' + registro.awb + ' mantida. Se a courier não aceitar reagendar esta AWB, troque-a na Agenda antes de gerar os documentos.' : '.') +
-    (courier === 'OCASA' ? ' Na OCASA, mude também a data da retirada no site.' : '');
+    (courier === 'OCASA' ? ' A própria OCASA ajusta a data no site dela a partir desse e-mail; não é preciso mudar nada lá.' : '');
 }
 
 // Dados da geracao em curso (token de recuperacao, rascunho e PDF criados). Valem para um conjunto de dados: quando a

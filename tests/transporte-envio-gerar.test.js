@@ -845,6 +845,13 @@ test('reagendamento: refaz os documentos, rascunho próprio e volta a Agendado n
   assert.equal(plano(abrir(s, nova)).registro.reagendaDe, undefined);
 });
 
+test('reagendamento na OCASA com a AWB mantida: ela ajusta o site pelo e-mail; ninguém muda a data lá', () => {
+  const s = servidor();
+  const aviso = s.transporteReagendaAviso_({ courier: 'OCASA', awb: 'PK2AAA000001', reagendaAwb: 'PK2AAA000001', reagendaDe: '2026-11-16', reagendaPara: '2026-11-30' });
+  assert.match(aviso, /A própria OCASA ajusta a data no site dela/);
+  assert.doesNotMatch(aviso, /mude também a data/);
+});
+
 test('reagendamento com AWB trocada guarda a antiga e avisa do cancelamento; materiais alterados não são reagendamento', () => {
   const s = servidor();
   agendaReagenda(s, 'Agendado');
