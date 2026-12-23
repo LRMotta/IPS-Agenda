@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, farmaciaAccountRows, farmaciaAdherencePeriods, farmaciaParticipantRows, FARMACIA_CYCLE, farmaciaCycleCalculate, DOMParser */
+/* global document, window, FARMACIA_STOCK, farmaciaDocumentHtml, farmaciaCycleNavigate, farmaciaEstoqueReset, farmaciaAccountRows, farmaciaAdherencePeriods, farmaciaParticipantRows, FARMACIA_CYCLE, farmaciaCycleCalculate, appClearUnsavedChanges, DOMParser */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -184,6 +184,39 @@ test('adesão soma os frascos do mesmo período, marca a parcial e não mistura 
     assert.match(await page.locator('#farmaciaCycleCalculation').innerText(),/100,0%[\s\S]*Consumo estimado: 56 · soma de 2 dispensações/);assert.equal(await page.locator('.chip-orange',{hasText:'Adesão'}).count(),0);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
+});
+
+test('embalagem vazia: formulário envia zero, encerra a pendência e aparece nas listas e fichas',async()=>{
+  const browser=await loadPlaywright().chromium.launch({headless:true});
+  try{for(const width of [1536,390]){
+    const {page,errors}=await cycleFixture(browser,width);const data=cycleData();
+    data.movements=data.movements.filter(r=>r.id!=='RET1');data.positions=data.positions.filter(p=>p.id!=='RET1');
+    const d=data.movements.find(r=>r.id==='DISP1').data;d.quantity=20;d.validThrough='2026-10-24';data.positions[0].physical=120;data.positions[0].available=110;
+    await page.evaluate(x=>{FARMACIA_STOCK.data=x;farmaciaCycleNavigate('participant');},data);
+    assert.match(await page.locator('#farmaciaParticipantBody').innerText(),/Retorno pendente/);
+    await page.evaluate(()=>farmaciaCycleNavigate('return'));await page.getByRole('button',{name:'Registrar retorno',exact:true}).click();
+    const empty=page.locator('[name="emptyContainer"]');assert.equal(await empty.isVisible(),false);
+    await page.locator('[name="dispenseId"]').selectOption('DISP1');await page.locator('[name="returnTo"]').selectOption('stock');assert.equal(await empty.isVisible(),false,'não administrado não volta vazio');
+    await page.locator('[name="returnTo"]').selectOption('quarantine');await empty.check();
+    const quantity=page.locator('[name="quantity"]');assert.equal(await quantity.inputValue(),'0');assert.equal(await quantity.evaluate(e=>e.readOnly&&e.min==='0'),true);
+    await empty.uncheck();assert.equal(await quantity.inputValue(),'');await quantity.fill('0');assert.equal(await quantity.evaluate(e=>e.checkValidity()),false);await empty.check();
+    await page.locator('[name="unitId"]').selectOption('UNIT-1');await page.locator('[name="position"]').selectOption('Área segregada');
+    await page.locator('[name="calculateAdherence"]').check();await page.locator('[name="dailyDose"]').fill('2');await page.locator('[name="firstDose"]').fill('2026-10-15');await page.locator('[name="lastDose"]').fill('2026-10-24');
+    assert.match(await page.locator('#farmaciaCycleCalculation').innerText(),/100,0%/);assert.match(await page.locator('#farmaciaCycleReturnConfirm').innerText(),/sem nenhuma unidade/);
+    await page.locator('[name="document"]').fill('RET-VAZIO');await page.locator('[name="confirmed"]').check();
+    const dir=process.env.PLAYWRIGHT_ARTIFACTS_DIR||path.join(os.tmpdir(),'ips-agenda-playwright');fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,'farmacia-retorno-vazio-'+width+'.png'),fullPage:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+    await page.locator('#farmaciaCycleForm [type="submit"]').click();
+    const sent=await page.evaluate(()=>window.pending.at(-1).args[0].data);assert.equal(sent.quantity,0);assert.equal(sent.emptyContainer,true);assert.equal(sent.adherence.dailyDose,2);
+    data.movements.push({id:'RETV',type:'LIFECYCLE',author:'farm@example.invalid',registeredAt:'2026-10-26T12:00:00.000Z',data:{...sent,location:'IPS AF-01 → Área segregada'},adherenceResult:{days:10,consumed:20,expected:20,percent:100}});
+    await page.evaluate(x=>{FARMACIA_STOCK.saving=false;FARMACIA_CYCLE.form=null;FARMACIA_STOCK.data=x;appClearUnsavedChanges('farmaciaCyclePane');farmaciaCycleNavigate('return');},data);
+    assert.equal(await page.locator('.chip',{hasText:'Embalagem vazia'}).count(),1);assert.equal(await page.locator('.chip-green',{hasText:'Adesão: 100%'}).count(),1);
+    await page.evaluate(()=>farmaciaCycleNavigate('participant'));const text=await page.locator('#farmaciaParticipantBody').innerText();
+    assert.match(text,/Embalagem devolvida vazia/);assert.doesNotMatch(text,/Retorno pendente: \d|\d retornos? pendentes?/i);
+    const docs=await page.evaluate(()=>['RETV','IN1'].map(id=>new DOMParser().parseFromString(farmaciaDocumentHtml(id,id==='IN1'),'text/html').body.innerText));
+    assert.match(docs[0],/0 comprimidos?[\s\S]*Embalagem vazia: segregada em IPS AF-01/);assert.match(docs[1],/Embalagem devolvida vazia, em IPS AF-01/);assert.doesNotMatch(docs[1],/difere do saldo/);
+    assert.deepEqual(errors,[]);await page.close();
+  }}finally{await browser.close();}
 });
 
 test('impressão escapa conteúdo e rejeita referências ausentes ou consulta encerrada',async()=>{

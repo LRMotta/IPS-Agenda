@@ -126,6 +126,33 @@ test('retorno exige posição cadastrada e protege vínculo da dispensação de 
   assert.equal(f.sheet().writes,writes);
 });
 
+test('embalagem devolvida vazia: quantidade zero explícita, com adesão, sem criar saldo e com replay íntegro',()=>{
+  const f=fixture(),dispenseId=f.write({occurredOn:'2026-10-15',quantity:20}).id,ref={unitId:'UNIT-1',position:'Quarentena'};
+  const adherence={dailyDose:2,firstDose:'2026-10-15',lastDose:'2026-10-24',confirmedFixedDose:true},base={action:'return',dispenseId,quantity:0,locationRef:ref};
+  const writes=f.sheet().writes;
+  assert.throws(()=>f.write(base),/quantidade positiva/,'zero sem a marca continua recusado');
+  assert.throws(()=>f.write({...base,quantity:1,emptyContainer:true}),/quantidade zero/);
+  assert.throws(()=>f.write({...base,emptyContainer:'sim'}),/quantidade positiva/);
+  assert.throws(()=>f.write({...base,emptyContainer:true,returnTo:'stock',returnKind:'not_administered'}),/quantidade zero|volta ao estoque/);
+  assert.throws(()=>f.write({quantity:0,emptyContainer:true}),/quantidade positiva/,'só vale para retorno');
+  assert.equal(f.sheet().writes,writes);
+  const p=f.payload({...base,emptyContainer:true,adherence}),id=f.server.registrarCicloFarmacia(p).id;
+  assert.equal(f.server.registrarCicloFarmacia(p).id,id);assert.equal(f.server.registrarCicloFarmacia(p).repeated,true);
+  const stock=f.stock(),event=stock.movements.find(r=>r.id===id);
+  assert.equal(event.data.quantity,0);assert.equal(event.data.emptyContainer,true);assert.match(event.data.location,/Quarentena/);assert.equal(event.adherenceResult.percent,100);
+  assert.equal(stock.positions.length,1);assert.equal(stock.positions[0].physical,120);
+  // Depois de tudo retornado não há o que declarar vazio.
+  const outra=f.write({quantity:10}).id;f.write({...base,dispenseId:outra,quantity:10});
+  assert.throws(()=>f.write({...base,dispenseId:outra,emptyContainer:true}),/quantidade em aberto/);
+});
+
+test('embalagem vazia não vale para kit nem para unidade que já é a embalagem',()=>{
+  for(const extra of [{control:'kit',unit:'kit'},{unit:'frasco'}]){
+    const f=fixture(extra),dispenseId=f.write({quantity:1}).id;
+    assert.throws(()=>f.write({action:'return',dispenseId,quantity:0,emptyContainer:true,locationRef:{unitId:'UNIT-1',position:'Quarentena'}}),/contado em comprimidos/);
+  }
+});
+
 test('adesão usa período inclusivo, mantém acima de 100% e rejeita datas incompatíveis',()=>{
   const f=fixture(),dispenseId=f.write({occurredOn:'2026-10-15'}).id;
   const adherence={dailyDose:2,firstDose:'2026-10-15',lastDose:'2026-10-24',confirmedFixedDose:true};

@@ -159,6 +159,18 @@ test('retorno atrasa depois do último dia previsto de uso e não expõe o nome 
   assert.deepEqual(f.of(after, 'quarantine').map(entry => [entry.quantity, entry.returned]), [[1, true]]);
 });
 
+test('embalagem devolvida vazia encerra o retorno pendente sem entrar em quarentena', () => {
+  const f = fixture(), position = f.inventory('P1', false, f.product('P1', false, 'Produto A', { unit:'comprimido' }), 'L1', { physical:30 });
+  f.release(position, 30);
+  const dispense = f.cycle({ action:'dispense', positionId:position, quantity:30, participantId:'CAD-1', visit:'C1D1', prescription:'', platformReference:'', validThrough:day(5) });
+  f.state.today = day(6);
+  assert.equal(f.of(f.panel(), 'returns').length, 1);
+  f.cycle({ action:'return', positionId:position, dispenseId:dispense, quantity:0, emptyContainer:true, occurredOn:day(6), document:'RET-1', locationRef:{ unitId:f.unit, position:'Prateleira 2' } });
+  const after = f.panel();
+  assert.equal(f.of(after, 'returns').length, 0);
+  assert.equal(f.of(after, 'quarantine').length, 0);
+});
+
 test('transporte em aberto alerta depois de 3 dias ou com excursão, e some com a chegada', () => {
   const f = fixture(), position = f.inventory('P1', false, f.product('P1', false, 'Produto A'), 'L1', { physical:20 });
   f.release(position, 20);

@@ -193,6 +193,14 @@ corrigidos. Concentrações diferentes são produtos diferentes e não se somam.
 - A dose informada em cada retorno é a **total do período**, não a parte de cada frasco. Quem
   dividiu a dose entre os frascos verá cerca de 200% e deve conferir os dados.
 - Classes de acesso têm ledgers separados: frascos em classes diferentes não se somam.
+
+**Embalagem devolvida vazia (23/12/2026).** Quando o participante usa tudo, o retorno é gravado com
+`quantity: 0` e `emptyContainer: true`; zero sem a marca continua recusado. Vale só para medicamento
+do estudo contado em comprimido, cápsula, mL ou g (frasco, caixa e kit vazios retornam como 1
+unidade), com quantidade ainda em aberto. Permite avaliar a adesão, encerra o retorno pendente
+(também no Painel) e não cria posição segregada: a embalagem vazia fica no histórico, com o local
+informado, e não entra como item do memorando de destruição. Depois do primeiro registro assim, não
+voltar a implantação para uma versão anterior, que recusa o ledger com essa marca.
 Percentuais acima de 100% permanecem visíveis. O período deve ser compatível com
 dispensação e retorno; outros esquemas exigem avaliação específica.
 

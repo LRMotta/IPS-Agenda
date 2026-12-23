@@ -58,9 +58,9 @@ function farmaciaDocumentLotMovements(records,ids,unit) {
     var r=item.r,e=r.data,a=e.action,delta=Math.round((deltas[r.id]||0)*1000)/1000;balance=Math.round((balance+delta)*1000)/1000;
     var departure=byId[e.departureId],origin=byId[e.dispenseId||(departure&&departure.data.dispenseId)],d=a==='dispense'?e:origin?origin.data:null;
     var quantity=e.quantity===undefined&&departure?departure.data.quantity:e.quantity,details=[];
-    if(!delta&&quantity!==undefined)details.push('Quantidade: '+farmaciaStockQuantity(quantity,unit)+(r.type==='MOVEMENT'||a==='transport_arrival'||a==='transport_departure'?', sem mudar o saldo do lote':''));
+    if(!delta&&quantity!==undefined&&!e.emptyContainer)details.push('Quantidade: '+farmaciaStockQuantity(quantity,unit)+(r.type==='MOVEMENT'||a==='transport_arrival'||a==='transport_departure'?', sem mudar o saldo do lote':''));
     if(a==='dispense'){if(e.prescription)details.push('Prescrição '+e.prescription);if(e.platformReference)details.push('IRT '+e.platformReference);}
-    if(a==='return')details.push(e.returnKind==='not_administered'?'Não administrado: voltou ao estoque'+(e.reversalReference?' ('+e.reversalReference+')':''):e.returnTo==='stock'?'Voltou ao estoque':'Kit utilizado: segregado'+(e.location?' em '+e.location:''));
+    if(a==='return')details.push(e.returnKind==='not_administered'?'Não administrado: voltou ao estoque'+(e.reversalReference?' ('+e.reversalReference+')':''):e.returnTo==='stock'?'Voltou ao estoque':e.emptyContainer?'Embalagem devolvida vazia'+(e.location?', em '+e.location:''):'Kit utilizado: segregado'+(e.location?' em '+e.location:''));
     if(a==='transfer'&&e.location)details.push('Destino: '+e.location);
     if(a==='transport_departure')details.push([e.origin,e.destination].filter(Boolean).join(' → '),e.departureTemperature===undefined?'':'Saída a '+number(e.departureTemperature)+' °C');
     if(a==='transport_arrival')details.push(e.minTemperature===undefined||e.maxTemperature===undefined?'':'No trajeto: '+number(e.minTemperature)+' a '+number(e.maxTemperature)+' °C');
@@ -183,7 +183,7 @@ function farmaciaDocumentReturnHtml(record,records) {
   if(list.some(function(r){return r.retroactive;}))fields.push(['Lançamento retroativo','Sim — data anterior à última operação registrada para a entrada. Conferir o motivo informado.']);
   var totals={};
   function qty(value,unit){return value===undefined||value===null?'—':farmaciaStockQuantity(value,unit);}
-  function destination(item){var e=item.e;return e.returnKind==='not_administered'?'Não administrado: volta ao estoque':e.returnTo==='stock'?'Devolvido ao estoque':'Kit utilizado: segregado'+(e.location?' em '+e.location:'');}
+  function destination(item){var e=item.e;return e.returnKind==='not_administered'?'Não administrado: volta ao estoque':e.returnTo==='stock'?'Devolvido ao estoque':e.emptyContainer?'Embalagem vazia: segregada'+(e.location?' em '+e.location:''):'Kit utilizado: segregado'+(e.location?' em '+e.location:'');}
   var rows=items.map(function(item,index){
     var unit=item.product.unit||'',d=item.dispense;totals[unit]=Math.round(((totals[unit]||0)+item.e.quantity)*1000)/1000;
     var lot=item.position?farmaciaLotLabel(item.position.lot)+(item.position.kit?' / '+item.position.kit:''):'—';
