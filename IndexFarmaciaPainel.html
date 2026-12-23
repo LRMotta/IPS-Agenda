@@ -33,6 +33,7 @@ function farmaciaPainelEl(id) { return document.getElementById('farmaciaPainel' 
 function farmaciaPainelReset() {
   FARMACIA_PAINEL.readId++;
   Object.assign(FARMACIA_PAINEL, { data:null, loading:false, error:'', tab:'pending', category:'all', limit:FARMACIA_PAINEL_PAGE, destination:null });
+  farmaciaForecastPanelReset();
   if (!farmaciaPainelEl('Results')) return;
   farmaciaPainelEl('Search').value = '';
   farmaciaPainelEl('Scope').innerHTML = '<option value="">Todos</option>';
@@ -49,6 +50,8 @@ function carregarFarmaciaPainel() {
   // Sem o acesso resolvido ainda, a carga é refeita por applyAppBootstrapData.
   if (!CURRENT_ACCESS.ok) return;
   FARMACIA_PAINEL.loading = true;
+  // A previsão tem leitura própria, só quando a aba dela é aberta; atualizar o painel descarta a anterior.
+  farmaciaForecastPanelReset();
   FARMACIA_PAINEL.error = '';
   farmaciaPainelRender();
   function current() { return readId === FARMACIA_PAINEL.readId && getCurrentPage() === 'farmacia-painel'; }
@@ -239,7 +242,7 @@ function farmaciaPainelStudiesHtml() {
 }
 
 function farmaciaPainelRender() {
-  var data = FARMACIA_PAINEL.data, pending = FARMACIA_PAINEL.tab === 'pending', results = farmaciaPainelEl('Results');
+  var data = FARMACIA_PAINEL.data, pending = FARMACIA_PAINEL.tab === 'pending', forecast = FARMACIA_PAINEL.tab === 'forecast', results = farmaciaPainelEl('Results');
   if (!results) return;
   farmaciaPainelEl('Cards').innerHTML = farmaciaPainelCardsHtml();
   farmaciaPainelEl('Incomplete').hidden = !(data && data.incomplete);
@@ -252,9 +255,10 @@ function farmaciaPainelRender() {
     tab.setAttribute('aria-selected', selected);
     tab.tabIndex = selected ? 0 : -1;
   });
-  results.setAttribute('aria-labelledby', pending ? 'farmaciaPainelTabPending' : 'farmaciaPainelTabStudies');
-  farmaciaPainelEl('Search').placeholder = pending ? 'Buscar estudo, produto, lote, kit...' : 'Buscar estudo...';
+  results.setAttribute('aria-labelledby', pending ? 'farmaciaPainelTabPending' : forecast ? 'farmaciaPainelTabForecast' : 'farmaciaPainelTabStudies');
+  farmaciaPainelEl('Search').placeholder = pending ? 'Buscar estudo, produto, lote, kit...' : forecast ? 'Buscar medicamento, estudo ou participante...' : 'Buscar estudo...';
   farmaciaPainelEl('CategoryField').hidden = !pending;
+  farmaciaPainelEl('ForecastDaysField').hidden = farmaciaPainelEl('ForecastShortField').hidden = !forecast;
   farmaciaPainelEl('Category').value = FARMACIA_PAINEL.category;
   farmaciaPainelEl('Refresh').disabled = FARMACIA_PAINEL.loading;
   results.setAttribute('aria-busy', FARMACIA_PAINEL.loading);
@@ -265,7 +269,7 @@ function farmaciaPainelRender() {
     results.innerHTML = farmaciaCycleListCard(farmaciaPainelTable(headers, farmaciaPainelStateRow(headers.length, FARMACIA_PAINEL.error || 'Carregando…', !FARMACIA_PAINEL.error), 'Painel da Farmácia'));
     return;
   }
-  results.innerHTML = pending ? farmaciaPainelPendingHtml() : farmaciaPainelStudiesHtml();
+  results.innerHTML = pending ? farmaciaPainelPendingHtml() : forecast ? farmaciaForecastPanelHtml() : farmaciaPainelStudiesHtml();
 }
 
 function farmaciaPainelFilter() {
@@ -289,7 +293,8 @@ function farmaciaPainelTab(tab) {
 function farmaciaPainelTabsKey(event) {
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) === -1) return;
   event.preventDefault();
-  farmaciaPainelTab(event.key === 'Home' ? 'pending' : event.key === 'End' ? 'studies' : FARMACIA_PAINEL.tab === 'pending' ? 'studies' : 'pending');
+  var tabs = ['pending', 'studies', 'forecast'], index = tabs.indexOf(FARMACIA_PAINEL.tab);
+  farmaciaPainelTab(tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]);
   document.querySelector('#farmaciaPainelTabs [aria-selected="true"]').focus();
 }
 
@@ -369,5 +374,7 @@ function farmaciaPainelDestinoAbrir(studyId, restricted) {
   if (target.pane === 'transport' || target.pane === 'orders') FARMACIA_CYCLE.listFilter = { pane:target.pane, q:target.search, from:'', to:'' };
   if (target.pane === 'overview') document.getElementById('farmaciaSearch').value = target.search;
   farmaciaCycleNavigate(target.pane, null, true);
+  var section = target.section && document.getElementById(target.section);
+  if (section) section.scrollIntoView({ block:'start' });
 }
 </script>

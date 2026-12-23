@@ -182,6 +182,15 @@ test('Farmácia: o Painel só chama uma RPC pública de leitura e suas auxiliare
   assert.ok(readProjectFile('Index.html').includes("include('IndexFarmaciaPainel')"));
 });
 
+test('Farmácia: a previsão lê e grava por RPCs públicas próprias e as auxiliares são privadas', () => {
+  const publicFunctions = publicServerFunctionNames();
+  const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPrevisao.html', source: readProjectFile('IndexFarmaciaPrevisao.html') }]);
+  assert.deepEqual([...rpcNames].sort(), ['getFarmaciaParticipantes', 'getFarmaciaPrevisao', 'salvarPrevisaoFarmacia']);
+  for (const name of rpcNames) assert.ok(publicFunctions.has(name), name);
+  assert.deepEqual([...publicFunctions].filter((name) => /forecast/i.test(name)), []);
+  assert.ok(readProjectFile('Index.html').includes("include('IndexFarmaciaPrevisao')"));
+});
+
 test('Farmácia: a gravação do protocolo e a leitura dos contatos são públicas e as auxiliares são privadas', () => {
   const publicFunctions = publicServerFunctionNames();
   const rpcNames = referencedRpcNames([{ fileName: 'IndexFarmaciaPreparo.html', source: readProjectFile('IndexFarmaciaPreparo.html') }]);

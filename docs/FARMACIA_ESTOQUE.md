@@ -228,7 +228,8 @@ As concessões do WebApp continuam exigindo configuração administrativa antes 
 ## Painel entre estudos (Farmácia › Painel, 21/12/2026)
 
 Visão gerencial **somente leitura** dos estudos autorizados, do Geral e das sondas. Não cria abas nem colunas,
-não envia e-mails e não consulta Agenda ou SoA.
+não envia e-mails e não consulta Agenda ou SoA. A aba **Próximas dispensações** tem leitura própria, que consulta a
+Agenda: ver "Previsão de dispensações" em `FARMACIA_CICLO.md`.
 
 - **Servidor:** `getFarmaciaPainel()` (`FarmaciaPainel.gs`) relê o acesso em `Users`, lê todos os ledgers em uma
   chamada (`medNfLerLedgers_`) e usa o mesmo replay do estoque. Recusa quem não tem acesso à Farmácia.

@@ -1,0 +1,284 @@
+<style>
+  .farmacia-prev-bloco{margin-bottom:14px}.farmacia-prev-topo{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 24px;padding:16px 20px}
+  .farmacia-prev-topo>div{min-width:0}.farmacia-prev-topo h3{margin:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}.farmacia-prev-topo h3 em{font-style:normal;font-weight:400;color:var(--text-muted);font-size:13px}
+  .farmacia-prev-topo .farmacia-chips{margin-top:6px}.farmacia-prev-prazo{text-align:right}.farmacia-prev-prazo strong{font-size:14px}.farmacia-prev-prazo.passou strong{color:#b3261e}
+  #farmaciaPainelResults .farmacia-prev-bloco+.farmacia-cycle-lista,#farmaciaPainelResults .farmacia-prev-bloco+.farmacia-prev-bloco{border-top:1px solid #e8edf8;border-radius:var(--r-lg);overflow:hidden}
+  @media(min-width:761px){.farmacia-prev-tabela th:nth-child(1){width:28%}.farmacia-prev-tabela th:nth-child(2){width:32%}.farmacia-prev-tabela th:nth-child(3){width:20%}}
+  #farmaciaForecastForm .farmacia-cycle-footer{align-items:center}#farmaciaForecastForm .farmacia-cycle-footer .btn-save{width:auto;margin:0;min-width:200px}
+  .farmacia-prev-tabela th,.farmacia-prev-tabela td{min-width:110px}.farmacia-prev-tabela td .farmacia-chips{display:flex;margin-top:4px}.farmacia-prev-tabela tr.falta td{background:#fffafa}.farmacia-prev-tabela tr.falta td:first-child{box-shadow:inset 3px 0 0 #b3261e}.farmacia-prev-falta{color:#b3261e}
+  .farmacia-prev-lista .farmacia-part-itens li{grid-template-columns:minmax(0,1fr) auto}.farmacia-prev-lista .farmacia-prev-acoes{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}.farmacia-prev-lista .farmacia-chips{margin-top:4px}
+  .farmacia-prev-participante{padding:14px 24px 0}.farmacia-prev-participante .section-label{margin-bottom:8px}.farmacia-prev-sem{padding:0 20px 16px}
+  @media(max-width:760px){.farmacia-prev-prazo{text-align:left}.farmacia-prev-lista .farmacia-part-itens li{grid-template-columns:minmax(0,1fr)}.farmacia-prev-lista .farmacia-prev-acoes{justify-content:flex-start}.farmacia-prev-participante{padding:14px 16px 0}.farmacia-prev-topo{padding:14px 16px}}
+</style>
+<script>
+// Farmácia › Previsão de dispensações (23/12/2026): aba do Painel, regra por medicamento (Preparo) e previsão do
+// participante (Participantes). O cálculo é do servidor (getFarmaciaPrevisao); aqui só período, filtros e textos.
+// É previsão: não reserva lote, não indica kit, não faz pedido e não envia e-mail.
+var FARMACIA_FORECAST={panel:{result:null,loading:false,error:'',readId:0},study:{data:null,result:null,error:''}};
+var FARMACIA_FORECAST_MODE_LABELS={interval:'Intervalo fixo',use_end:'Fim do uso',none:'Não prever'};
+var FARMACIA_FORECAST_SOURCES={agenda:['blue','Agendada'],estimated:['gray','Estimada'],adjusted:['purple','Ajustada']};
+
+function farmaciaForecastAddDays(date,days) {return new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);}
+function farmaciaForecastDiff(from,to) {return Math.round((Date.parse(to+'T12:00:00Z')-Date.parse(from+'T12:00:00Z'))/86400000);}
+function farmaciaForecastPlural(n,one,many) {return n+' '+(n===1?one:many);}
+function farmaciaForecastRound(n) {return Math.round(n*1000)/1000;}
+function farmaciaForecastActive(product) {return !!product.rule&&product.rule.mode!=='none';}
+function farmaciaForecastMissing(quantity,unit) {return (quantity<2?'Falta ':'Faltam ')+farmaciaStockQuantity(quantity,unit);}
+function farmaciaForecastRuleText(product) {
+  var r=product.rule;if(!r)return 'Sem regra de previsão';
+  if(r.mode==='none')return 'Não prever dispensações';
+  return [r.mode==='interval'?'A cada '+farmaciaForecastPlural(r.intervalDays,'dia','dias'):'No dia seguinte ao fim do uso',farmaciaStockQuantity(r.quantity,product.unit)+' por dispensação','reposição em '+farmaciaForecastPlural(r.leadDays,'dia','dias')].join(' · ');
+}
+// De onde saiu a data: visita marcada, ajuste ou contagem a partir da anterior.
+function farmaciaForecastOrigin(product,row) {
+  if(row.source==='agenda')return row.visit||'Visita sem nome';
+  if(row.source==='adjusted')return row.from?'Data ajustada pela Farmácia':'Primeira dispensação informada';
+  if(!row.from)return '';
+  return product.rule.mode==='interval'?farmaciaForecastPlural(product.rule.intervalDays,'dia','dias')+' após '+farmaciaStockDate(row.from):'Após o fim do uso iniciado em '+farmaciaStockDate(row.from);
+}
+function farmaciaForecastSourceChips(row) {
+  var s=FARMACIA_FORECAST_SOURCES[row.source];
+  return (row.late?farmaciaCycleChip('orange','Atrasada, conferir'):'')+farmaciaCycleChip(s[0],s[1]);
+}
+// Quem ficou fora do cálculo e por quê.
+function farmaciaForecastOut(entry) {
+  if(entry.state==='ended')return entry.reason||'tratamento encerrado';
+  if(entry.state==='suspended')return 'suspensa: '+entry.reason;
+  if(entry.state==='stale')return 'sem dispensação desde '+farmaciaStockDate(entry.lastDate||entry.firstDue);
+  if(entry.state==='same_day')return 'período de uso de um só dia: use intervalo fixo na regra';
+  return '';
+}
+// Resumo de um medicamento no período: a falta e o "pedir até" consideram os 90 dias calculados, porque um prazo de
+// reposição longo pode vencer antes de a falta entrar no período escolhido.
+function farmaciaForecastSummary(product,today,days) {
+  var end=farmaciaForecastAddDays(today,days),rows=product.rows.filter(function(r){return r.date<=end;}),first=product.rows.find(function(r){return r.missing>0;});
+  var firstDate=first?(first.date<today?today:first.date):'',orderBy=first?farmaciaForecastAddDays(firstDate,-product.rule.leadDays):'';
+  function sum(key){return farmaciaForecastRound(rows.reduce(function(total,r){return total+r[key];},0));}
+  return {rows:rows,quantity:sum('quantity'),missing:sum('missing'),firstDate:firstDate,orderBy:orderBy,short:!!first&&(firstDate<=end||orderBy<=today)};
+}
+
+// ── Painel › Próximas dispensações ──
+function farmaciaForecastPanelReset() {
+  FARMACIA_FORECAST.panel={result:null,loading:false,error:'',readId:FARMACIA_FORECAST.panel.readId+1};
+}
+function farmaciaForecastPanelLoad() {
+  var state=FARMACIA_FORECAST.panel,readId=++state.readId;state.loading=true;state.error='';
+  function current(){return FARMACIA_FORECAST.panel===state&&state.readId===readId&&getCurrentPage()==='farmacia-painel';}
+  // Saiu da página durante a leitura: a próxima abertura do Painel lê de novo.
+  google.script.run.withSuccessHandler(function(result){if(!current())return;state.loading=false;state.result=result;farmaciaPainelRender();})
+    .withFailureHandler(function(error){if(!current())return;state.loading=false;state.error=appErrorMessage(error);farmaciaPainelRender();}).getFarmaciaPrevisao();
+}
+function farmaciaForecastPanelRetry() {farmaciaForecastPanelReset();farmaciaPainelRender();}
+function farmaciaForecastPanelRowHtml(product,row,opens) {
+  var name='<strong>'+esc(row.participant)+'</strong>';
+  if(opens)name='<button type="button" class="btn-txt farmacia-cycle-link" data-study-id="'+esc(product.studyId)+'" data-restricted="'+(product.restricted===true)+'" data-participant-id="'+esc(row.participantId)+'" onclick="farmaciaForecastOpenParticipant(this)" aria-label="'+esc('Abrir linha do tempo de '+row.participant)+'">'+name+'</button>';
+  return '<tr data-painel-row'+(row.missing?' class="falta"':'')+'><td class="farmacia-num"><strong>'+esc(farmaciaStockDate(row.date))+'</strong><span class="farmacia-chips">'+farmaciaForecastSourceChips(row)+'</span></td><td>'+name+farmaciaCycleSubs([farmaciaForecastOrigin(product,row)])+'</td>'+
+    '<td class="farmacia-num">'+esc(farmaciaStockQuantity(row.quantity,product.unit))+'</td><td class="farmacia-num">'+(row.missing?'<strong class="farmacia-prev-falta">'+esc(farmaciaForecastMissing(row.missing,product.unit))+'</strong>':esc(farmaciaStockQuantity(row.balance,product.unit)))+
+    farmaciaCycleSubs([row.expiring?farmaciaStockQuantity(row.expiring,product.unit)+(row.expiring<2?' vence':' vencem')+' antes do uso':''])+'</td></tr>';
+}
+function farmaciaForecastPanelCardHtml(item,days) {
+  var p=item.product,s=item.summary,today=FARMACIA_FORECAST.panel.result.today,out=p.participants.map(function(e){var text=farmaciaForecastOut(e);return text?e.participant+' ('+text+')':'';}).filter(Boolean),history={};
+  p.participants.forEach(function(e){if(e.lastDate)history[e.participantId]=true;});
+  var chips=(s.missing?farmaciaCycleChip('red',farmaciaForecastMissing(s.missing,p.unit)+' em '+days+' dias'):s.short?farmaciaCycleChip('orange','Prazo de pedido vencendo'):farmaciaCycleChip('green','Sem falta em '+days+' dias'))+(p.restricted?farmaciaCycleChip('purple','Restrito'):'');
+  var passed=s.firstDate&&s.orderBy<today,order=s.firstDate?'<div class="farmacia-prev-prazo'+(passed?' passou':'')+'"><strong>'+(passed?'Prazo de pedido passou em ':'Pedir até ')+esc(farmaciaStockDate(s.orderBy))+'</strong>'+farmaciaCycleSubs(['Primeira falta em '+farmaciaStockDate(s.firstDate),'Reposição em '+farmaciaForecastPlural(p.rule.leadDays,'dia','dias')])+'</div>':'';
+  var head='<div class="farmacia-prev-topo"><div><h3>'+esc(p.title)+(p.presentation?' <em>'+esc(p.presentation)+'</em>':'')+'</h3>'+farmaciaCycleSubs([p.studyLabel,'Previsto: '+farmaciaStockQuantity(s.quantity,p.unit)+' · Utilizável: '+farmaciaStockQuantity(p.usable,p.unit)+(p.pending?' · Em avaliação: '+farmaciaStockQuantity(p.pending,p.unit):'')])+'<span class="farmacia-chips">'+chips+'</span></div>'+order+'</div>';
+  var rows=s.rows.map(function(r){return farmaciaForecastPanelRowHtml(p,r,history[r.participantId]);}).join('')||farmaciaPainelStateRow(4,'Nenhuma dispensação prevista em '+days+' dias.');
+  return farmaciaCycleListCard(head+farmaciaPainelTable(['Data','Participante','Quantidade','Saldo após'],rows,'Dispensações previstas de '+p.title,'farmacia-prev-tabela'),out.length?'Fora da previsão: '+out.join('; ')+'.':'','farmacia-prev-bloco');
+}
+function farmaciaForecastPanelHtml() {
+  var state=FARMACIA_FORECAST.panel,status=farmaciaPainelEl('FilterStatus');status.textContent='';
+  if(state.error)return farmaciaCycleListCard('<p class="farmacia-cycle-empty" role="alert">Não foi possível calcular a previsão. '+esc(state.error)+' <button type="button" class="tc-acao" onclick="farmaciaForecastPanelRetry()">'+farmaciaCycleIcon('refresh')+'Tentar novamente</button></p>');
+  if(!state.result){if(!state.loading)farmaciaForecastPanelLoad();return farmaciaCycleListCard(farmaciaPainelTable(['Data','Participante','Quantidade','Saldo após'],farmaciaPainelStateRow(4,'Calculando previsão…',true),'Próximas dispensações'));}
+  var result=state.result,days=Number(farmaciaPainelEl('ForecastDays').value),onlyShort=farmaciaPainelEl('ForecastShort').value==='short';
+  var visible=result.products.filter(function(p){return farmaciaPainelInScope(p)&&farmaciaPainelMatches([p.title,p.presentation,p.studyLabel,p.studyCode].concat(p.participants.map(function(e){return e.participant;})).join(' '));});
+  var items=visible.filter(farmaciaForecastActive).map(function(p){return {product:p,summary:farmaciaForecastSummary(p,result.today,days)};}),short=items.filter(function(i){return i.summary.short;});
+  items.sort(function(a,b){return (b.summary.short-a.summary.short)||(a.summary.short?a.summary.firstDate.localeCompare(b.summary.firstDate):0)||a.product.title.localeCompare(b.product.title,'pt-BR',{numeric:true})||a.product.studyLabel.localeCompare(b.product.studyLabel,'pt-BR',{numeric:true});});
+  var missingRule=onlyShort?[]:visible.filter(function(p){return !p.rule&&p.relevant;});
+  status.textContent=farmaciaForecastPlural(items.length,'medicamento com previsão','medicamentos com previsão')+' · '+short.length+' com falta ou prazo de pedido vencendo'+(missingRule.length?' · '+missingRule.length+' sem regra':'');
+  var html=result.agendaUnavailable?'<div class="farmacia-cycle-notice amber farmacia-prev-bloco" role="alert">'+farmaciaCycleIcon('warning')+'<div>Não foi possível ler a Agenda. As datas abaixo são só estimadas; atualize o painel em alguns minutos.</div></div>':'';
+  if(result.incomplete.length)html+='<div class="farmacia-cycle-notice amber farmacia-prev-bloco" role="alert">'+farmaciaCycleIcon('warning')+'<div>Previsão incompleta. Não foi possível ler: '+esc(result.incomplete.join(', '))+'.</div></div>';
+  html+=(onlyShort?short:items).map(function(i){return farmaciaForecastPanelCardHtml(i,days);}).join('');
+  if(!(onlyShort?short:items).length)html+=farmaciaCycleListCard('<p class="farmacia-cycle-empty">'+(onlyShort&&items.length?'Nenhum medicamento com falta neste período.':visible.length||!result.products.length?'Nenhum medicamento com regra de previsão'+(missingRule.length?'. Defina a regra na lista abaixo.':' neste filtro.'):'Nenhum medicamento encontrado neste filtro.')+'</p>','','farmacia-prev-bloco');
+  if(missingRule.length)html+=farmaciaCycleListCard('<div class="farmacia-prev-topo"><div><h3>Sem regra de previsão</h3>'+farmaciaCycleSubs(['Estes medicamentos não entram no cálculo. A regra é definida na aba Preparo do estudo.'])+'</div></div><div class="farmacia-prev-sem farmacia-prev-lista"><ul class="farmacia-part-itens">'+missingRule.map(function(p){
+    return '<li><div><strong>'+esc(p.title)+'</strong>'+farmaciaCycleSubs([[p.presentation,p.studyLabel,p.restricted?'Restrito':''].filter(Boolean).join(' · ')])+'</div><div class="farmacia-prev-acoes"><button type="button" class="tc-acao" data-study-id="'+esc(p.studyId)+'" data-restricted="'+(p.restricted===true)+'" onclick="farmaciaForecastOpenRules(this)" aria-label="'+esc('Definir regra de '+p.title+', '+p.studyLabel)+'">Definir regra</button></div></li>';}).join('')+'</ul></div>');
+  return html;
+}
+function farmaciaForecastOpenParticipant(button) {
+  farmaciaPainelIr('stock',{studyId:button.dataset.studyId,restricted:button.dataset.restricted==='true',pane:'participant',filter:'all',search:'',participantId:button.dataset.participantId});
+}
+function farmaciaForecastOpenRules(button) {
+  farmaciaPainelIr('stock',{studyId:button.dataset.studyId,restricted:button.dataset.restricted==='true',pane:'protocol',filter:'all',search:'',section:'farmaciaForecastSection'});
+}
+
+// ── Estudo aberto: Preparo e Participantes ──
+// study.data é o estoque a que a resposta pertence: outra leitura, estudo ou classe descarta a anterior.
+function farmaciaForecastStudy() {return FARMACIA_FORECAST.study.data===FARMACIA_STOCK.data?FARMACIA_FORECAST.study:{data:null,result:null,error:''};}
+function farmaciaForecastCanManage() {var d=FARMACIA_STOCK.data;return !!d&&d.configured&&d.farmaciaAccess==='manage'&&!farmaciaCycleCommon();}
+function farmaciaForecastProduct(id) {var r=farmaciaForecastStudy().result;return r&&r.products.find(function(p){return p.productId===id;});}
+function farmaciaForecastEntry(productId,participantId) {var p=farmaciaForecastProduct(productId);return p&&p.participants.find(function(e){return e.participantId===participantId;});}
+function farmaciaForecastLoad(retry) {
+  var data=FARMACIA_STOCK.data;if(!data||!data.configured||farmaciaCycleCommon()||(FARMACIA_FORECAST.study.data===data&&!retry))return;
+  var state=FARMACIA_FORECAST.study={data:data,result:null,error:''},epoch=FARMACIA_STOCK.epoch,studyId=FARMACIA_STOCK.studyId,restricted=FARMACIA_STOCK.restricted;
+  function current(){return FARMACIA_FORECAST.study===state&&FARMACIA_STOCK.data===data&&farmaciaStockCurrent(epoch,studyId,restricted);}
+  if(retry)farmaciaForecastShow();
+  google.script.run.withSuccessHandler(function(result){if(!current())return;state.result=result;farmaciaForecastShow();})
+    .withFailureHandler(function(error){if(!current())return;state.error=appErrorMessage(error);farmaciaForecastShow();}).getFarmaciaPrevisao(studyId,restricted);
+}
+function farmaciaForecastShow() {
+  var rules=document.getElementById('farmaciaForecastRules'),person=document.getElementById('farmaciaForecastParticipant');
+  if(rules)rules.innerHTML=farmaciaForecastRulesBodyHtml();
+  if(person)person.innerHTML=farmaciaForecastParticipantBodyHtml(person.dataset.participantId);
+}
+function farmaciaForecastStateHtml(state) {
+  return state.error?'<div class="farmacia-prep-contatos-vazio" role="alert"><span>Não foi possível calcular a previsão. '+esc(state.error)+'</span><button type="button" class="tc-acao" onclick="farmaciaForecastLoad(true)">'+farmaciaCycleIcon('refresh')+'Tentar novamente</button></div>':'<div class="farmacia-prep-contatos-vazio"><span role="status">Calculando previsão…</span></div>';
+}
+function farmaciaForecastAction(name,label,icon,productId,participantId,context) {
+  return '<button type="button" class="tc-acao" data-forecast-action="'+name+'" data-product-id="'+esc(productId)+'" data-participant-id="'+esc(participantId||'')+'" onclick="farmaciaForecastStart(this.dataset.forecastAction,this.dataset.productId,this.dataset.participantId)" aria-label="'+esc(label+': '+context)+'">'+farmaciaCycleIcon(icon)+esc(label)+'</button>';
+}
+function farmaciaForecastRulesHtml() {return '<section class="farmacia-prep-bloco farmacia-prev-lista" id="farmaciaForecastSection" aria-labelledby="farmaciaForecastTitle"><div class="section-label" id="farmaciaForecastTitle">Previsão de dispensação</div><div id="farmaciaForecastRules">'+farmaciaForecastRulesBodyHtml()+'</div></section>';}
+function farmaciaForecastRulesBodyHtml() {
+  var state=farmaciaForecastStudy(),manage=farmaciaForecastCanManage();if(!state.result)return farmaciaForecastStateHtml(state);
+  var list=state.result.products.filter(function(p){return p.rule||p.relevant;});
+  if(!list.length)return '<p class="farmacia-cycle-muted">Nenhum medicamento com estoque ou dispensação neste estudo.</p>';
+  return '<ul class="farmacia-part-itens" aria-label="Regras de previsão por medicamento">'+list.map(function(p){
+    var html='<li data-forecast-product="'+esc(p.productId)+'"><div><strong>'+esc(p.title)+'</strong>'+farmaciaCycleSubs([p.presentation,p.rule?farmaciaForecastRuleText(p):''])+(p.rule?'':'<span class="farmacia-chips">'+farmaciaCycleChip('gray','Sem regra de previsão')+'</span>')+'</div>'+
+      (manage?'<div class="farmacia-prev-acoes">'+(farmaciaForecastActive(p)?farmaciaForecastAction('include','Incluir participante','person_add',p.productId,'',p.title):'')+farmaciaForecastAction('rule',p.rule?'Editar regra':'Definir regra',p.rule?'edit':'add',p.productId,'',p.title)+'</div>':'')+'</li>';
+    // Incluídos antes da primeira dispensação: ainda não aparecem na aba Participantes.
+    return html+(farmaciaForecastActive(p)?p.participants.filter(function(e){return !e.lastDate;}).map(function(e){
+      return '<li><div><strong>'+esc(e.participant)+'</strong>'+farmaciaCycleSubs(['Primeira dispensação de '+p.title+' em '+farmaciaStockDate(e.firstDue)+' · '+farmaciaStockQuantity(e.quantity,p.unit),farmaciaForecastOut(e)])+'</div>'+(manage?'<div class="farmacia-prev-acoes">'+farmaciaForecastAction('adjust','Ajustar','edit_calendar',p.productId,e.participantId,e.participant)+farmaciaForecastAction('resume','Retirar','person_remove',p.productId,e.participantId,e.participant)+'</div>':'')+'</li>';
+    }).join(''):'');
+  }).join('')+'</ul>';
+}
+function farmaciaForecastParticipantHtml(id) {
+  return farmaciaCycleCommon()?'':'<div class="farmacia-prev-participante farmacia-prev-lista" id="farmaciaForecastParticipant" data-participant-id="'+esc(id)+'">'+farmaciaForecastParticipantBodyHtml(id)+'</div>';
+}
+function farmaciaForecastParticipantBodyHtml(id) {
+  var state=farmaciaForecastStudy(),manage=farmaciaForecastCanManage(),title='<div class="section-label">Próxima dispensação prevista</div>';
+  if(!state.result)return title+farmaciaForecastStateHtml(state);
+  var list=state.result.products.filter(farmaciaForecastActive).map(function(p){return {product:p,entry:p.participants.find(function(e){return e.participantId===id;}),row:p.rows.find(function(r){return r.participantId===id;})};}).filter(function(i){return i.entry;});
+  if(!list.length)return title+'<p class="farmacia-cycle-muted">Sem regra de previsão para os medicamentos deste participante. A regra é definida na aba Preparo.</p>';
+  return title+(state.result.agendaUnavailable?'<p class="farmacia-cycle-muted">Não foi possível ler a Agenda: as datas são só estimadas.</p>':'')+'<ul class="farmacia-part-itens">'+list.map(function(i){
+    var p=i.product,e=i.entry,row=i.row,out=farmaciaForecastOut(e),actions='';
+    if(manage&&e.state!=='ended'){
+      if(e.state==='suspended')actions=farmaciaForecastAction('resume','Reativar previsão','play_arrow',p.productId,id,p.title);
+      else actions=farmaciaForecastAction('adjust','Ajustar','edit_calendar',p.productId,id,p.title)+(e.adjusted?farmaciaForecastAction('resume','Desfazer ajuste','undo',p.productId,id,p.title):'')+farmaciaForecastAction('suspend','Suspender previsão','pause',p.productId,id,p.title);
+    }
+    return '<li><div><strong>'+esc(p.title)+'</strong>'+(out?farmaciaCycleSubs([p.presentation])+'<span class="farmacia-chips">'+farmaciaCycleChip(e.state==='ended'?'gray':'orange','Fora da previsão: '+out)+'</span>':
+      row?farmaciaCycleSubs([farmaciaStockDate(row.date)+' · '+farmaciaStockQuantity(row.quantity,p.unit),farmaciaForecastOrigin(p,row)])+'<span class="farmacia-chips">'+farmaciaCycleChip('green','Previsão ativa')+farmaciaForecastSourceChips(row)+'</span>':farmaciaCycleSubs([p.presentation,'Nada previsto nos próximos '+state.result.limits.horizon+' dias']))+'</div>'+(actions?'<div class="farmacia-prev-acoes">'+actions+'</div>':'')+'</li>';
+  }).join('')+'</ul>';
+}
+
+// ── Formulários ──
+function farmaciaForecastIsForm(form) {return !!form&&/^forecast_/.test(form.action);}
+function farmaciaForecastStart(kind,productId,participantId,confirmed) {
+  var product=farmaciaForecastProduct(productId),entry=participantId?farmaciaForecastEntry(productId,participantId):null;
+  if(!product||!farmaciaForecastCanManage()||FARMACIA_STOCK.saving||(participantId&&!entry))return;
+  var form={action:'forecast_'+kind,kind:kind,product:product,entry:entry,requestId:farmaciaOperationId(),epoch:FARMACIA_STOCK.epoch,studyId:FARMACIA_STOCK.studyId,restricted:FARMACIA_STOCK.restricted};
+  // Reativar, desfazer ou retirar não pede dado: grava direto.
+  if(kind==='resume'){farmaciaForecastSend(form,farmaciaForecastChange(form,'resume',{}),{resume:true});return;}
+  form.returnPane=FARMACIA_CYCLE.pane;FARMACIA_CYCLE.form=form;FARMACIA_CYCLE.renderData=null;farmaciaLifecycleRender();
+  var first=document.querySelector('#farmaciaForecastFields .f-input');if(first)first.focus();
+}
+function farmaciaForecastChange(form,action,values) {
+  var e=form.entry||{};
+  return {kind:'participant',productId:form.product.productId,revision:e.revision||'',participantId:values.participantId||e.participantId,action:action,basisId:e.basisId||'',nextDate:values.nextDate||'',quantity:values.quantity||0,reason:values.reason||''};
+}
+function farmaciaForecastNumber(name,label,value,min,max,step,optional) {
+  return farmaciaCycleField(name,label,value||value===0?value:'','number',optional,'min="'+min+'" max="'+max+'" step="'+step+'" inputmode="decimal"');
+}
+function farmaciaForecastFormHtml(form) {
+  var p=form.product,e=form.entry,step=['mL','g'].indexOf(p.unit)!==-1?'0.001':'1',today=farmaciaCycleToday(),dates='min="'+today+'" max="'+farmaciaForecastAddDays(today,365)+'"',name=p.title+(p.presentation?' · '+p.presentation:''),title,fields,help;
+  var unit=farmaciaUnitName(2,p.unit);
+  if(form.kind==='rule'){
+    var r=p.rule||{mode:'interval',intervalDays:'',quantity:'',leadDays:''};
+    title=p.rule?'Editar regra de previsão':'Definir regra de previsão';
+    fields=farmaciaCycleSelect('mode','Como prever a próxima dispensação',Object.keys(FARMACIA_FORECAST_MODE_LABELS).map(function(k){return '<option value="'+k+'"'+(k===r.mode?' selected':'')+'>'+({interval:'Intervalo fixo entre dispensações',use_end:'Fim do uso (medicamento levado para casa)',none:'Não prever (ex.: medicamento de resgate)'})[k]+'</option>';}).join(''),false)+
+      farmaciaForecastNumber('intervalDays','A cada quantos dias',r.intervalDays||'',1,365,'1')+farmaciaForecastNumber('quantity','Quantidade habitual por dispensação ('+unit+')',r.quantity||'',step,1000000,step)+farmaciaForecastNumber('leadDays','Prazo de reposição (dias)',r.mode==='none'?'':r.leadDays,0,90,'1');
+    help='<p class="farmacia-cycle-help" id="farmaciaForecastPreview" role="status"></p><p class="farmacia-cycle-help">Quem já recebeu entra com a última quantidade dispensada; a habitual vale para os demais. Prazo de reposição: dias entre o pedido e a chegada ao centro.</p>';
+  }else if(form.kind==='suspend'){
+    title='Suspender previsão';fields=farmaciaCycleField('reason','Motivo','','text',false,'maxlength="300" placeholder="Ex.: Pausa do tratamento"');
+    help='<p class="farmacia-cycle-help">'+esc(e.participant)+' sai do cálculo deste medicamento até você reativar ou registrar uma nova dispensação. O estoque e a Agenda não mudam.</p>';
+  }else{
+    var include=form.kind==='include';title=include?'Incluir participante na previsão':'Ajustar previsão';
+    var row=e&&p.rows.find(function(x){return x.participantId===e.participantId;});
+    fields=(include?farmaciaCycleSelect('participantId','Participante','<option value="">Carregando participantes…</option>',false,'','Buscar participante...'):'')+
+      farmaciaCycleField('nextDate',include?'Data da primeira dispensação':'Data prevista',row&&row.date>=today?row.date:'','date',false,dates)+
+      farmaciaForecastNumber('quantity','Quantidade ('+unit+')',include?p.rule.quantity:e.quantity,step,1000000,step)+(include?'':farmaciaCycleField('reason','Motivo (opcional)','','text',true,'maxlength="300"'));
+    help='<p class="farmacia-cycle-help">'+(include?'Para quem ainda não recebeu este medicamento. A inclusão termina quando a primeira dispensação for registrada.':'Vale só para '+esc(e.participant)+' e até a próxima dispensação registrada. Com data ajustada, a visita da Agenda não substitui esta data.')+'</p>';
+  }
+  return farmaciaCycleHeading(title,name+(e?' · '+e.participant:'')+' · '+farmaciaCurrentStudyLabel())+'<form id="farmaciaForecastForm" class="farmacia-cycle-form farmacia-cycle-panel" onsubmit="return farmaciaForecastSave(event,this)"><div class="farmacia-cycle-body"><fieldset id="farmaciaForecastFields"><div class="form-grid">'+fields+'</div></fieldset>'+help+
+    '<p id="farmaciaForecastStatus" class="farmacia-cycle-status" role="alert"></p></div><div class="farmacia-cycle-footer"><button type="button" class="btn-txt" onclick="farmaciaCycleNavigate(FARMACIA_CYCLE.form.returnPane)">Cancelar</button><button class="btn-save" type="submit">'+({rule:'Salvar regra',suspend:'Suspender',include:'Incluir'}[form.kind]||'Salvar ajuste')+'</button></div></form>';
+}
+function farmaciaForecastBind() {
+  var form=document.getElementById('farmaciaForecastForm'),snapshot=FARMACIA_CYCLE.form;if(!form)return;
+  function changed(event){
+    // Digitar na busca de participante não é alteração.
+    if(!event.target.hasAttribute('data-picker')&&typeof appMarkUnsavedChanges==='function')appMarkUnsavedChanges('farmaciaCyclePane');
+    if(snapshot.kind==='rule')farmaciaForecastModeChanged();
+  }
+  form.addEventListener('input',changed);form.addEventListener('change',changed);
+  if(snapshot.kind==='rule')farmaciaForecastModeChanged();
+  if(snapshot.kind==='include')farmaciaForecastParticipants(snapshot);
+}
+function farmaciaForecastModeChanged() {
+  var f=document.getElementById('farmaciaForecastForm').elements,mode=f.mode.value;
+  function toggle(name,show){f[name].closest('.field').hidden=!show;f[name].disabled=!show;}
+  toggle('intervalDays',mode==='interval');toggle('quantity',mode!=='none');toggle('leadDays',mode!=='none');
+  document.getElementById('farmaciaForecastPreview').textContent=mode==='none'?'Este medicamento não aparecerá em Próximas dispensações.':farmaciaForecastPreview(FARMACIA_CYCLE.form.product,{mode:mode,intervalDays:Number(f.intervalDays.value),quantity:Number(f.quantity.value)});
+}
+// Estimativa imediata para 30 dias, sem a Agenda nem ajustes; o cálculo que vale é o do servidor depois de salvar.
+function farmaciaForecastPreview(product,rule) {
+  var today=farmaciaCycleToday(),end=farmaciaForecastAddDays(today,30),people=0,total=0;
+  if(rule.mode==='interval'&&!(rule.intervalDays>=1))return '';
+  product.participants.forEach(function(e){
+    if(!e.lastDate||e.state==='ended'||e.state==='suspended')return;
+    var step=rule.mode==='interval'?Math.round(rule.intervalDays):e.useDays+1,due=farmaciaForecastAddDays(e.lastDate,step),count=0;
+    if((rule.mode==='use_end'&&step<2)||farmaciaForecastDiff(due,today)>Math.max(step,30))return;
+    while(due<=end){count++;due=farmaciaForecastAddDays(due<today?today:due,step);}
+    if(count)people++;total+=count*(e.lastQuantity||rule.quantity);
+  });
+  return 'Prévia sem a Agenda: '+(people?farmaciaForecastPlural(people,'participante','participantes')+' · '+farmaciaStockQuantity(farmaciaForecastRound(total),product.unit):'nenhuma dispensação')+' nos próximos 30 dias.';
+}
+function farmaciaForecastParticipants(snapshot) {
+  function current(){return FARMACIA_CYCLE.form===snapshot&&farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted);}
+  google.script.run.withSuccessHandler(function(result){
+    if(!current())return;var known={},select=document.getElementById('farmaciaCycle-participantId');
+    snapshot.product.participants.forEach(function(e){known[e.participantId]=true;});
+    var list=(result.participants||[]).filter(function(p){return !known[p.id];}).sort(function(a,b){return a.label.localeCompare(b.label,'pt-BR',{numeric:true});});
+    select.innerHTML='<option value="">'+(list.length?'Selecione o participante':'Todos os participantes já estão na previsão')+'</option>'+list.map(function(p){return '<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>';}).join('');
+    farmaciaCycleOptionRefresh(select.id);
+  }).withFailureHandler(function(error){if(current())document.getElementById('farmaciaForecastStatus').textContent='Não foi possível carregar os participantes. '+appErrorMessage(error);}).getFarmaciaParticipantes(snapshot.studyId,snapshot.restricted);
+}
+function farmaciaForecastSave(event,form) {
+  event.preventDefault();var snapshot=FARMACIA_CYCLE.form,f=form.elements,data;
+  if(!farmaciaForecastIsForm(snapshot))return false;
+  if(snapshot.kind==='rule'){
+    var mode=f.mode.value;
+    data={kind:'rule',productId:snapshot.product.productId,revision:snapshot.product.rule?snapshot.product.rule.id:'',mode:mode,intervalDays:mode==='interval'?Number(f.intervalDays.value):0,quantity:mode==='none'?0:Number(f.quantity.value),leadDays:mode==='none'?0:Number(f.leadDays.value)};
+  }else data=snapshot.kind==='suspend'?farmaciaForecastChange(snapshot,'suspend',{reason:f.reason.value.trim()}):
+    farmaciaForecastChange(snapshot,'adjust',{participantId:f.participantId?f.participantId.value:'',nextDate:f.nextDate.value,quantity:Number(f.quantity.value),reason:f.reason?f.reason.value.trim():''});
+  if(snapshot.kind==='suspend'&&!data.reason){document.getElementById('farmaciaForecastStatus').textContent='Informe o motivo.';f.reason.focus();return false;}
+  farmaciaForecastSend(snapshot,data,{status:document.getElementById('farmaciaForecastStatus'),fields:document.getElementById('farmaciaForecastFields'),submit:form.querySelector('[type="submit"]')});
+  return false;
+}
+function farmaciaForecastSend(snapshot,data,ui) {
+  if(FARMACIA_STOCK.saving||!farmaciaForecastCanManage()||!farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted))return;
+  function current(){return (ui.resume||FARMACIA_CYCLE.form===snapshot)&&farmaciaStockCurrent(snapshot.epoch,snapshot.studyId,snapshot.restricted);}
+  FARMACIA_STOCK.saving=true;
+  if(ui.resume)document.querySelectorAll('[data-forecast-action]').forEach(function(b){b.disabled=true;});
+  else{ui.fields.disabled=true;ui.submit.disabled=true;ui.status.textContent='Salvando…';}
+  google.script.run.withSuccessHandler(function(){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;
+    if(!ui.resume){FARMACIA_CYCLE.form=null;FARMACIA_CYCLE.renderData=null;if(typeof appClearUnsavedChanges==='function')appClearUnsavedChanges('farmaciaCyclePane');farmaciaLifecycleRender();}
+    if(typeof snack==='function')snack('Previsão atualizada.');
+    // A leitura nova do estoque traz a revisão gravada e refaz a previsão.
+    farmaciaStockRefresh();
+  }).withFailureHandler(function(error){
+    if(!current())return;
+    FARMACIA_STOCK.saving=false;
+    if(ui.resume){document.querySelectorAll('[data-forecast-action]').forEach(function(b){b.disabled=false;});snackErro(appErrorMessage(error));return;}
+    ui.fields.disabled=false;ui.submit.disabled=false;ui.status.textContent=appErrorMessage(error)+' O que foi digitado continua na tela.';
+  }).salvarPrevisaoFarmacia({studyId:snapshot.studyId,restricted:snapshot.restricted,requestId:snapshot.requestId,data:data});
+}
+</script>

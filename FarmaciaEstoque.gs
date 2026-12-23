@@ -403,7 +403,7 @@ function farmaciaSameReceipt_(a, b) {
 
 function farmaciaReadLedger_(context) {
   var sheet = context.ss.getSheetByName(farmaciaLedgerSheetName_(context.studyId));
-  if (!sheet || !sheet.getLastRow()) return { sheet: sheet, records: [], products: [], initial: [], positions: [], movements: [], purchaseOrders: [], prepProtocols: [], counts: [], memoComplements: [], rows: [], common: context.studyId === FARMACIA_COMMON_SCOPE_ };
+  if (!sheet || !sheet.getLastRow()) return { sheet: sheet, records: [], products: [], initial: [], positions: [], movements: [], purchaseOrders: [], prepProtocols: [], counts: [], memoComplements: [], forecasts: [], rows: [], common: context.studyId === FARMACIA_COMMON_SCOPE_ };
   var rows = sheet.getDataRange().getValues();
   var ledger = farmaciaParseLedgerRows_(context, sheet, rows);
   ledger.rows = rows;
@@ -432,7 +432,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
     throw new Error('Estrutura do estoque da Farmácia divergente. Revise o arquivo antes de prosseguir.');
   }
   // Conjuntos para unicidade em O(1): o replay roda a cada leitura e escrita. Posições e produtos continuam em listas porque as correções os substituem/removem.
-  var records = [], products = [], initial = [], positions = [], movements = [], purchaseOrders = [], prepProtocols = [], counts = [], memoComplements = [];
+  var records = [], products = [], initial = [], positions = [], movements = [], purchaseOrders = [], prepProtocols = [], counts = [], memoComplements = [], forecasts = [];
   var ids = new Set(), requests = new Set(), kits = new Set(), receipts = new Map();
   var lastLifecycleDate = {};
   try {
@@ -444,8 +444,8 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       // Nunca desserializar payloads de outros estudos/classes na consulta autorizada.
       if (scope !== context.studyId || row[3] !== context.restricted) return;
       var registeredAt = JSON.parse(row[5]), author = JSON.parse(row[6]), data = JSON.parse(row[7]);
-      var prefixes = { PRODUCT: 'FPR-', INITIAL: 'FIN-', RECEIPT: 'FRC-', MOVEMENT: 'FMV-', LIFECYCLE: 'FLC-', ADJUSTMENT: 'FAJ-', REVALIDATION: 'FRV-', PRODUCT_EDIT: 'FCA-', PRODUCT_DELETE: 'FCA-', INITIAL_EDIT: 'FCA-', INITIAL_DELETE: 'FCA-', RECEIPT_INVOICE: 'FNF-', PURCHASE_ORDER: 'FPC-', PURCHASE_ORDER_CANCEL: 'FPC-', PREP_PROTOCOL: 'FPP-', STOCK_COUNT: 'FCT-', MEMO_COMPLEMENT: 'FMC-' };
-      if (typeof row[0] !== 'string' || !/^F(?:PR|IN|RC|MV|CA|LC|AJ|NF|RV|PC|PP|CT|MC)-[A-Za-z0-9_-]+$/.test(row[0]) ||
+      var prefixes = { PRODUCT: 'FPR-', INITIAL: 'FIN-', RECEIPT: 'FRC-', MOVEMENT: 'FMV-', LIFECYCLE: 'FLC-', ADJUSTMENT: 'FAJ-', REVALIDATION: 'FRV-', PRODUCT_EDIT: 'FCA-', PRODUCT_DELETE: 'FCA-', INITIAL_EDIT: 'FCA-', INITIAL_DELETE: 'FCA-', RECEIPT_INVOICE: 'FNF-', PURCHASE_ORDER: 'FPC-', PURCHASE_ORDER_CANCEL: 'FPC-', PREP_PROTOCOL: 'FPP-', STOCK_COUNT: 'FCT-', MEMO_COMPLEMENT: 'FMC-', DISPENSE_FORECAST: 'FPD-' };
+      if (typeof row[0] !== 'string' || !/^F(?:PR|IN|RC|MV|CA|LC|AJ|NF|RV|PC|PP|PD|CT|MC)-[A-Za-z0-9_-]+$/.test(row[0]) ||
           !prefixes[row[1]] || row[0].indexOf(prefixes[row[1]]) !== 0 || scope !== context.studyId || row[3] !== context.restricted ||
           typeof row[4] !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(row[4]) ||
           typeof registeredAt !== 'string' || isNaN(Date.parse(registeredAt)) || new Date(registeredAt).toISOString() !== registeredAt ||
@@ -479,6 +479,9 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
       } else if (record.type === 'PREP_PROTOCOL') {
         if (JSON.stringify(farmaciaPrepProtocolData_(data)) !== record.dataJson) throw new Error('Protocolo de preparo inválido.');
         farmaciaApplyPrepProtocol_({ prepProtocols: prepProtocols, common: context.studyId === FARMACIA_COMMON_SCOPE_ }, record);
+      } else if (record.type === 'DISPENSE_FORECAST') {
+        if (JSON.stringify(farmaciaForecastData_(data)) !== record.dataJson) throw new Error('Previsão de dispensação inválida.');
+        farmaciaApplyForecast_({ products: products, positions: positions, movements: movements, forecasts: forecasts, common: context.studyId === FARMACIA_COMMON_SCOPE_ }, record);
       } else if (record.type === 'LIFECYCLE') {
         if (JSON.stringify(farmaciaLifecycleData_(data)) !== record.dataJson) throw new Error('Operação do ciclo inválida.');
         // No Geral, farmaciaApplyLifecycle_ só aceita dispensação e retorno.
@@ -518,7 +521,7 @@ function farmaciaParseLedgerRows_(context, sheet, rows) {
     throw new Error('Registros do estoque da Farmácia inconsistentes. Nenhum saldo foi alterado.');
   }
   return { sheet: sheet, records: records, products: products, initial: initial, positions: positions, movements: movements, lastLifecycleDate: lastLifecycleDate,
-    purchaseOrders: purchaseOrders, prepProtocols: prepProtocols, counts: counts, memoComplements: memoComplements, common: context.studyId === FARMACIA_COMMON_SCOPE_ };
+    purchaseOrders: purchaseOrders, prepProtocols: prepProtocols, counts: counts, memoComplements: memoComplements, forecasts: forecasts, common: context.studyId === FARMACIA_COMMON_SCOPE_ };
 }
 
 function codexAssertFarmaciaProductsAccess_(studyId, restricted) {

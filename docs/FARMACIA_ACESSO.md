@@ -98,6 +98,9 @@ A guarda sem estudo serve somente ao índice, não autoriza consulta global de d
 O **Painel** (`getFarmaciaPainel`) reúne vários estudos em uma resposta: cada par estudo/classe passa por
 `medNfPodeVerEscopo_` antes do replay, e a troca de acesso no cliente apaga os dados carregados.
 
+A **previsão de dispensações** (`getFarmaciaPrevisao`) segue a mesma fronteira: só pares estudo/classe concedidos e
+participante por código, nunca por nome. Da Agenda saem apenas data e nome da visita. Gravar exige `manage`.
+
 ## Validação local
 
 `npm.cmd run verify` e `npm.cmd run test:ui`. Os testes de Farmácia usam Users e RPCs
