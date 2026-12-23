@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { loadPlaywright } = require('../helpers/playwright-runtime');
+const { installMaterialIcons } = require('../helpers/material-icons');
 const { readProjectFile } = require('../helpers/load-app-script');
 
 function script(nome) {
@@ -442,8 +443,11 @@ test('Confirmadas: ordem da aba, Marcar como enviada e Cancelar com caixas de co
       assert.deepEqual(await page.locator('#tcConfirmadas [data-tc-enviada]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-enviada'))).then((v) => v.sort()), ['k1|1', 'k3|1']);
       assert.deepEqual(await page.locator('#tcConfirmadas [data-tc-cancelar]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-cancelar'))).then((v) => v.sort()), ['k1|1', 'k2|2']);
       const botao = page.locator('#tcConfirmadas [data-tc-cancelar="k1|1"]');
-      assert.match(await botao.innerText(), /Cancelar$/);
-      assert.equal(await botao.evaluate((el) => getComputedStyle(el).color), 'rgb(179, 38, 30)');
+      // Discreto: só o ícone, com nome para leitor de tela; vermelho só ao passar o mouse.
+      assert.deepEqual([await botao.getAttribute('title'), await botao.getAttribute('aria-label')], ['Cancelar transporte', 'Cancelar o Transporte I de Pessoa X']);
+      assert.notEqual(await botao.evaluate((el) => getComputedStyle(el).color), 'rgb(179, 38, 30)');
+      await botao.hover();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#tcConfirmadas [data-tc-cancelar="k1|1"]')).color === 'rgb(179, 38, 30)');
       assert.equal(await page.locator('#tcConfirmadas .tc-rastreio').count(), 1, 'rastreio só com URL');
       await botao.click();
       assert.equal(await page.locator('#modalCancelarTransporteCentral').evaluate((el) => el.classList.contains('open')), true);
@@ -535,7 +539,7 @@ test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', asy
         monitoresParados: [{ key: 'courier', desde: '2026-10-02T12:49:00.000Z' }],
         acompanhar: Object.assign({}, COMPLETA.acompanhar, {
           vencidos: [ITEM({ agendaId: 'v1', awb: '900', pedido: true }), ITEM({ agendaId: 'v1', slot: '2', slotRotulo: 'Transporte II', awb: '', pedido: false })],
-          confirmacao: [ITEM({ agendaId: 'c1', podeCobrar: true, podeCancelar: true, cobranca: null }),
+          confirmacao: [ITEM({ agendaId: 'c0', podeCobrar: false, podeCancelar: true, cobranca: null }), ITEM({ agendaId: 'c1', podeCobrar: true, podeCancelar: true, cobranca: null }),
             ITEM({ agendaId: 'c2', podeCobrar: true, podeCancelar: true, cobranca: { estado: 'ENVIADO', texto: 'Cobrança enviada em 01/10 15:00' } })]
         })
       });
@@ -559,8 +563,11 @@ test('Data passada, Cobrar agora e monitor parado: seção, caixas e faixa', asy
       await responder({ ok: true });
       await responder(dados);
       await page.evaluate(() => transpCentralAba('acompanhar'));
-      assert.match(await page.locator('#tcAcompanhar [data-tc-id="c1"]').innerText(), /Ainda não cobrada/);
+      assert.doesNotMatch(await page.locator('#tcAcompanhar').innerText(), /Ainda não cobrada|Cancelar$|Abrir na Agenda/m);
+      assert.deepEqual(await page.locator('#tcAcompanhar [data-tc-cobrar]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tc-cobrar'))), ['c1|1', 'c2|1']);
+      assert.equal(await page.locator('#tcAcompanhar [data-tc-id="c0"] [data-tc-abrir]').getAttribute('aria-label'), 'Abrir na Agenda: Pessoa X');
       assert.match(await page.locator('#tcAcompanhar [data-tc-id="c2"]').innerText(), /Cobrança enviada em 01\/10 15:00/);
+      await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(pasta, 'transporte-cobranca-lista-' + width + '.png'), fullPage: true });
       await page.locator('[data-tc-cobrar="c1|1"]').click();
       assert.deepEqual(await ultima(), ['getTransporteCobranca', ['c1', '1']]);
@@ -924,5 +931,36 @@ test('abas: setas, Home e End trocam de aba e levam o foco; aba pedida no link a
     assert.equal(await page.locator('#tcTabFazer').getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#tcPanelFazer').isHidden(), false);
     assert.deepEqual(erros, []);
+  } finally { await browser.close(); }
+});
+
+test('Reagendar: data antiga em destaque no Para fazer, botão próprio e Continuar depois de começado', async () => {
+  const browser = await loadPlaywright().chromium.launch({ headless: true });
+  const dia = (d) => new Date(2027, 0, d).getTime();
+  const tr = (situacao, slot) => ({ slot: slot || '1', slotRotulo: 'Transporte ' + (slot === '2' ? 'II' : 'I'), courier: 'Marken', temperatura: 'Congelado', destino: 'LAB X', awb: '620X1', situacao });
+  const tarefa = (id, extra) => Object.assign({ agendaId: id, data: '12/01/2027', hora: '08:00', dataOrdem: dia(12), participante: 'Pessoa ' + id, projeto: 'Estudo X', visita: 'V4',
+    titulo: 'Reagendar: era 05/01, agora 12/01', reagendaDe: '05/01', prazoLabel: '', parouNoPasso: 0, transportes: [tr('reagendar')] }, extra);
+  try {
+    for (const width of [1280, 390]) {
+      const { page, erros } = await abrir(browser, width);
+      await installMaterialIcons(page);
+      await page.evaluate(() => transpCentralCarregar(false));
+      await page.evaluate((r) => window.__pedidos[0].ok(r), { ok: true, janelaDiasUteis: 7, maisAdiante: { transportes: 0 }, tarefas: [
+        tarefa('r1'), tarefa('r2', { parouNoPasso: 2, parouNoPassoNome: 'gerar', parouNoPassoTotal: 3 }),
+        tarefa('r3', { transportes: [tr('reagendar'), tr('preparar', '2')] }), tarefa('n1', { reagendaDe: '', titulo: 'Preparar o transporte', transportes: [tr('preparar')] })] });
+      assert.equal(await page.locator('.tc-title').innerText(), 'Reagendar: era 05/01, agora 12/01');
+      assert.match(await page.locator('.tc-next .tc-badges').innerText(), /A courier ainda tem a data de 05\/01/);
+      assert.match(await page.locator('.tc-next .btn-new').innerText(), /Reagendar$/);
+      assert.match(await page.locator('[data-tc-id="r2"] .tc-trans-acoes [data-tc-comecar]').innerText(), /Continuar$/);
+      assert.match(await page.locator('[data-tc-id="r3"] .tc-trans-acoes [data-tc-comecar]').innerText(), /Começar todos$/);
+      assert.match(await page.locator('[data-tc-id="r2"]').innerText(), /Reagendar: era 05\/01, agora 12\/01/);
+      assert.doesNotMatch(await page.locator('[data-tc-id="r2"]').innerText(), /courier ainda tem/, 'uma etiqueta só');
+      assert.match(await page.locator('[data-tc-id="r3"]').innerText(), /courier ainda tem/);
+      assert.doesNotMatch(await page.locator('[data-tc-id="n1"]').innerText(), /courier ainda tem/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      if (process.env.TC_SHOT) await page.screenshot({ path: process.env.TC_SHOT + '/reagendar-' + width + '.png', fullPage: true });
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
   } finally { await browser.close(); }
 });

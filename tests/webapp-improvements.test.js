@@ -494,3 +494,24 @@ test('promoção diária só grava alvos elegíveis em RangeList e preserva term
   assert.equal(f.agenda.rows[3][f.idx.status], 'Agendado');
   assert.equal(f.invalidations.length, 1);
 });
+
+test('monitor Gmail: transporte reagendado só aceita confirmação da courier posterior ao aviso', () => {
+  const f = automationFixture(1);
+  const regra = { courier: 'DHL', emailConfirmacao: 'dhl@example.invalid', textoConfirmacao: 'Agendamento realizado', textosConfirmacao: ['Agendamento realizado'], statusConfirmacao: 'Confirmado' };
+  f.server.getCourierConfirmationRules_ = () => ({ dhl: regra });
+  let registro = {};
+  f.server.transporteRegistroLerPontual_ = (id, slot) => { assert.deepEqual([id, slot], ['AG-0', '1']); return { registro }; };
+  let email = { data: '2027-01-02T12:00:00Z', de: 'DHL <dhl@example.invalid>' };
+  f.server.buscarConfirmacoesCourierNoGmail_ = () => [{ awbKey: '1000000000', messageId: 'M', mensagens: [{ texto: 'Agendamento realizado 1000000000',
+    msg: { getId: () => 'M', getDate: () => new Date(email.data), getFrom: () => email.de } }] }];
+  const rodar = () => f.server.monitorarConfirmacoesCourierAgendadas_().confirmados;
+  registro = { reagendaDe: '2027-01-05' };
+  assert.equal(rodar(), 0, 'reagendamento ainda não avisado');
+  registro = { reagendaAvisadoEm: '2027-01-03T12:00:00Z' };
+  assert.equal(rodar(), 0, 'confirmação da data antiga');
+  email = { data: '2027-01-04T12:00:00Z', de: 'equipe@example.invalid' };
+  assert.equal(rodar(), 0, 'mensagem da própria equipe');
+  email = { data: '2027-01-04T12:00:00Z', de: 'DHL <dhl@example.invalid>' };
+  assert.equal(rodar(), 1);
+  assert.equal(f.agenda.rows[1][f.idx.c1.status], 'Confirmado');
+});

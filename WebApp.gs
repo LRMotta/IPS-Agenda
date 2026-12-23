@@ -18204,6 +18204,17 @@ function monitorarConfirmacoesCourierAgendadas_() {
     if (leituraGmail.conversas) codexMeasurePerformance_(PERF_OP, 'gmail_' + ruleKey + '_novas', { rowCount: leituraGmail.mensagensLidas || 0 }, function() {});
   });
 
+  // Confirmacao anterior a um reagendamento e descartada aqui: sem ela, o lock nem e tomado.
+  var reagendaMemo = {};
+  encontradosPorRegra.forEach(function(resultado) {
+    [['awbs', pendentes, 'awbKey'], ['refs', pendentesRef, 'refKey']].forEach(function(tipo) {
+      resultado[tipo[0]] = resultado[tipo[0]].filter(function(match) {
+        return (tipo[1][match[tipo[2]]] || []).some(function(item) {
+          return item.ruleKey === resultado.ruleKey && courierConfirmacaoAposReagendamento_(item, match, resultado.regra, reagendaMemo);
+        });
+      });
+    });
+  });
   var temConfirmacao = encontradosPorRegra.some(function(item) {
     return item.awbs.length || item.refs.length;
   });
@@ -18219,13 +18230,15 @@ function monitorarConfirmacoesCourierAgendadas_() {
     var changes = [];
     var audits = [];
     var processados = {};
+    // Relido sob o lock: o reagendamento pode ter sido avisado durante a busca no Gmail.
+    var reagendaMemoLock = {};
     encontradosPorRegra.forEach(function(resultado) {
       resultado.awbs.forEach(function(match) {
         (pendentes[match.awbKey] || []).forEach(function(item) {
           if (item.ruleKey !== resultado.ruleKey) return;
           var linhaAtual = agendaAutomationFindRow_(snapshot, item.agendaId);
           var chave = linhaAtual + ':' + item.statusCol;
-          if (!linhaAtual || processados[chave]) return;
+          if (!linhaAtual || processados[chave] || !courierConfirmacaoAposReagendamento_(item, match, resultado.regra, reagendaMemoLock)) return;
           var row = snapshot.values[linhaAtual - 2];
           var courierAtual = row[item.nameCol - 1];
           var awbAtual = snapshot.display[linhaAtual - 2][item.awbCol - 1] || row[item.awbCol - 1];
@@ -18251,12 +18264,14 @@ function monitorarConfirmacoesCourierAgendadas_() {
           }], note: 'Confirmação automática por e-mail ' + item.courier + ' | AWB ' + item.awb + ' | Gmail message ' + match.messageId });
         });
       });
-      resultado.refs.forEach(function(match) {
-        (pendentesRef[match.refKey] || []).forEach(function(item) {
+      resultado.refs.forEach(function(encontrado) {
+        (pendentesRef[encontrado.refKey] || []).forEach(function(item) {
           if (item.ruleKey !== resultado.ruleKey) return;
           var linhaAtual = agendaAutomationFindRow_(snapshot, item.agendaId);
           var chave = linhaAtual + ':' + item.statusCol;
           if (!linhaAtual || processados[chave]) return;
+          var match = courierConfirmacaoAposReagendamento_(item, encontrado, resultado.regra, reagendaMemoLock);
+          if (!match) return;
           var courierAtual = agendaAtual.getRange(linhaAtual, item.nameCol).getValue();
           var statusAnterior = agendaAtual.getRange(linhaAtual, item.statusCol).getValue();
           // Exceção pequena: RichText e propagação de AWB ao Backup exigem
@@ -18640,6 +18655,36 @@ function lerConversasConfirmacaoCourier_(regra, leitura) {
   return conversas;
 }
 
+/**
+ * Transporte reagendado: a confirmacao da data antiga (mesma AWB, ate 7 dias na busca) nao vale para a nova. So conta
+ * mensagem da propria courier posterior ao aviso do reagendamento. Devolve null (nao vale) ou o match a usar; fora de
+ * reagendamento, o proprio match. Le so o registro do transporte com confirmacao encontrada.
+ */
+function courierConfirmacaoAposReagendamento_(item, match, regra, memo) {
+  var slot = { 'Transporte I': '1', 'Transporte II': '2', 'Transporte III': '3', 'Transporte IV': '4' }[item.slot];
+  if (!slot || typeof transporteRegistroLerPontual_ !== 'function') return match;
+  var chave = item.agendaId + '|' + slot;
+  if (!(chave in memo)) {
+    var registro = transporteRegistroLerPontual_(item.agendaId, slot).registro || {};
+    // Reagendamento ainda nao avisado: uma confirmacao agora e da data antiga.
+    memo[chave] = registro.reagendaDe ? Infinity : (Date.parse(registro.reagendaAvisadoEm || '') || 0);
+  }
+  var desde = memo[chave];
+  if (!desde) return match;
+  var remetentes = String(regra.emailConfirmacao || '').split(/[;,]/).concat(regra.remetentesFixos || []).map(function(v) {
+    return String(v || '').replace(/\s+/g, '').toLowerCase();
+  }).filter(Boolean);
+  var textos = textosConfirmacaoCourier_(regra);
+  var validas = (match.mensagens || []).filter(function(mensagem) {
+    var data = mensagem.msg.getDate();
+    var de = String(mensagem.msg.getFrom() || '').toLowerCase();
+    return data && data.getTime() >= desde && remetentes.some(function(r) { return de.indexOf(r) >= 0; });
+  });
+  if (!validas.some(function(mensagem) { return contemTextoConfirmacaoCourier_(normalizarTextoMonitorCourier_(mensagem.texto), textos); })) return null;
+  return Object.assign({}, match, { messageId: validas[validas.length - 1].msg.getId() },
+    match.awbs ? { awbs: extrairAwbsDhlConfirmacao_(validas.map(function(m) { return m.texto; }).join(' ')) } : {});
+}
+
 function buscarConfirmacoesCourierNoGmail_(regra, pendentes, leitura) {
   var out = [];
   var textosRegra = textosConfirmacaoCourier_(regra);
@@ -18649,7 +18694,7 @@ function buscarConfirmacoesCourierNoGmail_(regra, pendentes, leitura) {
       if (!contemTextoConfirmacaoCourier_(alvo, textosRegra)) return;
       Object.keys(pendentes).forEach(function(awbKey) {
         if (alvo.indexOf(awbKey.toLowerCase()) === -1) return;
-        out.push({ awbKey: awbKey, messageId: mensagem.msg.getId(), query: conversa.query });
+        out.push({ awbKey: awbKey, messageId: mensagem.msg.getId(), query: conversa.query, mensagens: [mensagem] });
       });
     });
   });
@@ -18668,7 +18713,7 @@ function buscarConfirmacoesCourierPorReferenciaNoGmail_(regra, pendentesRef, lei
     var ultima = conversa.mensagens[conversa.mensagens.length - 1];
     Object.keys(pendentesRef).forEach(function(refKey) {
       if (alvo.indexOf(refKey.toLowerCase()) === -1) return;
-      out.push({ refKey: refKey, messageId: ultima ? ultima.msg.getId() : conversa.thread.getId(), query: conversa.query, awbs: awbs });
+      out.push({ refKey: refKey, messageId: ultima ? ultima.msg.getId() : conversa.thread.getId(), query: conversa.query, awbs: awbs, mensagens: conversa.mensagens });
     });
   });
   return out;

@@ -250,7 +250,7 @@ function transporteEnvioGerarDocumentos_(agendaId, slot, versao, generationReque
   var dadosDoToken = JSON.parse(JSON.stringify(registro));
   delete dadosDoToken.passoNumero;
   delete dadosDoToken.passoTotal;
-  TRANSPORTE_ENVIO_CAMPOS_GERACAO_.concat(TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_, TRANSPORTE_ENVIO_CAMPOS_GUIA_, ['guiasTrocadas']).forEach(function(campo) { delete dadosDoToken[campo]; });
+  TRANSPORTE_ENVIO_CAMPOS_GERACAO_.concat(TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_, TRANSPORTE_ENVIO_CAMPOS_AVISADO_, TRANSPORTE_ENVIO_CAMPOS_GUIA_, ['guiasTrocadas']).forEach(function(campo) { delete dadosDoToken[campo]; });
   // O token mora no registro do envio: outro navegador ou computador retoma a mesma geracao. O da tela so vale
   // na primeira tentativa, quando o registro ainda nao tem um.
   var inicio = transporteEnvioIniciarGeracao_(String(lido.registro.geracaoToken || generationRequestId || ''), dadosDoToken, usuario);
@@ -400,9 +400,19 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
   if (lido.registro && transporteEnvioPassos_(lido.registro).indexOf('enviar') < 0) {
     throw new Error('Este transporte ainda não está no passo de envio à courier. Conclua o formulário ANVISA e aguarde a GRU e o extrato.');
   }
+  var reagendou = !!(lido.registro && lido.registro.reagendaDe);
+  var avisadoEm = reagendou ? transporteReagendaAvisadoEm_(agendaId, slot, lido.registro) : '';
   // "Pronto, enviei" encerra o aviso de documentos desatualizados: o e-mail novo seguiu para a courier.
   var resposta = transporteEnvioSalvar_(agendaId, slot, versao, {}, 'concluido', usuario, function(registro) {
     TRANSPORTE_ENVIO_CAMPOS_DESATUALIZADO_.forEach(function(campo) { delete registro[campo]; });
+    if (reagendou) {
+      // A courier passa a ter a data nova; so uma confirmacao posterior a este aviso vale para ela.
+      registro.dataAvisada = lido.registro.reagendaPara || String(registro.dataEnvio || '').slice(0, 10);
+      registro.reagendaAvisadoEm = avisadoEm;
+    } else if (lido.passo !== 'concluido') {
+      TRANSPORTE_ENVIO_CAMPOS_AVISADO_.forEach(function(campo) { delete registro[campo]; });
+    }
+    TRANSPORTE_ENVIO_CAMPOS_REAGENDA_.forEach(function(campo) { delete registro[campo]; });
   }, { lido: lido, liberarPreparo: true });
   // PINEX com os numeros: nao ha operacao para o monitor de e-mails (a resposta e manual na conversa do Gmail), entao
   // o "Pronto, enviei" e o unico sinal do envio e promove a Agenda. Sem isso a tarefa ficava presa em "e-mail nao identificado".
@@ -416,10 +426,60 @@ function concluirEnvioTransporte(agendaId, slot, versao) {
       aviso = 'O envio foi marcado, mas o status da Agenda não mudou para Agendado. Atualize-o na Agenda.';
     }
   }
+  // Reagendamento: "Confirmado" era da data antiga. Volta a aguardar a courier.
+  if (reagendou) {
+    try {
+      agendaAtualizada = transporteReagendaVoltarAgendado_(agendaId, slot, lido.registro) || agendaAtualizada;
+    } catch (erroReagenda) {
+      Logger.log('Reagendamento: status Agendado nao gravado na Agenda.');
+      aviso = 'O reagendamento foi marcado, mas o status da Agenda não voltou para Agendado. Atualize-o na Agenda.';
+    }
+  }
   var fim = { ok: true, versao: resposta.versao };
+  if (reagendou) fim.reagendado = true;
   if (aviso) fim.aviso = aviso;
   if (agendaAtualizada) fim.agendaAtualizada = true;
   return fim;
+}
+
+// Desde quando vale uma confirmacao da nova data: o e-mail novo, se o monitor ja o identificou (a courier pode ter
+// respondido antes do "Pronto, enviei"); senao, agora.
+function transporteReagendaAvisadoEm_(agendaId, slot, registro) {
+  var agora = new Date();
+  try {
+    var token = String(registro.geracaoToken || '');
+    var op = token ? transporteOperacoesRows_().filter(function(item) {
+      return item.estado !== 'INATIVA' && item.agendaId === String(agendaId) && item.slot === String(slot) && item.generationRequestId === token;
+    }).pop() : null;
+    var enviado = op ? transporteOperacaoDate_(op.emailEnviadoEm) || transporteOperacaoDate_(op.emailIdentificadoEm) : null;
+    var gerado = op ? transporteOperacaoDate_(op.geradoEm) : null;
+    // O e-mail anterior a esta geracao nao conta: seria o pedido antigo.
+    if (enviado && gerado && Math.floor(enviado.getTime() / 1000) >= Math.floor(gerado.getTime() / 1000) && enviado.getTime() < agora.getTime()) return enviado.toISOString();
+  } catch (erro) {
+    Logger.log('E-mail do reagendamento nao consultado; vale o horario do aviso.');
+  }
+  return agora.toISOString();
+}
+
+// Confirmado -> Agendado depois do aviso de reagendamento. Devolve true se gravou.
+function transporteReagendaVoltarAgendado_(agendaId, slot, registro) {
+  var idx = { '1': AGENDA_CFG.idx.c1, '2': AGENDA_CFG.idx.c2, '3': AGENDA_CFG.idx.c3, '4': AGENDA_CFG.idx.c4 }[String(slot)];
+  if (!idx) return false;
+  return codexWithDocumentLock_('transporteReagendaAgendado', function() {
+    var agenda = getAgendaSheet_();
+    var linha = encontrarLinhaPorId(agenda, agendaId);
+    if (!linha) throw new Error('Agendamento não encontrado.');
+    var values = agenda.getRange(linha, 1, 1, AGENDA_CFG.lastCol).getDisplayValues()[0];
+    if (AgendaServerRules_.isCancelled(values[AGENDA_CFG.col.status - 1])) return false;
+    var statusAnterior = String(values[idx.status] || '').trim();
+    if (AgendaServerRules_.courierStatusKey(statusAnterior) !== 'confirmado' || normText_(statusAnterior).indexOf('colet') >= 0) return false;
+    agenda.getRange(linha, idx.status + 1).setValue('Agendado');
+    if (typeof agendaInvalidateWindowCache_ === 'function') agendaInvalidateWindowCache_(); // so status: o indice de datas nao muda
+    if (typeof codexWriteAuditChanges_ === 'function') codexWriteAuditChanges_('Agenda', 'concluirEnvioTransporte', agendaId,
+      [{ field: 'Transporte ' + slot + ' - Status', oldValue: statusAnterior, newValue: 'Agendado' }],
+      'Reagendamento avisado à courier: ' + transporteReagendaBr_(registro.reagendaDe) + ' para ' + transporteReagendaBr_(registro.reagendaPara));
+    return true;
+  });
 }
 
 // Promove o transporte PINEX a Agendado na Agenda (so a partir de nao agendado, pendente ou docs gerados, com a

@@ -184,11 +184,21 @@ test('resumo dos preparos lê só as colunas necessárias, ignora o JSON e não 
   const resumo = plano(s.transporteRegistrosResumo_());
   assert.deepEqual(faixas, [[1, 1, 4, 10]], 'uma leitura só: cabeçalho e linhas juntos (eram quatro chamadas)');
   assert.deepEqual(resumo, {
-    'k1|1': { passo: '3', versao: 2, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0, peticionadoEm: '2026-09-28T14:00:00.000Z' },
-    'k2|1': { passo: 'pinex_numeros', versao: 4, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4, peticionadoEm: '' }
+    'k1|1': { passo: '3', versao: 2, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: 'ana@example.invalid', emPreparoDesde: '2026-10-02T10:00:00.000Z', fasePinex: '', gruPronta: false, passoNumero: 0, passoTotal: 0, dataEnvio: '', dataAvisada: '', reagendaDe: '', peticionadoEm: '2026-09-28T14:00:00.000Z' },
+    'k2|1': { passo: 'pinex_numeros', versao: 4, atualizadoEm: '', atualizadoPor: 'u', emPreparoPor: '', emPreparoDesde: '', fasePinex: 'resposta', gruPronta: false, passoNumero: 1, passoTotal: 4, dataEnvio: '', dataAvisada: '', reagendaDe: '', peticionadoEm: '' }
   });
     s.transporteRegistrosSheetLeitura_ = () => null;
   assert.deepEqual(plano(s.transporteRegistrosResumo_()), {});
+});
+
+test('Cobrar agora: só até 2 dias úteis da coleta; sem vínculo ou com cobrança a revisar, sempre', () => {
+  const s = servidor();
+  const m = [{ nome: 'MARKEN', status: 'Agendado', awb: '1' }];
+  const pode = (ctx) => Object.fromEntries(construir(s, ['02', '06', '07', '08', '14', '15', '16'].map((d) => linha(s, 'd' + d, d + '/10/2026', m)), ctx).acompanhar.confirmacao.map((x) => [x.agendaId, x.podeCobrar]));
+  const operacoes = ['02', '06', '07', '08', '14', '15'].map((d) => ({ agendaId: 'd' + d, slot: '1', estado: 'ATIVA', pdfId: 'p', gmailMessageId: 'm' + d, emailEnviadoEm: new Date() }));
+  // Hoje é sexta, 02/10: o fim de semana e o feriado de 05/10 não contam.
+  const r = pode({ operacoes, cobrancas: { 'd14|1': { estado: 'REVISAO', texto: 'Revisar' }, 'd15|1': { estado: 'ENVIADO', texto: 'Cobrança enviada' } } });
+  assert.deepEqual(r, { d02: true, d06: true, d07: true, d08: false, d14: true, d15: false, d16: true });
 });
 
 test('GRU: dias desde o envio do formulário a quem peticiona; envio de hoje é marcado como de hoje', () => {
@@ -688,4 +698,39 @@ test('visita já marcada como enviada vai para depois das pendentes, mesmo com e
   });
   // "meio" tem um transporte ainda por enviar: continua pendente, na ordem da data.
   assert.deepEqual(r.tarefas.map((x) => [x.agendaId, x.aguardandoEnvio]), [['meio', false], ['tarde', false], ['cedo', true]]);
+});
+
+test('reagendamento: data mudou depois do pedido sai de Acompanhar e Confirmadas e vai para o topo do Para fazer', () => {
+  const s = servidor();
+  const linhas = [
+    linha(s, 'antes', '06/10/2026', [{ nome: 'OCASA' }]),
+    linha(s, 'r1', '30/11/2026', [{ nome: 'MARKEN', status: 'Confirmado', awb: '1' }]),
+    linha(s, 'r2', '20/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '2' }]),
+    linha(s, 'igual', '20/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '3' }]),
+    linha(s, 'avisada', '20/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '4' }]),
+    linha(s, 'semreg', '20/10/2026', [{ nome: 'OCASA', status: 'Confirmado', awb: '5' }]),
+    linha(s, 'enviado', '20/10/2026', [{ nome: 'OCASA', status: 'Enviado', awb: '6' }]),
+    linha(s, 'coletado', '20/10/2026', [{ nome: 'OCASA', status: 'Coletado', awb: '7' }]),
+    linha(s, 'preparando', '20/10/2026', [{ nome: 'OCASA', status: 'Agendado', awb: '8' }])
+  ];
+  const p = (extra) => Object.assign({ passo: 'concluido', passoNumero: 0, passoTotal: 0, dataEnvio: '2026-10-08' }, extra || {});
+  const r = construir(s, linhas, { preparos: {
+    'r1|1': p({ dataEnvio: '2026-10-07' }), 'r2|1': p({ passo: 'enviar', passoNumero: 3, passoTotal: 3 }), 'igual|1': p({ dataEnvio: '2026-10-20' }),
+    'avisada|1': p({ dataAvisada: '2026-10-20' }), 'enviado|1': p(), 'coletado|1': p(),
+    'preparando|1': p({ passo: 'gerar', passoNumero: 2, passoTotal: 3, dataEnvio: '2026-10-20', reagendaDe: '2026-10-09' })
+  } });
+  assert.deepEqual(r.tarefas.map((t) => t.agendaId), ['r1', 'r2', 'preparando', 'antes']);
+  assert.deepEqual([r.tarefas[0].titulo, r.tarefas[0].reagendaDe, r.tarefas[0].transportes[0].situacao], ['Reagendar: era 07/10, agora 30/11', '07/10', 'reagendar']);
+  // O passo do pedido anterior nao e ponto de parada; o do reagendamento em curso, sim.
+  assert.deepEqual(r.tarefas.map((t) => t.parouNoPasso), [0, 0, 2, 0]);
+  assert.deepEqual(r.acompanhar.confirmacao.map((i) => i.agendaId), ['igual', 'avisada']);
+  assert.deepEqual(r.acompanhar.confirmadas.map((i) => i.agendaId), ['semreg']);
+});
+
+test('resumo dos registros lê as datas do reagendamento sem interpretar texto digitado', () => {
+  const s = servidor();
+  const cab = [...s.TRANSPORTE_REGISTROS_HEADERS_];
+  const json = JSON.stringify({ observacoes: '"reagendaDe":"2020-01-01"', dataEnvio: '2027-01-12', dataAvisada: '2027-01-12' });
+  const r = plano(s.transporteRegistrosResumo_([cab, ['a|1', 'a', '1', json, 'concluido', 3, '', '', '', '']]));
+  assert.deepEqual([r['a|1'].dataEnvio, r['a|1'].dataAvisada, r['a|1'].reagendaDe], ['2027-01-12', '2027-01-12', '']);
 });
